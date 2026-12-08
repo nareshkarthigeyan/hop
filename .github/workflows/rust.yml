@@ -1,0 +1,110 @@
+name: Rust
+
+on:
+  push:
+    branches: ["**"]
+    tags-ignore: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  # Line tables only: keeps backtraces useful, makes target/ and the debug
+  # libhop_core.so far smaller than full debug info.
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  RUST_BACKTRACE: 1
+
+jobs:
+  # The workflow always runs so that its checks can be required in a ruleset;
+  # the jobs below are skipped (which counts as passing) when nothing Rust
+  # changed.
+  changes:
+    name: Changes
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      rust: ${{ steps.filter.outputs.rust }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            rust:
+              - "crates/**"
+              - "Cargo.toml"
+              - "Cargo.lock"
+              - "pubs.json"
+              - ".github/workflows/rust.yml"
+
+  fmt:
+    name: fmt
+    needs: changes
+    if: needs.changes.outputs.rust == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - run: cargo fmt --all --check
+
+  clippy:
+    name: clippy
+    needs: changes
+    if: needs.changes.outputs.rust == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+  test:
+    name: test (${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.rust == 'true' || github.event_name == 'workflow_dispatch'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      # Unit tests, proptests, the frozen 0.1 decoder (compat_v01) and the
+      # hop-core/hop-net integration tests over real iroh endpoints on
+      # 127.0.0.1 (no relays, no internet).
+      - run: cargo test --workspace --locked
+
+  sim:
+    name: sim
+    needs: changes
+    if: needs.changes.outputs.rust == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      # The simulator exits non-zero on non-convergence, any leaked feed, an
+      # undelivered DM or a DM readable by a third party (docs/EVALS.md).
+      # Debug build and small networks to stay fast; the numbers in EVALS.md
+      # come from release builds on a workstation.
+      - run: cargo build --locked -p hop-cli
+      - name: hop sim, 30 nodes
+        run: ./target/debug/hop sim --nodes 30 --seed 1
+      - name: hop sim, 30 nodes, 3 connections
+        run: ./target/debug/hop sim --nodes 30 --seed 7 --max-conns 3

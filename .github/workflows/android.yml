@@ -1,0 +1,134 @@
+name: Android
+
+on:
+  push:
+    branches: ["**"]
+    tags-ignore: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  # Line tables only: keeps backtraces useful, makes target/ and the debug
+  # libhop_core.so far smaller than full debug info.
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  # The NDK the project builds with (see README, "Build from source").
+  NDK_VERSION: 27.2.12479018
+
+jobs:
+  # Always runs, so "Android / build" can be required in a ruleset; the build
+  # is skipped (which counts as passing) when neither the app nor the core
+  # changed.
+  changes:
+    name: Changes
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      android: ${{ steps.filter.outputs.android }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            android:
+              - "android/**"
+              - "crates/**"
+              - "Cargo.toml"
+              - "Cargo.lock"
+              - "pubs.json"
+              - "scripts/build-android.sh"
+              - ".github/workflows/android.yml"
+
+  build:
+    name: build
+    needs: changes
+    if: needs.changes.outputs.android == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install the Android NDK
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,x86_64-linux-android
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: android
+
+      # Debug profile: the release profile (LTO, one codegen unit) takes far
+      # longer and this job checks that the app builds and its tests pass, not
+      # the size or speed of the core. Signed release APKs are built locally
+      # with scripts/build-release.sh (see AGENTS.md, "Releases").
+      - name: Build the Rust core and Kotlin bindings
+        run: PROFILE=debug scripts/build-android.sh
+
+      # The generated bindings are committed; they must match the core.
+      - name: Bindings are up to date
+        run: |
+          if ! git diff --exit-code --stat -- android/app/src/main/java/uniffi; then
+            echo "::error::android/app/src/main/java/uniffi is stale: run scripts/build-android.sh and commit the result"
+            exit 1
+          fi
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Assemble, unit tests, lint
+        working-directory: android
+        run: ./gradlew --console=plain assembleDebug testDebugUnitTest lintDebug
+
+      # No keystore in CI: this produces app-release-unsigned.apk and checks
+      # that R8, resource shrinking and the release-core check all pass.
+      - name: Unsigned release build
+        working-directory: android
+        env:
+          HOP_KEYSTORE_PROPERTIES: /nonexistent/keystore.properties
+        run: ./gradlew --console=plain assembleRelease
+
+      - name: Release APK carries the core and is unsigned
+        run: |
+          apk=android/app/build/outputs/apk/release/app-release-unsigned.apk
+          test -f "$apk"
+          for abi in arm64-v8a x86_64; do
+            unzip -l "$apk" | grep -q "lib/$abi/libhop_core.so" || { echo "::error::release APK lacks the $abi core"; exit 1; }
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hop-debug-apk
+          path: android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-reports
+          path: |
+            android/app/build/reports/
+            android/app/build/test-results/
+          if-no-files-found: ignore
+          retention-days: 14

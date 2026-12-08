@@ -1,0 +1,94 @@
+name: Scripts
+
+on:
+  push:
+    branches: ["**"]
+    tags-ignore: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  changes:
+    name: Changes
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      pubs: ${{ steps.filter.outputs.pubs }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            pubs:
+              - "pubs.json"
+              - "crates/hop-core/src/pubs.rs"
+              - ".github/workflows/scripts.yml"
+
+  # Fast, always runs: shell, PowerShell and Python syntax, and the shape of
+  # pubs.json (the app fetches it from main, so a broken file on main
+  # reaches every phone within a day).
+  lint:
+    name: lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: shellcheck
+        run: |
+          shellcheck --version
+          git ls-files -z '*.sh' | xargs -0 shellcheck
+
+      - name: PowerShell syntax (install-pub.ps1)
+        shell: pwsh
+        run: |
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile("$PWD/scripts/install-pub.ps1", [ref]$null, [ref]$errors) | Out-Null
+          if ($errors) { $errors | ForEach-Object { Write-Error $_.ToString() }; exit 1 }
+
+      - name: Python syntax (e2e drivers)
+        run: python3 -m py_compile scripts/e2e/*.py
+
+      - name: pubs.json shape
+        run: |
+          jq -e '
+            (keys == ["pubs", "version"]) and
+            .version == 1 and
+            (.pubs | type == "array" and length >= 1 and length <= 32) and
+            (.pubs | all(
+              (keys == ["invite", "name"]) and
+              (.name | type == "string" and (gsub("^\\s+|\\s+$"; "") | length) >= 1 and length <= 64 and (test("[\\x00-\\x1f\\x7f]") | not)) and
+              (.invite | type == "string" and startswith("hop1."))
+            )) and
+            ([.pubs[].invite] | length == (unique | length))
+          ' pubs.json > /dev/null || { echo "::error file=pubs.json::pubs.json must be {\"version\":1,\"pubs\":[{\"name\",\"invite\"}]} with 1-32 unique hop1. invites and names of 1-64 characters"; exit 1; }
+          echo "pubs.json: $(jq '.pubs | length' pubs.json) pub(s)"
+
+  # The core's own strict parser (crates/hop-core/src/pubs.rs): every invite
+  # must decode and be a *pub* invite. Only when pubs.json or the parser
+  # changes, since it compiles hop-core.
+  pubs-json:
+    name: pubs.json (strict parser)
+    needs: changes
+    if: needs.changes.outputs.pubs == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: pubs-json
+      - run: cargo test --locked -p hop-core --lib -- pubs::tests

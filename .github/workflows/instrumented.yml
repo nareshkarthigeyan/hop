@@ -1,0 +1,123 @@
+name: Instrumented tests
+
+# Compose UI tests (FakeBackend), call service/notification tests and
+# RustBackendNetworkTest (two real Rust nodes in one process, talking over the
+# emulator's network) on an x86_64 emulator. Too slow for every pull request:
+# runs nightly, by hand, and when this workflow itself changes.
+#
+# Not covered here: the two-emulator release-APK suites (scripts/e2e/), which
+# need two emulators reaching each other through iroh's public relays plus
+# CLI and pub peers, and take 10-30 minutes of real-time steps. Run them
+# locally before a release (AGENTS.md, "Testing").
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+  push:
+    branches: ["**"]
+    paths: [".github/workflows/instrumented.yml"]
+  pull_request:
+    paths: [".github/workflows/instrumented.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  # Line tables only: keeps backtraces useful, makes target/ and the debug
+  # libhop_core.so far smaller than full debug info.
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  NDK_VERSION: 27.2.12479018
+  API_LEVEL: 34
+
+jobs:
+  connected:
+    name: connected (API 34, x86_64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install the Android NDK
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,x86_64-linux-android
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: android
+
+      - name: Build the Rust core and Kotlin bindings
+        run: PROFILE=debug scripts/build-android.sh
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Build the app and test APKs
+        working-directory: android
+        run: ./gradlew --console=plain assembleDebug assembleDebugAndroidTest
+
+      - name: AVD cache
+        uses: actions/cache@v4
+        id: avd-cache
+        with:
+          path: |
+            ~/.android/avd/*
+            ~/.android/adb*
+          key: avd-${{ env.API_LEVEL }}-x86_64-google_apis
+
+      - name: Create the AVD snapshot
+        if: steps.avd-cache.outputs.cache-hit != 'true'
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ env.API_LEVEL }}
+          target: google_apis
+          arch: x86_64
+          force-avd-creation: false
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          disable-animations: false
+          script: echo "AVD snapshot created"
+
+      - name: connectedDebugAndroidTest
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ env.API_LEVEL }}
+          target: google_apis
+          arch: x86_64
+          force-avd-creation: false
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          disable-animations: true
+          working-directory: android
+          script: ./gradlew --console=plain connectedDebugAndroidTest
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: instrumented-reports
+          path: |
+            android/app/build/reports/androidTests/
+            android/app/build/outputs/androidTest-results/
+          if-no-files-found: ignore
+          retention-days: 14

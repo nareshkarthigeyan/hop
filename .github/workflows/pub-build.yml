@@ -1,0 +1,156 @@
+name: Pub build
+
+# Builds the hop-pub release archives for every supported system with
+# scripts/build-pub-all.sh and writes SHA256SUMS over them, as workflow
+# artifacts. It never creates, edits or uploads to a GitHub release: the
+# maintainer builds the release locally (the APK needs the signing key) and
+# can compare these archives' contents with their own.
+#
+# Linux and Windows archives are cross-built with zig + cargo-zigbuild on
+# Linux; the macOS archives are built natively on a Mac, as the script does.
+
+on:
+  push:
+    tags: ["v*"]
+    branches: ["**"]
+    paths:
+      - ".github/workflows/pub-build.yml"
+      - "scripts/build-pub-all.sh"
+      - "scripts/make-sums.sh"
+      - "scripts/install-pub.sh"
+      - "scripts/install-pub.ps1"
+      - "deploy/**"
+  pull_request:
+    paths:
+      - ".github/workflows/pub-build.yml"
+      - "scripts/build-pub-all.sh"
+      - "scripts/make-sums.sh"
+      - "scripts/install-pub.sh"
+      - "scripts/install-pub.ps1"
+      - "deploy/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  ZIG_VERSION: 0.17.1
+
+jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        name: Version from the tag, else the workspace
+        run: |
+          crate="$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            v="${GITHUB_REF_NAME#v}"
+            if [[ "$v" != "$crate" ]]; then
+              echo "::error::tag $GITHUB_REF_NAME does not match the workspace version $crate (Cargo.toml)"
+              exit 1
+            fi
+          else
+            v="$crate"
+          fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
+  linux-windows:
+    name: build (linux + windows)
+    needs: version
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-musl,aarch64-unknown-linux-musl,armv7-unknown-linux-musleabihf,x86_64-pc-windows-gnu
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: ${{ env.ZIG_VERSION }}
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-zigbuild
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: pub-linux-windows
+      - name: build-pub-all.sh
+        run: |
+          scripts/build-pub-all.sh "${{ needs.version.outputs.version }}" dist \
+            linux-x86_64 linux-arm64 linux-armv7 windows-x86_64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pub-linux-windows
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  macos:
+    name: build (macos)
+    needs: version
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: pub-macos
+      - name: build-pub-all.sh
+        run: scripts/build-pub-all.sh "${{ needs.version.outputs.version }}" dist macos-arm64 macos-x86_64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pub-macos
+          path: dist/*.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  sums:
+    name: SHA256SUMS
+    needs: [version, linux-windows, macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: pub-*
+          path: dist
+          merge-multiple: true
+      - name: make-sums.sh
+        run: scripts/make-sums.sh dist
+      - name: Check the archives
+        run: |
+          v="${{ needs.version.outputs.version }}"
+          cd dist
+          sha256sum -c SHA256SUMS
+          for t in linux-x86_64 linux-arm64 linux-armv7 macos-arm64 macos-x86_64; do
+            tar -tzf "hop-pub-$v-$t.tar.gz" | grep -qx "hop-pub-$v-$t/hop-pub" || { echo "::error::$t archive lacks hop-pub"; exit 1; }
+            tar -tzf "hop-pub-$v-$t.tar.gz" | grep -qx "hop-pub-$v-$t/hop" || { echo "::error::$t archive lacks hop"; exit 1; }
+          done
+          unzip -l "hop-pub-$v-windows-x86_64.zip" | grep -q "hop-pub-$v-windows-x86_64/hop-pub.exe"
+          tar -xzf "hop-pub-$v-linux-x86_64.tar.gz"
+          "./hop-pub-$v-linux-x86_64/hop-pub" --version
+          "./hop-pub-$v-linux-x86_64/hop" --version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hop-pub-${{ needs.version.outputs.version }}
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
+            dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 30
