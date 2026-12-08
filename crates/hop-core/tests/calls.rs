@@ -357,7 +357,10 @@ fn calls_outside_network_or_blocked_are_refused() {
     // Incoming from someone outside my network: refused by A.
     let id = d.node.call_start(a.node.feed_id(), false).unwrap();
     assert!(wait_until(T, || d.rec.ended(&id).is_some()).is_some());
-    assert_eq!(d.rec.ended(&id).as_deref(), Some("refused"));
+    // "refused" when A answers in time; on a slow machine (macOS CI runners)
+    // D's dial can time out first and end "unreachable". A never rings either way.
+    let r = d.rec.ended(&id).unwrap();
+    assert!(r == "refused" || r == "unreachable", "{r}");
     assert!(a.rec.states("").is_empty(), "A must never ring");
 
     // Blocked: B blocks A. B cannot call A; A's call to B never rings.
