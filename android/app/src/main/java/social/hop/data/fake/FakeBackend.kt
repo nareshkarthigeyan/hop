@@ -197,7 +197,8 @@ class FakeBackend(
             val rec = PostRec(
                 id = FakeIds.msgId("seed:${p.key}"),
                 author = feed(p.author),
-                text = p.text,
+                // links: "{@slug}" in seed text is that person's real handle.
+                text = p.text.replace(Regex("""\{@(\w+)\}""")) { "@" + users.getValue(feed(it.groupValues[1])).handle },
                 ts = baseTs - p.minutesAgo * MINUTE,
                 replyTo = p.replyTo?.let { FakeIds.msgId("seed:$it") },
                 quote = p.quote?.let { FakeIds.msgId("seed:$it") },
@@ -614,6 +615,13 @@ class FakeBackend(
     suspend fun mutuals(feed: FeedId): Int = io {
         val m = requireMe()
         follows.getValue(m).count { feed in follows.getValue(it) }
+    }
+
+    // links: an exact handle lookup over everyone this phone can see.
+    override suspend fun profilesByHandle(handles: Collection<String>): Map<String, Profile> = io {
+        val want = handles.toSet()
+        users.values.filter { it.handle in want && (visible(it.feed) || it.feed == me) }
+            .associate { it.handle to profileLocked(it.feed) }
     }
 
     override suspend fun search(query: String): SearchResults = io {

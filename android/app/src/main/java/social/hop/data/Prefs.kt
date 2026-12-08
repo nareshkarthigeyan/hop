@@ -41,6 +41,8 @@ data class AppSettings(
     val imageCacheBytes: Long = DEFAULT_IMAGE_CACHE,
     /** Fetch friends-of-friends' images automatically on unmetered networks. */
     val autoDownloadNetwork: Boolean = false,
+    /** links: fetch previews (title, picture) for links in posts and chats. Reveals this phone's IP to the site. */
+    val linkPreviews: Boolean = true,
 ) {
     companion object {
         const val DEFAULT_IMAGE_CACHE = 200L * 1024 * 1024
@@ -59,6 +61,7 @@ interface Prefs {
     suspend fun setDemoMode(on: Boolean)
     suspend fun setImageCacheBytes(bytes: Long)
     suspend fun setAutoDownloadNetwork(on: Boolean)
+    suspend fun setLinkPreviews(on: Boolean) // links
 }
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "hop_settings")
@@ -71,6 +74,7 @@ class DataStorePrefs(private val context: Context, private val demoDefault: Bool
         val demoMode = booleanPreferencesKey("demo_mode")
         val imageCache = longPreferencesKey("image_cache_bytes")
         val autoNet = booleanPreferencesKey("auto_download_network")
+        val linkPreviews = booleanPreferencesKey("link_previews") // links
     }
 
     override val settings: Flow<AppSettings> = context.dataStore.data.map { p ->
@@ -81,6 +85,7 @@ class DataStorePrefs(private val context: Context, private val demoDefault: Bool
             demoMode = p[Keys.demoMode] ?: demoDefault,
             imageCacheBytes = p[Keys.imageCache] ?: AppSettings.DEFAULT_IMAGE_CACHE,
             autoDownloadNetwork = p[Keys.autoNet] ?: false,
+            linkPreviews = p[Keys.linkPreviews] ?: true,
         )
     }
 
@@ -107,6 +112,10 @@ class DataStorePrefs(private val context: Context, private val demoDefault: Bool
     override suspend fun setAutoDownloadNetwork(on: Boolean) {
         context.dataStore.edit { it[Keys.autoNet] = on }
     }
+
+    override suspend fun setLinkPreviews(on: Boolean) {
+        context.dataStore.edit { it[Keys.linkPreviews] = on }
+    }
 }
 
 class MemoryPrefs(initial: AppSettings = AppSettings()) : Prefs {
@@ -118,4 +127,5 @@ class MemoryPrefs(initial: AppSettings = AppSettings()) : Prefs {
     override suspend fun setDemoMode(on: Boolean) = state.update { it.copy(demoMode = on) }
     override suspend fun setImageCacheBytes(bytes: Long) = state.update { it.copy(imageCacheBytes = bytes) }
     override suspend fun setAutoDownloadNetwork(on: Boolean) = state.update { it.copy(autoDownloadNetwork = on) }
+    override suspend fun setLinkPreviews(on: Boolean) = state.update { it.copy(linkPreviews = on) }
 }
