@@ -63,14 +63,20 @@ class HopNotifier(private val context: Context, private val container: AppContai
 
     private suspend fun notifyMessages(feed: String) {
         if (!container.session.opened) return
-        val convo = container.backend.conversations().firstOrNull { it.peer.feed == feed } ?: return
-        if (convo.unread == 0 || shownMessages[feed] == convo.lastTs) return
-        shownMessages[feed] = convo.lastTs
+        if (container.chatPrefs.isMuted(feed)) return // chat: muted chats stay silent
+        // chat: 0.4 previews also cover photos, voice notes and shared posts.
+        val preview = runCatching { container.backend.chatPreviews() }.getOrDefault(emptyList()).firstOrNull { it.chat == feed }
+        val convo = container.backend.conversations().firstOrNull { it.peer.feed == feed }
+        val unread = preview?.unread ?: convo?.unread ?: return
+        val lastTs = preview?.lastTs ?: convo?.lastTs ?: return
+        val text = preview?.lastText ?: convo?.lastText ?: return
+        if (unread == 0 || shownMessages[feed] == lastTs) return
+        shownMessages[feed] = lastTs
         post(
             id = feed.hashCode(),
             channel = CHANNEL_MESSAGES,
-            title = convo.peer.name,
-            text = convo.lastText,
+            title = convo?.peer?.name ?: container.backend.profile(feed).name,
+            text = text,
             route = "chat/${android.net.Uri.encode(feed)}",
         )
     }

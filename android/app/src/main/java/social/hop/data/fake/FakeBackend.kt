@@ -1254,6 +1254,217 @@ class FakeBackend(
     /** Test hook: the demo slug's feed id. */
     fun feedOf(slug: String): FeedId = slugs.getValue(slug)
 
+    // chat ---- 0.4 chat in demo mode ---------------------------------------------------------
+    // 0.3 rows (ChatRec, GroupMsgRec) are the base; 0.4 bodies live in chatExtras and are
+    // resolved with the same rules as the core (ChatResolver).
+
+    private val chatExtras = HashMap<String, MutableList<social.hop.data.ChatResolver.Entry>>()
+    private val chatMediaBytes = HashMap<String, ByteArray>()
+    private var chatSeq = 0L
+    private var readReceiptsOn = false
+    private var chatDemoSeeded = false
+
+    private fun chatEntriesLocked(chat: String): List<social.hop.data.ChatResolver.Entry> {
+        val m = requireMe()
+        seedChatDemoLocked(m)
+        val base = if (social.hop.data.model.ChatIds.isGroup(chat)) {
+            requireGroup(chat).messages.map {
+                social.hop.data.ChatResolver.Entry(
+                    it.id, it.author, it.ts, it.ts,
+                    if (it.event != null) social.hop.data.ChatResolver.Body.Event(it.event) else social.hop.data.ChatResolver.Body.Text(it.text.orEmpty()),
+                )
+            }
+        } else {
+            chats[chat].orEmpty().map {
+                social.hop.data.ChatResolver.Entry(it.id, if (it.fromMe) m else chat, it.ts, it.ts, social.hop.data.ChatResolver.Body.Text(it.text))
+            }
+        }
+        return base + chatExtras[chat].orEmpty()
+    }
+
+    /** Demo: Maya has reacted to my message, so reactions show up on first look. */
+    private fun seedChatDemoLocked(m: FeedId) {
+        if (chatDemoSeeded) return
+        chatDemoSeeded = true
+        val maya = slugs["maya"] ?: return
+        val mine = chats[maya]?.firstOrNull { it.fromMe } ?: return
+        chatExtras.getOrPut(maya) { ArrayList() } +=
+            social.hop.data.ChatResolver.Entry(nextId("dm"), maya, ++chatSeq, mine.ts + MINUTE, social.hop.data.ChatResolver.Body.Reaction(mine.id, "❤️"))
+    }
+
+    private fun chatTickLocked(chat: String, r: social.hop.data.ChatResolver.Resolved): social.hop.data.model.ChatTick? {
+        if (r.author != me || r.event != null) return null
+        val age = clock() - r.ts
+        return when {
+            age < 800 -> social.hop.data.model.ChatTick.Pending
+            age < 2_500 -> social.hop.data.model.ChatTick.Sent
+            readReceiptsOn && !social.hop.data.model.ChatIds.isGroup(chat) && age > 6_000 -> social.hop.data.model.ChatTick.Seen
+            else -> social.hop.data.model.ChatTick.Delivered
+        }
+    }
+
+    private fun chatItemsLocked(chat: String): List<social.hop.data.model.ChatItem> {
+        val resolved = social.hop.data.ChatResolver.resolve(chatEntriesLocked(chat)).filter { it.author !in blocked }
+        val byId = resolved.associateBy { it.id }
+        return resolved.map { r ->
+            social.hop.data.model.ChatItem(
+                id = r.id,
+                author = profileLocked(r.author),
+                fromMe = r.author == me,
+                ts = r.ts,
+                text = r.text,
+                event = r.event,
+                reply = r.replyTo?.let { id ->
+                    val t = byId[id]
+                    social.hop.data.model.ChatReply(id, t?.let { profileLocked(it.author) }, t?.let(social.hop.data.ChatResolver::summary), t?.removed == true)
+                },
+                media = r.media.map { it.copy(available = it.hash in chatMediaBytes) },
+                sharedPost = r.sharedPost?.let { sp -> sp.copy(author = profileLocked(sp.author.feed), inNetwork = hopOf(sp.author.feed) != null, held = sp.id in postsById) },
+                edited = r.edited,
+                removed = r.removed,
+                reactions = r.reactions.filter { it.first !in blocked }.map { (who, e) -> social.hop.data.model.ChatReaction(e, profileLocked(who)) },
+                tick = chatTickLocked(chat, r),
+            )
+        }
+    }
+
+    private fun emitChat(chat: String) =
+        emit(if (social.hop.data.model.ChatIds.isGroup(chat)) HopEvent.GroupsChanged(chat) else HopEvent.MessagesChanged(chat))
+
+    private fun addChatEntryLocked(chat: String, author: FeedId, body: social.hop.data.ChatResolver.Body): String {
+        val id = nextId(if (social.hop.data.model.ChatIds.isGroup(chat)) "g" else "dm")
+        chatExtras.getOrPut(chat) { ArrayList() } += social.hop.data.ChatResolver.Entry(id, author, ++chatSeq, clock(), body)
+        return id
+    }
+
+    private fun requireChatMemberLocked(chat: String) {
+        val m = requireMe()
+        if (social.hop.data.model.ChatIds.isGroup(chat)) {
+            if (m !in requireGroup(chat).members) throw HopException.Invalid("You're no longer in this group")
+        } else {
+            val hop = hopOf(chat)
+            if (hop == null || hop == 0) throw HopException.Invalid("You can message people up to two hops away")
+        }
+    }
+
+    override suspend fun chatMessages(chat: String, limit: Int): List<social.hop.data.model.ChatItem> = io {
+        if (social.hop.data.model.ChatIds.isGroup(chat)) requireGroup(chat).unread = 0 else unreadChats.remove(chat)
+        chatItemsLocked(chat).takeLast(limit)
+    }
+
+    override suspend fun chatSend(chat: String, input: social.hop.data.model.ChatSend): social.hop.data.model.ChatItem {
+        if (input.isPlainText) {
+            val id = if (social.hop.data.model.ChatIds.isGroup(chat)) sendGroupMessage(chat, input.text).id else sendMessage(chat, input.text).id
+            return io { chatItemsLocked(chat).first { it.id == id } }
+        }
+        val item = io {
+            requireChatMemberLocked(chat)
+            val m = requireMe()
+            val text = input.text.trim()
+            if (text.hopLength() > Limits.DM_MAX_CHARS) throw HopException.Invalid("Messages are limited to ${Limits.DM_MAX_CHARS} characters")
+            if (input.media.size > social.hop.data.model.ChatLimits.MEDIA_PER_MESSAGE) throw HopException.Invalid("At most 4 attachments per message")
+            val media = input.media.map { mi ->
+                if (mi.data.isEmpty() || mi.data.size > social.hop.data.model.ChatLimits.MEDIA_MAX_BYTES) throw HopException.Invalid("Attachments must be at most 200 KB")
+                if (mi.kind == social.hop.data.model.ChatMediaKind.VOICE && mi.durationMs > social.hop.data.model.ChatLimits.VOICE_MAX_MS + 1_000) {
+                    throw HopException.Invalid("Voice messages can be up to a minute long")
+                }
+                val hash = FakeIds.base32(FakeIds.sha256("chat-media:${++chatSeq}:${mi.data.size}"))
+                chatMediaBytes[hash] = mi.data
+                social.hop.data.model.ChatMedia(hash, mi.kind, mi.mime, mi.width, mi.height, mi.durationMs.coerceAtMost(social.hop.data.model.ChatLimits.VOICE_MAX_MS), mi.data.size + 16, mi.preview, true)
+            }
+            val shared = input.sharedPostId?.let { pid ->
+                val p = postsById[pid] ?: throw HopException.NotFound("That post isn't on this phone")
+                social.hop.data.model.SharedPost(p.id, profileLocked(p.author), p.text.orEmpty(), p.ts, p.images.size, inNetwork = true, held = true)
+            }
+            if (text.isEmpty() && media.isEmpty() && shared == null) throw HopException.Invalid("Write something first")
+            val id = addChatEntryLocked(chat, m, social.hop.data.ChatResolver.Body.Message(text, input.replyTo, media, shared))
+            chatItemsLocked(chat).first { it.id == id }
+        }
+        emitChat(chat)
+        if (simulateActivity && input.replyTo != null) simulateChatReaction(chat, item.id)
+        return item
+    }
+
+    private fun simulateChatReaction(chat: String, target: String) {
+        scope.launch {
+            delay(1_500)
+            synchronized(lock) {
+                val other = if (social.hop.data.model.ChatIds.isGroup(chat)) groupRecs[chat]?.members?.firstOrNull { it != me } else chat
+                other ?: return@launch
+                addChatEntryLocked(chat, other, social.hop.data.ChatResolver.Body.Reaction(target, "👍"))
+            }
+            emitChat(chat)
+        }
+    }
+
+    /** Test hook: someone reacts in a chat. */
+    fun simulateChatReactionFrom(chat: String, slug: String, target: String, emoji: String) {
+        synchronized(lock) { addChatEntryLocked(chat, feed(slug), social.hop.data.ChatResolver.Body.Reaction(target, emoji)) }
+        emitChat(chat)
+    }
+
+    private fun chatItemLocked(chat: String, id: String) =
+        chatItemsLocked(chat).firstOrNull { it.id == id } ?: throw HopException.NotFound("That message isn't here any more")
+
+    override suspend fun chatReact(chat: String, messageId: String, emoji: String) {
+        io {
+            requireChatMemberLocked(chat)
+            val t = chatItemLocked(chat, messageId)
+            if (t.event != null || t.removed) throw HopException.Invalid("You can't react to that")
+            addChatEntryLocked(chat, requireMe(), social.hop.data.ChatResolver.Body.Reaction(messageId, emoji.trim()))
+        }
+        emitChat(chat)
+    }
+
+    override suspend fun chatEdit(chat: String, messageId: String, text: String) {
+        io {
+            val t = chatItemLocked(chat, messageId)
+            if (!t.fromMe || t.event != null || t.removed) throw HopException.Invalid("You can only edit your own messages")
+            val clean = text.trim()
+            if (clean.isEmpty() && t.media.isEmpty() && t.sharedPost == null) throw HopException.Invalid("A message can't be empty")
+            if (clean.hopLength() > Limits.DM_MAX_CHARS) throw HopException.Invalid("Messages are limited to ${Limits.DM_MAX_CHARS} characters")
+            addChatEntryLocked(chat, requireMe(), social.hop.data.ChatResolver.Body.Edit(messageId, clean))
+        }
+        emitChat(chat)
+    }
+
+    override suspend fun chatUnsend(chat: String, messageId: String) {
+        io {
+            val t = chatItemLocked(chat, messageId)
+            if (!t.fromMe || t.event != null) throw HopException.Invalid("You can only unsend your own messages")
+            if (!t.removed) addChatEntryLocked(chat, requireMe(), social.hop.data.ChatResolver.Body.Unsend(messageId))
+        }
+        emitChat(chat)
+    }
+
+    override suspend fun chatMedia(hash: String): ByteArray? = io { chatMediaBytes[hash] }
+
+    override suspend fun fetchChatMedia(hash: String) {
+        if (io { hash in chatMediaBytes }) emit(HopEvent.ImageReady(hash))
+    }
+
+    override suspend fun chatPreviews(): List<social.hop.data.model.ChatPreview> = io {
+        requireMe()
+        val ids = (chats.keys + chatExtras.keys.filter { !social.hop.data.model.ChatIds.isGroup(it) }).filter { it !in blocked }.distinct() + groupRecs.keys
+        ids.mapNotNull { chat ->
+            val items = chatItemsLocked(chat)
+            val last = items.lastOrNull() ?: return@mapNotNull null
+            val unread = if (social.hop.data.model.ChatIds.isGroup(chat)) groupRecs[chat]?.unread ?: 0 else unreadChats[chat] ?: 0
+            val summary = when {
+                last.removed -> "Message removed"
+                last.event != null -> last.event
+                !last.text.isNullOrBlank() -> last.text
+                last.media.isNotEmpty() -> if (last.media.first().kind == social.hop.data.model.ChatMediaKind.VOICE) "Voice message" else "Photo"
+                last.sharedPost != null -> "Shared a post"
+                else -> ""
+            }
+            social.hop.data.model.ChatPreview(chat, summary, last.ts, unread, last.tick)
+        }.sortedByDescending { it.lastTs ?: 0 }
+    }
+
+    override suspend fun setReadReceipts(on: Boolean) = io { readReceiptsOn = on }
+    override suspend fun readReceipts(): Boolean = io { readReceiptsOn }
+
     companion object {
         private const val MINUTE = 60_000L
         private const val DAY = 24 * 60 * MINUTE

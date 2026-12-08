@@ -119,6 +119,11 @@ class AppContainer(
      * Onboarding or the invite screen picks it up and pre-fills it.
      */
     val pendingInvite = MutableStateFlow<String?>(null)
+
+    // chat: per-chat mute and pin, kept on this phone.
+    val chatPrefs: social.hop.data.ChatPrefs by lazy {
+        context?.let { social.hop.data.DataStoreChatPrefs(it, scope) } ?: social.hop.data.MemoryChatPrefs()
+    }
 }
 
 /** Opens the node exactly once per process, whoever asks first (UI, worker, service). */
