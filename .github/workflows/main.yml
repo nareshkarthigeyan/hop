@@ -191,7 +191,14 @@ jobs:
   release:
     name: Release
     needs: [plan, rust, android, scripts, pubs]
-    if: needs.plan.outputs.mode != 'none'
+    # Every check must pass. Pubs is judged by its "ok" output rather than its
+    # result: one of its two macOS builds may be cancelled when GitHub has no
+    # runner for it, while the other supplies the archives (pub-build.yml).
+    if: >-
+      ${{ !cancelled() && needs.plan.outputs.mode != 'none'
+          && needs.plan.result == 'success' && needs.rust.result == 'success'
+          && needs.android.result == 'success' && needs.scripts.result == 'success'
+          && needs.pubs.outputs.ok == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     # The signing key lives in this environment, used only when the plan says

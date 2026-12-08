@@ -6,11 +6,16 @@ name: Pub build
 # the next version and uploads its archives to the release.
 #
 # Linux and Windows archives are cross-built with zig + cargo-zigbuild on
-# Linux; the macOS archives are built natively on a Mac, as the script does.
+# Linux; the macOS archives are built natively on a Mac, as the script does
+# (on two runner pools at once, see the macos job).
 
 on:
   workflow_dispatch:
   workflow_call:
+    outputs:
+      ok:
+        description: "true when every archive and SHA256SUMS were built and checked (artifact hop-pub-VERSION)"
+        value: ${{ jobs.sums.outputs.ok }}
     inputs:
       version:
         description: Version in the archive names and built into the binaries (default the workspace version)
@@ -85,33 +90,38 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # Cross-built on Linux with zig, like the Linux and Windows archives: macOS
-  # runners are often unavailable ("not acquired ... capacity constraints"),
-  # and the macOS archives are release assets.
+  # The macOS archives need the macOS SDK (Security, SystemConfiguration and
+  # CoreFoundation frameworks), so they are built on a Mac; zig on Linux cannot
+  # link them. macOS runners are sometimes not acquired for lack of capacity,
+  # so both archives are built on two runner pools at once, Apple Silicon and
+  # Intel. Each can build both targets; SHA256SUMS takes the Apple Silicon
+  # build when there is one, else the Intel one, and fails only if neither
+  # finished.
   macos:
-    name: Pub build (macos)
+    name: Pub build (${{ matrix.os }})
     needs: version
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    # A build takes about 5 minutes; do not let a stuck one hold the release.
+    timeout-minutes: 30
+    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
-      - uses: mlugg/setup-zig@v2
-        with:
-          version: ${{ env.ZIG_VERSION }}
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-zigbuild
       - uses: Swatinem/rust-cache@v2
         with:
-          key: pub-macos-zig
+          key: pub-${{ matrix.os }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: build-pub-all.sh
         run: scripts/build-pub-all.sh "${{ needs.version.outputs.version }}" dist macos-arm64 macos-x86_64
       - uses: actions/upload-artifact@v4
         with:
-          name: pub-macos
+          name: pub-macos-${{ matrix.os }}
           path: dist/*.tar.gz
           if-no-files-found: error
           retention-days: 7
@@ -119,14 +129,35 @@ jobs:
   sums:
     name: Pub SHA256SUMS
     needs: [version, linux-windows, macos]
+    # Runs when one of the two macOS builds is missing (see "macos" above); the
+    # step below fails unless at least one of them uploaded its archives.
+    if: ${{ !cancelled() && needs.version.result == 'success' && needs.linux-windows.result == 'success' }}
     runs-on: ubuntu-latest
+    outputs:
+      ok: ${{ steps.done.outputs.ok }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          pattern: pub-*
+          name: pub-linux-windows
           path: dist
-          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: pub-macos-*
+          path: macos
+      - name: macOS archives
+        run: |
+          set -euo pipefail
+          ls -R macos || true
+          for os in macos-latest macos-15-intel; do
+            if compgen -G "macos/pub-macos-$os/*.tar.gz" > /dev/null; then
+              echo "macOS archives from $os"
+              cp "macos/pub-macos-$os/"*.tar.gz dist/
+              exit 0
+            fi
+          done
+          echo "::error::no macOS build finished"
+          exit 1
       - name: make-sums.sh
         run: scripts/make-sums.sh dist
       - name: Check the archives
@@ -143,6 +174,8 @@ jobs:
           # build-pub-all.sh builds the version into the binaries.
           [[ "$("./hop-pub-$v-linux-x86_64/hop-pub" --version)" == "hop-pub $v" ]]
           [[ "$("./hop-pub-$v-linux-x86_64/hop" --version)" == "hop $v" ]]
+      - id: done
+        run: echo "ok=true" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
           name: hop-pub-${{ needs.version.outputs.version }}
