@@ -30,7 +30,10 @@ echo "==> assembling release APK"
 (cd "$ROOT/android" && ./gradlew --console=plain :app:assembleRelease)
 
 OUT="$ROOT/android/app/build/outputs/apk/release"
-APK="$(ls "$OUT"/*.apk | head -n1)"
+shopt -s nullglob
+APKS=("$OUT"/*.apk)
+shopt -u nullglob
+APK="${APKS[0]:-}"
 [[ -f "$APK" ]] || { echo "no APK produced in $OUT" >&2; exit 1; }
 
 echo "==> verifying $APK"
@@ -40,7 +43,7 @@ for abi in arm64-v8a x86_64; do
 done
 
 SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
-APKSIGNER="$(ls -d "$SDK"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -n1 || true)"
+APKSIGNER="$(find "$SDK/build-tools" -mindepth 2 -maxdepth 2 -name apksigner 2>/dev/null | sort -V | tail -n1 || true)"
 if [[ "$APK" == *unsigned* ]]; then
   echo "WARNING: unsigned APK (no keystore.properties at ${HOP_KEYSTORE_PROPERTIES:-default path})." >&2
 elif [[ -n "$APKSIGNER" ]]; then
