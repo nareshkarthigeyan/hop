@@ -194,8 +194,12 @@ jobs:
     # Every check must pass. Pubs is judged by its "ok" output rather than its
     # result: one of its two macOS builds may be cancelled when GitHub has no
     # runner for it, while the other supplies the archives (pub-build.yml).
+    # always(), not !cancelled(): a cancelled macOS job inside Pubs counts as
+    # cancelled for the jobs that need it, which skipped Release even though
+    # the Intel fallback built the archives. The checks below still require
+    # every needed job to have succeeded.
     if: >-
-      ${{ !cancelled() && needs.plan.outputs.mode != 'none'
+      ${{ always() && needs.plan.outputs.mode != 'none'
           && needs.plan.result == 'success' && needs.rust.result == 'success'
           && needs.android.result == 'success' && needs.scripts.result == 'success'
           && needs.pubs.outputs.ok == 'true' }}
