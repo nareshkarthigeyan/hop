@@ -9,6 +9,14 @@ on:
         description: Run every job, whatever changed
         type: boolean
         default: true
+      version:
+        description: >-
+          Release version (X.Y.Z). When set, also build the release-profile
+          core for both ABIs with HOP_VERSION=X.Y.Z and upload it as the
+          artifact hop-core-android-X.Y.Z, which main.yml's Release job packs
+          into the APK. Empty: no release core.
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -80,9 +88,12 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-ndk
+      # One cache per build (targets + profile), written only by runs on main
+      # and restored everywhere else, so pull requests do not evict it.
       - uses: Swatinem/rust-cache@v2
         with:
-          key: android
+          shared-key: android-arm64-x86_64-debug
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # Debug profile: the release profile (LTO, one codegen unit) takes far
       # longer and this job checks that the app builds and its tests pass, not
@@ -136,4 +147,79 @@ jobs:
             android/app/build/reports/
             android/app/build/test-results/
           if-no-files-found: ignore
+          retention-days: 14
+
+  # Called from main.yml with the release version: the core for the release
+  # APK, built exactly as scripts/build-android.sh builds it for
+  # build-release.sh (release profile, arm64-v8a + x86_64, HOP_VERSION baked
+  # into hop_core::VERSION). It runs beside the debug build above, so the
+  # Release job only has to run Gradle.
+  release-core:
+    name: Android release core
+    if: inputs.version != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      HOP_VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version
+        run: |
+          [[ "$HOP_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::version '$HOP_VERSION' is not X.Y.Z"; exit 1; }
+
+      - name: Install the Android NDK
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,x86_64-linux-android
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: android-arm64-x86_64-release
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      # The default PROFILE=release, as build-release.sh runs it.
+      - name: Build the Rust core and Kotlin bindings (release)
+        run: scripts/build-android.sh
+
+      # The Release job builds with the committed bindings: they must be the
+      # ones generated from this core.
+      - name: Bindings are up to date
+        run: |
+          if ! git diff --exit-code --stat -- android/app/src/main/java/uniffi; then
+            echo "::error::android/app/src/main/java/uniffi is stale: run scripts/build-android.sh and commit the result"
+            exit 1
+          fi
+
+      - name: Check the core
+        working-directory: android/app/src/main/jniLibs
+        run: |
+          set -euo pipefail
+          [[ "$(find . -type f | LC_ALL=C sort)" == "$(printf '%s\n' ./arm64-v8a/libhop_core.so ./x86_64/libhop_core.so)" ]] \
+            || { echo "::error::expected exactly libhop_core.so for arm64-v8a and x86_64"; find . -type f; exit 1; }
+          [[ "$(file -b arm64-v8a/libhop_core.so)" == *'ARM aarch64'* ]] || { echo "::error::arm64-v8a core is not aarch64"; exit 1; }
+          [[ "$(file -b x86_64/libhop_core.so)" == *'x86-64'* ]] || { echo "::error::x86_64 core is not x86-64"; exit 1; }
+          # (hop_core::VERSION is only used off Android, so the Android core has
+          # no version string to look for; the artifact's MANIFEST carries it.)
+          for abi in arm64-v8a x86_64; do
+            # A release-profile build carries no DWARF; a debug one does.
+            if readelf -S -W "$abi/libhop_core.so" | grep -F .debug_info; then
+              echo "::error::$abi core has debug info: not a release-profile build"; exit 1
+            fi
+          done
+          { echo "$HOP_VERSION"; sha256sum arm64-v8a/libhop_core.so x86_64/libhop_core.so; } > MANIFEST
+          cat MANIFEST
+          ls -l arm64-v8a x86_64
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hop-core-android-${{ inputs.version }}
+          path: android/app/src/main/jniLibs/
+          if-no-files-found: error
           retention-days: 14

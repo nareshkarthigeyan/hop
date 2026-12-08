@@ -60,6 +60,17 @@ fun hopVersionCode(name: String): Int {
     return major * 10000 + minor * 100 + patch
 }
 
+// F-Droid builds (fdroid/social.hop.yml): -Phop.fdroid=true leaves out the
+// in-app updater and its install permission (src/fdroid/AndroidManifest.xml).
+// -Phop.abi=<abi> builds one ABI only, with F-Droid's per-ABI version code
+// 10 * code + digit (arm64-v8a 1, x86_64 2). Without them nothing changes.
+val hopFdroid: Boolean = providers.gradleProperty("hop.fdroid").orNull == "true"
+val hopAllAbis = listOf("arm64-v8a", "x86_64")
+val hopAbi: String? = providers.gradleProperty("hop.abi").orNull?.also {
+    require(it in hopAllAbis) { "hop.abi '$it' is not one of $hopAllAbis" }
+}
+val hopAbis: List<String> = hopAbi?.let { listOf(it) } ?: hopAllAbis
+
 android {
     namespace = "social.hop"
     compileSdk = 35
@@ -74,13 +85,15 @@ android {
         // the code always follows the name by the same formula unless
         // -Phop.versionCode is given (update-test APKs, scripts/e2e/v02.py).
         versionName = providers.gradleProperty("hop.versionName").orNull ?: "0.2.1"
-        versionCode = providers.gradleProperty("hop.versionCode").orNull?.toInt() ?: hopVersionCode(versionName!!)
+        versionCode = (providers.gradleProperty("hop.versionCode").orNull?.toInt() ?: hopVersionCode(versionName!!))
+            .let { code -> hopAbi?.let { code * 10 + hopAllAbis.indexOf(it) + 1 } ?: code }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+        ndk { abiFilters += hopAbis }
         buildConfigField("boolean", "HOP_CORE", hopCorePresent.toString())
         buildConfigField("boolean", "HOP_CORE_V02", hopCoreV02.toString())
         // Empty = GitHub Releases. Only the updateTest build type points elsewhere.
         buildConfigField("String", "UPDATE_FEED_URL", "\"\"")
+        buildConfigField("boolean", "UPDATER", (!hopFdroid).toString())
     }
 
     signingConfigs {
@@ -154,6 +167,7 @@ androidComponents {
             listOf("src/rustStub/kotlin")
         }
         dirs.forEach { variant.sources.kotlin?.addStaticSourceDirectory(it) }
+        if (hopFdroid) variant.sources.manifests.addStaticManifestFile("src/fdroid/AndroidManifest.xml")
         // Instrumented tests over two real nodes need the core too.
         if (hopCorePresent) variant.androidTest?.sources?.kotlin?.addStaticSourceDirectory("src/androidTestRust/kotlin")
     }
@@ -216,7 +230,7 @@ dependencies {
 // A release build must carry the real core (no demo mode, no stub backend).
 val checkReleaseCore by tasks.registering {
     val present = hopCorePresent
-    val libs = listOf("arm64-v8a", "x86_64").map { file("src/main/jniLibs/$it/libhop_core.so") }
+    val libs = hopAbis.map { file("src/main/jniLibs/$it/libhop_core.so") }
     doLast {
         if (!present) throw GradleException("Release builds need the Hop core bindings: run scripts/build-android.sh")
         libs.filterNot { it.isFile }.takeIf { it.isNotEmpty() }?.let {

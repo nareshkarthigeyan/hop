@@ -410,7 +410,7 @@ requests. Workflows in `.github/workflows/`:
 | Workflow | Runs on | What it does |
 |---|---|---|
 | `rust.yml` | pull requests (jobs skip when no Rust file changed) | fmt, clippy `-D warnings`, `cargo test --workspace` on Linux and macOS, `hop sim` (30 nodes; and a 3-connection run) |
-| `android.yml` | pull requests (skips when neither app nor core changed) | core for Android (debug profile), bindings freshness, `assembleDebug testDebugUnitTest lintDebug`, unsigned `assembleRelease`; uploads the debug APK |
+| `android.yml` | pull requests (skips when neither app nor core changed) | core for Android (debug profile), bindings freshness, `assembleDebug testDebugUnitTest lintDebug`, unsigned `assembleRelease`; uploads the debug APK. Called from `main.yml` with a release version, it also builds the release-profile core for both ABIs with that version (`Android release core`) and uploads it for the Release job |
 | `scripts.yml` | pull requests | shellcheck, PowerShell and Python syntax, `pubs.json` shape; the core's strict `pubs.json` parser when it or the file changes |
 | `pr-title.yml` | pull requests | the title is a Conventional Commit (it becomes the squash commit on `main`) |
 | `labeler.yml` | pull requests | area labels from `.github/labeler.yml`: core, net, android, pub, docs, ci, brand |
@@ -495,18 +495,25 @@ that is ready to merge but should not ship yet.
    grouped by type (`scripts/release-notes.sh`). No bump: the run ends here.
 2. **Pubs**: `build-pub-all.sh X.Y.Z` on Linux (zig) and macOS runners, with
    the version built into `hop-pub --version` and `hop --version`
-   (`hop_core::VERSION` reads `HOP_VERSION` at build time).
+   (`hop_core::VERSION` reads `HOP_VERSION` at build time). The macOS
+   archives need the macOS SDK, so they are built on a Mac: `macos-latest`,
+   or `macos-15-intel` when that fails or never gets a runner (GitHub
+   sometimes has no macOS runner to give).
 3. **Release** job (environment `release`, the only job with the signing
    key and `contents: write`; serialized, never cancelled):
+   - takes the release core (`libhop_core.so`, arm64-v8a + x86_64, release
+     profile, `HOP_VERSION=X.Y.Z`) that the Android job's `Android release
+     core` built with `build-android.sh`, checking its version and sums;
    - writes the keystore and a `keystore.properties` into `$RUNNER_TEMP`
      (removed at the end, even on failure) and runs `build-release.sh` with
-     `HOP_VERSION=X.Y.Z`, which passes `-Phop.versionName=X.Y.Z` and
-     `-Phop.versionCode=MAJOR*10000+MINOR*100+PATCH`;
-   - checks the APK: package, version name and code, and the **signer
+     `SKIP_CORE=1 HOP_VERSION=X.Y.Z`, which passes `-Phop.versionName=X.Y.Z`
+     and `-Phop.versionCode=MAJOR*10000+MINOR*100+PATCH`;
+   - checks the APK: package, version name and code, `libhop_core.so` for
+     both ABIs, and the **signer
      certificate SHA-256** against the one hard-coded in `main.yml` (the key
      every release so far is signed with). A mismatch aborts;
-   - assembles `hop-X.Y.Z.apk`, the six pub archives and `SHA256SUMS`, and
-     checks them;
+   - assembles `hop-X.Y.Z.apk`, the six pub archives, `version.txt` (name
+     and code, for F-Droid's update check) and `SHA256SUMS`, and checks them;
    - creates the annotated tag `vX.Y.Z` on the merge commit through the API;
    - uploads everything to a **draft** release, downloads it again and checks
      the sums and bytes, then publishes it as **latest**.
@@ -529,8 +536,9 @@ Never publish a release by hand while the workflow can do it.
 Rules the updater and installers depend on:
 
 - **Assets**: exactly `hop-X.Y.Z.apk` (the only `.apk`: the updater takes the
-  first `hop-*.apk`), the six `hop-pub-X.Y.Z-<os>-<arch>` archives, and
-  `SHA256SUMS`.
+  first `hop-*.apk`), the six `hop-pub-X.Y.Z-<os>-<arch>` archives,
+  `version.txt` (`versionName=X.Y.Z` / `versionCode=N`: F-Droid's update check
+  reads it from `releases/latest/download/version.txt`), and `SHA256SUMS`.
 - **SHA256SUMS format** is exactly `<64 lowercase hex>  <filename>` per line,
   sorted by name, as `make-sums.sh` writes it. The in-app updater
   (`Checksums.parse`) and both pub installers read it; an asset missing from
@@ -547,6 +555,21 @@ Rules the updater and installers depend on:
   a day, independent of releases). A new default pub must be running and
   reachable before it is listed; remove a pub from the list before shutting
   it down.
+
+### F-Droid
+
+F-Droid builds Hop from source with the recipe in `fdroid/social.hop.yml`
+(the copy submitted to fdroiddata) and signs it with its own key. Its build
+passes `-Phop.fdroid=true`, which sets `BuildConfig.UPDATER = false` (no
+update checks, no update card, Settings shows the version only) and merges
+`src/fdroid/AndroidManifest.xml` (no `REQUEST_INSTALL_PACKAGES`), and
+`-Phop.abi=<abi>`, which builds one ABI with version code
+`10 * code + digit` (arm64-v8a 1, x86_64 2). `HOP_ABIS=<abi>
+scripts/build-android.sh` builds the core for that ABI only. Store text and
+screenshots are in `fastlane/metadata/android/en-US/`; to give a release its
+own "What's new" text, run `scripts/fdroid-changelog.sh X.Y.Z notes.txt` in a
+pull request merged before the release (otherwise `changelogs/default.txt`
+shows).
 
 ## Secrets
 

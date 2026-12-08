@@ -157,12 +157,24 @@ fun UpdateActions(state: UpdateState, onLater: (() -> Unit)?) {
     }
 }
 
-/** Settings → "Check for updates". */
+/** Settings → "Check for updates". F-Droid builds (no updater) show the version only. */
 @Composable
 fun UpdateSettings() {
     val updates = LocalAppContainer.current.updates
     val state by updates.state.collectAsStateWithLifecycle()
     val c = HopTheme.colors
+    if (!social.hop.BuildConfig.UPDATER) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = Space.page, vertical = 12.dp).testTag("settings-updates")) {
+            Text("Version ${state.current}", style = HopTheme.type.headline, color = c.text)
+            Text(
+                "Updates come from F-Droid",
+                style = HopTheme.type.callout,
+                color = c.secondary,
+                modifier = Modifier.padding(top = 2.dp).testTag("update-status"),
+            )
+        }
+        return
+    }
     val now = social.hop.ui.components.LocalNow.current
     Column(Modifier.fillMaxWidth().padding(horizontal = Space.page, vertical = 12.dp).testTag("settings-updates")) {
         Row(verticalAlignment = Alignment.CenterVertically) {

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds hop-core for Android (arm64-v8a, x86_64) into android/app/src/main/jniLibs
 # and generates Kotlin bindings (package uniffi.hop) into android/app/src/main/java.
+# HOP_ABIS="arm64-v8a" builds only the ABIs listed (F-Droid builds one per APK).
 #
 # Requirements: rustup targets aarch64-linux-android + x86_64-linux-android,
 # cargo-ndk, and ANDROID_NDK_HOME (or ANDROID_NDK_ROOT) pointing at an NDK.
@@ -14,6 +15,14 @@ APP="${ANDROID_APP_MAIN:-$ROOT/android/app/src/main}"
 JNI="$APP/jniLibs"
 JAVA="$APP/java"
 PROFILE="${PROFILE:-release}"
+read -r -a ABIS <<<"${HOP_ABIS:-arm64-v8a x86_64}"
+TARGETS=()
+for abi in "${ABIS[@]}"; do
+  case "$abi" in
+    arm64-v8a|x86_64) TARGETS+=(-t "$abi") ;;
+    *) echo "unsupported ABI '$abi' in HOP_ABIS (arm64-v8a, x86_64)" >&2; exit 1 ;;
+  esac
+done
 
 if [[ -z "${ANDROID_NDK_HOME:-}" && -n "${ANDROID_NDK_ROOT:-}" ]]; then
   export ANDROID_NDK_HOME="$ANDROID_NDK_ROOT"
@@ -25,9 +34,9 @@ mkdir -p "$JNI" "$JAVA"
 
 echo "==> building hop-core for Android ($PROFILE)"
 if [[ "$PROFILE" == "release" ]]; then
-  cargo ndk -t arm64-v8a -t x86_64 -o "$JNI" build --release -p hop-core
+  cargo ndk "${TARGETS[@]}" -o "$JNI" build --release -p hop-core
 else
-  cargo ndk -t arm64-v8a -t x86_64 -o "$JNI" build -p hop-core
+  cargo ndk "${TARGETS[@]}" -o "$JNI" build -p hop-core
 fi
 
 # iroh declares a cdylib crate type, so cargo-ndk also copies libiroh*.so;
