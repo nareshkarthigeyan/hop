@@ -197,7 +197,9 @@ jobs:
     # always(), not !cancelled(): a cancelled macOS job inside Pubs counts as
     # cancelled for the jobs that need it, which skipped Release even though
     # the Intel fallback built the archives. The checks below still require
-    # every needed job to have succeeded.
+    # every needed job to have succeeded. Trade-off: cancelling the run by hand
+    # does not stop a Release that is ready to start; cancel before Pubs ends,
+    # or delete the draft release afterwards.
     if: >-
       ${{ always() && needs.plan.outputs.mode != 'none'
           && needs.plan.result == 'success' && needs.rust.result == 'success'
