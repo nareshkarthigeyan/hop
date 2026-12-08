@@ -84,7 +84,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        # Pull requests test on macOS too. Runs from main.yml (merges to main,
+        # which can release) skip it: GitHub's macOS arm64 runners are often
+        # short of capacity, the job is not a required check, and a job that
+        # never starts would hold a release back. The macOS pub build in
+        # pub-build.yml still runs there, because it produces release assets.
+        os: ${{ fromJSON(inputs.full && '["ubuntu-latest"]' || '["ubuntu-latest", "macos-latest"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
