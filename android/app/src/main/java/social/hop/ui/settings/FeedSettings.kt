@@ -29,59 +29,36 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.TextUnit
-import androidx.compose.ui.unit.TextUnitType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import social.hop.ui.LocalNavigator
-import social.hop.ui.Routes
 import social.hop.ui.common.LocalAppContainer
-import social.hop.ui.components.Hairline
 import social.hop.ui.theme.HopPalette
 import social.hop.ui.theme.HopTheme
 import social.hop.ui.theme.Space
 import social.hop.ui.theme.ThemeMode
 import social.hop.util.rememberHaptics
 
-/**
- * Settings sections for the 0.4 feed features: Appearance, and the lists kept
- * on this phone (bookmarks, drafts, muted words, blocked accounts).
- */
+/** Settings → Appearance: theme mode and palette (feed). */
 @Composable
-fun FeedSettings() {
+fun AppearanceSettings() {
     val container = LocalAppContainer.current
     val local by container.feedLocal.state.collectAsStateWithLifecycle()
-    val nav = LocalNavigator.current
     val haptics = rememberHaptics()
 
-    FeedSection("Appearance")
+    SettingsHeader("Theme", first = true)
     ModeSwitch(local.themeMode) { haptics.select(); container.feedLocal.setThemeMode(it) }
-    Spacer(Modifier.height(Space.l))
-    PaletteRow(local.palette) { haptics.select(); container.feedLocal.setPalette(it) }
+    SettingsFootnote("System follows your phone's light or dark setting.", Modifier.padding(top = Space.s))
 
-    FeedSection("Kept on this phone")
-    NavRow("Bookmarks", count(local.bookmarks.size, "post", "Posts you bookmark"), tag = "settings-bookmarks") { nav.go(Routes.BOOKMARKS) }
-    NavRow("Drafts", count(local.drafts.size, "draft", "Posts you left unsent"), tag = "settings-drafts") { nav.go(Routes.DRAFTS) }
-    NavRow("Muted words", count(local.mutedWords.size, "word", "Hide posts that mention them"), tag = "settings-muted") { nav.go(Routes.MUTED_WORDS) }
-    NavRow("Blocked accounts", count(local.blocked.size, "account", "Nobody blocked"), tag = "settings-blocked") { nav.go(Routes.BLOCKED) }
+    SettingsHeader("Colours")
+    PaletteRow(local.palette) { haptics.select(); container.feedLocal.setPalette(it) }
+    SettingsFootnote("Each palette has a light and a dark version.", Modifier.padding(top = Space.m))
 }
 
-private fun count(n: Int, noun: String, none: String) = when (n) {
+/** "3 posts", "1 post", or [none] for an empty list. */
+internal fun count(n: Int, noun: String, none: String) = when (n) {
     0 -> none
     1 -> "1 $noun"
     else -> "$n ${noun}s"
-}
-
-@Composable
-private fun FeedSection(title: String) {
-    Spacer(Modifier.height(Space.l))
-    Hairline()
-    Text(
-        title.uppercase(),
-        style = HopTheme.type.caption.copy(fontWeight = FontWeight.SemiBold, letterSpacing = TextUnit(0.06f, TextUnitType.Em)),
-        color = HopTheme.colors.secondary,
-        modifier = Modifier.padding(start = Space.page, end = Space.page, top = Space.xl, bottom = Space.m),
-    )
 }
 
 /** System / Light / Dark as one segmented control. */

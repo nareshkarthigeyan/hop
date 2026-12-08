@@ -125,6 +125,8 @@ class V02FlowTest {
         rule.onNodeWithTag("tab-me").performClick()
         waitTag("update-dot")
         rule.onNodeWithTag("open-settings").performClick()
+        waitTag("settings-section-about")
+        rule.onNodeWithTag("settings-section-about").performClick()
         waitTag("settings-updates")
         rule.onNodeWithTag("settings-updates").performScrollTo()
         waitText("Hop 0.3.0 is available")

@@ -73,7 +73,7 @@ Harness-only issues (not app bugs):
 
 ## 0.2 (release APK 0.2.0, 2026-12-08)
 
-Driver: `scripts/e2e/v02.py` (reuses `two_phones.py`/`hopui.py`). Phones: AVDs `e2eA` (`emulator-5560`) and `e2eB` (`emulator-5562`), Android 15, headless, emulated cameras. Peers: CLI nodes C ("Cora Cli") and D ("Dino Cli") over `hop run --control`, and a throwaway `hop-pub` on port 7790 that the driver adds through **Settings → Pubs**. The baked default pub is offline here; it neither slowed nor broke any step. The final full run (run6) used build r9, which has every fix below.
+Driver: `scripts/e2e/v02.py` (reuses `two_phones.py`/`hopui.py`). Phones: AVDs `e2eA` (`emulator-5560`) and `e2eB` (`emulator-5562`), Android 15, headless, emulated cameras. Peers: CLI nodes C ("Cora Cli") and D ("Dino Cli") over `hop run --control`, and a throwaway `hop-pub` on port 7790 that the driver adds through **Settings → Network & data → Pubs**. The baked default pub is offline here; it neither slowed nor broke any step. The final full run (run6) used build r9, which has every fix below.
 
 ```sh
 python3 -u scripts/e2e/v02.py --apk <signed release apk> --workdir /tmp/hop-e2e-v02 --shots brand/screenshots/e2e-v02 --keep-going

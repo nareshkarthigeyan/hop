@@ -218,7 +218,7 @@ curl -fsSL https://raw.githubusercontent.com/nareshkarthigeyan/hop/main/scripts/
 - `--invite-only`: people can only join with its invite code, not by node id.
 
 Share the invite code (`hop1....`) the installer printed; members add it in
-**Hop → Settings → Pubs → Add**.
+**Hop → Settings → Network & data → Pubs → Add**.
 
 ## Operators of the default pub
 

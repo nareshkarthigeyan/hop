@@ -2,22 +2,15 @@ package social.hop.ui.settings
 
 import android.Manifest
 import android.annotation.SuppressLint
-import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
-import android.view.WindowManager
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -31,28 +24,26 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -74,20 +65,15 @@ import social.hop.data.SyncMode
 import social.hop.data.model.HopEvent
 import social.hop.data.model.NodeStatus
 import social.hop.data.model.Profile
-import social.hop.service.SyncController
 import social.hop.ui.LocalNavigator
 import social.hop.ui.avatar.Avatar
-import social.hop.ui.common.copyText
+import social.hop.ui.common.LocalAppContainer
 import social.hop.ui.common.friendly
 import social.hop.ui.common.hopViewModel
-import social.hop.ui.components.ButtonStyle
-import social.hop.ui.components.Hairline
 import social.hop.ui.components.HopIcons
 import social.hop.ui.components.HopTopBar
-import social.hop.ui.components.PillButton
 import social.hop.ui.theme.HopTheme
 import social.hop.ui.theme.Space
-import social.hop.util.Format
 import java.io.File
 
 /** One row of Settings → Pubs. [label]: "Default", "Auto" or "Added by you". */
@@ -201,369 +187,167 @@ fun restartApp(context: Context) {
     Runtime.getRuntime().exit(0)
 }
 
+/** The top-level Settings screen: who you are, a search box, and the categories. */
 @Composable
 fun SettingsScreen() {
     val vm = hopViewModel { SettingsViewModel(it) }
     val state by vm.state.collectAsStateWithLifecycle()
-    val settings by vm.settings.collectAsStateWithLifecycle()
+    val container = LocalAppContainer.current
+    val local by container.feedLocal.state.collectAsStateWithLifecycle()
+    val update by container.updates.state.collectAsStateWithLifecycle()
     val nav = LocalNavigator.current
-    val context = LocalContext.current
     val c = HopTheme.colors
-    var batteryOk by remember { mutableStateOf(SyncController.isIgnoringBatteryOptimizations(context)) }
-    var notifOk by remember { mutableStateOf(notificationsAllowed(context)) }
-    var fullScreenOk by remember { mutableStateOf(fullScreenCallsAllowed(context)) }
+    var query by rememberSaveable { mutableStateOf("") }
+    val gates = rememberSettingsGates(vm.isDemo)
     LifecycleResumeEffect(Unit) {
-        batteryOk = SyncController.isIgnoringBatteryOptimizations(context)
-        notifOk = notificationsAllowed(context)
-        fullScreenOk = fullScreenCallsAllowed(context)
         vm.refresh()
         onPauseOrDispose { }
     }
-    val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { notifOk = it }
 
-    // Backup words never appear in screenshots or the recents thumbnail.
-    val showingWords = state.words != null
-    DisposableEffect(showingWords) {
-        val window = (context as? Activity)?.window
-        if (showingWords) window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        onDispose { window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
-    }
-
-    Column(Modifier.fillMaxSize().background(c.background)) {
+    Column(Modifier.fillMaxSize().background(c.background).testTag("settings")) {
         HopTopBar("Settings", onBack = nav::back)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding()) {
+            SettingsSearchField(query, { query = it })
+            if (query.isNotBlank()) {
+                val results = SettingsIndex.search(query, gates)
+                if (results.isEmpty()) {
+                    SettingsFootnote("No settings match \"${query.trim()}\".", Modifier.padding(vertical = Space.m).testTag("settings-no-results"))
+                }
+                results.forEach { e ->
+                    SettingsNavRow(e.title, e.breadcrumb, tag = "settings-result-${e.id}") { nav.go(SettingsIndex.routeOf(e)) }
+                }
+                return@Column
+            }
+
             state.me?.let { me ->
-                Row(Modifier.padding(Space.page), verticalAlignment = Alignment.CenterVertically) {
-                    Avatar(me, 56.dp)
-                    Spacer(Modifier.width(Space.m))
-                    Column {
-                        Text(me.name, style = HopTheme.type.title, color = c.text)
-                        Text("@${me.handle}", style = HopTheme.type.callout, color = c.secondary)
-                    }
-                }
-            }
-
-            Section("Your key")
-            Text(
-                "You are a key pair on this phone. There's no password and no account to recover: these 24 words are the only backup. Write them down and keep them somewhere safe.",
-                style = HopTheme.type.callout,
-                color = c.secondary,
-                modifier = Modifier.padding(horizontal = Space.page),
-            )
-            Spacer(Modifier.height(Space.m))
-            val words = state.words
-            if (words == null) {
-                PillButton("Show backup words", vm::revealWords, style = ButtonStyle.Outline, leading = HopIcons.Key, modifier = Modifier.padding(horizontal = Space.page).testTag("show-words"))
-            } else {
-                WordGrid(words)
-                Row(Modifier.padding(horizontal = Space.page, vertical = Space.m), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                    PillButton("Hide", vm::hideWords, style = ButtonStyle.Ink, small = true)
-                    PillButton("Copy", {
-                        copyText(context, words.joinToString(" "), "Hop backup")
-                        vm.toast("Copied. Clear your clipboard after you've saved them.")
-                    }, style = ButtonStyle.Outline, small = true)
-                }
-            }
-
-            FeedSettings() // feed: Appearance, bookmarks, drafts, muted words, blocked accounts
-
-            Section("Sync")
-            SyncMode.entries.forEach { mode ->
-                ChoiceRow(mode.title, mode.detail, selected = settings.syncMode == mode, testTag = "mode-${mode.name}") { vm.setMode(mode) }
-            }
-            SettingRow(
-                title = "Run in the background",
-                detail = if (batteryOk) "Allowed. Android won't put Hop to sleep while it relays." else "Android may pause Hop to save battery. Allow it so friends' posts keep moving.",
-                trailing = { if (batteryOk) StatusText("Allowed") else PillButton("Allow", { requestBatteryExemption(context) }, small = true, style = ButtonStyle.Outline) },
-            )
-            if (Build.VERSION.SDK_INT >= 33) {
-                SettingRow(
-                    title = "Notifications",
-                    detail = "Messages, replies and mentions while Hop is closed.",
-                    trailing = {
-                        if (notifOk) StatusText("On") else PillButton("Turn on", { notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }, small = true, style = ButtonStyle.Outline)
-                    },
-                )
-            }
-
-            if (Build.VERSION.SDK_INT >= 34) {
-                SettingRow(
-                    title = "Incoming calls",
-                    detail = if (fullScreenOk) "Calls ring full screen, even when your phone is locked."
-                    else "Let calls ring full screen when your phone is locked. Otherwise they show as a notification.",
-                    trailing = {
-                        if (fullScreenOk) StatusText("On") else PillButton("Allow", { openFullScreenIntentSettings(context) }, small = true, style = ButtonStyle.Outline, modifier = Modifier.testTag("allow-full-screen"))
-                    },
-                )
-            }
-
-            // chat
-            Section("Chats")
-            social.hop.ui.messages.ChatPrivacySettings()
-            social.hop.ui.components.LinkPreviewSetting() // links: belongs under Privacy & safety
-
-            Section("Pubs")
-            Text(
-                "A pub is an always-on Hop peer anyone can run. It keeps your posts moving while your friends' phones sleep. Pubs see what your friends can see, nothing private.",
-                style = HopTheme.type.callout,
-                color = c.secondary,
-                modifier = Modifier.padding(horizontal = Space.page),
-            )
-            Spacer(Modifier.height(Space.s))
-            if (state.pubs.isEmpty()) {
-                Text("No pubs yet.", style = HopTheme.type.callout, color = c.tertiary, modifier = Modifier.padding(horizontal = Space.page, vertical = 8.dp))
-            }
-            state.pubs.forEach { pub ->
-                Row(Modifier.fillMaxWidth().padding(horizontal = Space.page, vertical = 8.dp).testTag("pub-row"), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(7.dp).background(if (pub.connected) c.accent else c.tertiary, CircleShape))
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(pub.name, style = HopTheme.type.callout, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(
-                            pub.label + if (pub.connected) " · connected" else "",
-                            style = HopTheme.type.caption,
-                            color = c.secondary,
-                            modifier = Modifier.testTag("pub-label-${pub.label}"),
-                        )
-                    }
-                    Text("Remove", style = HopTheme.type.label, color = c.danger, modifier = Modifier.clickable { vm.removePub(pub.feed) }.padding(8.dp))
-                }
-            }
-            SettingRow(
-                title = "Use community pubs automatically",
-                detail = "Also use up to two extra pubs that other pubs list, picked by how reliably they answer. They make delivery more robust.",
-                trailing = {
-                    Switch(
-                        checked = state.autoPubs,
-                        onCheckedChange = vm::setAutoPubs,
-                        colors = SwitchDefaults.colors(checkedTrackColor = c.accent),
-                        modifier = Modifier.testTag("auto-pubs"),
-                    )
-                },
-            )
-            AddPubField(vm::addPub)
-
-            Section("This node")
-            val st = state.status
-            StatRow("Status", if (st?.online == true) "Online" else "Offline", dot = if (st?.online == true) c.accent else c.tertiary)
-            StatRow("Peers connected", st?.peers?.toString() ?: "–")
-            StatRow("Feeds replicated", st?.feeds?.toString() ?: "–")
-            StatRow("Messages stored", st?.messages?.toString() ?: "–")
-            NavRow("How reachable am I", "Your pubs, peers and how far your posts travel", tag = "settings-network") { nav.go(social.hop.ui.GrowthRoutes.NETWORK) } // growth
-            NavRow("Storage", "${Format.bytes(state.storageBytes)} on this phone. Images, cache limit", tag = "settings-storage") { nav.go(social.hop.ui.Routes.STORAGE) }
-            social.hop.ui.call.CallSettings() // calls: full-screen call permission (Android 14+)
-            st?.relayUrl?.let { StatRow("Relay", it.substringAfter("://").trimEnd('/', '.')) }
-            st?.nodeId?.let { id ->
-                Column(
+                Row(
                     Modifier
                         .fillMaxWidth()
-                        .clickable { copyText(context, id, "Hop node id"); vm.toast("Node id copied") }
-                        .padding(horizontal = Space.page, vertical = 12.dp),
+                        .clickable(remember { MutableInteractionSource() }, ripple()) { nav.go(SettingsRoutes.section(SettingsSection.Account)) }
+                        .padding(horizontal = Space.page, vertical = Space.m)
+                        .testTag("settings-profile"),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("Node id", style = HopTheme.type.callout, color = c.secondary)
-                    Text(id, style = HopTheme.type.caption.copy(fontFamily = FontFamily.Monospace), color = c.text, modifier = Modifier.padding(top = 4.dp))
-                }
-            }
-
-            if (BuildConfig.DEMO_AVAILABLE) {
-                Section("Developer")
-                SettingRow(
-                    title = "Demo network",
-                    detail = "An in-memory network of sample friends. Debug builds only. Switching restarts Hop.",
-                    trailing = {
-                        Switch(
-                            checked = vm.isDemo,
-                            onCheckedChange = { vm.setDemo(it, context) },
-                            colors = SwitchDefaults.colors(checkedTrackColor = c.accent, checkedThumbColor = c.onAccent, uncheckedTrackColor = c.raised, uncheckedBorderColor = c.hairline, uncheckedThumbColor = c.secondary),
-                        )
-                    },
-                )
-                if (vm.isDemo) {
-                    SettingRow(
-                        title = "Incoming call",
-                        detail = "Have Maya call you in a few seconds. Lock the phone to see it ring.",
-                        trailing = { PillButton("Ring me", { vm.simulateCall() }, small = true, style = ButtonStyle.Outline, modifier = Modifier.testTag("demo-ring")) },
-                    )
-                }
-            }
-
-            Section("Support Hop")
-            Text(
-                "Hop runs on people, not servers. If you'd like to help, star the repo, send a fix, or host a pub so the network stays fast for everyone.",
-                style = HopTheme.type.callout,
-                color = c.secondary,
-                modifier = Modifier.padding(horizontal = Space.page),
-            )
-            Spacer(Modifier.height(Space.s))
-            NavRow("Hop on GitHub", "github.com/nareshkarthigeyan/hop", tag = "settings-github") { openLink(context, REPO_URL) }
-            NavRow("Host a pub", "One command on any always-on computer", tag = "settings-run-pub") { openLink(context, RUN_A_PUB_URL) }
-
-            Section("About")
-            social.hop.ui.update.UpdateSettings()
-            NavRow("How Hop works", "Signed posts, two hops, and being good to each other", tag = "settings-guidelines") { nav.go(social.hop.ui.Routes.GUIDELINES) }
-            if (vm.isDemo) StatRow("Mode", "Demo network")
-            Text(
-                "Hop has no servers. Posts are signed on your phone and carried friend to friend. Set in Inter, licensed under the SIL Open Font License.",
-                style = HopTheme.type.caption,
-                color = c.secondary,
-                modifier = Modifier.padding(horizontal = Space.page, vertical = Space.m),
-            )
-            Spacer(Modifier.height(Space.xxl))
-        }
-    }
-}
-
-@Composable
-private fun Section(title: String) {
-    Spacer(Modifier.height(Space.l))
-    Hairline()
-    Text(
-        title.uppercase(),
-        style = HopTheme.type.caption.copy(fontWeight = FontWeight.SemiBold, letterSpacing = androidx.compose.ui.unit.TextUnit(0.06f, androidx.compose.ui.unit.TextUnitType.Em)),
-        color = HopTheme.colors.secondary,
-        modifier = Modifier.padding(start = Space.page, end = Space.page, top = Space.xl, bottom = Space.m),
-    )
-}
-
-@Composable
-private fun WordGrid(words: List<String>) {
-    val c = HopTheme.colors
-    Column(
-        Modifier
-            .padding(horizontal = Space.page)
-            .fillMaxWidth()
-            .border(1.dp, c.hairline, RoundedCornerShape(14.dp))
-            .padding(Space.l)
-            .testTag("word-grid"),
-    ) {
-        words.chunked(3).forEachIndexed { row, chunk ->
-            Row(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
-                chunk.forEachIndexed { col, w ->
-                    Row(Modifier.weight(1f)) {
-                        Text("${row * 3 + col + 1}".padStart(2, ' '), style = HopTheme.type.numeric, color = c.tertiary, modifier = Modifier.width(22.dp))
-                        Text(w, style = HopTheme.type.callout.copy(fontWeight = FontWeight.Medium), color = c.text)
+                    Avatar(me, 52.dp)
+                    Spacer(Modifier.width(Space.m))
+                    Column(Modifier.weight(1f)) {
+                        Text(me.name, style = HopTheme.type.title, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("@${me.handle}", style = HopTheme.type.callout, color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
+                    Icon(HopIcons.Chevron, null, Modifier.size(18.dp), tint = c.tertiary)
+                }
+                SettingsGroupGap()
+            }
+
+            SettingsIndex.groups.forEachIndexed { i, group ->
+                if (i > 0) SettingsGroupGap()
+                group.forEach { section ->
+                    SettingsNavRow(
+                        section.title,
+                        section.summary,
+                        tag = "settings-section-${section.key}",
+                        icon = section.icon,
+                        dot = section == SettingsSection.About && update.available != null,
+                    ) { nav.go(SettingsRoutes.section(section)) }
+                }
+                if (i == 1) {
+                    // Bookmarks and Drafts are lists, not settings: they open straight away.
+                    SettingsGroupGap()
+                    SettingsNavRow("Bookmarks", count(local.bookmarks.size, "post", "Posts you bookmark"), tag = "settings-bookmarks", icon = HopIcons.Bookmark) { nav.go(social.hop.ui.Routes.BOOKMARKS) }
+                    SettingsNavRow("Drafts", count(local.drafts.size, "draft", "Posts you left unsent"), tag = "settings-drafts", icon = HopIcons.Pen) { nav.go(social.hop.ui.Routes.DRAFTS) }
                 }
             }
+            Text(
+                "Hop ${update.current}" + if (vm.isDemo) " · demo network" else "",
+                style = HopTheme.type.caption,
+                color = c.tertiary,
+                modifier = Modifier.padding(horizontal = Space.page, vertical = Space.l),
+            )
         }
     }
 }
 
+/** Which gated rows this phone shows (see [SettingsGate]). */
 @Composable
-private fun ChoiceRow(title: String, detail: String, selected: Boolean, testTag: String, onClick: () -> Unit) {
-    val c = HopTheme.colors
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable(remember { MutableInteractionSource() }, ripple(), onClick = onClick)
-            .padding(horizontal = Space.page, vertical = 12.dp)
-            .testTag(testTag),
-        verticalAlignment = Alignment.Top,
-    ) {
-        Box(
-            Modifier
-                .padding(top = 2.dp)
-                .size(20.dp)
-                .border(if (selected) 6.dp else 1.5.dp, if (selected) c.accent else c.tertiary, CircleShape),
-        )
-        Spacer(Modifier.width(Space.m))
-        Column(Modifier.weight(1f)) {
-            Text(title, style = HopTheme.type.headline, color = c.text)
-            Text(detail, style = HopTheme.type.callout, color = c.secondary, modifier = Modifier.padding(top = 2.dp))
-        }
+internal fun rememberSettingsGates(isDemo: Boolean): Set<SettingsGate> = remember(isDemo) {
+    buildSet {
+        if (Build.VERSION.SDK_INT >= 33) add(SettingsGate.Api33)
+        if (Build.VERSION.SDK_INT >= 34) add(SettingsGate.Api34)
+        if (BuildConfig.DEMO_AVAILABLE) add(SettingsGate.DemoBuild)
+        if (isDemo) add(SettingsGate.DemoOn)
     }
 }
 
+internal val SettingsSection.icon: ImageVector
+    get() = when (this) {
+        SettingsSection.Account -> HopIcons.Key
+        SettingsSection.Privacy -> HopIcons.Lock
+        SettingsSection.Notifications -> HopIcons.Bell
+        SettingsSection.Appearance -> HopIcons.Palette
+        SettingsSection.Network -> HopIcons.Storage
+        SettingsSection.About -> HopIcons.Info
+        SettingsSection.Advanced -> HopIcons.Settings
+    }
+
 @Composable
-internal fun NavRow(title: String, detail: String, tag: String, onClick: () -> Unit) {
+private fun SettingsSearchField(value: String, onValue: (String) -> Unit) {
     val c = HopTheme.colors
+    val focus = LocalFocusManager.current
     Row(
         Modifier
+            .padding(horizontal = Space.page, vertical = Space.s)
             .fillMaxWidth()
-            .clickable(remember { MutableInteractionSource() }, ripple(), onClick = onClick)
-            .padding(horizontal = Space.page, vertical = 12.dp)
-            .testTag(tag),
+            .height(40.dp)
+            .background(c.raised, CircleShape)
+            .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = HopTheme.type.headline, color = c.text)
-            Text(detail, style = HopTheme.type.callout, color = c.secondary, modifier = Modifier.padding(top = 2.dp))
-        }
-        Spacer(Modifier.width(Space.m))
-        Icon(HopIcons.Chevron, null, Modifier.size(18.dp), tint = c.tertiary)
-    }
-}
-
-@Composable
-private fun SettingRow(title: String, detail: String, trailing: @Composable () -> Unit) {
-    val c = HopTheme.colors
-    Row(Modifier.fillMaxWidth().padding(horizontal = Space.page, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = HopTheme.type.headline, color = c.text)
-            Text(detail, style = HopTheme.type.callout, color = c.secondary, modifier = Modifier.padding(top = 2.dp))
-        }
-        Spacer(Modifier.width(Space.m))
-        trailing()
-    }
-}
-
-@Composable
-private fun StatusText(text: String) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(HopIcons.Check, null, Modifier.size(16.dp), tint = HopTheme.colors.text)
-        Spacer(Modifier.width(4.dp))
-        Text(text, style = HopTheme.type.label, color = HopTheme.colors.text)
-    }
-}
-
-@Composable
-private fun StatRow(label: String, value: String, dot: androidx.compose.ui.graphics.Color? = null) {
-    val c = HopTheme.colors
-    Row(Modifier.fillMaxWidth().padding(horizontal = Space.page, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, style = HopTheme.type.callout, color = c.secondary, modifier = Modifier.weight(1f))
-        if (dot != null) {
-            Box(Modifier.size(7.dp).background(dot, CircleShape))
-            Spacer(Modifier.width(6.dp))
-        }
-        Text(value, style = HopTheme.type.callout.copy(fontFeatureSettings = "tnum"), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
-
-@Composable
-private fun AddPubField(onAdd: (String) -> Unit) {
-    val c = HopTheme.colors
-    var text by remember { mutableStateOf("") }
-    Row(Modifier.fillMaxWidth().padding(horizontal = Space.page, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.weight(1f).border(1.dp, c.hairline, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 11.dp)) {
-            if (text.isEmpty()) Text("Add pub: invite (hop1.…) or node id (@…)", style = HopTheme.type.callout, color = c.tertiary)
-            BasicTextField(text, { text = it }, singleLine = true, textStyle = HopTheme.type.callout.copy(color = c.text, fontFamily = FontFamily.Monospace), cursorBrush = SolidColor(c.accent), modifier = Modifier.fillMaxWidth().testTag("add-pub-field"))
-        }
+        Icon(HopIcons.Search, null, Modifier.size(18.dp), tint = c.secondary)
         Spacer(Modifier.width(Space.s))
-        PillButton("Add", { onAdd(text); text = "" }, small = true, enabled = text.isNotBlank(), modifier = Modifier.testTag("add-pub"))
+        Box(Modifier.weight(1f)) {
+            if (value.isEmpty()) Text("Search settings", style = HopTheme.type.callout, color = c.tertiary)
+            BasicTextField(
+                value = value,
+                onValueChange = onValue,
+                singleLine = true,
+                textStyle = HopTheme.type.callout.copy(color = c.text),
+                cursorBrush = SolidColor(c.accent),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+                modifier = Modifier.fillMaxWidth().testTag("settings-search"),
+            )
+        }
+        if (value.isNotEmpty()) {
+            Icon(
+                HopIcons.Close, "Clear",
+                Modifier.size(18.dp).clickable(remember { MutableInteractionSource() }, null) { onValue("") },
+                tint = c.secondary,
+            )
+        }
     }
 }
 
 internal const val REPO_URL = "https://github.com/nareshkarthigeyan/hop"
 internal const val RUN_A_PUB_URL = "https://github.com/nareshkarthigeyan/hop/blob/main/docs/RUN_A_PUB.md"
 
-private fun openLink(context: Context, url: String) {
+internal fun openLink(context: Context, url: String) {
     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
 }
 
-private fun fullScreenCallsAllowed(context: Context): Boolean =
+internal fun fullScreenCallsAllowed(context: Context): Boolean =
     Build.VERSION.SDK_INT < 34 || context.getSystemService(android.app.NotificationManager::class.java)?.canUseFullScreenIntent() != false
 
-private fun openFullScreenIntentSettings(context: Context) {
+internal fun openFullScreenIntentSettings(context: Context) {
     if (Build.VERSION.SDK_INT < 34) return
     runCatching { context.startActivity(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:${context.packageName}"))) }
         .onFailure { runCatching { context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)) } }
 }
 
-private fun notificationsAllowed(context: Context): Boolean =
+internal fun notificationsAllowed(context: Context): Boolean =
     Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
 @SuppressLint("BatteryLife")
-private fun requestBatteryExemption(context: Context) {
+internal fun requestBatteryExemption(context: Context) {
     val direct = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}"))
     runCatching { context.startActivity(direct) }.onFailure {
         runCatching { context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }

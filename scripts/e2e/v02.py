@@ -511,9 +511,13 @@ class V02:
             time.sleep(2)
         return False
 
-    def open_settings(self, dev):
+    def open_settings(self, dev, section=None):
+        """Me → Settings, then the category [section] (account, privacy, notifications,
+        appearance, network, about, advanced) when given."""
         tab(dev, "me")
         dev.tap(tag="open-settings")
+        if section:
+            dev.tap(tag=f"settings-section-{section}")
 
     def scroll_to(self, dev, timeout=40, **kw):
         end = time.time() + timeout
@@ -526,8 +530,8 @@ class V02:
         raise TimeoutError(f"{dev.name}: {kw} not found while scrolling")
 
     def add_pub_in_settings(self, dev, invite):
-        """Settings → Pubs → paste the invite → Add; waits until it shows connected."""
-        self.open_settings(dev)
+        """Settings → Network & data → Pubs → paste the invite → Add; waits until it shows connected."""
+        self.open_settings(dev, "network")
         self.scroll_to(dev, tag="add-pub-field")
         dev.type_into("add-pub-field", invite)
         dev.key("KEYCODE_BACK")
@@ -541,6 +545,7 @@ class V02:
                 break
             time.sleep(2)
         shot(dev, f"09a-{dev.name.lower()}-settings-pubs")
+        dev.back()
         dev.back()
         return time.time() - t0
 
@@ -1023,13 +1028,14 @@ class V02:
         return "; ".join(notes)
 
     def feed_of(self, dev):
-        """The node id from Settings → This node."""
-        self.open_settings(dev)
+        """The node id from Settings → Advanced → Identity."""
+        self.open_settings(dev, "advanced")
         self.scroll_to(dev, text="Node id")
         root = dev.dump()
         texts = [n.get("text") or "" for n in root.iter("node")]
         i = texts.index("Node id")
         feed = next(t for t in texts[i + 1:] if t).strip()
+        dev.back()
         dev.back()
         return feed.lstrip("@")
     # -------------------------------------------------------- 10 regression
@@ -1109,11 +1115,11 @@ class V02:
         return " ".join(out.split())
 
     def run_update(self, dev):
-        """Settings → Check for updates → Update; returns the update status/error texts seen."""
+        """Settings → About & support → Check for updates → Update; returns the update status/error texts seen."""
         dev.launch()
         tab(dev, "home")  # the app may resume on another tab (e.g. Me, after Settings)
         dev.wait(tag="compose-fab", timeout=60)
-        self.open_settings(dev)
+        self.open_settings(dev, "about")
         try:
             self.scroll_to(dev, tag="check-updates")
             dev.tap(tag="check-updates")

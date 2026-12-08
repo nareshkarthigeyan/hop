@@ -317,6 +317,11 @@ private fun NavGraphBuilder.graph() {
     }
     screen(Routes.INVITE) { InviteScreen() }
     screen(Routes.SETTINGS) { SettingsScreen() }
+    // settings: one category of Settings, and everyone in Credits.
+    screen(social.hop.ui.settings.SettingsRoutes.SECTION, listOf(navArgument("section") { type = NavType.StringType })) { // settings
+        social.hop.ui.settings.SettingsSectionScreen(it.arguments?.getString("section"))
+    }
+    screen(social.hop.ui.settings.SettingsRoutes.CONTRIBUTORS) { social.hop.ui.settings.ContributorsScreen() } // settings
     screen(Routes.EDIT_PROFILE) { EditProfileScreen() }
     screen(Routes.NEW_MESSAGE) { NewMessageScreen() }
     screen(Routes.GUIDELINES) { GuidelinesScreen() }
