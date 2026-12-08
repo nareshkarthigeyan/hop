@@ -33,8 +33,7 @@ class MainActivity : ComponentActivity() {
         // An incoming call shows over the lock screen and wakes the display.
         lifecycleScope.launch {
             container.calls.state.map { it != null && !it.ended }.distinctUntilChanged().collect { inCall ->
-                setShowWhenLocked(inCall)
-                setTurnScreenOn(inCall)
+                showOverLockScreen(inCall)
             }
         }
         setContent {
@@ -76,6 +75,18 @@ class MainActivity : ComponentActivity() {
         return Routes.INVITE
     }
 
+    private fun showOverLockScreen(on: Boolean) {
+        if (android.os.Build.VERSION.SDK_INT >= 27) {
+            setShowWhenLocked(on)
+            setTurnScreenOn(on)
+        } else {
+            @Suppress("DEPRECATION")
+            val flags = android.view.WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                android.view.WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+            if (on) window.addFlags(flags) else window.clearFlags(flags)
+        }
+    }
+
     companion object {
         /** A navigation route to open once the app is ready (notifications; screenshot tooling in debug). */
         const val EXTRA_ROUTE = "route"
@@ -84,4 +95,5 @@ class MainActivity : ComponentActivity() {
         const val CALL_SHOW = "show"
         const val CALL_ANSWER = "answer"
     }
+
 }

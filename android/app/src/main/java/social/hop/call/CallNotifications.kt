@@ -45,7 +45,7 @@ class CallNotifications(private val context: Context) {
             .setStyle(NotificationCompat.CallStyle.forIncomingCall(person, action(context, CallActionReceiver.ACTION_DECLINE), openCall(context, answer = true)))
             .addPerson(person)
             .build()
-        runCatching { NotificationManagerCompat.from(context).notify(ID_INCOMING, notification) }
+        post(ID_INCOMING, notification)
     }
 
     fun cancelIncoming() {
@@ -67,7 +67,16 @@ class CallNotifications(private val context: Context) {
             .setAutoCancel(true)
             .setContentIntent(PendingIntent.getActivity(context, 31, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
             .build()
-        runCatching { NotificationManagerCompat.from(context).notify(call.callId.hashCode(), n) }
+        post(call.callId.hashCode(), n)
+    }
+
+    /** Callers check [allowed] first; the permission can still be revoked in between. */
+    private fun post(id: Int, notification: android.app.Notification) {
+        try {
+            NotificationManagerCompat.from(context).notify(id, notification)
+        } catch (e: SecurityException) {
+            // POST_NOTIFICATIONS was revoked: nothing to show.
+        }
     }
 
     private fun allowed(): Boolean =

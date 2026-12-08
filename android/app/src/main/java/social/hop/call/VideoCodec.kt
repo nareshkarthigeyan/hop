@@ -35,21 +35,22 @@ class H264Encoder(private val surfaceInput: Boolean, kbps: Int, private val sink
     private val drain: Thread
 
     init {
-        val format = MediaFormat.createVideoFormat(VideoSpec.MIME, VideoSpec.WIDTH, VideoSpec.HEIGHT).apply {
+        fun format(withProfile: Boolean) = MediaFormat.createVideoFormat(VideoSpec.MIME, VideoSpec.WIDTH, VideoSpec.HEIGHT).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, if (surfaceInput) MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface else MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
             setInteger(MediaFormat.KEY_BIT_RATE, kbps * 1000)
             setInteger(MediaFormat.KEY_FRAME_RATE, VideoSpec.FPS)
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, VideoSpec.KEYFRAME_SECONDS)
             setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR)
-            setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline)
-            setInteger(MediaFormat.KEY_LEVEL, MediaCodecInfo.CodecProfileLevel.AVCLevel31)
+            if (withProfile) {
+                setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline)
+                setInteger(MediaFormat.KEY_LEVEL, MediaCodecInfo.CodecProfileLevel.AVCLevel31)
+            }
         }
-        val ok = runCatching { codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE) }.isSuccess
+        val ok = runCatching { codec.configure(format(withProfile = true), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE) }.isSuccess
         if (!ok) {
             // Some encoders reject an explicit profile; fall back to their defaults.
-            format.removeKey(MediaFormat.KEY_PROFILE)
-            format.removeKey(MediaFormat.KEY_LEVEL)
-            codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            // (A fresh format rather than MediaFormat.removeKey, which needs API 29.)
+            codec.configure(format(withProfile = false), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
         }
         inputSurface = if (surfaceInput) codec.createInputSurface() else null
         codec.start()
