@@ -1,9 +1,11 @@
 # Changelog
 
-Every release of Hop. Each entry is also the release's notes on GitHub;
-`scripts/release.sh` drafts new entries from merged pull requests.
-
-<!-- next release: scripts/release.sh inserts new entries below this line -->
+From 0.2.2 on, Hop releases automatically when a pull request with a
+`feat:`, `fix:`, `perf:` or `revert:` title (or a `release:*` label) is
+merged, and the notes are generated from the merged PR titles: see
+[GitHub Releases](https://github.com/nareshkarthigeyan/hop/releases) for
+0.2.1 and every later version, and CONTRIBUTING.md, "How a PR becomes a release",
+for the rules. This file keeps the hand-written notes of the earlier releases.
 
 ## 0.2.0 - 2026-12-08
 

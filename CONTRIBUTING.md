@@ -61,16 +61,16 @@ Every change, including the maintainer's, reaches `main` through a pull
 request; `main` accepts no direct pushes and PRs are squash-merged.
 
 1. **Branch** from `main`: `feat/<topic>`, `fix/<topic>`, `docs/<topic>`,
-   `refactor/<topic>`, `ci/<topic>` or `chore/<topic>`. (`release/vX.Y.Z` is
-   used only by the release script.)
+   `refactor/<topic>`, `ci/<topic>` or `chore/<topic>`.
 2. **One focused change.** Keep unrelated reformatting and generated files
    out of it. Commit messages on your branch are up to you; they are squashed.
 3. **Title it as a Conventional Commit**, because it becomes the commit on
-   `main` and the line in the CHANGELOG: `type(scope): description`, with
-   type one of `feat`, `fix`, `docs`, `refactor`, `perf`, `test`, `build`,
-   `ci`, `chore`, `release`, an optional lowercase scope, and `!` before the
-   colon for breaking changes. For example `fix(net): redial pinned pubs after
-   a relay change`. A check enforces it.
+   `main`, the line in the release notes, and **decides whether merging it
+   releases** (see below): `type(scope): description`, with type one of
+   `feat`, `fix`, `docs`, `refactor`, `perf`, `revert`, `style`, `test`,
+   `build`, `ci`, `chore`, `release`, an optional lowercase scope, and `!`
+   before the colon for breaking changes. For example `fix(net): redial
+   pinned pubs after a relay change`. A check enforces it.
 4. **Fill in the template**: what changed, why, how you tested it. Update the
    docs in the same PR when behaviour changes (`ARCHITECTURE.md` for the API,
    `PROTOCOL.md` for the wire format).
@@ -88,23 +88,32 @@ request; `main` accepts no direct pushes and PRs are squash-merged.
    trailers for AI tools, no "Generated with" lines). You are the author and
    you answer for the change.
 
-## After a merge
+## How a PR becomes a release
 
-`main.yml` runs every check again on `main`, builds the debug APK and all pub
-archives, and refreshes the **[`nightly`
-prerelease](https://github.com/nareshkarthigeyan/hop/releases/tag/nightly)**
-with them. Use it to try a fix before it ships:
+Every merge to `main` runs all checks again, and then **releases
+automatically** if the PR asks for it: the version is the latest `vX.Y.Z`
+tag plus a bump decided by the title.
 
-- `hop-nightly-debug.apk` is a debug build signed with a throwaway key. It
-  can't update a release install or another nightly: use a spare device, or
-  back up your 24 words and uninstall Hop first. The app never offers
-  nightlies as updates.
-- `hop-pub-nightly-*` are pub builds of the same commit, for testing; the
-  one-line installers only install releases.
+| Title | On merge |
+|---|---|
+| `fix:`, `perf:`, `revert:` | patch release (0.2.1 → 0.2.2) |
+| `feat:` | minor release (0.2.1 → 0.3.0) |
+| `feat!:`, `fix!:`, … or a `BREAKING CHANGE:` footer | major release from 1.0 on; minor before 1.0 |
+| `docs:`, `chore:`, `ci:`, `test:`, `style:`, `refactor:`, `build:` | no release; ships with the next one |
 
-Releases are cut by the maintainer with `scripts/release.sh`, which opens a
-`release: vX.Y.Z` pull request and waits for the maintainer to merge it
-before tagging and publishing (see AGENTS.md, "Releases").
+The maintainer can override it with a label before merging: `release:skip`
+holds the PR back (it ships with the next release), and `release:patch`,
+`release:minor` or `release:major` force that bump.
+
+The release notes are the PR titles since the last release, grouped by type,
+so write the title for someone reading them.
+
+**Big features** must not ship half-done, because a `feat:` releases on
+merge. Either merge the pieces behind a feature flag that is off (labelled
+`release:skip`) and turn it on in a last `feat:` PR, or build the feature on
+a long-lived `feat/<topic>` branch and merge it once with a `feat:` title.
+Either way, the e2e suites run before the PR that ships it. Details in
+AGENTS.md, "Releases".
 
 ## Protocol changes
 

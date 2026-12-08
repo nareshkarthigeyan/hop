@@ -361,7 +361,7 @@ which must match the build's `-Phop.updateFeed`:
 ```sh
 cd android
 ./gradlew :app:assembleUpdateTest -Phop.updateFeed=http://10.0.2.2:8765/latest.json
-./gradlew :app:assembleUpdateTest -Phop.versionCode=3 -Phop.versionName=0.2.1-test   # the "new" APK
+./gradlew :app:assembleUpdateTest -Phop.versionName=0.2.1-test   # the "new" APK (versionCode 201 > 200)
 cd ..
 python3 -u scripts/e2e/v02.py --only update --update-dir <dir>
 ```
@@ -374,8 +374,9 @@ in docs/E2E.md.
 ### Release-APK verification
 
 `scripts/build-release.sh` fails unless the APK contains `libhop_core.so`
-for arm64-v8a and x86_64, and prints the signer. Before publishing, also
-check:
+for arm64-v8a and x86_64, and prints the signer. The release workflow also
+checks the following on every release; check them by hand on any APK you
+build to test:
 
 - `apksigner verify --print-certs <apk>`: the certificate SHA-256 matches
   the previous release's. A different key means no installed app can update.
@@ -396,7 +397,7 @@ check:
 | Flows the e2e covers (onboarding, invites, sync, images, groups, calls, pubs, updater) | the matching `v02.py --only <phases>` run on a release build |
 | `pubs.json` | `cargo test -p hop-core --lib -- pubs::tests` (CI runs it) |
 | Installers, packaging | shellcheck (CI), a real install on the affected OS, `pub-build.yml` artifacts |
-| **Release** | everything: full `two_phones.py --peers` and `v02.py` (all phases including `update`) on the **signed release APK**, instrumented tests, sims; results in E2E.md |
+| **A PR that releases a feature or a breaking change** (`feat:`, `!`; it ships on merge) | everything, before the merge: full `two_phones.py --peers` and `v02.py` (all phases including `update`) on a release build, instrumented tests, sims; results in E2E.md. Hold it with `release:skip` until then |
 
 ## Continuous integration
 
@@ -413,10 +414,9 @@ requests. Workflows in `.github/workflows/`:
 | `scripts.yml` | pull requests | shellcheck, PowerShell and Python syntax, `pubs.json` shape; the core's strict `pubs.json` parser when it or the file changes |
 | `pr-title.yml` | pull requests | the title is a Conventional Commit (it becomes the squash commit on `main`) |
 | `labeler.yml` | pull requests | area labels from `.github/labeler.yml`: core, net, android, pub, docs, ci, brand |
-| `main.yml` | every merge to `main` | all of rust/android/scripts in full, the debug APK and every pub archive, then moves the rolling **`nightly` prerelease** to the merged commit with fresh assets |
-| `release-check.yml` | `v*` tags | the tag matches `Cargo.toml`, `versionName` and `CHANGELOG.md`; all checks in full; pub archives as artifacts. Read-only: never touches the release |
+| `main.yml` | every merge to `main`; manual; PRs that change the release machinery | all of rust/android/scripts in full and every pub archive, then **the release** if the merged PRs ask for one (see "Releases"); a dry run elsewhere |
 | `instrumented.yml` | nightly, manual, PRs that change it | `connectedDebugAndroidTest` on an API 34 x86_64 emulator (not a required check) |
-| `pub-build.yml` | manual, PRs that change packaging; called by `main.yml` and `release-check.yml` | `build-pub-all.sh` for all six targets + `make-sums.sh`, as artifacts |
+| `pub-build.yml` | manual, PRs that change packaging; called by `main.yml` | `build-pub-all.sh` for all six targets + `make-sums.sh`, as artifacts |
 
 Required checks (ruleset on `main`): `Rust fmt`, `Rust clippy`,
 `Rust test (ubuntu-latest)`, `Rust sim`, `Android build`, `Scripts lint`,
@@ -424,83 +424,107 @@ Required checks (ruleset on `main`): `Rust fmt`, `Rust clippy`,
 relevant changed count as passed. `Rust test (macos-latest)`,
 `Rust sim (3 connections)` and the instrumented tests run but are not
 required: they are real-time or emulator tests that shared runners make
-noisy.
-
-**The `nightly` prerelease** is an unstable build of the latest `main`:
-`hop-nightly-debug.apk` (a debug build signed with a throwaway CI key, so it
-cannot update or be updated by a release install) and `hop-pub-nightly-*`
-archives, with `SHA256SUMS`. It is always a prerelease and never "latest",
-so the in-app updater (`GitHubReleaseSource.parse` drops drafts and
-prereleases; `ReleaseSourceTest`), GitHub's `releases/latest` and the pub
-installers never see it. Only `main.yml`'s publish job has `contents: write`,
-and it only moves the `nightly` tag; it never pushes commits.
+noisy. (On macOS runners the real-time call latency test is skipped: its
+250 ms budget is for real machines.)
 
 What CI does not run, and why:
 
-- The two-emulator e2e suites. They test the **signed** release APK (the
-  key never leaves the maintainer's machine, and the updater phase depends
-  on it), run two emulators with cameras that reach each other only through
-  iroh's public relays, plus CLI and pub peers, and take up to half an hour
-  of real-time steps with propagation timeouts that are too noisy on shared
-  runners to gate merges on.
-- Anything else that needs the signing key, and call quality on real
-  networks.
+- The two-emulator e2e suites. They run two emulators with cameras that
+  reach each other only through iroh's public relays, plus CLI and pub
+  peers, and take up to half an hour of real-time steps with propagation
+  timeouts that are too noisy on shared runners to gate merges on.
+- Call quality on real networks.
 
-These are run locally before a release, as described above.
+These are run locally, as in "What to run when".
 
 ## Releases
 
-Only the maintainer releases: the APK is signed with the release key, which
-never leaves their machine. One command does it, through a pull request like
-any other change:
+Releases are automatic. Every merge to `main` runs `main.yml`; when the pull
+requests merged since the last release ask for one, it builds, signs,
+verifies and publishes the next version with no human step. Nothing is
+committed for a release: **the version is the git tag**, and the files
+(`Cargo.toml`, `versionName` in `build.gradle.kts`) keep a fallback version
+for local builds only.
 
-```sh
-source ~/hop-setup/env.sh
-scripts/release.sh 0.2.1 --dry-run   # everything local, in a temp worktree; stops before the PR
-scripts/release.sh 0.2.1             # the real thing
-```
+### How a PR title decides the release
 
-Before running it, test `main` as in the **Release** row of "What to run
-when": both two-emulator suites (all `v02.py` phases, including `update`) on
-a signed release build, the instrumented tests and the `hop sim` seeds, with
-the results in docs/E2E.md (which lands through its own PR).
+The next version is the newest `vX.Y.Z` tag plus the largest bump asked for
+by any commit since it (`scripts/next-version.sh`, tested by
+`scripts/test-next-version.sh`, which CI runs):
 
-What `scripts/release.sh X.Y.Z` does (read the header of the script for
-details):
+| PR title (the squash commit) | Bump |
+|---|---|
+| `fix:`, `perf:`, `revert:` (and GitHub's `Revert "…"`) | patch: 0.2.1 → 0.2.2 |
+| `feat:` | minor: 0.2.1 → 0.3.0 |
+| `!` after the type (`feat(proto)!:`) or a `BREAKING CHANGE:` footer | major from 1.0 on (1.4.2 → 2.0.0); minor before 1.0 |
+| `docs:`, `chore:`, `ci:`, `test:`, `style:`, `refactor:`, `build:`, `release:` | none: merged, not released |
 
-1. **Checks**: on `main`, clean, equal to `origin/main`; tag `vX.Y.Z` absent
-   and newer than the latest `v*` tag; `gh` authenticated; the keystore
-   properties present (`HOP_KEYSTORE_PROPERTIES`).
-2. **Release branch** `release/vX.Y.Z` from `origin/main` with the version
-   bump (`Cargo.toml` workspace version and `Cargo.lock`; the default
-   `versionName` and `versionCode` + 1 in `android/app/build.gradle.kts`) and
-   a new `CHANGELOG.md` entry drafted from the PRs merged since the last tag:
-   grouped by title type (feat → Added, fix → Fixed, perf, docs, `deps` →
-   Dependencies, `!` → Breaking changes, `security` label → Security), with
-   the area labels. It opens in `$EDITOR`: rewrite it for people; it becomes
-   the release notes. One commit, `release: vX.Y.Z`.
-3. **Pull request** `release: vX.Y.Z` (label `release`); the script waits
-   for its checks, then **waits for the maintainer to squash-merge it** on
-   GitHub (as the PR's author, through the admin bypass, since nobody else
-   can approve it). The script never merges. Ctrl-C while waiting is safe:
-   rerunning picks the PR up again.
-4. **Build from the merge commit**: `build-release.sh` (signed), the APK
-   copied as `hop-X.Y.Z.apk`, `build-pub-all.sh X.Y.Z`, `make-sums.sh`, into
-   `dist/vX.Y.Z/` (gitignored).
-5. **Verify**: package, `versionName` and `versionCode` (`aapt2`), the signer
-   certificate equal to the previous release's APK (otherwise no installed
-   app could update), exactly the eight expected files, `SHA256SUMS`, and the
-   host's `hop-pub --version`.
-6. **Tag**: annotated `vX.Y.Z` on the merge commit, pushed (tags `v*` are
-   protected: create-only). `release-check.yml` then re-runs everything on CI.
-7. **Publish**: a draft release with the CHANGELOG entry as notes and all
-   assets; the assets are downloaded again and checked against
-   `SHA256SUMS`; only then is it published and marked latest, and the script
-   checks `releases/latest` points at it.
+Labels override the title (set them on the PR before merging):
 
-It stops with a message at the first failure, never publishes after a failed
-check, and can be re-run: an open release PR is waited for, a merged one is
-built, a pushed tag is reused, a draft gets its assets replaced.
+| Label | Effect |
+|---|---|
+| `release:skip` | this PR does not release. Its change ships with the next release |
+| `release:patch`, `release:minor`, `release:major` | this bump, whatever the title says (`release:major` before 1.0 goes to 1.0.0) |
+
+Because the bump covers every commit since the last tag, nothing is lost: a
+skipped PR, or one whose release failed, ships with the next release.
+
+### Shipping a big feature
+
+A `feat:` releases the moment it merges, so a feature that takes several PRs
+must not be half-visible in between. Two ways:
+
+1. **Behind a flag** (preferred): merge the pieces as `feat:`/`refactor:` PRs
+   with the feature behind a flag that is **off**, each labelled
+   `release:skip`. The last PR, `feat(scope): …`, turns the flag on and
+   releases everything.
+2. **On a long-lived branch** `feat/<topic>`: PR into that branch as you go,
+   then merge it into `main` once, with one `feat:` title.
+
+Either way, run the **e2e suites** (see "What to run when") before the PR
+that releases the feature. `release:skip` is also how you hold back any PR
+that is ready to merge but should not ship yet.
+
+### What a release does
+
+`main.yml`, after all checks pass:
+
+1. **Release plan**: lists the commits since the last tag with their PRs'
+   labels (`scripts/release-commits.sh`), decides the version
+   (`scripts/next-version.sh`) and writes the notes from the PR titles,
+   grouped by type (`scripts/release-notes.sh`). No bump: the run ends here.
+2. **Pubs**: `build-pub-all.sh X.Y.Z` on Linux (zig) and macOS runners, with
+   the version built into `hop-pub --version` and `hop --version`
+   (`hop_core::VERSION` reads `HOP_VERSION` at build time).
+3. **Release** job (environment `release`, the only job with the signing
+   key and `contents: write`; serialized, never cancelled):
+   - writes the keystore and a `keystore.properties` into `$RUNNER_TEMP`
+     (removed at the end, even on failure) and runs `build-release.sh` with
+     `HOP_VERSION=X.Y.Z`, which passes `-Phop.versionName=X.Y.Z` and
+     `-Phop.versionCode=MAJOR*10000+MINOR*100+PATCH`;
+   - checks the APK: package, version name and code, and the **signer
+     certificate SHA-256** against the one hard-coded in `main.yml` (the key
+     every release so far is signed with). A mismatch aborts;
+   - assembles `hop-X.Y.Z.apk`, the six pub archives and `SHA256SUMS`, and
+     checks them;
+   - creates the annotated tag `vX.Y.Z` on the merge commit through the API;
+   - uploads everything to a **draft** release, downloads it again and checks
+     the sums and bytes, then publishes it as **latest**.
+
+Two merges in a row release one after the other. If a release fails half
+way, **re-run the workflow**: a tag already on the commit is reused, a draft
+gets its assets replaced. The maintainer can also run `main.yml` by hand
+(Actions → Main → Run workflow): `dry_run` builds and verifies without
+tagging (signed on `main`, unsigned elsewhere), and `version` forces a
+version, e.g. to release a commit the rules skipped.
+
+The `v*` tag ruleset lets the GitHub Actions app create tags, so the
+workflow can tag; nobody can move or delete a release tag.
+
+To build a release APK locally (e2e tests, the maintainer's own checks):
+`HOP_VERSION=X.Y.Z scripts/build-release.sh` with
+`HOP_KEYSTORE_PROPERTIES` pointing at a keystore, or unsigned without one.
+Never publish a release by hand while the workflow can do it.
 
 Rules the updater and installers depend on:
 
@@ -512,9 +536,10 @@ Rules the updater and installers depend on:
   (`Checksums.parse`) and both pub installers read it; an asset missing from
   it cannot be installed.
 - **Only real releases are latest.** The app updater and
-  `install-pub.sh`/`.ps1` follow `releases/latest`. Drafts, the `nightly`
-  prerelease and test builds are never marked latest; never publish an
-  `updateTest` build.
+  `install-pub.sh`/`.ps1` follow `releases/latest`. Drafts, prereleases and
+  test builds are never marked latest; never publish an `updateTest` build.
+- **versionCode** is `MAJOR*10000 + MINOR*100 + PATCH` (so minor and patch
+  stay below 100); it only ever grows as the tags do.
 - **The same signing key, always.** The updater refuses an APK whose signer
   differs from the installed app's, and Android refuses to update over a
   different key. Losing the key means every user reinstalls by hand.
@@ -525,41 +550,45 @@ Rules the updater and installers depend on:
 
 ## Secrets
 
-Never committed, never uploaded as CI artifacts or secrets, never pasted in
-issues or PRs:
+Never committed, never uploaded as CI artifacts, never printed in logs, never
+pasted in issues or PRs:
 
-- the **release keystore** and its `keystore.properties` (Gradle reads its
-  path from `HOP_KEYSTORE_PROPERTIES`; without it the release APK is built
-  unsigned),
+- the **release keystore** and its passwords. The maintainer keeps them
+  outside the repository; CI has them only as secrets of the GitHub
+  environment `release` (`HOP_KEYSTORE_B64`, `HOP_KEYSTORE_PASSWORD`,
+  `HOP_KEY_ALIAS`, `HOP_KEY_PASSWORD`), which only `main` can deploy to and
+  only `main.yml`'s Release job uses. Gradle reads the keystore through
+  `HOP_KEYSTORE_PROPERTIES`; without it the release APK is built unsigned,
 - the **official pub's `identity.key`** (it *is* the default pub; see rule 5
   above),
 - anyone's 24-word mnemonic or a phone's data directory.
 
-They live outside the repository on the maintainer's machine. `.gitignore`
-excludes `*.keystore` (except the shared debug keystore); still check
-`git status` before every commit. CI needs none of them.
+`.gitignore` excludes `*.keystore` (except the shared debug keystore); still
+check `git status` before every commit. No other workflow or job may use
+the `release` environment.
 
 ## Git
 
 - **Every change is a pull request** to `main`; nobody pushes to `main`
   directly, and PRs are squash-merged, so `main` has one commit per PR.
 - **Branch names**: `feat/<topic>`, `fix/<topic>`, `docs/<topic>`,
-  `refactor/<topic>`, `ci/<topic>`, `chore/<topic>`; `release/vX.Y.Z` is
-  reserved for `scripts/release.sh`. Dependabot uses its own `dependabot/…`.
+  `refactor/<topic>`, `ci/<topic>`, `chore/<topic>`. Dependabot uses its own
+  `dependabot/…`.
 - **PR titles are Conventional Commits** (checked by `pr-title.yml`):
   `type(scope)!: description`, type one of feat, fix, docs, refactor, perf,
-  test, build, ci, chore, release; optional lowercase scope (`core`, `net`,
+  revert, style, test, build, ci, chore, release; optional lowercase scope (`core`, `net`,
   `android`, `pub`, `proto`, `store`, …); `!` for breaking changes; at most
   100 characters, no trailing period. Examples: `fix(net): redial pinned pubs
   after a relay change`, `feat(android): blurred previews for two-hop images`.
-  The title becomes the commit on `main` and the CHANGELOG line, so write it
-  for a reader of the changelog.
+  The title becomes the commit on `main`, **decides the release** (see
+  "Releases") and is the line in the release notes, so pick the type with
+  care and write it for a reader of the notes.
 - **The PR flow**: branch from `main` → small, focused commits (their
   messages are yours; they're squashed away) → open the PR with the template
   filled in → required checks green → CodeRabbit review and the code owner's
   approval; resolve every thread → the owner squash-merges. Agents and
   scripts open PRs but never merge them. `main.yml` then runs everything
-  again and refreshes the `nightly` prerelease.
+  again and releases if the title (or a `release:*` label) says so.
 - Don't mix reformatting or unrelated cleanups into a change.
 - Don't commit generated or local junk: `target/`, `android/**/build`,
   `jniLibs/`, `local.properties`, `.idea`, `.DS_Store`, `__pycache__`, `dist/`,

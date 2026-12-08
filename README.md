@@ -34,9 +34,8 @@ Hop checks GitHub for new releases and offers to update itself. It installs an
 update only if the APK matches the release's `SHA256SUMS` and is signed with the
 same key as the Hop you have.
 
-Want to test what's next? The [`nightly`](../../releases/tag/nightly) prerelease
-is rebuilt from `main` after every merge. It is unstable and debug-signed, so it
-can't update (or be updated by) a release install, and the app never offers it.
+Releases are automatic: every merged fix or feature ships as a new version
+shortly after it is merged (see [CONTRIBUTING.md](CONTRIBUTING.md#how-a-pr-becomes-a-release)).
 
 ## How it works
 

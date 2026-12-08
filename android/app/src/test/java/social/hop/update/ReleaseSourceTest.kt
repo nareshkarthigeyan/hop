@@ -6,8 +6,9 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 /**
- * The updater must only ever offer a published, non-prerelease release. The
- * rolling `nightly` prerelease (debug-signed, built on every merge) relies on this.
+ * The updater must only ever offer a published, non-prerelease release. Drafts
+ * exist while the release workflow verifies the uploaded assets, so they must
+ * never be offered.
  */
 class ReleaseSourceTest {
 

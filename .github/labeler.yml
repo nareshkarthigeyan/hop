@@ -1,5 +1,5 @@
-# Area labels for pull requests (actions/labeler). release.sh groups the
-# changelog by title type and shows these areas.
+# Area labels for pull requests (actions/labeler). Release notes are grouped by
+# the PR title's type; the release:* labels (set by hand) decide the bump.
 core:
   - changed-files:
       - any-glob-to-any-file:

@@ -2,9 +2,8 @@ name: Pub build
 
 # Builds the hop-pub release archives for every supported system with
 # scripts/build-pub-all.sh and writes SHA256SUMS over them, as workflow
-# artifacts. It never creates, edits or uploads to a GitHub release: the
-# maintainer builds the release locally (the APK needs the signing key) and
-# can compare these archives' contents with their own.
+# artifacts. It never touches a GitHub release itself: main.yml calls it with
+# the next version and uploads its archives to the release.
 #
 # Linux and Windows archives are cross-built with zig + cargo-zigbuild on
 # Linux; the macOS archives are built natively on a Mac, as the script does.
@@ -14,7 +13,7 @@ on:
   workflow_call:
     inputs:
       version:
-        description: Version in the archive names (default the tag, else the workspace version)
+        description: Version in the archive names and built into the binaries (default the workspace version)
         type: string
         default: ""
   pull_request:
@@ -47,22 +46,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - id: v
-        name: Version from the input, the tag, else the workspace
+        name: Version from the input, else the workspace
         env:
           INPUT_VERSION: ${{ inputs.version }}
         run: |
-          crate="$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)"
-          if [[ -n "$INPUT_VERSION" ]]; then
-            v="$INPUT_VERSION"
-          elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-            v="${GITHUB_REF_NAME#v}"
-            if [[ "$v" != "$crate" ]]; then
-              echo "::error::tag $GITHUB_REF_NAME does not match the workspace version $crate (Cargo.toml)"
-              exit 1
-            fi
-          else
-            v="$crate"
-          fi
+          v="${INPUT_VERSION:-$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)}"
           echo "version=$v" >> "$GITHUB_OUTPUT"
 
   linux-windows:
@@ -143,8 +131,9 @@ jobs:
           done
           unzip -l "hop-pub-$v-windows-x86_64.zip" | grep -q "hop-pub-$v-windows-x86_64/hop-pub.exe"
           tar -xzf "hop-pub-$v-linux-x86_64.tar.gz"
-          "./hop-pub-$v-linux-x86_64/hop-pub" --version
-          "./hop-pub-$v-linux-x86_64/hop" --version
+          # build-pub-all.sh builds the version into the binaries.
+          [[ "$("./hop-pub-$v-linux-x86_64/hop-pub" --version)" == "hop-pub $v" ]]
+          [[ "$("./hop-pub-$v-linux-x86_64/hop" --version)" == "hop $v" ]]
       - uses: actions/upload-artifact@v4
         with:
           name: hop-pub-${{ needs.version.outputs.version }}

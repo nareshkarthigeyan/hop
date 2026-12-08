@@ -1,34 +1,164 @@
 name: Main
 
-# Every merge to main: all checks in full, the debug APK (with the Rust core)
-# and every pub archive, then the rolling `nightly` prerelease is moved to the
-# merged commit with fresh assets.
+# Every merge to main: all checks in full, then a release if the merged pull
+# requests ask for one. Versions come from git tags, never from files (main is
+# protected, so CI cannot push a version bump):
 #
-# The nightly is a prerelease: GitHub's releases/latest never returns it, the
-# in-app updater ignores prereleases and drafts (ReleaseSourceTest), and the
-# pub installers follow releases/latest. It never pushes commits; it only
-# moves the `nightly` tag. Only the publish job can write, and only on main.
+#   next version = newest vX.Y.Z tag + the largest bump asked for by the
+#   commits since it (scripts/next-version.sh: feat -> minor, fix/perf/revert
+#   -> patch, "!" -> major from 1.0 on, minor before; labels release:skip,
+#   release:patch, release:minor, release:major override the title).
 #
-# On a pull request that changes this file, everything runs except the
-# publish job; "Nightly assets" shows what would be published.
+# A release builds the signed APK and every pub archive with that version
+# built in, checks the signer, tags the merge commit (annotated, through the
+# API), uploads to a draft release, downloads it again to check the sums,
+# then publishes it as latest. Only the Release job can write or use the
+# signing key (environment "release", deployable from main only).
+#
+# Other runs never tag or publish ("dry run"): pull requests that change the
+# release machinery, and workflow_dispatch with dry_run (signed when run on
+# main, unsigned on any other branch). workflow_dispatch on main with
+# dry_run=false releases now; set version to force one. A failed release is
+# finished by re-running the workflow: a tag already on the commit is reused.
 
 on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Build and verify the release, but do not tag or publish
+        type: boolean
+        default: true
+      version:
+        description: Force this version (X.Y.Z); empty = decided by the merged PR titles and labels
+        type: string
+        default: ""
   pull_request:
-    paths: [".github/workflows/main.yml"]
+    paths:
+      - ".github/workflows/main.yml"
+      - "scripts/next-version.sh"
+      - "scripts/release-commits.sh"
+      - "scripts/release-notes.sh"
+      - "scripts/build-release.sh"
 
 permissions:
   contents: read
   pull-requests: read
 
+# One run at a time on main, never cancelled half-way: two merges release one
+# after the other, the second counting from the tag the first created. (A
+# third merge queued behind them replaces the second's pending run; nothing is
+# lost, because the bump and the notes cover every commit since the last tag.)
 concurrency:
   group: main-${{ github.event.pull_request.number || github.ref }}
-  # Never cancel a nightly publish half-way; a newer merge waits its turn.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  NDK_VERSION: 27.2.12479018
+  # SHA-256 of the release signing certificate (CN=Hop), as in v0.2.0 and
+  # v0.2.1. Anything else is refused: installed apps would reject the update.
+  HOP_SIGNER_SHA256: 1040ce006fbbbcd9d98ddbed2c9b4694489414db27ff0470b17b6a6357a6dd46
+
 jobs:
+  plan:
+    name: Release plan
+    runs-on: ubuntu-latest
+    outputs:
+      mode: ${{ steps.plan.outputs.mode }}
+      version: ${{ steps.plan.outputs.version }}
+      environment: ${{ steps.plan.outputs.environment }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      EVENT: ${{ github.event_name }}
+      DRY_RUN: ${{ inputs.dry_run }}
+      FORCE_VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Version logic tests
+        run: scripts/test-next-version.sh
+      - id: plan
+        name: Decide the version
+        run: |
+          set -euo pipefail
+          sha="$(git rev-parse HEAD)"
+          semver() { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; }
+          # A release tag already on this commit means a re-run after a failure.
+          here="$(git tag -l 'v*' --points-at "$sha" | semver | sort -V | tail -n1)"
+          prev="$(git tag -l 'v*' --merged "$sha" | semver | grep -vxF "${here:-none}" | sort -V | tail -n1)"
+          [[ -n "$prev" ]] || { echo "::error::no vX.Y.Z tag to count from"; exit 1; }
+
+          scripts/release-commits.sh "$prev" "$sha" > commits.tsv
+          next="$(scripts/next-version.sh "$prev" commits.tsv)"
+          bump="${next% *}" version="${next#* }"
+          echo "Commits since $prev:"; cat commits.tsv
+          echo "Bump: $bump -> $version"
+
+          if [[ -n "${FORCE_VERSION:-}" ]]; then
+            [[ "$FORCE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::version '$FORCE_VERSION' is not X.Y.Z"; exit 1; }
+            bump=forced version="$FORCE_VERSION"
+          elif [[ -n "$here" ]]; then
+            bump=resume version="${here#v}"
+          fi
+
+          main=false
+          if [[ "$GITHUB_REF" == refs/heads/main && "$GITHUB_REPOSITORY" == nareshkarthigeyan/hop ]]; then main=true; fi
+          case "$EVENT" in
+            push)
+              if $main; then mode=publish; else mode=dry-run; fi ;;
+            workflow_dispatch)
+              if [[ "$DRY_RUN" == true ]]; then
+                if $main; then mode=dry-run-signed; else mode=dry-run; fi
+              elif $main; then
+                mode=publish
+              else
+                echo "::error::releases are made from main only; use dry_run on other branches"; exit 1
+              fi ;;
+            *)
+              mode=dry-run ;;
+          esac
+
+          if [[ "$bump" == none ]]; then
+            if [[ "$mode" == publish ]]; then
+              mode=none
+            else
+              # Nothing would release; rehearse a patch so the dry run still
+              # builds and checks everything.
+              version="$(printf 'release:patch\tdry run\t0\n' | scripts/next-version.sh "$prev" | cut -d' ' -f2)"
+            fi
+          fi
+          if [[ "$mode" == publish ]] && [[ "$(gh release view "v$version" --json isDraft -q .isDraft 2>/dev/null || true)" == false ]]; then
+            echo "v$version is already published; nothing to do"
+            mode=none
+          fi
+
+          environment=""
+          if [[ "$mode" == publish || "$mode" == dry-run-signed ]]; then environment=release; fi
+          {
+            echo "mode=$mode"
+            echo "version=$version"
+            echo "environment=$environment"
+          } >> "$GITHUB_OUTPUT"
+
+          scripts/release-notes.sh "$version" "$prev" commits.tsv > notes.md
+          {
+            echo "### Release plan: $mode"
+            echo
+            echo "Since \`$prev\`: bump **$bump**, version \`$version\`"
+            echo
+            cat notes.md
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-plan
+          path: |
+            commits.tsv
+            notes.md
+          if-no-files-found: error
+          retention-days: 30
+
   rust:
     name: Rust
     uses: ./.github/workflows/rust.yml
@@ -49,99 +179,204 @@ jobs:
 
   pubs:
     name: Pubs
+    needs: plan
     uses: ./.github/workflows/pub-build.yml
     with:
-      version: nightly
+      version: ${{ needs.plan.outputs.version }}
 
-  assets:
-    name: Nightly assets
-    needs: [rust, android, scripts, pubs]
+  release:
+    name: Release
+    needs: [plan, rust, android, scripts, pubs]
+    if: needs.plan.outputs.mode != 'none'
     runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: hop-debug-apk
-          path: apk
-      - uses: actions/download-artifact@v4
-        with:
-          name: hop-pub-nightly
-          path: dist
-      - name: Assemble
-        run: |
-          set -euo pipefail
-          title="Nightly ${GITHUB_SHA::7} (unstable)"
-          apk="$(find apk -name '*.apk' | head -n1)"
-          test -f "$apk"
-          cp "$apk" "dist/hop-nightly-debug.apk"
-          scripts/make-sums.sh dist
-          version="$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)"
-          cat > notes.md <<EOF
-          **Unstable.** An automatic build of \`main\` at ${GITHUB_SHA} ($(date -u +%Y-%m-%d)), for testing. Use the [latest release](https://github.com/${GITHUB_REPOSITORY}/releases/latest) for anything else.
-
-          - \`hop-nightly-debug.apk\` is a **debug build signed with a throwaway CI key**. It cannot update a release install (and a release can't update it): install it on a test device or uninstall Hop first, after backing up your 24 words. Each nightly has a new key, so uninstall the previous nightly too. The app never offers nightlies as updates.
-          - \`hop-pub-nightly-*\` are pub builds of the same commit (they report version ${version}). The pub installers only install releases.
-          - Checks passed on this commit: Rust (fmt, clippy, tests, sim), Android (unit tests, lint, release build), scripts.
-
-          Commit: https://github.com/${GITHUB_REPOSITORY}/commit/${GITHUB_SHA}
-          EOF
-          echo "title=$title" >> "$GITHUB_ENV"
-          echo "### Would publish: $title" >> "$GITHUB_STEP_SUMMARY"
-          ls -l dist
-          cat dist/SHA256SUMS
-      - name: What would be published
-        if: github.ref != 'refs/heads/main'
-        run: |
-          echo "Not on main: the nightly prerelease is left alone. On main this would run:"
-          echo "  gh release create nightly --prerelease --latest=false   (first time only)"
-          echo "  git tag -f nightly $GITHUB_SHA && git push -f origin refs/tags/nightly"
-          echo "  gh release edit nightly --prerelease --latest=false --title '$title' --notes-file notes.md"
-          echo "  gh release delete-asset nightly <every old asset>; gh release upload nightly dist/*"
-          echo
-          cat notes.md
-      - uses: actions/upload-artifact@v4
-        with:
-          name: nightly
-          path: |
-            dist/
-            notes.md
-          if-no-files-found: error
-          retention-days: 7
-
-  publish:
-    name: Nightly prerelease
-    needs: assets
-    if: github.ref == 'refs/heads/main' && github.repository == 'nareshkarthigeyan/hop'
-    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    # The signing key lives in this environment, used only when the plan says
+    # so (main, push or dispatch). Anywhere else: no environment, no secrets,
+    # an unsigned APK, and nothing tagged or published.
+    environment: ${{ needs.plan.outputs.environment }}
     permissions:
       contents: write
+    concurrency:
+      group: release-${{ needs.plan.outputs.mode == 'publish' && 'publish' || github.run_id }}
+      cancel-in-progress: false
     env:
       GH_TOKEN: ${{ github.token }}
+      MODE: ${{ needs.plan.outputs.mode }}
+      VERSION: ${{ needs.plan.outputs.version }}
+      # Built into the core and the pub binaries (hop_core::VERSION) and
+      # passed to Gradle by build-release.sh.
+      HOP_VERSION: ${{ needs.plan.outputs.version }}
+      SIGN: ${{ needs.plan.outputs.environment == 'release' }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+
+      - uses: actions/setup-java@v4
         with:
-          name: nightly
-          path: nightly
-      - name: Move the nightly tag and replace the assets
+          distribution: temurin
+          java-version: "17"
+      - name: Install the Android NDK
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,x86_64-linux-android
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: android-release
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.HOP_KEYSTORE_B64 }}
+          STORE_PASSWORD: ${{ secrets.HOP_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.HOP_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.HOP_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          title="Nightly ${GITHUB_SHA::7} (unstable)"
-          git tag -f nightly "$GITHUB_SHA"
-          git push -f origin refs/tags/nightly
-          if ! gh release view nightly >/dev/null 2>&1; then
-            gh release create nightly --prerelease --latest=false --verify-tag \
-              --title "$title" --notes-file nightly/notes.md
+          if [[ "$SIGN" != true ]]; then
+            echo "Dry run off main: building unsigned, without the signing key."
+            echo "HOP_KEYSTORE_PROPERTIES=/nonexistent" >> "$GITHUB_ENV"
+            exit 0
           fi
-          gh release edit nightly --prerelease --latest=false --draft=false \
-            --title "$title" --notes-file nightly/notes.md
-          gh release view nightly --json assets -q '.assets[].name' | while read -r a; do
-            gh release delete-asset nightly "$a" -y
+          for v in KEYSTORE_B64 STORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            [[ -n "${!v}" ]] || { echo "::error::$v is empty: is the secret set in the release environment?"; exit 1; }
           done
-          gh release upload nightly nightly/dist/* --clobber
-          # The nightly must never become the release the app and installers see.
-          latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" -q .tag_name)"
-          if [[ "$latest" == nightly ]]; then
-            echo "::error::nightly became releases/latest"; exit 1
+          dir="$RUNNER_TEMP/hop-signing"
+          mkdir -m 700 "$dir"
+          base64 -d <<<"$KEYSTORE_B64" > "$dir/release.jks"
+          # Java properties: a backslash in a value must be doubled.
+          esc() { printf '%s' "$1" | sed 's/\\/\\\\/g'; }
+          {
+            echo "storeFile=$dir/release.jks"
+            echo "storePassword=$(esc "$STORE_PASSWORD")"
+            echo "keyAlias=$(esc "$KEY_ALIAS")"
+            echo "keyPassword=$(esc "$KEY_PASSWORD")"
+          } > "$dir/keystore.properties"
+          chmod 600 "$dir/release.jks" "$dir/keystore.properties"
+          echo "HOP_KEYSTORE_PROPERTIES=$dir/keystore.properties" >> "$GITHUB_ENV"
+
+      - name: Build the APK (build-release.sh)
+        run: scripts/build-release.sh
+
+      - name: Check the APK
+        run: |
+          set -euo pipefail
+          out=android/app/build/outputs/apk/release
+          bt="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n1)"
+          if [[ "$SIGN" == true ]]; then apk="$out/app-release.apk"; else apk="$out/app-release-unsigned.apk"; fi
+          test -f "$apk"
+          badging="$("$bt/aapt2" dump badging "$apk")"
+          line="$(head -n1 <<<"$badging")"
+          echo "$line"
+          IFS=. read -r ma mi pa <<<"$VERSION"
+          code=$(( ma * 10000 + mi * 100 + pa ))
+          grep -q "name='social.hop' versionCode='$code' versionName='$VERSION'" <<<"$line" \
+            || { echo "::error::the APK is not social.hop $VERSION ($code)"; exit 1; }
+          if [[ "$SIGN" == true ]]; then
+            cert="$("$bt/apksigner" verify --print-certs "$apk" | awk '/Signer #1 certificate SHA-256 digest:/ {print $NF}')"
+            echo "signer: $cert"
+            [[ "$cert" == "$HOP_SIGNER_SHA256" ]] || { echo "::error::APK signer '$cert' is not the Hop release key $HOP_SIGNER_SHA256"; exit 1; }
+          else
+            echo "::notice::dry run: unsigned APK, signer not checked"
           fi
-          echo "Nightly: $(gh release view nightly --json url -q .url)" >> "$GITHUB_STEP_SUMMARY"
+          mkdir -p dist
+          cp "$apk" "dist/hop-$VERSION.apk"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: hop-pub-${{ needs.plan.outputs.version }}
+          path: pub
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-plan
+          path: plan
+
+      - name: Assemble the release assets
+        run: |
+          set -euo pipefail
+          (cd pub && sha256sum -c SHA256SUMS)
+          cp pub/*.tar.gz pub/*.zip dist/
+          scripts/make-sums.sh dist
+          expected="$(printf '%s\n' "hop-$VERSION.apk" SHA256SUMS \
+            "hop-pub-$VERSION-"{linux-arm64,linux-armv7,linux-x86_64,macos-arm64,macos-x86_64}.tar.gz \
+            "hop-pub-$VERSION-windows-x86_64.zip" | LC_ALL=C sort)"
+          [[ "$(ls -1 dist | LC_ALL=C sort)" == "$expected" ]] || { echo "::error::unexpected asset set"; ls -l dist; exit 1; }
+          [[ "$(wc -l < dist/SHA256SUMS)" -eq 7 ]] || { echo "::error::SHA256SUMS should list 7 files"; exit 1; }
+          (cd dist && sha256sum -c SHA256SUMS)
+          tar -xzf "dist/hop-pub-$VERSION-linux-x86_64.tar.gz" -C "$RUNNER_TEMP"
+          [[ "$("$RUNNER_TEMP/hop-pub-$VERSION-linux-x86_64/hop-pub" --version)" == "hop-pub $VERSION" ]]
+          [[ "$("$RUNNER_TEMP/hop-pub-$VERSION-linux-x86_64/hop" --version)" == "hop $VERSION" ]]
+          ls -l dist
+          { echo "### Assets for v$VERSION ($MODE)"; echo '```'; cat dist/SHA256SUMS; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ needs.plan.outputs.version }}-${{ needs.plan.outputs.mode }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: What a release would do
+        if: env.MODE != 'publish'
+        run: |
+          echo "Dry run ($MODE): nothing is tagged or published. A release would now:"
+          echo "  create the annotated tag v$VERSION on $GITHUB_SHA (API, GITHUB_TOKEN)"
+          echo "  gh release create v$VERSION --draft --verify-tag --title 'Hop $VERSION' --notes-file notes.md dist/*"
+          echo "  gh release download v$VERSION, then sha256sum -c and cmp with dist/"
+          echo "  gh release edit v$VERSION --draft=false --latest"
+          echo
+          cat plan/notes.md
+
+      - name: Tag the merge commit
+        if: env.MODE == 'publish'
+        run: |
+          set -euo pipefail
+          tag="v$VERSION"
+          if existing="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" 2>/dev/null)"; then
+            # A re-run: the tag must already be on this commit.
+            obj="$(jq -r .object.sha <<<"$existing")"
+            if [[ "$(jq -r .object.type <<<"$existing")" == tag ]]; then
+              obj="$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$obj" -q .object.sha)"
+            fi
+            [[ "$obj" == "$GITHUB_SHA" ]] || { echo "::error::$tag already exists on $obj, not $GITHUB_SHA"; exit 1; }
+            echo "$tag is already on $GITHUB_SHA"
+          else
+            tag_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/tags" -f tag="$tag" -f message="Hop $VERSION" \
+              -f object="$GITHUB_SHA" -f type=commit -q .sha)"
+            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$tag" -f sha="$tag_sha" >/dev/null
+            echo "created $tag ($tag_sha) on $GITHUB_SHA"
+          fi
+
+      - name: Draft release, verify, publish
+        if: env.MODE == 'publish'
+        run: |
+          set -euo pipefail
+          tag="v$VERSION"
+          if state="$(gh release view "$tag" --json isDraft -q .isDraft 2>/dev/null)"; then
+            [[ "$state" == true ]] || { echo "::error::$tag is already published"; exit 1; }
+            gh release edit "$tag" --title "Hop $VERSION" --notes-file plan/notes.md
+            gh release upload "$tag" dist/* --clobber
+          else
+            gh release create "$tag" --draft --verify-tag --title "Hop $VERSION" --notes-file plan/notes.md dist/*
+          fi
+
+          # What people download is exactly what was built and checked.
+          check="$RUNNER_TEMP/download"
+          rm -rf "$check"; mkdir "$check"
+          gh release download "$tag" -D "$check"
+          [[ "$(ls -1 "$check" | LC_ALL=C sort)" == "$(ls -1 dist | LC_ALL=C sort)" ]] || { echo "::error::the draft's assets differ from dist/"; exit 1; }
+          (cd "$check" && sha256sum -c SHA256SUMS)
+          for f in dist/*; do cmp "$f" "$check/$(basename "$f")"; done
+
+          gh release edit "$tag" --draft=false --latest
+          latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" -q .tag_name)"
+          [[ "$latest" == "$tag" ]] || { echo "::error::releases/latest is $latest, not $tag"; exit 1; }
+          echo "Released: $(gh release view "$tag" --json url -q .url)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove the signing key
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/hop-signing"

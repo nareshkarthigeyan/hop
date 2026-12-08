@@ -1,9 +1,10 @@
 name: PR title
 
 # Pull requests are squash-merged, so the title becomes the commit subject on
-# main and the line in the changelog. It must follow Conventional Commits:
+# main and the line in the release notes. It must follow Conventional Commits:
 #   type(scope)!: description
-# type: feat fix docs refactor perf test build ci chore release
+# type: feat fix docs refactor perf revert style test build ci chore release
+# The type also decides the release on merge (scripts/next-version.sh).
 # scope (optional): lowercase, e.g. core, net, android, pub, proto, store.
 
 on:
@@ -26,10 +27,10 @@ jobs:
         env:
           TITLE: ${{ github.event.pull_request.title }}
         run: |
-          re='^(feat|fix|docs|refactor|perf|test|build|ci|chore|release)(\([a-z0-9][a-z0-9._/-]*\))?!?: [^ ].{0,98}[^.[:space:]]$'
+          re='^(feat|fix|docs|refactor|perf|revert|style|test|build|ci|chore|release)(\([a-z0-9][a-z0-9._/-]*\))?!?: [^ ].{0,98}[^.[:space:]]$'
           if [[ "$TITLE" =~ $re ]]; then
             echo "OK: $TITLE"
           else
-            echo "::error::PR title \"$TITLE\" must look like 'fix(net): redial pubs after a relay change' (type: feat, fix, docs, refactor, perf, test, build, ci, chore, release; optional lowercase scope; at most 100 characters; no trailing period)."
+            echo "::error::PR title \"$TITLE\" must look like 'fix(net): redial pubs after a relay change' (type: feat, fix, docs, refactor, perf, revert, style, test, build, ci, chore, release; optional lowercase scope; at most 100 characters; no trailing period)."
             exit 1
           fi

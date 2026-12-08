@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 concurrency:
-  # Includes the caller's name: called from main.yml or release-check.yml,
+  # Includes the caller's name: when called from main.yml,
   # github.workflow is the caller's, so the groups never collide.
   group: rust-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
