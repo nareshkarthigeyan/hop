@@ -22,6 +22,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -206,12 +209,14 @@ private fun RootContent(container: AppContainer, nav: Navigator, deepLink: Strin
     val callMinimized by container.calls.minimized.collectAsStateWithLifecycle()
     Box(Modifier.fillMaxSize().background(c.background).semantics { testTagsAsResourceId = true }) {
         Column(Modifier.fillMaxSize()) {
-            AnimatedVisibility(call != null && callMinimized && call?.ended == false, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+            val callBarShown = call != null && callMinimized && call?.ended == false
+            AnimatedVisibility(callBarShown, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
                 val last = remember { mutableStateOf(call) }
                 if (call != null) last.value = call
                 last.value?.let { social.hop.ui.call.ReturnToCallBar(it) { container.calls.minimized.value = false } }
             }
-            SharedTransitionLayout(Modifier.weight(1f)) {
+            // The call bar already pads for the status bar; screens below must not pad again.
+            SharedTransitionLayout(Modifier.weight(1f).then(if (callBarShown) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier)) {
                 CompositionLocalProvider(LocalSharedScope provides this) {
                     NavHost(
                         navController = nav.controller,

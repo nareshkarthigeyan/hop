@@ -217,7 +217,9 @@ fun HopTopBar(
                     Spacer(Modifier.width(12.dp))
                 }
                 Box(Modifier.weight(1f), contentAlignment = if (centered) Alignment.Center else Alignment.CenterStart) {
-                    if (titleContent != null) {
+                    if (centered) {
+                        // Centred titles sit over the whole bar (below), not in the space the buttons leave.
+                    } else if (titleContent != null) {
                         titleContent()
                     } else if (title != null) {
                         Text(
@@ -232,6 +234,21 @@ fun HopTopBar(
                 }
                 actions()
                 Spacer(Modifier.width(4.dp))
+            }
+            if (centered) {
+                Box(Modifier.align(Alignment.Center)) {
+                    if (titleContent != null) {
+                        titleContent()
+                    } else if (title != null) {
+                        Text(
+                            title,
+                            style = HopTheme.type.headline.copy(fontSize = androidx.compose.ui.unit.TextUnit(17f, androidx.compose.ui.unit.TextUnitType.Sp)),
+                            color = c.text,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
             }
         }
         if (showDivider) Hairline()
