@@ -221,6 +221,15 @@ interface HopBackend {
     /** Votes for option [choice] (0-based); voting again changes the vote. Returns the updated post. */
     suspend fun votePoll(postId: MsgId, choice: Int): Post =
         throw social.hop.data.model.HopException.Invalid("Polls aren't supported here")
+
+    // calls: group-call presence (0.4) ---------------------------------------------------
+
+    /**
+     * Asks the other members of [groupId] whether a call is running in it, and who is in it.
+     * Takes up to ~6 s; members on 0.3 can't answer. Null when nobody knows of one (or the
+     * core is too old).
+     */
+    suspend fun callProbeGroup(groupId: String): social.hop.data.model.LiveGroupCall? = null
 }
 
 /** Number of user-perceived characters, as counted against the 500 limit. */

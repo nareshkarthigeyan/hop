@@ -363,6 +363,33 @@ video stream   = one uni stream per frame:
   above 2 % loss, ×0.70 above 10 %, capped at 80 % of the bandwidth estimate,
   clamped to 300–1200 kbps; a hint is emitted when it moves ≥ 10 %.
 
+### Group-call presence `hop/callq/1` (0.4)
+
+Lets a member who is not in a group call (declined, missed, or came online
+late) find out that one is running, and who is in it, so they can join.
+
+```
+asker opens a bi stream, one question per connection:
+  SessionQuery  = u32be len ‖ postcard { group: [u8; 8] }              (first 8 bytes of the group id)
+  SessionAnswer = u32be len ‖ postcard { session: Option<String>, video: bool,
+                                         participants: Vec<[u8; 32]> } (≤ 8)
+  each frame ≤ 512 bytes, canonical (re-encodes to the same bytes); the responder closes
+```
+
+- The responder answers only an asker in its replication set, not blocked, and
+  a current member of the group (the same check as a call leg); everyone else
+  hears `session: None`. At most 16 questions are answered at once; each
+  connection gets 6 s.
+- `participants`: the responder if it placed or picked up any leg, everyone on
+  a leg that is Connecting or Active, and anyone ringing it.
+- The asker asks every other member at once, keeps answers whose session names
+  the group, drops participants who aren't members, and picks the session most
+  members report. To join it dials each participant with the session tag; a
+  member already in the call picks up such a leg automatically (0.3 builds do
+  too), one who turned the call down declines it silently.
+- Builds older than 0.4 don't serve the ALPN: the dial fails and they simply
+  give no answer. Nothing else on the wire changes.
+
 ## Pubs: invites, joins and the directory
 
 - **Pub invite.** `Invite { inviter, addr, nonce, flags: FLAG_PUB }` where

@@ -204,7 +204,7 @@ private fun TileLabel(name: String, status: String?, muted: Boolean, modifier: M
 
 /** One person's picture, filling their tile. */
 @Composable
-private fun RemoteSurface(calls: CallManager, leg: Leg) {
+internal fun RemoteSurface(calls: CallManager, leg: Leg) {
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         val (vw, vh) = leg.remoteSize ?: (social.hop.call.VideoSpec.WIDTH to social.hop.call.VideoSpec.HEIGHT)
         val scale = maxOf(constraints.maxWidth / vw.toFloat(), constraints.maxHeight / vh.toFloat())

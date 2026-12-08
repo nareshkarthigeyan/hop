@@ -76,6 +76,7 @@ internal object RustV02 {
     fun callSetMuted(n: HopNode, callId: String, muted: Boolean): Unit = old()
     fun callSetCamera(n: HopNode, callId: String, on: Boolean): Unit = old()
     fun callStats(n: HopNode, callId: String): CallStats = old()
+    fun callProbeGroup(n: HopNode, groupId: String): social.hop.data.model.LiveGroupCall? = null
     fun callSendAudio(n: HopNode, callId: String, pcm: ShortArray) = Unit
     fun callSendVideo(n: HopNode, callId: String, frame: ByteArray, keyframe: Boolean, tsUs: Long) = Unit
     fun callRequestKeyframe(n: HopNode, callId: String) = Unit

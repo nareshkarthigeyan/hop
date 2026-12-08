@@ -37,11 +37,16 @@
         android:theme="@style/Theme.Hop"
         tools:targetApi="35">
 
+        <!-- calls: supportsPictureInPicture + configChanges let a video call shrink into a
+             picture-in-picture window without recreating the activity. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize"
+            android:supportsPictureInPicture="true"
+            android:resizeableActivity="true"
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation"
             android:theme="@style/Theme.Hop">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

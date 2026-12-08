@@ -87,4 +87,6 @@ class UnavailableBackend(private val reason: String) : HopBackend {
     override fun callSendVideo(callId: String, frame: ByteArray, keyframe: Boolean, tsUs: Long) = Unit
     override fun callRequestKeyframe(callId: String) = Unit
     override fun setCallMediaListener(listener: CallMediaListener?) = Unit
+    // calls
+    override suspend fun callProbeGroup(groupId: String): social.hop.data.model.LiveGroupCall? = null
 }

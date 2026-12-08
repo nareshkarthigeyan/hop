@@ -277,6 +277,8 @@ fn call_stats(call_id) -> CallStats { rtt_ms: u32, loss_pct: f32, jitter_ms: f32
 // Group calls (a mesh of 1:1 calls sharing a session)
 fn call_new_session(group_id: String) -> String    // 24 hex: first 8 bytes of the group id ‖ 4 random bytes; I must be a member
 fn call_start_session(feed: String, video: bool, session: String) -> String /* call_id */
+fn call_probe_group(group_id: String) -> Option<LiveGroupCall>   // 0.4: asks the other members (hop/callq/1, ≤ ~6 s)
+  LiveGroupCall { session: String, video: bool, participants: Vec<String> /* feeds in the call, never mine */ }
 
 HopEvent gains:
   ProfilesChanged { feeds: Vec<String> }
