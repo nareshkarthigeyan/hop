@@ -87,6 +87,7 @@ internal object RustV02 {
         images = v.images.map { PostImage(it.hash, it.width.toInt(), it.height.toInt(), it.preview, it.available) },
         parent = v.parent?.toApp(),
         root = v.root,
+        poll = RustFeed.poll(v), // feed
     )
 
     // ---- profile photo ---------------------------------------------------------

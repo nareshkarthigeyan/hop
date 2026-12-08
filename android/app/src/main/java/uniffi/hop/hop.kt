@@ -899,6 +899,10 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_unlike(
     ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_post_poll(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_vote_poll(
+    ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_auto_pubs_enabled(
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_join_pub(
@@ -1092,6 +1096,10 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_hop_core_fn_method_hopnode_unlike(`ptr`: Long,`id`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Unit
+    external fun uniffi_hop_core_fn_method_hopnode_post_poll(`ptr`: Long,`question`: RustBuffer.ByValue,`options`: RustBuffer.ByValue,`durationSecs`: Int,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_hop_core_fn_method_hopnode_vote_poll(`ptr`: Long,`postId`: RustBuffer.ByValue,`choice`: Byte,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_hop_core_fn_method_hopnode_auto_pubs_enabled(`ptr`: Long,uniffi_out_err: Pointer, 
     ): Byte
     external fun uniffi_hop_core_fn_method_hopnode_join_pub(`ptr`: Long,`feed`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -1429,6 +1437,12 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_unlike() and 0xFFFF) != 57283) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_post_poll() and 0xFFFF) != 38502) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_vote_poll() and 0xFFFF) != 42467) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_auto_pubs_enabled() and 0xFFFF) != 9635) {
@@ -2222,6 +2236,18 @@ public interface HopNodeInterface {
     fun `unfollow`(`feed`: kotlin.String)
     
     fun `unlike`(`id`: kotlin.String)
+    
+    /**
+     * Posts a poll with 2 to 4 options that stays open for `duration_secs`
+     * (5 minutes to 7 days). Votes are public, like likes.
+     */
+    fun `postPoll`(`question`: kotlin.String, `options`: List<kotlin.String>, `durationSecs`: kotlin.UInt): PostView
+    
+    /**
+     * Votes for option `choice` (0-based) in the poll on post `post_id`.
+     * Voting again changes the vote; votes after the poll ends are refused.
+     */
+    fun `votePoll`(`postId`: kotlin.String, `choice`: kotlin.UByte): PostView
     
     fun `autoPubsEnabled`(): kotlin.Boolean
     
@@ -3233,6 +3259,47 @@ open class HopNode: Disposable, AutoCloseable, HopNodeInterface
 }
     }
     
+    
+
+    
+    /**
+     * Posts a poll with 2 to 4 options that stays open for `duration_secs`
+     * (5 minutes to 7 days). Votes are public, like likes.
+     */
+    @Throws(HopException::class)override fun `postPoll`(`question`: kotlin.String, `options`: List<kotlin.String>, `durationSecs`: kotlin.UInt): PostView {
+            return FfiConverterTypePostView.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_post_poll(
+        it,
+        
+        FfiConverterString.lower(`question`),
+        FfiConverterSequenceString.lower(`options`),
+        FfiConverterUInt.lower(`durationSecs`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Votes for option `choice` (0-based) in the poll on post `post_id`.
+     * Voting again changes the vote; votes after the poll ends are refused.
+     */
+    @Throws(HopException::class)override fun `votePoll`(`postId`: kotlin.String, `choice`: kotlin.UByte): PostView {
+            return FfiConverterTypePostView.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_vote_poll(
+        it,
+        
+        FfiConverterString.lower(`postId`),
+        FfiConverterUByte.lower(`choice`),_status)
+}
+    }
+    )
+    }
     
 
     override fun `autoPubsEnabled`(): kotlin.Boolean {
@@ -4515,6 +4582,85 @@ public object FfiConverterTypeNotificationView: FfiConverterRustBuffer<Notificat
 
 
 
+/**
+ * A poll on a post. Counts include every vote this phone holds (votes are
+ * public feed messages); each voter's latest vote before `closes_at` counts.
+ */
+data class PollView (
+    var `question`: kotlin.String
+    , 
+    /**
+     * 2 to 4 options.
+     */
+    var `options`: List<kotlin.String>
+    , 
+    /**
+     * Votes per option, in option order.
+     */
+    var `counts`: List<kotlin.UInt>
+    , 
+    var `totalVotes`: kotlin.UInt
+    , 
+    /**
+     * Unix ms.
+     */
+    var `closesAt`: kotlin.Long
+    , 
+    var `ended`: kotlin.Boolean
+    , 
+    /**
+     * The option I voted for, if any.
+     */
+    var `myVote`: kotlin.UByte?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypePollView: FfiConverterRustBuffer<PollView> {
+    override fun read(buf: ByteBuffer): PollView {
+        return PollView(
+            FfiConverterString.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterSequenceUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalUByte.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: PollView) = (
+            FfiConverterString.allocationSize(value.`question`) +
+            FfiConverterSequenceString.allocationSize(value.`options`) +
+            FfiConverterSequenceUInt.allocationSize(value.`counts`) +
+            FfiConverterUInt.allocationSize(value.`totalVotes`) +
+            FfiConverterLong.allocationSize(value.`closesAt`) +
+            FfiConverterBoolean.allocationSize(value.`ended`) +
+            FfiConverterOptionalUByte.allocationSize(value.`myVote`)
+    )
+
+    override fun write(value: PollView, buf: ByteBuffer) {
+            FfiConverterString.write(value.`question`, buf)
+            FfiConverterSequenceString.write(value.`options`, buf)
+            FfiConverterSequenceUInt.write(value.`counts`, buf)
+            FfiConverterUInt.write(value.`totalVotes`, buf)
+            FfiConverterLong.write(value.`closesAt`, buf)
+            FfiConverterBoolean.write(value.`ended`, buf)
+            FfiConverterOptionalUByte.write(value.`myVote`, buf)
+    }
+}
+
+
+
 data class PostView (
     var `id`: kotlin.String
     , 
@@ -4575,6 +4721,12 @@ data class PostView (
      * For replies: id of the thread's root post.
      */
     var `root`: kotlin.String?
+    , 
+    /**
+     * Set when the post is a poll (0.4). Its `question` replaces `text`,
+     * which holds the plain-text version older apps show. // feed
+     */
+    var `poll`: PollView?
     
 ){
     
@@ -4609,6 +4761,7 @@ public object FfiConverterTypePostView: FfiConverterRustBuffer<PostView> {
             FfiConverterSequenceTypeImageView.read(buf),
             FfiConverterOptionalTypeQuotedPost.read(buf),
             FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalTypePollView.read(buf),
         )
     }
 
@@ -4630,7 +4783,8 @@ public object FfiConverterTypePostView: FfiConverterRustBuffer<PostView> {
             FfiConverterLong.allocationSize(value.`sortTs`) +
             FfiConverterSequenceTypeImageView.allocationSize(value.`images`) +
             FfiConverterOptionalTypeQuotedPost.allocationSize(value.`parent`) +
-            FfiConverterOptionalString.allocationSize(value.`root`)
+            FfiConverterOptionalString.allocationSize(value.`root`) +
+            FfiConverterOptionalTypePollView.allocationSize(value.`poll`)
     )
 
     override fun write(value: PostView, buf: ByteBuffer) {
@@ -4652,6 +4806,7 @@ public object FfiConverterTypePostView: FfiConverterRustBuffer<PostView> {
             FfiConverterSequenceTypeImageView.write(value.`images`, buf)
             FfiConverterOptionalTypeQuotedPost.write(value.`parent`, buf)
             FfiConverterOptionalString.write(value.`root`, buf)
+            FfiConverterOptionalTypePollView.write(value.`poll`, buf)
     }
 }
 
@@ -6002,6 +6157,38 @@ public object FfiConverterOptionalByteArray: FfiConverterRustBuffer<kotlin.ByteA
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypePollView: FfiConverterRustBuffer<PollView?> {
+    override fun read(buf: ByteBuffer): PollView? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypePollView.read(buf)
+    }
+
+    override fun allocationSize(value: PollView?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypePollView.allocationSize(value)
+        }
+    }
+
+    override fun write(value: PollView?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypePollView.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypePostView: FfiConverterRustBuffer<PostView?> {
     override fun read(buf: ByteBuffer): PostView? {
         if (buf.get().toInt() == 0) {
@@ -6116,6 +6303,34 @@ public object FfiConverterSequenceShort: FfiConverterRustBuffer<List<kotlin.Shor
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterShort.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceUInt: FfiConverterRustBuffer<List<kotlin.UInt>> {
+    override fun read(buf: ByteBuffer): List<kotlin.UInt> {
+        val len = buf.getInt()
+        return List<kotlin.UInt>(len) {
+            FfiConverterUInt.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<kotlin.UInt>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterUInt.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<kotlin.UInt>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterUInt.write(it, buf)
         }
     }
 }
