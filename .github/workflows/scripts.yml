@@ -58,6 +58,8 @@ jobs:
           git ls-files -z '*.sh' | xargs -0 shellcheck
       - name: Release version rules (next-version.sh)
         run: scripts/test-next-version.sh
+      - name: Contributor filters (contributors.sh)
+        run: scripts/test-contributors.sh
 
       - name: PowerShell syntax (install-pub.ps1)
         shell: pwsh

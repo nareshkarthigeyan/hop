@@ -259,6 +259,13 @@ jobs:
           chmod 600 "$dir/release.jks" "$dir/keystore.properties"
           echo "HOP_KEYSTORE_PROPERTIES=$dir/keystore.properties" >> "$GITHUB_ENV"
 
+      # Credits in Settings -> About & support. A failed lookup keeps the
+      # committed list rather than failing the release.
+      - name: Contributors (contributors.sh)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/contributors.sh || echo "::warning::contributors.sh failed; the APK keeps the committed contributors.json"
+
       - name: Build the APK (build-release.sh)
         run: scripts/build-release.sh
 
