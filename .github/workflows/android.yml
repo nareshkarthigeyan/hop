@@ -1,17 +1,22 @@
 name: Android
 
 on:
-  push:
-    branches: ["**"]
-    tags-ignore: ["**"]
   pull_request:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      full:
+        description: Run every job, whatever changed
+        type: boolean
+        default: true
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  # Includes the caller's name: called from main.yml or release-check.yml,
+  # github.workflow is the caller's, so the groups never collide.
+  group: android-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 env:
@@ -28,7 +33,7 @@ jobs:
   # is skipped (which counts as passing) when neither the app nor the core
   # changed.
   changes:
-    name: Changes
+    name: Android changes
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -51,9 +56,9 @@ jobs:
               - ".github/workflows/android.yml"
 
   build:
-    name: build
+    name: Android build
     needs: changes
-    if: needs.changes.outputs.android == 'true' || github.event_name == 'workflow_dispatch'
+    if: needs.changes.outputs.android == 'true' || github.event_name == 'workflow_dispatch' || inputs.full
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:

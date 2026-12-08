@@ -1,0 +1,147 @@
+name: Main
+
+# Every merge to main: all checks in full, the debug APK (with the Rust core)
+# and every pub archive, then the rolling `nightly` prerelease is moved to the
+# merged commit with fresh assets.
+#
+# The nightly is a prerelease: GitHub's releases/latest never returns it, the
+# in-app updater ignores prereleases and drafts (ReleaseSourceTest), and the
+# pub installers follow releases/latest. It never pushes commits; it only
+# moves the `nightly` tag. Only the publish job can write, and only on main.
+#
+# On a pull request that changes this file, everything runs except the
+# publish job; "Nightly assets" shows what would be published.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  pull_request:
+    paths: [".github/workflows/main.yml"]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: main-${{ github.event.pull_request.number || github.ref }}
+  # Never cancel a nightly publish half-way; a newer merge waits its turn.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  rust:
+    name: Rust
+    uses: ./.github/workflows/rust.yml
+    with:
+      full: true
+
+  android:
+    name: Android
+    uses: ./.github/workflows/android.yml
+    with:
+      full: true
+
+  scripts:
+    name: Scripts
+    uses: ./.github/workflows/scripts.yml
+    with:
+      full: true
+
+  pubs:
+    name: Pubs
+    uses: ./.github/workflows/pub-build.yml
+    with:
+      version: nightly
+
+  assets:
+    name: Nightly assets
+    needs: [rust, android, scripts, pubs]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: hop-debug-apk
+          path: apk
+      - uses: actions/download-artifact@v4
+        with:
+          name: hop-pub-nightly
+          path: dist
+      - name: Assemble
+        run: |
+          set -euo pipefail
+          title="Nightly ${GITHUB_SHA::7} (unstable)"
+          apk="$(find apk -name '*.apk' | head -n1)"
+          test -f "$apk"
+          cp "$apk" "dist/hop-nightly-debug.apk"
+          scripts/make-sums.sh dist
+          version="$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)"
+          cat > notes.md <<EOF
+          **Unstable.** An automatic build of \`main\` at ${GITHUB_SHA} ($(date -u +%Y-%m-%d)), for testing. Use the [latest release](https://github.com/${GITHUB_REPOSITORY}/releases/latest) for anything else.
+
+          - \`hop-nightly-debug.apk\` is a **debug build signed with a throwaway CI key**. It cannot update a release install (and a release can't update it): install it on a test device or uninstall Hop first, after backing up your 24 words. Each nightly has a new key, so uninstall the previous nightly too. The app never offers nightlies as updates.
+          - \`hop-pub-nightly-*\` are pub builds of the same commit (they report version ${version}). The pub installers only install releases.
+          - Checks passed on this commit: Rust (fmt, clippy, tests, sim), Android (unit tests, lint, release build), scripts.
+
+          Commit: https://github.com/${GITHUB_REPOSITORY}/commit/${GITHUB_SHA}
+          EOF
+          echo "title=$title" >> "$GITHUB_ENV"
+          echo "### Would publish: $title" >> "$GITHUB_STEP_SUMMARY"
+          ls -l dist
+          cat dist/SHA256SUMS
+      - name: What would be published
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "Not on main: the nightly prerelease is left alone. On main this would run:"
+          echo "  gh release create nightly --prerelease --latest=false   (first time only)"
+          echo "  git tag -f nightly $GITHUB_SHA && git push -f origin refs/tags/nightly"
+          echo "  gh release edit nightly --prerelease --latest=false --title '$title' --notes-file notes.md"
+          echo "  gh release delete-asset nightly <every old asset>; gh release upload nightly dist/*"
+          echo
+          cat notes.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nightly
+          path: |
+            dist/
+            notes.md
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Nightly prerelease
+    needs: assets
+    if: github.ref == 'refs/heads/main' && github.repository == 'nareshkarthigeyan/hop'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: nightly
+          path: nightly
+      - name: Move the nightly tag and replace the assets
+        run: |
+          set -euo pipefail
+          title="Nightly ${GITHUB_SHA::7} (unstable)"
+          git tag -f nightly "$GITHUB_SHA"
+          git push -f origin refs/tags/nightly
+          if ! gh release view nightly >/dev/null 2>&1; then
+            gh release create nightly --prerelease --latest=false --verify-tag \
+              --title "$title" --notes-file nightly/notes.md
+          fi
+          gh release edit nightly --prerelease --latest=false --draft=false \
+            --title "$title" --notes-file nightly/notes.md
+          gh release view nightly --json assets -q '.assets[].name' | while read -r a; do
+            gh release delete-asset nightly "$a" -y
+          done
+          gh release upload nightly nightly/dist/* --clobber
+          # The nightly must never become the release the app and installers see.
+          latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" -q .tag_name)"
+          if [[ "$latest" == nightly ]]; then
+            echo "::error::nightly became releases/latest"; exit 1
+          fi
+          echo "Nightly: $(gh release view nightly --json url -q .url)" >> "$GITHUB_STEP_SUMMARY"

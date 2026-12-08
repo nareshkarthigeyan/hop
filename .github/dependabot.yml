@@ -7,16 +7,30 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # Pull request titles must be Conventional Commits (pr-title.yml).
+    commit-message:
+      prefix: build
+      include: scope
     open-pull-requests-limit: 5
+    ignore:
+      - dependency-name: "iroh"
+      - dependency-name: "iroh-*"
+      - dependency-name: "uniffi"
+      - dependency-name: "uniffi_*"
     groups:
       cargo:
         patterns: ["*"]
         update-types: ["minor", "patch"]
 
+  # compileSdk is pinned to 35: AndroidX updates that need API 36 fail the
+  # Android check and should be closed until compileSdk moves.
   - package-ecosystem: gradle
     directory: /android
     schedule:
       interval: weekly
+    commit-message:
+      prefix: build
+      include: scope
     open-pull-requests-limit: 5
     groups:
       gradle:
@@ -27,6 +41,9 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    commit-message:
+      prefix: ci
+      include: scope
     groups:
       actions:
         patterns: ["*"]

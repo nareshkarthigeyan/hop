@@ -1,17 +1,22 @@
 name: Rust
 
 on:
-  push:
-    branches: ["**"]
-    tags-ignore: ["**"]
   pull_request:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      full:
+        description: Run every job, whatever changed
+        type: boolean
+        default: true
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  # Includes the caller's name: called from main.yml or release-check.yml,
+  # github.workflow is the caller's, so the groups never collide.
+  group: rust-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 env:
@@ -27,7 +32,7 @@ jobs:
   # the jobs below are skipped (which counts as passing) when nothing Rust
   # changed.
   changes:
-    name: Changes
+    name: Rust changes
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -48,9 +53,9 @@ jobs:
               - ".github/workflows/rust.yml"
 
   fmt:
-    name: fmt
+    name: Rust fmt
     needs: changes
-    if: needs.changes.outputs.rust == 'true' || github.event_name == 'workflow_dispatch'
+    if: needs.changes.outputs.rust == 'true' || github.event_name == 'workflow_dispatch' || inputs.full
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -60,9 +65,9 @@ jobs:
       - run: cargo fmt --all --check
 
   clippy:
-    name: clippy
+    name: Rust clippy
     needs: changes
-    if: needs.changes.outputs.rust == 'true' || github.event_name == 'workflow_dispatch'
+    if: needs.changes.outputs.rust == 'true' || github.event_name == 'workflow_dispatch' || inputs.full
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -73,9 +78,9 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
   test:
-    name: test (${{ matrix.os }})
+    name: Rust test (${{ matrix.os }})
     needs: changes
-    if: needs.changes.outputs.rust == 'true' || github.event_name == 'workflow_dispatch'
+    if: needs.changes.outputs.rust == 'true' || github.event_name == 'workflow_dispatch' || inputs.full
     strategy:
       fail-fast: false
       matrix:
@@ -91,9 +96,9 @@ jobs:
       - run: cargo test --workspace --locked
 
   sim:
-    name: sim
+    name: Rust sim
     needs: changes
-    if: needs.changes.outputs.rust == 'true' || github.event_name == 'workflow_dispatch'
+    if: needs.changes.outputs.rust == 'true' || github.event_name == 'workflow_dispatch' || inputs.full
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -101,10 +106,27 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       # The simulator exits non-zero on non-convergence, any leaked feed, an
       # undelivered DM or a DM readable by a third party (docs/EVALS.md).
-      # Debug build and small networks to stay fast; the numbers in EVALS.md
-      # come from release builds on a workstation.
+      # Debug build and a 30-node network to stay fast; the numbers in
+      # EVALS.md come from release builds on a workstation.
       - run: cargo build --locked -p hop-cli
-      - name: hop sim, 30 nodes
+      - name: hop sim, 30 nodes, seed 1
         run: ./target/debug/hop sim --nodes 30 --seed 1
-      - name: hop sim, 30 nodes, 3 connections
+
+  # Connection-starved network (3 outbound connections, rotation every 5 s).
+  # Kept out of the required checks: on shared runners it has once failed to
+  # converge (one feed missing for 90 s) where reruns and workstations pass.
+  # HOP_SIM_DEBUG prints what is missing, so a failure here is worth reading.
+  sim-starved:
+    name: Rust sim (3 connections)
+    needs: changes
+    if: needs.changes.outputs.rust == 'true' || github.event_name == 'workflow_dispatch' || inputs.full
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --locked -p hop-cli
+      - name: hop sim, 30 nodes, seed 7, 3 connections
+        env:
+          HOP_SIM_DEBUG: "1"
         run: ./target/debug/hop sim --nodes 30 --seed 7 --max-conns 3

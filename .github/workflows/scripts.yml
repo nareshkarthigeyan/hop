@@ -1,17 +1,22 @@
 name: Scripts
 
 on:
-  push:
-    branches: ["**"]
-    tags-ignore: ["**"]
   pull_request:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      full:
+        description: Run every job, whatever changed
+        type: boolean
+        default: true
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  # Includes the caller's name: called from main.yml or release-check.yml,
+  # github.workflow is the caller's, so the groups never collide.
+  group: scripts-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 env:
@@ -20,7 +25,7 @@ env:
 
 jobs:
   changes:
-    name: Changes
+    name: Scripts changes
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -42,7 +47,7 @@ jobs:
   # pubs.json (the app fetches it from main, so a broken file on main
   # reaches every phone within a day).
   lint:
-    name: lint
+    name: Scripts lint
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -81,9 +86,9 @@ jobs:
   # must decode and be a *pub* invite. Only when pubs.json or the parser
   # changes, since it compiles hop-core.
   pubs-json:
-    name: pubs.json (strict parser)
+    name: pubs.json strict parser
     needs: changes
-    if: needs.changes.outputs.pubs == 'true' || github.event_name == 'workflow_dispatch'
+    if: needs.changes.outputs.pubs == 'true' || github.event_name == 'workflow_dispatch' || inputs.full
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

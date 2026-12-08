@@ -1,0 +1,45 @@
+# Area labels for pull requests (actions/labeler). release.sh groups the
+# changelog by title type and shows these areas.
+core:
+  - changed-files:
+      - any-glob-to-any-file:
+          - crates/hop-proto/**
+          - crates/hop-store/**
+          - crates/hop-core/**
+          - crates/hop-media/**
+          - crates/hop-cli/**
+          - crates/uniffi-bindgen/**
+          - Cargo.toml
+          - Cargo.lock
+net:
+  - changed-files:
+      - any-glob-to-any-file:
+          - crates/hop-net/**
+android:
+  - changed-files:
+      - any-glob-to-any-file:
+          - android/**
+pub:
+  - changed-files:
+      - any-glob-to-any-file:
+          - crates/hop-pub/**
+          - scripts/install-pub.sh
+          - scripts/install-pub.ps1
+          - scripts/build-pub-all.sh
+          - deploy/**
+          - docker-compose.yml
+          - pubs.json
+docs:
+  - changed-files:
+      - any-glob-to-any-file:
+          - docs/**
+          - "*.md"
+ci:
+  - changed-files:
+      - any-glob-to-any-file:
+          - .github/**
+          - scripts/**
+brand:
+  - changed-files:
+      - any-glob-to-any-file:
+          - brand/**
