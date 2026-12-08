@@ -277,9 +277,17 @@ jobs:
           grep -q "name='social.hop' versionCode='$code' versionName='$VERSION'" <<<"$line" \
             || { echo "::error::the APK is not social.hop $VERSION ($code)"; exit 1; }
           if [[ "$SIGN" == true ]]; then
-            cert="$("$bt/apksigner" verify --print-certs "$apk" | awk '/Signer #1 certificate SHA-256 digest:/ {print $NF}')"
+            # Newer apksigner versions label signers per SDK range ("Signer (minSdkVersion=…)")
+            # instead of "Signer #1", so read every certificate digest it prints and
+            # require that there is exactly one, and that it is the Hop release key.
+            certs="$("$bt/apksigner" verify --print-certs "$apk")"
+            cert="$(awk '/certificate SHA-256 digest:/ {print $NF}' <<<"$certs" | sort -u)"
             echo "signer: $cert"
-            [[ "$cert" == "$HOP_SIGNER_SHA256" ]] || { echo "::error::APK signer '$cert' is not the Hop release key $HOP_SIGNER_SHA256"; exit 1; }
+            if [[ "$cert" != "$HOP_SIGNER_SHA256" ]]; then
+              echo "$certs"
+              echo "::error::APK signer '$cert' is not the Hop release key $HOP_SIGNER_SHA256"
+              exit 1
+            fi
           else
             echo "::notice::dry run: unsigned APK, signer not checked"
           fi
