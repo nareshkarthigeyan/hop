@@ -677,7 +677,8 @@ impl HopNode {
                     }
                     push(&mut out, HopEvent::StatusChanged);
                 }
-                NetEvent::SyncDone { has_my_feed, .. } => {
+                NetEvent::SyncDone { peer, has_my_feed } => {
+                    self.record_sync_done(peer); // growth: network health
                     if has_my_feed && restoring.load(Ordering::Relaxed) {
                         self.finish_restore();
                         push(&mut out, HopEvent::TimelineChanged);

@@ -6,6 +6,7 @@
 #[cfg(target_os = "android")]
 mod android;
 mod calls;
+mod health; // growth
 mod logging;
 mod node;
 mod pubs;
@@ -20,6 +21,8 @@ pub use pubs::{
     BAKED_PUBS_JSON, DefaultPub, PUBS_JSON_URL, PubInfo, baked_default_pubs, parse_pubs_json,
 };
 pub use types::*;
+
+pub use health::{NetworkHealth, PubHealth}; // growth
 
 pub use hop_net::{self, NetConfig, RelayChoice, StatsSnapshot};
 pub use hop_proto;

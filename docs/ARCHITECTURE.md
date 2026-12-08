@@ -345,6 +345,28 @@ shows Default, Auto and Added-by-you pubs. `hop-pub` joins the default pubs
 unless `--no-default-pubs`. See PROTOCOL.md "Pubs" for joins, pinning and the
 directory.
 
+### Network health (0.4)
+
+```
+// HopNode
+fn network_health() -> NetworkHealth {
+    online: bool, peers: u32,
+    following: u32,              // hop 1
+    friends_of_friends: u32,     // hop 2 (pub follow edges ignored, as everywhere)
+    pubs: Vec<PubHealth { feed, name: Option<String>, auto: bool, connected: bool,
+                          last_sync_ms: Option<i64>,  // last finished sync round with that pub
+                          my_seq: u64 }>,             // highest seq of my feed the pub is known to hold
+    latest_post_seq: Option<u64>, latest_post_ts: Option<i64>,  // my newest post or reply
+    latest_post_pubs: u32,       // pubs holding it (live connection or last recorded sync)
+}
+```
+
+Cheap enough to poll every few seconds: one hop-graph query, two indexed post
+lookups and one meta row per pub. When a pub finishes answering a Hello
+(`NetEvent::SyncDone`) the core records the time and the seq of my feed it
+holds in `meta` (`pub_sync:<feed id>`, 16 bytes), rewriting an unchanged
+record at most once a minute. The app shows it in Settings → How reachable am I.
+
 Counts (likes, replies, reposts) are computed from the feeds this node holds, so
 they are local views, as in any decentralized network.
 
