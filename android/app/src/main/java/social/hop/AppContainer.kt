@@ -119,6 +119,14 @@ class AppContainer(
      * Onboarding or the invite screen picks it up and pre-fills it.
      */
     val pendingInvite = MutableStateFlow<String?>(null)
+
+    // ---- growth -------------------------------------------------------------
+
+    /** Text or pictures shared into Hop, waiting on the share screen (held through onboarding). */
+    val shareInbox = MutableStateFlow<social.hop.share.SharePayload?>(null) // growth
+
+    /** A share the person chose to post: the composer picks it up once. */
+    val shareDraft = MutableStateFlow<social.hop.share.SharePayload?>(null) // growth
 }
 
 /** Opens the node exactly once per process, whoever asks first (UI, worker, service). */
