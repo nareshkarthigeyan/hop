@@ -18,6 +18,11 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.runtime.SideEffect
+import androidx.core.view.WindowCompat
+import android.app.Activity
+import android.content.ContextWrapper
 import androidx.compose.ui.unit.dp
 
 val LocalHopColors = staticCompositionLocalOf { LightColors }
@@ -59,13 +64,18 @@ object Motion {
     fun <T> none(): AnimationSpec<T> = snap()
 }
 
+/** Settings > Appearance: follow the system, or always light or dark. */
+enum class ThemeMode(val title: String) { System("System"), Light("Light"), Dark("Dark") }
+
 @Composable
 fun HopTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     reducedMotion: Boolean? = null,
+    palette: HopPalette = HopPalette.Hop,
     content: @Composable () -> Unit,
 ) {
-    val colors = if (darkTheme) DarkColors else LightColors
+    val colors = palette.colors(darkTheme)
+    SystemBarIcons(darkTheme)
     val context = LocalContext.current
     val reduced = reducedMotion ?: remember(context) {
         runCatching {
@@ -103,5 +113,23 @@ fun HopTheme(
             LocalContentColor provides colors.text,
             content = content,
         )
+    }
+}
+
+/**
+ * Status and navigation bar icons follow the app's light or dark choice, not
+ * the system's (the bars themselves are transparent, edge to edge).
+ */
+@Composable
+private fun SystemBarIcons(dark: Boolean) {
+    val view = LocalView.current
+    if (view.isInEditMode) return
+    SideEffect {
+        val window = generateSequence(view.context) { (it as? ContextWrapper)?.baseContext }
+            .filterIsInstance<Activity>().firstOrNull()?.window ?: return@SideEffect
+        WindowCompat.getInsetsController(window, view).apply {
+            isAppearanceLightStatusBars = !dark
+            isAppearanceLightNavigationBars = !dark
+        }
     }
 }
