@@ -142,6 +142,9 @@ pub(crate) struct Shared {
     pub joins: Mutex<std::collections::VecDeque<Instant>>,
     /// Invalid messages (bad signature, malformed) received per peer.
     pub bad_data: Mutex<HashMap<PublicKey, u32>>,
+    /// Test hook run once, right after a set recomputation has read the store.
+    #[cfg(test)]
+    pub set_read_hook: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 /// New members a pub accepts per minute.
@@ -187,6 +190,8 @@ impl Shared {
             deferred_accepts: Mutex::new(Vec::new()),
             joins: Mutex::new(Default::default()),
             bad_data: Mutex::new(HashMap::new()),
+            #[cfg(test)]
+            set_read_hook: Mutex::new(None),
         });
         shared.compute_set().map_err(NetError::Store)?;
         Ok((shared, fetch_rx))
@@ -207,17 +212,44 @@ impl Shared {
     // ------------------------------------------------------------- replication set
 
     /// Recomputes the replication set. Returns (added, removed).
+    ///
+    /// Runs with the store locked from the read until the new set is in
+    /// place (and anything that left it is pruned), so concurrent graph
+    /// changes (ingest on several connections, local follows) apply in
+    /// order: a recomputation that read an older graph can never overwrite
+    /// a newer set. That once left a just-added feed out of every Hello until
+    /// the next graph change, so it was never replicated.
     fn compute_set(&self) -> Result<(Vec<PublicKey>, Vec<PublicKey>), String> {
-        let list = self
-            .store()
+        let mut store = self.store();
+        let list = store
             .replication_set(self.cfg.max_feeds)
             .map_err(|e| e.to_string())?;
+        #[cfg(test)]
+        self.run_set_read_hook();
         let set: HashSet<PublicKey> = list.iter().copied().collect();
-        let mut repl = self.repl.write().unwrap_or_else(|e| e.into_inner());
-        let added = set.difference(&repl.1).copied().collect();
-        let removed = repl.1.difference(&set).copied().collect();
-        *repl = (list, set);
+        let (added, removed): (Vec<PublicKey>, Vec<PublicKey>) = {
+            let mut repl = self.repl.write().unwrap_or_else(|e| e.into_inner());
+            let added = set.difference(&repl.1).copied().collect();
+            let removed = repl.1.difference(&set).copied().collect();
+            *repl = (list, set);
+            (added, removed)
+        };
+        if self.cfg.prune {
+            for f in &removed {
+                if let Err(e) = store.prune_feed(f) {
+                    tracing::warn!("prune: {e}");
+                }
+            }
+        }
         Ok((added, removed))
+    }
+
+    #[cfg(test)]
+    fn run_set_read_hook(&self) {
+        let hook = lock(&self.set_read_hook).take();
+        if let Some(h) = hook {
+            h();
+        }
     }
 
     pub fn wants_feed(&self, feed: &PublicKey) -> bool {
@@ -253,14 +285,6 @@ impl Shared {
             removed = removed.len(),
             "replication set changed"
         );
-        if self.cfg.prune && !removed.is_empty() {
-            let mut store = self.store();
-            for f in &removed {
-                if let Err(e) = store.prune_feed(f) {
-                    tracing::warn!("prune: {e}");
-                }
-            }
-        }
         for p in self.peers() {
             p.rehello.notify_one();
         }
@@ -708,5 +732,60 @@ mod tests {
         };
         assert_eq!(decode_addr(&postcard_addr(&a).unwrap()), Some(a));
         assert_eq!(decode_addr(b"\xff"), None);
+    }
+
+    /// Two graph changes race: the first recomputation reads the store, then a
+    /// second change is published and fully applied before the first one
+    /// stores its result. The active set must still end up with both follows
+    /// (the stale result used to overwrite the newer one, so the second feed
+    /// was left out of every Hello until the next graph change).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_stale_set_recomputation_never_overwrites_a_newer_one() {
+        let id = hop_proto::Identity::generate();
+        let store = Arc::new(Mutex::new(Store::open_in_memory(id.clone()).unwrap()));
+        let dir = tempfile::tempdir().unwrap();
+        let blobs = Arc::new(Mutex::new(BlobStore::open(dir.path(), 1 << 20).unwrap()));
+        let cfg = NetConfig::local_test(MemoryLookup::new());
+        let net = crate::Net::start(store.clone(), blobs, &id, cfg)
+            .await
+            .unwrap();
+        let shared = net.shared.clone();
+        let f1 = hop_proto::Identity::generate().public();
+        let f2 = hop_proto::Identity::generate().public();
+
+        let (s2, st2) = (shared.clone(), store.clone());
+        *lock(&shared.set_read_hook) = Some(Box::new(move || {
+            // Another connection ingests a follow and refreshes the set while
+            // this recomputation is between reading the store and storing.
+            let _ = std::thread::spawn(move || {
+                let m = lock(&st2).publish(Content::Follow { feed: f2 }).unwrap();
+                s2.on_local_message(&m, true);
+            });
+            std::thread::sleep(std::time::Duration::from_millis(300));
+        }));
+        let m = lock(&store).publish(Content::Follow { feed: f1 }).unwrap();
+        shared.on_local_message(&m, true);
+
+        let mut ok = false;
+        for _ in 0..40 {
+            let stored: HashSet<PublicKey> = lock(&store)
+                .replication_set(shared.cfg.max_feeds)
+                .unwrap()
+                .into_iter()
+                .collect();
+            let active: HashSet<PublicKey> = shared.repl_list().into_iter().collect();
+            if stored.contains(&f2) && active == stored {
+                ok = true;
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        assert!(
+            ok,
+            "the active replication set is stale: {:?}",
+            shared.repl_list().contains(&f2)
+        );
+        assert!(shared.wants_feed(&f1) && shared.wants_feed(&f2));
+        net.shutdown().await;
     }
 }
