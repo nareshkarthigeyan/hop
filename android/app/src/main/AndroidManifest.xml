@@ -37,11 +37,16 @@
         android:theme="@style/Theme.Hop"
         tools:targetApi="35">
 
+        <!-- calls: supportsPictureInPicture + configChanges let a video call shrink into a
+             picture-in-picture window without recreating the activity. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize"
+            android:supportsPictureInPicture="true"
+            android:resizeableActivity="true"
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation"
             android:theme="@style/Theme.Hop">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -54,11 +59,18 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="hop" />
             </intent-filter>
-            <!-- An invite message shared to Hop from a chat app ("Share > Join on Hop"). -->
-            <intent-filter android:label="@string/share_target_invite">
+            <!-- growth: text, links and pictures shared to Hop: post them or send them in a chat.
+                 An invite message shared from a chat app still opens the invite screen. -->
+            <intent-filter android:label="@string/share_target">
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+            <intent-filter android:label="@string/share_target">
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
             </intent-filter>
         </activity>
 
@@ -94,6 +106,11 @@
 
         <receiver
             android:name=".call.CallActionReceiver"
+            android:exported="false" />
+
+        <!-- growth: Reply and Mark read on message notifications. -->
+        <receiver
+            android:name=".service.MessageActionReceiver"
             android:exported="false" />
 
         <provider

@@ -52,7 +52,7 @@ const KEYFRAME_REQUEST_GAP: Duration = Duration::from_millis(500);
 /// from two directions while the mesh forms.
 const MAX_CALLS_INBOUND_PENDING: usize = 8;
 /// Most people in one group call, counting yourself (the app's limit too).
-const MAX_GROUP_CALL: usize = 4;
+pub(crate) const MAX_GROUP_CALL: usize = 4;
 
 /// Where call media goes (implemented by the app layer).
 pub trait MediaSink: Send + Sync {
@@ -217,6 +217,8 @@ pub(crate) struct Call {
 pub(crate) struct Calls {
     map: Mutex<HashMap<CallId, Arc<Call>>>,
     sink: RwLock<Option<Arc<dyn MediaSink>>>,
+    /// Presence questions being answered right now (bounded; see `presence`).
+    pub(crate) presence_inflight: std::sync::atomic::AtomicUsize,
 }
 
 impl Call {
@@ -443,6 +445,56 @@ impl Shared {
                     && g.members.contains(peer)
             }
             _ => false,
+        }
+    }
+
+    /// What this node can tell `asker` about a live call in the group whose id starts with
+    /// `prefix` (the presence protocol). Only a member of that group, like me, learns anything.
+    /// Participants: me, if I am in the call (any leg I placed or picked up), everyone on a leg
+    /// that is up or coming up, and anyone ringing me (they are in it).
+    pub(crate) fn live_session(
+        &self,
+        prefix: &[u8; SESSION_GROUP_BYTES],
+        asker: &PublicKey,
+    ) -> hop_proto::call::SessionAnswer {
+        use hop_proto::call::SessionAnswer;
+        let legs: Vec<(String, PublicKey, CallPhase, bool)> = lock(&self.calls.map)
+            .values()
+            .filter_map(|c| {
+                let s = c.session.as_ref()?;
+                if session_group_prefix(s).as_ref() != Some(prefix) {
+                    return None;
+                }
+                let info = lock(&c.info);
+                (!matches!(info.phase, CallPhase::Ended(_)))
+                    .then(|| (s.clone(), c.peer, info.phase.clone(), info.video))
+            })
+            .collect();
+        // Live legs always share one session (see `busy_for`).
+        let Some(session) = legs.first().map(|l| l.0.clone()) else {
+            return SessionAnswer::none();
+        };
+        if !self.session_allows(&session, asker) {
+            return SessionAnswer::none();
+        }
+        let mut participants: Vec<[u8; 32]> = Vec::new();
+        if legs.iter().any(|l| l.2 != CallPhase::Incoming) {
+            participants.push(self.me.0);
+        }
+        for (_, peer, phase, _) in &legs {
+            let in_call = matches!(
+                phase,
+                CallPhase::Active | CallPhase::Connecting | CallPhase::Incoming
+            );
+            if in_call && !participants.contains(&peer.0) {
+                participants.push(peer.0);
+            }
+        }
+        participants.truncate(hop_proto::call::MAX_PARTICIPANTS);
+        SessionAnswer {
+            video: legs.iter().any(|l| l.3),
+            session: Some(session),
+            participants,
         }
     }
 

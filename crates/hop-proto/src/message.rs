@@ -178,6 +178,23 @@ pub enum Content {
     PubDirectory {
         pubs: Vec<PublicKey>,
     },
+    // feed: 0.4 polls (extension variants 4 and 5).
+    /// Makes the author's earlier plain post `post` a poll. That post's text
+    /// lists the question and options, so older versions show a readable
+    /// post; this message adds what they cannot express.
+    Poll {
+        post: MsgId,
+        question: String,
+        options: Vec<String>,
+        /// Unix ms after which votes no longer count.
+        closes_at: i64,
+    },
+    /// A vote in the poll on post `poll`: option index `choice`. A voter's
+    /// latest vote (highest seq) cast before the poll closes counts.
+    PollVote {
+        poll: MsgId,
+        choice: u8,
+    },
 }
 
 /// Most pubs a `PubDirectory` lists.
@@ -254,6 +271,17 @@ enum Ext {
     PubDirectory {
         pubs: Vec<PublicKey>,
     },
+    // feed: 0.4 polls.
+    Poll {
+        post: MsgId,
+        question: String,
+        options: Vec<String>,
+        closes_at: i64,
+    },
+    PollVote {
+        poll: MsgId,
+        choice: u8,
+    },
 }
 
 /// Stable small integer for indexing (`messages.kind` column).
@@ -274,7 +302,17 @@ pub enum ContentKind {
     Invite = 11,
     GroupMsg = 12,
     PubDirectory = 13,
+    Poll = 14,     // feed
+    PollVote = 15, // feed
 }
+
+// feed: poll limits.
+/// Fewest and most options in a poll.
+pub const MIN_POLL_OPTIONS: usize = 2;
+pub const MAX_POLL_OPTIONS: usize = 4;
+/// Longest poll question and option, in characters.
+pub const MAX_POLL_QUESTION_CHARS: usize = 200;
+pub const MAX_POLL_OPTION_CHARS: usize = 50;
 
 fn chars(s: &str) -> usize {
     s.chars().count()
@@ -350,6 +388,30 @@ fn validate_profile_text(
     Ok(())
 }
 
+// feed: poll validation.
+fn validate_poll(question: &str, options: &[String], closes_at: i64) -> Result<(), ProtoError> {
+    let q = question.trim();
+    if q.is_empty() || chars(question) > MAX_POLL_QUESTION_CHARS || bad_chars(question) {
+        return Err(ProtoError::Invalid("bad poll question".into()));
+    }
+    if options.len() < MIN_POLL_OPTIONS || options.len() > MAX_POLL_OPTIONS {
+        return Err(ProtoError::Invalid("a poll has 2 to 4 options".into()));
+    }
+    for o in options {
+        if o.trim().is_empty()
+            || chars(o) > MAX_POLL_OPTION_CHARS
+            || o.contains('\n')
+            || bad_chars(o)
+        {
+            return Err(ProtoError::Invalid("bad poll option".into()));
+        }
+    }
+    if closes_at <= 0 {
+        return Err(ProtoError::Invalid("bad poll end time".into()));
+    }
+    Ok(())
+}
+
 impl Content {
     /// A text post without images.
     pub fn post(
@@ -383,6 +445,8 @@ impl Content {
             Content::Invite { .. } => ContentKind::Invite,
             Content::GroupMsg { .. } => ContentKind::GroupMsg,
             Content::PubDirectory { .. } => ContentKind::PubDirectory,
+            Content::Poll { .. } => ContentKind::Poll,
+            Content::PollVote { .. } => ContentKind::PollVote,
         }
     }
 
@@ -448,6 +512,18 @@ impl Content {
             Content::Dm { envelope } | Content::GroupMsg { envelope } => {
                 if envelope.len() > MAX_ENVELOPE_BYTES || envelope.is_empty() {
                     return Err(ProtoError::Invalid("bad envelope size".into()));
+                }
+                Ok(())
+            }
+            Content::Poll {
+                question,
+                options,
+                closes_at,
+                ..
+            } => validate_poll(question, options, *closes_at),
+            Content::PollVote { choice, .. } => {
+                if *choice as usize >= MAX_POLL_OPTIONS {
+                    return Err(ProtoError::Invalid("bad poll choice".into()));
                 }
                 Ok(())
             }
@@ -519,6 +595,22 @@ impl Content {
             },
             Content::PubDirectory { pubs } => WireContent::Dm {
                 envelope: ext_envelope(&Ext::PubDirectory { pubs })?,
+            },
+            Content::Poll {
+                post,
+                question,
+                options,
+                closes_at,
+            } => WireContent::Dm {
+                envelope: ext_envelope(&Ext::Poll {
+                    post,
+                    question,
+                    options,
+                    closes_at,
+                })?,
+            },
+            Content::PollVote { poll, choice } => WireContent::Dm {
+                envelope: ext_envelope(&Ext::PollVote { poll, choice })?,
             },
         })
     }
@@ -604,6 +696,18 @@ impl Content {
             },
             Ext::Group { envelope } => Content::GroupMsg { envelope },
             Ext::PubDirectory { pubs } => Content::PubDirectory { pubs },
+            Ext::Poll {
+                post,
+                question,
+                options,
+                closes_at,
+            } => Content::Poll {
+                post,
+                question,
+                options,
+                closes_at,
+            },
+            Ext::PollVote { poll, choice } => Content::PollVote { poll, choice },
         };
         c.validate().ok()?;
         match c.to_wire() {
@@ -974,6 +1078,61 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    // feed: polls.
+    fn poll(options: &[&str], closes_at: i64) -> Content {
+        Content::Poll {
+            post: Hash::of(b"anchor"),
+            question: "Lunch?".into(),
+            options: options.iter().map(|o| o.to_string()).collect(),
+            closes_at,
+        }
+    }
+
+    #[test]
+    fn polls_roundtrip_as_extensions() {
+        let id = Identity::generate();
+        let contents = [
+            poll(&["Ramen", "Tacos"], 1_000),
+            poll(&["a", "b", "c", "d"], i64::MAX),
+            Content::PollVote {
+                poll: Hash::of(b"anchor"),
+                choice: 3,
+            },
+        ];
+        for c in contents {
+            let m = Message::create(&id, 1, None, 1, c.clone()).unwrap();
+            // Carried in the frozen Dm variant (index 10) as an extension.
+            assert!(
+                matches!(c.to_wire().unwrap(), WireContent::Dm { ref envelope } if envelope[0] == EXT_TAG)
+            );
+            assert_eq!(Message::decode(&m.raw).unwrap().content, c);
+        }
+    }
+
+    #[test]
+    fn poll_limits() {
+        let id = Identity::generate();
+        let ok = |c: Content| Message::create(&id, 1, None, 1, c).is_ok();
+        assert!(!ok(poll(&["only one"], 1)));
+        assert!(!ok(poll(&["a", "b", "c", "d", "e"], 1)));
+        assert!(!ok(poll(&["a", " "], 1)));
+        assert!(!ok(poll(&["a", "two\nlines"], 1)));
+        assert!(!ok(poll(&["a", &"x".repeat(MAX_POLL_OPTION_CHARS + 1)], 1)));
+        assert!(ok(poll(&["a", &"é".repeat(MAX_POLL_OPTION_CHARS)], 1)));
+        assert!(!ok(poll(&["a", "b"], 0)));
+        let mut long_q = poll(&["a", "b"], 1);
+        if let Content::Poll { question, .. } = &mut long_q {
+            *question = "q".repeat(MAX_POLL_QUESTION_CHARS + 1);
+        }
+        assert!(!ok(long_q));
+        let vote = |choice| Content::PollVote {
+            poll: Hash::of(b"p"),
+            choice,
+        };
+        assert!(ok(vote(0)));
+        assert!(!ok(vote(MAX_POLL_OPTIONS as u8)));
     }
 
     proptest! {

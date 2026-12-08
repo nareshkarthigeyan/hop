@@ -811,6 +811,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_call_new_session(
     ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_call_probe_group(
+    ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_call_request_keyframe(
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_call_send_audio(
@@ -852,6 +854,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_hop_core_checksum_method_hopnode_set_read_receipts(
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_voice_note_max_ms(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_network_health(
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_accept_invite(
     ): Int
@@ -922,6 +926,10 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_hop_core_checksum_method_hopnode_unfollow(
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_unlike(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_post_poll(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_vote_poll(
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_auto_pubs_enabled(
     ): Int
@@ -1028,6 +1036,8 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_hop_core_fn_method_hopnode_call_new_session(`ptr`: Long,`groupId`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_hop_core_fn_method_hopnode_call_probe_group(`ptr`: Long,`groupId`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_hop_core_fn_method_hopnode_call_request_keyframe(`ptr`: Long,`callId`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Unit
     external fun uniffi_hop_core_fn_method_hopnode_call_send_audio(`ptr`: Long,`callId`: RustBuffer.ByValue,`pcm`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -1070,6 +1080,8 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_hop_core_fn_method_hopnode_voice_note_max_ms(`ptr`: Long,uniffi_out_err: Pointer, 
     ): Int
+    external fun uniffi_hop_core_fn_method_hopnode_network_health(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_hop_core_fn_method_hopnode_accept_invite(`ptr`: Long,`code`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_hop_core_fn_method_hopnode_block(`ptr`: Long,`feed`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -1140,6 +1152,10 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_hop_core_fn_method_hopnode_unlike(`ptr`: Long,`id`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Unit
+    external fun uniffi_hop_core_fn_method_hopnode_post_poll(`ptr`: Long,`question`: RustBuffer.ByValue,`options`: RustBuffer.ByValue,`durationSecs`: Int,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_hop_core_fn_method_hopnode_vote_poll(`ptr`: Long,`postId`: RustBuffer.ByValue,`choice`: Byte,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_hop_core_fn_method_hopnode_auto_pubs_enabled(`ptr`: Long,uniffi_out_err: Pointer, 
     ): Byte
     external fun uniffi_hop_core_fn_method_hopnode_join_pub(`ptr`: Long,`feed`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -1347,6 +1363,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_hop_core_checksum_method_hopnode_call_new_session() and 0xFFFF) != 20212) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_call_probe_group() and 0xFFFF) != 35097) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_call_request_keyframe() and 0xFFFF) != 23096) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1408,6 +1427,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_voice_note_max_ms() and 0xFFFF) != 44159) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_network_health() and 0xFFFF) != 21279) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_accept_invite() and 0xFFFF) != 49382) {
@@ -1513,6 +1535,12 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_unlike() and 0xFFFF) != 57283) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_post_poll() and 0xFFFF) != 38502) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_vote_poll() and 0xFFFF) != 42467) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_auto_pubs_enabled() and 0xFFFF) != 9635) {
@@ -2164,6 +2192,14 @@ public interface HopNodeInterface {
     fun `callNewSession`(`groupId`: kotlin.String): kotlin.String
     
     /**
+     * Asks the other members of group `group_id` (which I must be in) whether a call is
+     * running in it, and who is in it. Blocks for up to about 6 s; members on builds older
+     * than 0.4 can't answer. `None` when nobody who answered knows of a call. To join, call
+     * `call_start_session` with the returned session for each participant.
+     */
+    fun `callProbeGroup`(`groupId`: kotlin.String): LiveGroupCall?
+    
+    /**
      * Asks the peer for a keyframe (e.g. my decoder lost sync).
      */
     fun `callRequestKeyframe`(`callId`: kotlin.String)
@@ -2265,6 +2301,11 @@ public interface HopNodeInterface {
      * Longest voice message this version records, in milliseconds.
      */
     fun `voiceNoteMaxMs`(): kotlin.UInt
+    
+    /**
+     * Kotlin: `networkHealth`. How reachable this phone and its posts are.
+     */
+    fun `networkHealth`(): NetworkHealth
     
     /**
      * Accepts an invite: follows the inviter (or adds it as a pub), dials
@@ -2370,6 +2411,18 @@ public interface HopNodeInterface {
     fun `unfollow`(`feed`: kotlin.String)
     
     fun `unlike`(`id`: kotlin.String)
+    
+    /**
+     * Posts a poll with 2 to 4 options that stays open for `duration_secs`
+     * (5 minutes to 7 days). Votes are public, like likes.
+     */
+    fun `postPoll`(`question`: kotlin.String, `options`: List<kotlin.String>, `durationSecs`: kotlin.UInt): PostView
+    
+    /**
+     * Votes for option `choice` (0-based) in the poll on post `post_id`.
+     * Voting again changes the vote; votes after the poll ends are refused.
+     */
+    fun `votePoll`(`postId`: kotlin.String, `choice`: kotlin.UByte): PostView
     
     fun `autoPubsEnabled`(): kotlin.Boolean
     
@@ -2668,6 +2721,27 @@ open class HopNode: Disposable, AutoCloseable, HopNodeInterface
     callWithHandle {
     uniffiRustCallWithError(HopException) { _status ->
     UniffiLib.uniffi_hop_core_fn_method_hopnode_call_new_session(
+        it,
+        
+        FfiConverterString.lower(`groupId`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Asks the other members of group `group_id` (which I must be in) whether a call is
+     * running in it, and who is in it. Blocks for up to about 6 s; members on builds older
+     * than 0.4 can't answer. `None` when nobody who answered knows of a call. To join, call
+     * `call_start_session` with the returned session for each participant.
+     */
+    @Throws(HopException::class)override fun `callProbeGroup`(`groupId`: kotlin.String): LiveGroupCall? {
+            return FfiConverterOptionalTypeLiveGroupCall.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_call_probe_group(
         it,
         
         FfiConverterString.lower(`groupId`),_status)
@@ -3041,6 +3115,23 @@ open class HopNode: Disposable, AutoCloseable, HopNodeInterface
     callWithHandle {
     uniffiRustCall() { _status ->
     UniffiLib.uniffi_hop_core_fn_method_hopnode_voice_note_max_ms(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Kotlin: `networkHealth`. How reachable this phone and its posts are.
+     */
+    @Throws(HopException::class)override fun `networkHealth`(): NetworkHealth {
+            return FfiConverterTypeNetworkHealth.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_network_health(
         it,
         _status)
 }
@@ -3595,6 +3686,47 @@ open class HopNode: Disposable, AutoCloseable, HopNodeInterface
 }
     }
     
+    
+
+    
+    /**
+     * Posts a poll with 2 to 4 options that stays open for `duration_secs`
+     * (5 minutes to 7 days). Votes are public, like likes.
+     */
+    @Throws(HopException::class)override fun `postPoll`(`question`: kotlin.String, `options`: List<kotlin.String>, `durationSecs`: kotlin.UInt): PostView {
+            return FfiConverterTypePostView.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_post_poll(
+        it,
+        
+        FfiConverterString.lower(`question`),
+        FfiConverterSequenceString.lower(`options`),
+        FfiConverterUInt.lower(`durationSecs`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Votes for option `choice` (0-based) in the poll on post `post_id`.
+     * Voting again changes the vote; votes after the poll ends are refused.
+     */
+    @Throws(HopException::class)override fun `votePoll`(`postId`: kotlin.String, `choice`: kotlin.UByte): PostView {
+            return FfiConverterTypePostView.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_vote_poll(
+        it,
+        
+        FfiConverterString.lower(`postId`),
+        FfiConverterUByte.lower(`choice`),_status)
+}
+    }
+    )
+    }
     
 
     override fun `autoPubsEnabled`(): kotlin.Boolean {
@@ -5103,6 +5235,147 @@ public object FfiConverterTypeInviteInfo: FfiConverterRustBuffer<InviteInfo> {
 
 
 
+data class LiveGroupCall (
+    /**
+     * The call's session (24 hex); dial members with `call_start_session` to join.
+     */
+    var `session`: kotlin.String
+    , 
+    var `video`: kotlin.Boolean
+    , 
+    /**
+     * Feed ids of the members in the call (never mine).
+     */
+    var `participants`: List<kotlin.String>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeLiveGroupCall: FfiConverterRustBuffer<LiveGroupCall> {
+    override fun read(buf: ByteBuffer): LiveGroupCall {
+        return LiveGroupCall(
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterSequenceString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: LiveGroupCall) = (
+            FfiConverterString.allocationSize(value.`session`) +
+            FfiConverterBoolean.allocationSize(value.`video`) +
+            FfiConverterSequenceString.allocationSize(value.`participants`)
+    )
+
+    override fun write(value: LiveGroupCall, buf: ByteBuffer) {
+            FfiConverterString.write(value.`session`, buf)
+            FfiConverterBoolean.write(value.`video`, buf)
+            FfiConverterSequenceString.write(value.`participants`, buf)
+    }
+}
+
+
+
+/**
+ * Snapshot for the "How reachable am I" screen.
+ */
+data class NetworkHealth (
+    /**
+     * Connected to a relay or any peer.
+     */
+    var `online`: kotlin.Boolean
+    , 
+    /**
+     * Live sync connections (friends, pubs, anyone).
+     */
+    var `peers`: kotlin.UInt
+    , 
+    /**
+     * Accounts I follow (hop 1).
+     */
+    var `following`: kotlin.UInt
+    , 
+    /**
+     * Friends of friends (hop 2): followed by someone I follow, not by me.
+     */
+    var `friendsOfFriends`: kotlin.UInt
+    , 
+    var `pubs`: List<PubHealth>
+    , 
+    /**
+     * Seq of my newest post or reply; None if I never posted.
+     */
+    var `latestPostSeq`: kotlin.ULong?
+    , 
+    /**
+     * Unix ms of that post.
+     */
+    var `latestPostTs`: kotlin.Long?
+    , 
+    /**
+     * Pubs known to hold that post (live connections and recorded syncs).
+     */
+    var `latestPostPubs`: kotlin.UInt
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeNetworkHealth: FfiConverterRustBuffer<NetworkHealth> {
+    override fun read(buf: ByteBuffer): NetworkHealth {
+        return NetworkHealth(
+            FfiConverterBoolean.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterSequenceTypePubHealth.read(buf),
+            FfiConverterOptionalULong.read(buf),
+            FfiConverterOptionalLong.read(buf),
+            FfiConverterUInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: NetworkHealth) = (
+            FfiConverterBoolean.allocationSize(value.`online`) +
+            FfiConverterUInt.allocationSize(value.`peers`) +
+            FfiConverterUInt.allocationSize(value.`following`) +
+            FfiConverterUInt.allocationSize(value.`friendsOfFriends`) +
+            FfiConverterSequenceTypePubHealth.allocationSize(value.`pubs`) +
+            FfiConverterOptionalULong.allocationSize(value.`latestPostSeq`) +
+            FfiConverterOptionalLong.allocationSize(value.`latestPostTs`) +
+            FfiConverterUInt.allocationSize(value.`latestPostPubs`)
+    )
+
+    override fun write(value: NetworkHealth, buf: ByteBuffer) {
+            FfiConverterBoolean.write(value.`online`, buf)
+            FfiConverterUInt.write(value.`peers`, buf)
+            FfiConverterUInt.write(value.`following`, buf)
+            FfiConverterUInt.write(value.`friendsOfFriends`, buf)
+            FfiConverterSequenceTypePubHealth.write(value.`pubs`, buf)
+            FfiConverterOptionalULong.write(value.`latestPostSeq`, buf)
+            FfiConverterOptionalLong.write(value.`latestPostTs`, buf)
+            FfiConverterUInt.write(value.`latestPostPubs`, buf)
+    }
+}
+
+
+
 /**
  * `pubs`: invite codes of pub servers to use as sync peers/caches.
  * `relay_mode`: "full relay" (charging + Wi-Fi): more connections, serves more.
@@ -5354,6 +5627,85 @@ public object FfiConverterTypeNotificationView: FfiConverterRustBuffer<Notificat
 
 
 
+/**
+ * A poll on a post. Counts include every vote this phone holds (votes are
+ * public feed messages); each voter's latest vote before `closes_at` counts.
+ */
+data class PollView (
+    var `question`: kotlin.String
+    , 
+    /**
+     * 2 to 4 options.
+     */
+    var `options`: List<kotlin.String>
+    , 
+    /**
+     * Votes per option, in option order.
+     */
+    var `counts`: List<kotlin.UInt>
+    , 
+    var `totalVotes`: kotlin.UInt
+    , 
+    /**
+     * Unix ms.
+     */
+    var `closesAt`: kotlin.Long
+    , 
+    var `ended`: kotlin.Boolean
+    , 
+    /**
+     * The option I voted for, if any.
+     */
+    var `myVote`: kotlin.UByte?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypePollView: FfiConverterRustBuffer<PollView> {
+    override fun read(buf: ByteBuffer): PollView {
+        return PollView(
+            FfiConverterString.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterSequenceUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalUByte.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: PollView) = (
+            FfiConverterString.allocationSize(value.`question`) +
+            FfiConverterSequenceString.allocationSize(value.`options`) +
+            FfiConverterSequenceUInt.allocationSize(value.`counts`) +
+            FfiConverterUInt.allocationSize(value.`totalVotes`) +
+            FfiConverterLong.allocationSize(value.`closesAt`) +
+            FfiConverterBoolean.allocationSize(value.`ended`) +
+            FfiConverterOptionalUByte.allocationSize(value.`myVote`)
+    )
+
+    override fun write(value: PollView, buf: ByteBuffer) {
+            FfiConverterString.write(value.`question`, buf)
+            FfiConverterSequenceString.write(value.`options`, buf)
+            FfiConverterSequenceUInt.write(value.`counts`, buf)
+            FfiConverterUInt.write(value.`totalVotes`, buf)
+            FfiConverterLong.write(value.`closesAt`, buf)
+            FfiConverterBoolean.write(value.`ended`, buf)
+            FfiConverterOptionalUByte.write(value.`myVote`, buf)
+    }
+}
+
+
+
 data class PostView (
     var `id`: kotlin.String
     , 
@@ -5414,6 +5766,12 @@ data class PostView (
      * For replies: id of the thread's root post.
      */
     var `root`: kotlin.String?
+    , 
+    /**
+     * Set when the post is a poll (0.4). Its `question` replaces `text`,
+     * which holds the plain-text version older apps show. // feed
+     */
+    var `poll`: PollView?
     
 ){
     
@@ -5448,6 +5806,7 @@ public object FfiConverterTypePostView: FfiConverterRustBuffer<PostView> {
             FfiConverterSequenceTypeImageView.read(buf),
             FfiConverterOptionalTypeQuotedPost.read(buf),
             FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalTypePollView.read(buf),
         )
     }
 
@@ -5469,7 +5828,8 @@ public object FfiConverterTypePostView: FfiConverterRustBuffer<PostView> {
             FfiConverterLong.allocationSize(value.`sortTs`) +
             FfiConverterSequenceTypeImageView.allocationSize(value.`images`) +
             FfiConverterOptionalTypeQuotedPost.allocationSize(value.`parent`) +
-            FfiConverterOptionalString.allocationSize(value.`root`)
+            FfiConverterOptionalString.allocationSize(value.`root`) +
+            FfiConverterOptionalTypePollView.allocationSize(value.`poll`)
     )
 
     override fun write(value: PostView, buf: ByteBuffer) {
@@ -5491,6 +5851,7 @@ public object FfiConverterTypePostView: FfiConverterRustBuffer<PostView> {
             FfiConverterSequenceTypeImageView.write(value.`images`, buf)
             FfiConverterOptionalTypeQuotedPost.write(value.`parent`, buf)
             FfiConverterOptionalString.write(value.`root`, buf)
+            FfiConverterOptionalTypePollView.write(value.`poll`, buf)
     }
 }
 
@@ -5598,6 +5959,82 @@ public object FfiConverterTypeProfileView: FfiConverterRustBuffer<ProfileView> {
             FfiConverterBoolean.write(value.`followsMe`, buf)
             FfiConverterBoolean.write(value.`blocked`, buf)
             FfiConverterOptionalByteArray.write(value.`avatarImage`, buf)
+    }
+}
+
+
+
+/**
+ * One pub, as seen from this phone.
+ */
+data class PubHealth (
+    var `feed`: kotlin.String
+    , 
+    /**
+     * Display name from the pub's profile, if known.
+     */
+    var `name`: kotlin.String?
+    , 
+    /**
+     * Chosen automatically from the directory (not configured).
+     */
+    var `auto`: kotlin.Boolean
+    , 
+    /**
+     * A sync connection to it is open right now.
+     */
+    var `connected`: kotlin.Boolean
+    , 
+    /**
+     * Unix ms of the last finished sync, if there ever was one.
+     */
+    var `lastSyncMs`: kotlin.Long?
+    , 
+    /**
+     * Highest seq of my feed the pub is known to hold (0 = none).
+     */
+    var `mySeq`: kotlin.ULong
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypePubHealth: FfiConverterRustBuffer<PubHealth> {
+    override fun read(buf: ByteBuffer): PubHealth {
+        return PubHealth(
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalLong.read(buf),
+            FfiConverterULong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: PubHealth) = (
+            FfiConverterString.allocationSize(value.`feed`) +
+            FfiConverterOptionalString.allocationSize(value.`name`) +
+            FfiConverterBoolean.allocationSize(value.`auto`) +
+            FfiConverterBoolean.allocationSize(value.`connected`) +
+            FfiConverterOptionalLong.allocationSize(value.`lastSyncMs`) +
+            FfiConverterULong.allocationSize(value.`mySeq`)
+    )
+
+    override fun write(value: PubHealth, buf: ByteBuffer) {
+            FfiConverterString.write(value.`feed`, buf)
+            FfiConverterOptionalString.write(value.`name`, buf)
+            FfiConverterBoolean.write(value.`auto`, buf)
+            FfiConverterBoolean.write(value.`connected`, buf)
+            FfiConverterOptionalLong.write(value.`lastSyncMs`, buf)
+            FfiConverterULong.write(value.`mySeq`, buf)
     }
 }
 
@@ -6997,6 +7434,70 @@ public object FfiConverterOptionalTypeChatReplyView: FfiConverterRustBuffer<Chat
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeLiveGroupCall: FfiConverterRustBuffer<LiveGroupCall?> {
+    override fun read(buf: ByteBuffer): LiveGroupCall? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeLiveGroupCall.read(buf)
+    }
+
+    override fun allocationSize(value: LiveGroupCall?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeLiveGroupCall.allocationSize(value)
+        }
+    }
+
+    override fun write(value: LiveGroupCall?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeLiveGroupCall.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypePollView: FfiConverterRustBuffer<PollView?> {
+    override fun read(buf: ByteBuffer): PollView? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypePollView.read(buf)
+    }
+
+    override fun allocationSize(value: PollView?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypePollView.allocationSize(value)
+        }
+    }
+
+    override fun write(value: PollView?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypePollView.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypePostView: FfiConverterRustBuffer<PostView?> {
     override fun read(buf: ByteBuffer): PostView? {
         if (buf.get().toInt() == 0) {
@@ -7175,6 +7676,34 @@ public object FfiConverterSequenceShort: FfiConverterRustBuffer<List<kotlin.Shor
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterShort.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceUInt: FfiConverterRustBuffer<List<kotlin.UInt>> {
+    override fun read(buf: ByteBuffer): List<kotlin.UInt> {
+        val len = buf.getInt()
+        return List<kotlin.UInt>(len) {
+            FfiConverterUInt.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<kotlin.UInt>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterUInt.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<kotlin.UInt>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterUInt.write(it, buf)
         }
     }
 }
@@ -7651,6 +8180,34 @@ public object FfiConverterSequenceTypeProfileView: FfiConverterRustBuffer<List<P
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeProfileView.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypePubHealth: FfiConverterRustBuffer<List<PubHealth>> {
+    override fun read(buf: ByteBuffer): List<PubHealth> {
+        val len = buf.getInt()
+        return List<PubHealth>(len) {
+            FfiConverterTypePubHealth.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<PubHealth>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypePubHealth.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<PubHealth>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypePubHealth.write(it, buf)
         }
     }
 }

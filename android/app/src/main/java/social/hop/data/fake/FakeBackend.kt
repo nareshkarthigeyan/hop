@@ -41,6 +41,8 @@ import social.hop.data.model.Profile
 import social.hop.data.model.QuotedPost
 import social.hop.data.model.SearchResults
 import social.hop.data.model.Thread
+import social.hop.data.model.Poll // feed
+import social.hop.data.model.PollLimits // feed
 
 /**
  * A complete in-memory Hop node. Used for previews, tests and the debug-only demo
@@ -131,6 +133,8 @@ class FakeBackend(
     }
     private class GroupMsgRec(val id: String, val author: FeedId, val text: String?, val event: String?, val ts: Long)
     private class CallRec(val id: String, val peer: FeedId, var video: Boolean, var state: CallState, val outgoing: Boolean) {
+        /** calls: the group call this is a leg of (echoed in events, so demo group calls hold together). */
+        var session: String? = null
         var muted = false
         var cameraOn = video
         var startedAt = 0L
@@ -145,6 +149,8 @@ class FakeBackend(
     private var metered = false
     private var autoDownloadNetwork = false
     private val groupRecs = LinkedHashMap<String, GroupRec>()
+    // calls: group calls running without me, by group id
+    private val liveGroupCalls = HashMap<String, social.hop.data.model.LiveGroupCall>()
     private var call: CallRec? = null
     @Volatile private var mediaListener: CallMediaListener? = null
     private val loopback = ArrayDeque<ShortArray>()
@@ -155,8 +161,15 @@ class FakeBackend(
 
     private val baseTs: Long = clock()
 
+    // feed: poll state, declared before init so seedPolls can use it
+    private class PollRec(val question: String, val options: List<String>, val closesAt: Long)
+    private val pollRecs = HashMap<MsgId, PollRec>()
+    private val pollVotes = HashMap<MsgId, MutableList<social.hop.data.feed.PollVote>>()
+    private var voteSeq = 0L
+
     init {
         seedNetwork()
+        seedPolls() // feed
         if (startOnboarded) {
             synchronized(lock) { createIdentityLocked() }
         }
@@ -283,6 +296,8 @@ class FakeBackend(
             for ((author, text, ago) in g.lines) rec.messages += GroupMsgRec(nextId("g"), feed(author), text, null, baseTs - ago * MINUTE)
             rec.unread = if (g.key == "ride") 2 else 0
             groupRecs[rec.id] = rec
+            // calls: a voice call already running in "Kiln Fridays", for the join banner.
+            if (g.key == "kiln") liveGroupCalls[rec.id] = social.hop.data.model.LiveGroupCall(rec.id.take(16) + "c0ffee00", false, listOf(feed("ines"), feed("priya")))
         }
         for ((slug, lines) in DemoData.conversations) {
             val peer = feed(slug)
@@ -487,6 +502,7 @@ class FakeBackend(
             images = p.images.map { PostImage(it.hash, it.width, it.height, it.preview, imageAvailableLocked(it.hash)) },
             parent = p.replyTo?.let { postsById[it] }?.let { q -> QuotedPost(q.id, profileLocked(q.author), q.text, q.ts) },
             root = p.replyTo?.let { rootOf(p) },
+            poll = pollLocked(p), // feed
         )
     }
 
@@ -1056,7 +1072,7 @@ class FakeBackend(
     private fun emitCall(c: CallRec) {
         _events.tryEmit(
             HopEvent.CallChanged(
-                CallUpdate(c.id, c.peer, c.state, c.video, remoteMuted = false, remoteCameraOn = c.video && c.state !is CallState.Ended),
+                CallUpdate(c.id, c.peer, c.state, c.video, remoteMuted = false, remoteCameraOn = c.video && c.state !is CallState.Ended, session = c.session),
             ),
         )
     }
@@ -1089,7 +1105,7 @@ class FakeBackend(
             val hop = hopOf(feed)
             if (hop == null || hop == 0) throw HopException.Invalid("You can call people up to two hops away")
             if (call != null) throw HopException.Invalid("You're already in a call")
-            CallRec(nextId("call").removePrefix("%").take(20), feed, video, CallState.Outgoing, outgoing = true).also { call = it }
+            CallRec(nextId("call").removePrefix("%").take(20), feed, video, CallState.Outgoing, outgoing = true).also { it.session = session; call = it }
         }
         emitCall(c)
         scope.launch {
@@ -1204,6 +1220,75 @@ class FakeBackend(
     /** Test hook: the current call, if any. */
     fun currentCallId(): String? = synchronized(lock) { call?.id }
     fun currentCallMuted(): Boolean = synchronized(lock) { call?.muted == true }
+
+    // ---- 0.4: polls (feed) -------------------------------------------------------------
+
+    // Poll state lives above init (declared before seedPolls runs).
+
+    private fun seedPolls() {
+        val p = PostRec(FakeIds.msgId("seed:poll"), feed("maya"), "Next meetup?\n\n1. Saturday picnic\n2. Sunday hike\n3. Board games\n\nPoll: vote in Hop 0.4 or later", baseTs - 95 * MINUTE, null, null)
+        addPost(p)
+        pollRecs[p.id] = PollRec("Next meetup?", listOf("Saturday picnic", "Sunday hike", "Board games"), baseTs + DAY)
+        val votes = pollVotes.getOrPut(p.id) { mutableListOf() }
+        for ((i, slug) in listOf("kenji", "ines", "priya", "theo", "jonas").withIndex()) {
+            votes += social.hop.data.feed.PollVote(feed(slug), ++voteSeq, p.ts + (i + 1) * MINUTE, if (i % 3 == 2) 2 else i % 2)
+        }
+    }
+
+    private fun pollLocked(p: PostRec): Poll? {
+        if (p.text == null) return null
+        val rec = pollRecs[p.id] ?: return null
+        val votes = pollVotes[p.id].orEmpty().filter { it.voter !in blocked }
+        val counts = social.hop.data.feed.PollTally.counts(rec.options.size, rec.closesAt, votes)
+        return Poll(
+            question = rec.question,
+            options = rec.options,
+            counts = counts,
+            totalVotes = counts.sum(),
+            closesAt = rec.closesAt,
+            ended = clock() > rec.closesAt,
+            myVote = me?.let { social.hop.data.feed.PollTally.current(rec.options.size, rec.closesAt, votes)[it] },
+        )
+    }
+
+    override suspend fun postPoll(question: String, options: List<String>, durationSecs: Int): Post {
+        val q = question.trim()
+        val opts = options.map { it.trim() }
+        val created = io {
+            val author = requireMe()
+            if (q.isEmpty() || q.hopLength() > PollLimits.QUESTION_MAX) throw HopException.Invalid("Ask a question of up to ${PollLimits.QUESTION_MAX} characters")
+            if (opts.size !in PollLimits.MIN_OPTIONS..PollLimits.MAX_OPTIONS) throw HopException.Invalid("A poll has 2 to 4 options")
+            if (opts.any { it.isEmpty() || it.hopLength() > PollLimits.OPTION_MAX }) throw HopException.Invalid("Each option needs 1 to ${PollLimits.OPTION_MAX} characters")
+            if (durationSecs !in 300..7 * 24 * 3600) throw HopException.Invalid("A poll stays open from 5 minutes to 7 days")
+            val text = q + "\n\n" + opts.withIndex().joinToString("") { (i, o) -> "${i + 1}. $o\n" } + "\nPoll: vote in Hop 0.4 or later"
+            val rec = PostRec(nextId("p"), author, text, clock(), null, null)
+            addPost(rec)
+            pollRecs[rec.id] = PollRec(q, opts, clock() + durationSecs * 1000L)
+            postLocked(rec, null)
+        }
+        emit(HopEvent.TimelineChanged)
+        return created
+    }
+
+    override suspend fun votePoll(postId: MsgId, choice: Int): Post {
+        val updated = io {
+            val m = requireMe()
+            val p = postsById[postId] ?: throw HopException.NotFound()
+            val rec = pollRecs[postId] ?: throw HopException.NotFound("That post isn't a poll")
+            if (clock() > rec.closesAt) throw HopException.Invalid("This poll has ended")
+            if (choice !in rec.options.indices) throw HopException.Invalid("No such option")
+            pollVotes.getOrPut(postId) { mutableListOf() } += social.hop.data.feed.PollVote(m, ++voteSeq, clock(), choice)
+            postLocked(p, null)
+        }
+        emit(HopEvent.TimelineChanged)
+        return updated
+    }
+
+    /** Test hook: someone else votes. */
+    fun simulateVote(slug: String, postId: MsgId, choice: Int, at: Long = clock()) {
+        synchronized(lock) { pollVotes.getOrPut(postId) { mutableListOf() } += social.hop.data.feed.PollVote(feed(slug), ++voteSeq, at, choice) }
+        emit(HopEvent.TimelineChanged)
+    }
 
     // ---- Simulation -------------------------------------------------------------------
 
@@ -1465,6 +1550,70 @@ class FakeBackend(
     override suspend fun setReadReceipts(on: Boolean) = io { readReceiptsOn = on }
     override suspend fun readReceipts(): Boolean = io { readReceiptsOn }
 
+
+    // ---- growth: network health -----------------------------------------------------------
+
+    /**
+     * Two demo pubs: one connected while online, one automatic pub last seen hours ago.
+     * The connected pub gets my posts a few seconds after I write them.
+     */
+    override suspend fun networkHealth(): social.hop.data.model.NetworkHealth = io { // growth
+        val m = requireMe()
+        val now = clock()
+        val mine = posts.filter { it.author == m }
+        val latest = mine.maxByOrNull { it.ts }
+        val seq = mine.size.toLong()
+        val delivered = online && latest != null && now - latest.ts >= FAKE_PUB_DELAY_MS
+        val pubs = listOf(
+            social.hop.data.model.PubHealth(
+                feed = "@demo-pub-community",
+                name = "Hop community pub",
+                auto = false,
+                connected = online,
+                lastSyncMs = if (online) now - 40_000 else now - 26 * MINUTE,
+                mySeq = if (delivered) seq else (seq - 1).coerceAtLeast(0),
+            ),
+            social.hop.data.model.PubHealth(
+                feed = "@demo-pub-frankfurt",
+                name = "Frankfurt pub",
+                auto = true,
+                connected = false,
+                lastSyncMs = now - 3 * 60 * MINUTE,
+                mySeq = (seq - 2).coerceAtLeast(0),
+            ),
+        )
+        social.hop.data.model.NetworkHealth(
+            online = online,
+            peers = if (online) follows.getValue(m).count { it !in blocked }.coerceAtMost(8) + 1 else 0,
+            following = follows.getValue(m).count { it !in blocked },
+            friendsOfFriends = users.keys.count { hopOf(it) == 2 },
+            pubs = pubs,
+            latestPostSeq = latest?.let { seq },
+            latestPostTs = latest?.ts,
+            latestPostPubs = if (latest == null) 0 else pubs.count { it.mySeq >= seq },
+        )
+    }
+
+    // ---- calls: group-call presence (0.4) ------------------------------------------------
+
+    override suspend fun callProbeGroup(groupId: String): social.hop.data.model.LiveGroupCall? = io {
+        val g = requireGroup(groupId)
+        val m = requireMe()
+        if (m !in g.members || g.left) throw HopException.Invalid("You're not in this group")
+        liveGroupCalls[groupId]?.let { live -> live.copy(participants = live.participants.filter { it in g.members && it != m }) }
+            ?.takeIf { it.participants.isNotEmpty() }
+    }
+
+    /** Test hook and demo: a call is running in [groupId] among [participants] (feed ids). */
+    fun simulateGroupCallLive(groupId: String, session: String, participants: List<FeedId>, video: Boolean = false) {
+        synchronized(lock) { liveGroupCalls[groupId] = social.hop.data.model.LiveGroupCall(session, video, participants) }
+    }
+
+    /** Test hook: the call in [groupId] is over. */
+    fun simulateGroupCallOver(groupId: String) {
+        synchronized(lock) { liveGroupCalls.remove(groupId) }
+    }
+
     companion object {
         private const val MINUTE = 60_000L
         private const val DAY = 24 * 60 * MINUTE
@@ -1474,5 +1623,7 @@ class FakeBackend(
         const val CALL_CONNECT_MS = 600L
         const val CALL_RING_TIMEOUT_MS = 45_000L
         const val LOOPBACK_FRAMES = 10
+        /** growth: how long the demo pub takes to pick up a new post. */
+        const val FAKE_PUB_DELAY_MS = 4_000L
     }
 }

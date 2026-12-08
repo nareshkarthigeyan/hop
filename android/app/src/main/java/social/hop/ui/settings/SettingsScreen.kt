@@ -182,7 +182,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     fun simulateCall() = viewModelScope.launch {
         container.toast("Maya will call in 5 seconds")
         kotlinx.coroutines.delay(5_000)
-        (container.backend as? social.hop.data.fake.FakeBackend)?.simulateIncomingCall("maya", video = true)
+        (container.rawBackend as? social.hop.data.fake.FakeBackend)?.simulateIncomingCall("maya", video = true)
     }
 
     fun setDemo(on: Boolean, context: Context) = viewModelScope.launch {
@@ -265,6 +265,8 @@ fun SettingsScreen() {
                 }
             }
 
+            FeedSettings() // feed: Appearance, bookmarks, drafts, muted words, blocked accounts
+
             Section("Sync")
             SyncMode.entries.forEach { mode ->
                 ChoiceRow(mode.title, mode.detail, selected = settings.syncMode == mode, testTag = "mode-${mode.name}") { vm.setMode(mode) }
@@ -346,7 +348,9 @@ fun SettingsScreen() {
             StatRow("Peers connected", st?.peers?.toString() ?: "–")
             StatRow("Feeds replicated", st?.feeds?.toString() ?: "–")
             StatRow("Messages stored", st?.messages?.toString() ?: "–")
+            NavRow("How reachable am I", "Your pubs, peers and how far your posts travel", tag = "settings-network") { nav.go(social.hop.ui.GrowthRoutes.NETWORK) } // growth
             NavRow("Storage", "${Format.bytes(state.storageBytes)} on this phone. Images, cache limit", tag = "settings-storage") { nav.go(social.hop.ui.Routes.STORAGE) }
+            social.hop.ui.call.CallSettings() // calls: full-screen call permission (Android 14+)
             st?.relayUrl?.let { StatRow("Relay", it.substringAfter("://").trimEnd('/', '.')) }
             st?.nodeId?.let { id ->
                 Column(

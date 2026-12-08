@@ -35,6 +35,8 @@ class CallNotifications(private val context: Context) {
             )
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setPriority(NotificationCompat.PRIORITY_MAX)
+            // Who is calling shows on the lock screen, as for any phone call.
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setOngoing(true)
             .setAutoCancel(false)
             // No setSilent(true): NotificationCompat implements it with a "silent" group and

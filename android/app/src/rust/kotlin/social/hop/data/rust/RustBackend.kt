@@ -213,6 +213,8 @@ class RustBackend(
     override suspend fun callSetMuted(callId: String, muted: Boolean) = call { RustV02.callSetMuted(this, callId, muted) }
     override suspend fun callSetCamera(callId: String, on: Boolean) = call { RustV02.callSetCamera(this, callId, on) }
     override suspend fun callStats(callId: String): CallStats = call { RustV02.callStats(this, callId) }
+    // calls
+    override suspend fun callProbeGroup(groupId: String): social.hop.data.model.LiveGroupCall? = call { RustV02.callProbeGroup(this, groupId) }
 
     // Media frames: called from the audio/codec threads, so no dispatcher hop; errors are dropped.
     override fun callSendAudio(callId: String, pcm: ShortArray) {
@@ -279,6 +281,28 @@ class RustBackend(
     override suspend fun chatPreviews(): List<social.hop.data.model.ChatPreview> = call { RustChat.previews(this) }
     override suspend fun setReadReceipts(on: Boolean) = call { RustChat.setReadReceipts(this, on) }
     override suspend fun readReceipts(): Boolean = call { RustChat.readReceipts(this) }
+
+    // ---- growth: network health --------------------------------------------
+
+    override suspend fun networkHealth(): social.hop.data.model.NetworkHealth = call { // growth
+        val h = networkHealth()
+        social.hop.data.model.NetworkHealth(
+            online = h.online,
+            peers = h.peers.toInt(),
+            following = h.following.toInt(),
+            friendsOfFriends = h.friendsOfFriends.toInt(),
+            pubs = h.pubs.map {
+                social.hop.data.model.PubHealth(it.feed, it.name, it.auto, it.connected, it.lastSyncMs, it.mySeq.toLong())
+            },
+            latestPostSeq = h.latestPostSeq?.toLong(),
+            latestPostTs = h.latestPostTs,
+            latestPostPubs = h.latestPostPubs.toInt(),
+        )
+    }
+    // ---- 0.4: polls (feed; mapped in RustFeed) ----
+    override suspend fun postPoll(question: String, options: List<String>, durationSecs: Int): Post =
+        call { RustFeed.postPoll(this, question, options, durationSecs) }
+    override suspend fun votePoll(postId: MsgId, choice: Int): Post = call { RustFeed.votePoll(this, postId, choice) }
 
     // ---- plumbing --------------------------------------------------------
 

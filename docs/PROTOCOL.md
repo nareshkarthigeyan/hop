@@ -429,6 +429,33 @@ video stream   = one uni stream per frame:
   above 2 % loss, ×0.70 above 10 %, capped at 80 % of the bandwidth estimate,
   clamped to 300–1200 kbps; a hint is emitted when it moves ≥ 10 %.
 
+### Group-call presence `hop/callq/1` (0.4)
+
+Lets a member who is not in a group call (declined, missed, or came online
+late) find out that one is running, and who is in it, so they can join.
+
+```
+asker opens a bi stream, one question per connection:
+  SessionQuery  = u32be len ‖ postcard { group: [u8; 8] }              (first 8 bytes of the group id)
+  SessionAnswer = u32be len ‖ postcard { session: Option<String>, video: bool,
+                                         participants: Vec<[u8; 32]> } (≤ 8)
+  each frame ≤ 512 bytes, canonical (re-encodes to the same bytes); the responder closes
+```
+
+- The responder answers only an asker in its replication set, not blocked, and
+  a current member of the group (the same check as a call leg); everyone else
+  hears `session: None`. At most 16 questions are answered at once; each
+  connection gets 6 s.
+- `participants`: the responder if it placed or picked up any leg, everyone on
+  a leg that is Connecting or Active, and anyone ringing it.
+- The asker asks every other member at once, keeps answers whose session names
+  the group, drops participants who aren't members, and picks the session most
+  members report. To join it dials each participant with the session tag; a
+  member already in the call picks up such a leg automatically (0.3 builds do
+  too), one who turned the call down declines it silently.
+- Builds older than 0.4 don't serve the ALPN: the dial fails and they simply
+  give no answer. Nothing else on the wire changes.
+
 ## Pubs: invites, joins and the directory
 
 - **Pub invite.** `Invite { inviter, addr, nonce, flags: FLAG_PUB }` where
@@ -460,3 +487,39 @@ video stream   = one uni stream per frame:
   first restores its own feed from its members (invite accepts are held back
   until then), so moving a pub needs only `identity.key`.
 
+
+## 0.4 polls
+
+A poll is **two messages** from its author, then votes from anyone:
+
+1. An ordinary post (`Content` variant 0, unchanged since 0.1) whose text is a
+   readable version of the poll, so every version of Hop shows it:
+   `question ‖ "\n\n" ‖ "1. option\n" … ‖ "\nPoll: vote in Hop 0.4 or later"`
+   (at most 449 characters with the limits below).
+2. Right after it, extension variant 4:
+
+```
+Ext = …
+    | 4 Poll     { post: [u8;32] /* id of the post above */, question: String,
+                   options: Vec<String>, closes_at: i64 /* unix ms */ }
+    | 5 PollVote { poll: [u8;32] /* the post's id */, choice: u8 }
+```
+
+Limits: question 1..=200 chars (no control characters except `\n`/`\t`);
+2..=4 options of 1..=50 chars each, single line; `closes_at > 0`; `choice < 4`.
+The app offers durations of 5 minutes to 7 days.
+
+Ingest (0.4): a `Poll` makes a post a poll only if the post is held and has
+the same author (the first such `Poll` wins). Every `PollVote` is stored. The
+count for a voter is their **highest-seq** vote with `ts <= closes_at` and a
+choice within the poll's options; votes from feeds I block are not counted.
+Counts are a local view, like likes. Votes are public feed messages.
+
+**Older versions.** 0.1 sees both extension messages as `Dm` envelopes it cannot
+open; 0.2 and 0.3 fail to decode `Ext` variants 4 and 5 and keep them as the same
+opaque `Dm`. In every version that content is accepted, stored, relayed and
+not shown, and the author's chain continues past it, so old phones and old
+pubs keep replicating the whole feed. What they show is the plain post from
+step 1. `compat_v01.rs` checks this against the frozen 0.1 decoder and a
+frozen copy of the 0.3 `Ext` enum; the store re-indexes polls that an older
+version stored before the upgrade (`reindexed_ext_v4`).

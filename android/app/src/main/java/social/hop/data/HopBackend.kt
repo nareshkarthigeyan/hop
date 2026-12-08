@@ -234,6 +234,46 @@ interface HopBackend {
     /** "Seen" read receipts: off by default, mutual. */
     suspend fun setReadReceipts(on: Boolean) {}
     suspend fun readReceipts(): Boolean = false
+
+    // ---- growth: network health (0.4) --------------------------------------
+
+    /**
+     * "How reachable am I": pubs with their last sync, peers, hop 1 / hop 2 reach,
+     * and whether my latest post reached a pub. Cheap enough to poll.
+     * The default composes what older backends already have.
+     */
+    suspend fun networkHealth(): social.hop.data.model.NetworkHealth { // growth
+        val status = status()
+        val me = me()
+        return social.hop.data.model.NetworkHealth(
+            online = status.online,
+            peers = status.peers,
+            following = me.followingCount,
+            friendsOfFriends = 0,
+            pubs = pubs().map { social.hop.data.model.PubHealth(it.feed, it.name, it.auto, it.connected, null, 0) },
+            latestPostSeq = null,
+            latestPostTs = null,
+            latestPostPubs = 0,
+        )
+    }
+    // ---- 0.4: polls (feed) ---------------------------------------------------
+
+    /** Posts a poll: 2 to 4 options, open for [durationSecs] (5 minutes to 7 days). Votes are public. */
+    suspend fun postPoll(question: String, options: List<String>, durationSecs: Int): Post =
+        throw social.hop.data.model.HopException.Invalid("Polls aren't supported here")
+
+    /** Votes for option [choice] (0-based); voting again changes the vote. Returns the updated post. */
+    suspend fun votePoll(postId: MsgId, choice: Int): Post =
+        throw social.hop.data.model.HopException.Invalid("Polls aren't supported here")
+
+    // calls: group-call presence (0.4) ---------------------------------------------------
+
+    /**
+     * Asks the other members of [groupId] whether a call is running in it, and who is in it.
+     * Takes up to ~6 s; members on 0.3 can't answer. Null when nobody knows of one (or the
+     * core is too old).
+     */
+    suspend fun callProbeGroup(groupId: String): social.hop.data.model.LiveGroupCall? = null
 }
 
 /** Number of user-perceived characters, as counted against the 500 limit. */

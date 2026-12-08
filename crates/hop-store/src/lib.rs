@@ -9,6 +9,7 @@ mod chat;
 mod graph;
 mod groups;
 mod ingest;
+pub mod polls; // feed
 mod schema;
 mod views;
 
@@ -24,6 +25,7 @@ pub use blobs::BlobStore;
 pub use chat::{Ack, ChatEntry, ChatKey, EntryKind, ResolvedItem, Tick, resolve, tick};
 pub use graph::Hops;
 pub use groups::{GroupEvent, GroupState};
+pub use polls::{PollRow, PollVoteRow}; // feed
 pub use rusqlite;
 
 #[derive(Debug, thiserror::Error)]
@@ -281,7 +283,9 @@ impl Store {
     /// Messages stored as opaque `Dm` content by an older version (0.1 kept
     /// 0.2 extension content it could not read) are indexed once now.
     fn reindex_extensions(&mut self) -> Result<()> {
-        const KEY: &str = "reindexed_ext_v2";
+        // v4 (feed): 0.4 polls. Running again is harmless: only rows still
+        // stored as opaque `Dm` are read.
+        const KEY: &str = "reindexed_ext_v4";
         if self.meta_get(KEY)?.is_some() {
             return Ok(());
         }
@@ -604,6 +608,8 @@ impl Store {
             "DELETE FROM blocks WHERE author = ?1",
             "DELETE FROM profiles WHERE feed = ?1",
             "DELETE FROM feeds WHERE feed = ?1",
+            "DELETE FROM polls WHERE author = ?1",     // feed
+            "DELETE FROM poll_votes WHERE voter = ?1", // feed
         ] {
             tx.execute(sql, [f])?;
         }

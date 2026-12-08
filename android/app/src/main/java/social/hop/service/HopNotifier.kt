@@ -23,6 +23,7 @@ class HopNotifier(private val context: Context, private val container: AppContai
 
     private val shown = HashSet<String>()
     private val shownMessages = HashMap<String, Long>()
+    private val shownGroups = HashMap<String, Long>() // growth
 
     fun start() {
         createChannels(context)
@@ -33,6 +34,7 @@ class HopNotifier(private val context: Context, private val container: AppContai
                     when (event) {
                         is HopEvent.NotificationsChanged, HopEvent.TimelineChanged -> notifyActivity()
                         is HopEvent.MessagesChanged -> notifyMessages(event.withFeed)
+                        is HopEvent.GroupsChanged -> notifyGroup(event.groupId) // growth
                         else -> Unit
                     }
                 }
@@ -61,6 +63,7 @@ class HopNotifier(private val context: Context, private val container: AppContai
         }
     }
 
+    // growth: DMs and group messages are MessagingStyle notifications with Reply and Mark read.
     private suspend fun notifyMessages(feed: String) {
         if (!container.session.opened) return
         if (container.chatPrefs.isMuted(feed)) return // chat: muted chats stay silent
@@ -72,13 +75,19 @@ class HopNotifier(private val context: Context, private val container: AppContai
         val text = preview?.lastText ?: convo?.lastText ?: return
         if (unread == 0 || shownMessages[feed] == lastTs) return
         shownMessages[feed] = lastTs
-        post(
-            id = feed.hashCode(),
-            channel = CHANNEL_MESSAGES,
-            title = convo?.peer?.name ?: container.backend.profile(feed).name,
-            text = text,
-            route = "chat/${android.net.Uri.encode(feed)}",
-        )
+        val title = convo?.peer?.name ?: container.backend.profile(feed).name
+        MessageNotifications.showIncoming(context, ChatThread(group = false, target = feed, title = title), text, lastTs)
+    }
+
+    private suspend fun notifyGroup(groupId: String) { // growth
+        if (!container.session.opened) return
+        if (container.chatPrefs.isMuted(groupId)) return // chat: muted chats stay silent
+        val group = container.backend.groups().firstOrNull { it.id == groupId } ?: return
+        val text = group.lastText ?: return
+        val ts = group.lastTs ?: return
+        if (!group.iAmMember || group.unread == 0 || shownGroups[groupId] == ts) return
+        shownGroups[groupId] = ts
+        MessageNotifications.showIncoming(context, ChatThread(group = true, target = groupId, title = group.name), text, ts)
     }
 
     private fun post(id: Int, channel: String, title: String, text: String, route: String) {

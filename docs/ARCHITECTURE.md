@@ -277,6 +277,8 @@ fn call_stats(call_id) -> CallStats { rtt_ms: u32, loss_pct: f32, jitter_ms: f32
 // Group calls (a mesh of 1:1 calls sharing a session)
 fn call_new_session(group_id: String) -> String    // 24 hex: first 8 bytes of the group id ‖ 4 random bytes; I must be a member
 fn call_start_session(feed: String, video: bool, session: String) -> String /* call_id */
+fn call_probe_group(group_id: String) -> Option<LiveGroupCall>   // 0.4: asks the other members (hop/callq/1, ≤ ~6 s)
+  LiveGroupCall { session: String, video: bool, participants: Vec<String> /* feeds in the call, never mine */ }
 
 HopEvent gains:
   ProfilesChanged { feeds: Vec<String> }
@@ -344,6 +346,20 @@ Ticks change without a new message: `MessagesChanged` / `GroupsChanged` fire
 when a peer's acknowledged position of my feed moves. See PROTOCOL.md
 "0.4 chat bodies". Records live in `hop-core/src/chat.rs` (not `types.rs`).
 
+### Polls (0.4)
+
+```
+fn post_poll(question: String, options: Vec<String>, duration_secs: u32) -> PostView  // 2..=4 options, 5 min..=7 days
+fn vote_poll(post_id: String, choice: u8) -> PostView                                // latest vote counts; refused once ended
+PostView.poll: Option<PollView { question, options: Vec<String>, counts: Vec<u32>, total_votes: u32,
+                                 closes_at: i64 /* unix ms */, ended: bool, my_vote: Option<u8> }>
+```
+
+A poll is a plain post (readable on every version) plus a `Poll` extension
+message; votes are `PollVote` extension messages. When `poll` is set, show
+`poll.question` instead of `text` (the plain-text version). See PROTOCOL.md
+"0.4 polls" for the wire format and why older apps and pubs keep replicating.
+
 ### Pubs (0.2)
 
 ```
@@ -372,6 +388,28 @@ newly listed ones; a default the user removed stays removed. Settings → Pubs
 shows Default, Auto and Added-by-you pubs. `hop-pub` joins the default pubs
 unless `--no-default-pubs`. See PROTOCOL.md "Pubs" for joins, pinning and the
 directory.
+
+### Network health (0.4)
+
+```
+// HopNode
+fn network_health() -> NetworkHealth {
+    online: bool, peers: u32,
+    following: u32,              // hop 1
+    friends_of_friends: u32,     // hop 2 (pub follow edges ignored, as everywhere)
+    pubs: Vec<PubHealth { feed, name: Option<String>, auto: bool, connected: bool,
+                          last_sync_ms: Option<i64>,  // last finished sync round with that pub
+                          my_seq: u64 }>,             // highest seq of my feed the pub is known to hold
+    latest_post_seq: Option<u64>, latest_post_ts: Option<i64>,  // my newest post or reply
+    latest_post_pubs: u32,       // pubs holding it (live connection or last recorded sync)
+}
+```
+
+Cheap enough to poll every few seconds: one hop-graph query, two indexed post
+lookups and one meta row per pub. When a pub finishes answering a Hello
+(`NetEvent::SyncDone`) the core records the time and the seq of my feed it
+holds in `meta` (`pub_sync:<feed id>`, 16 bytes), rewriting an unchanged
+record at most once a minute. The app shows it in Settings → How reachable am I.
 
 Counts (likes, replies, reposts) are computed from the feeds this node holds, so
 they are local views, as in any decentralized network.

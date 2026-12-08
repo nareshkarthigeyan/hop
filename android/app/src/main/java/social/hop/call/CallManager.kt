@@ -6,9 +6,12 @@ import android.view.Surface
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -55,6 +58,12 @@ data class CallUi(
     val groupName: String? = null,
     /** A group call's connections, one per other person. */
     val legs: List<Leg> = emptyList(),
+    /** The group a group call belongs to, when this phone knows it. */
+    val groupId: String? = null,
+    /** When the call started ringing (for the call history). */
+    val startedAt: Long = 0,
+    /** A group call this phone joined after it had started (see [CallManager.joinGroup]). */
+    val joined: Boolean = false,
 ) {
     val ended: Boolean get() = state is CallState.Ended
     val ringing: Boolean get() = state == CallState.Incoming
@@ -62,6 +71,21 @@ data class CallUi(
     /** Everyone still in (or joining) the group call. */
     val liveLegs: List<Leg> get() = legs.filter { it.state !is CallState.Ended }
 }
+
+/**
+ * A group call running without me that I can join: what [OngoingGroupCallBanner][social.hop.ui.call.OngoingGroupCallBanner]
+ * shows. [confirmed]: a member's phone said so just now (presence); otherwise it is what this
+ * phone saw (a ring I declined or missed, a call I left), which goes stale after a few minutes.
+ */
+data class OngoingGroupCall(
+    val groupId: String,
+    val session: String,
+    val video: Boolean,
+    /** Who is in it, as far as we know (never me). */
+    val participants: List<Profile>,
+    val seenAt: Long,
+    val confirmed: Boolean,
+)
 
 /** How the connection is doing, from the core's stats. */
 enum class CallQuality { Good, Fair, Poor }
@@ -82,6 +106,8 @@ class CallManager(
     private val backend: HopBackend,
     private val scope: CoroutineScope,
     private val clock: () -> Long = System::currentTimeMillis,
+    /** Where finished calls are written (a file in the app's storage; in memory in tests). */
+    historyStore: CallLogStore? = null,
 ) {
     private val _state = MutableStateFlow<CallUi?>(null)
     val state: StateFlow<CallUi?> = _state.asStateFlow()
@@ -108,14 +134,31 @@ class CallManager(
     private var statsJob: Job? = null
     private var clearJob: Job? = null
     private var proximity: PowerManager.WakeLock? = null
-    private val ringer = context?.let { Ringer(it) }
+    private val sounds = context?.let { CallSounds(it) }
     private val notifications = context?.let { CallNotifications(it) }
     private val lock = Any()
+
+    /** Every call this phone took part in, kept on the phone. See [CallHistory]. */
+    val history = CallHistory(
+        historyStore ?: context?.let { FileCallLogStore(java.io.File(it.filesDir, "call_history.txt")) } ?: MemoryCallLogStore(),
+        scope,
+    )
+
+    /** Group calls running without me, by group id (see [ongoingGroupCall]). */
+    private val ongoing = MutableStateFlow<Map<String, OngoingGroupCall>>(emptyMap())
+
+    private val speakers = ActiveSpeaker()
+    /** The leg (call id) of whoever is talking in a group call, for the picture-in-picture window. */
+    val activeSpeaker = MutableStateFlow<String?>(null)
 
     private val media = object : CallMediaListener {
         override fun onAudio(callId: String, pcm: ShortArray) {
             val s = _state.value ?: return
             if (s.callId == callId || s.legs.any { it.callId == callId }) audio?.play(callId, pcm)
+            if (s.isGroup) {
+                val who = speakers.push(callId, pcm, clock())
+                if (activeSpeaker.value != who) activeSpeaker.value = who
+            }
         }
 
         override fun onVideo(callId: String, frame: ByteArray, keyframe: Boolean, tsUs: Long) {
@@ -138,19 +181,25 @@ class CallManager(
         scope.launch {
             backend.events.collect { e -> if (e is HopEvent.CallChanged) onUpdate(e.update) }
         }
+        // Ringtone, ringback and tones follow the state, so they stop however a call moves on.
+        sounds?.let { snd -> scope.launch { _state.collect { snd.update(it) } } }
     }
 
     private suspend fun profileOf(feed: String): Profile =
         profiles[feed] ?: backend.profile(feed).also { profiles[feed] = it }
 
     private suspend fun onUpdate(u: CallUpdate) {
+        if (social.hop.data.feed.BlockList.refuses(u.peer) && _state.value?.callId != u.callId) { if (u.state == CallState.Incoming) runCatching { backend.callDecline(u.callId) }; return } // feed: blocked callers never ring
         if (u.session != null) return onGroupUpdate(u)
         val current = _state.value
         // A call we already closed locally (hang up, decline) may still echo its end.
         if (current != null && current.callId == u.callId && current.ended) return
         if (current != null && current.callId != u.callId && !current.ended) {
-            // One call at a time: a second caller gets a busy decline.
-            if (u.state == CallState.Incoming) runCatching { backend.callDecline(u.callId) }
+            // One call at a time: a second caller gets a busy decline (and shows as missed).
+            if (u.state == CallState.Incoming) {
+                runCatching { backend.callDecline(u.callId) }
+                history.record(CallLogEntry(u.callId, u.peer, null, CallDirection.Incoming, u.video, clock(), 0, CallOutcome.Missed))
+            }
             return
         }
         val peer = runCatching { profileOf(u.peer) }.getOrNull() ?: current?.peer ?: return
@@ -161,6 +210,7 @@ class CallManager(
             state = u.state,
             video = u.video,
             cameraOn = u.video && u.state != CallState.Incoming,
+            startedAt = clock(),
         )
         val becameVideo = u.video && !base.video
         val next = base.copy(
@@ -176,15 +226,12 @@ class CallManager(
                 if (base !== current) note.value = null
                 clearJob?.cancel()
                 minimized.value = false
-                ringer?.start()
                 notifications?.incoming(next)
             }
             CallState.Outgoing, CallState.Ringing, CallState.Connecting -> {
-                ringer?.stop()
                 notifications?.cancelIncoming()
             }
             CallState.Active -> {
-                ringer?.stop()
                 notifications?.cancelIncoming()
                 if (base.state != CallState.Active) startMedia(next)
                 if (becameVideo && next.cameraOn) startCamera()
@@ -209,7 +256,7 @@ class CallManager(
         minimized.value = false
         val id = backend.callStart(peer.feed, video)
         _state.update { cur ->
-            if (cur?.callId == id) cur else CallUi(id, peer, outgoing = true, state = CallState.Outgoing, video = video, cameraOn = video)
+            if (cur?.callId == id) cur else CallUi(id, peer, outgoing = true, state = CallState.Outgoing, video = video, cameraOn = video, startedAt = clock())
         }
         CallService.start(context, _state.value!!)
         if (video) startCamera(previewOnly = true)
@@ -221,7 +268,7 @@ class CallManager(
         answerRequested.value = false
         this.note.value = note
         _state.value = s.copy(cameraOn = video, video = s.video || video, state = CallState.Connecting)
-        ringer?.stop()
+        sounds?.stopRinging()
         notifications?.cancelIncoming()
         CallService.start(context, _state.value!!)
         if (video) startCamera(previewOnly = true)
@@ -231,7 +278,7 @@ class CallManager(
     fun decline() {
         val s = _state.value ?: return
         if (s.isGroup) return declineGroup(s)
-        ringer?.stop()
+        sounds?.stopRinging()
         scope.launch {
             runCatching { backend.callDecline(s.callId) }
             if (_state.value?.callId == s.callId && _state.value?.ended == false) finish(s.copy(state = CallState.Ended("declined")), missed = false)
@@ -444,7 +491,11 @@ class CallManager(
     }
 
     private fun finish(ended: CallUi, missed: Boolean) {
-        ringer?.stop()
+        sounds?.stopRinging()
+        CallLog.entryFor(ended, clock())?.let(history::record)
+        rememberOngoing(ended)
+        speakers.clear()
+        activeSpeaker.value = null
         statsJob?.cancel()
         statsJob = null
         audio?.stop()
@@ -502,6 +553,7 @@ class CallManager(
         _state.value = CallUi(
             callId = session, peer = legs.first().peer, outgoing = true, state = CallState.Outgoing,
             video = video, cameraOn = video, session = session, groupName = group.name, legs = legs,
+            groupId = group.id, startedAt = clock(),
         )
         CallService.start(context, _state.value!!)
         if (video) startCamera(previewOnly = true)
@@ -556,6 +608,8 @@ class CallManager(
             if (u.state != CallState.Incoming) return
             if (session in rejectedSessions) {
                 runCatching { backend.callDecline(u.callId) }
+                // Someone is still dialling into the call we turned down: it's still on.
+                group?.let { g -> runCatching { profileOf(u.peer) }.getOrNull()?.let { p -> noteOngoing(g.id, session, u.video, listOf(p), confirmed = false) } }
                 return
             }
             val peer = runCatching { profileOf(u.peer) }.getOrNull() ?: return
@@ -565,9 +619,9 @@ class CallManager(
                 callId = session, peer = peer, outgoing = false, state = CallState.Incoming, video = u.video, cameraOn = false,
                 session = session, groupName = group?.name,
                 legs = listOf(Leg(u.callId, peer, CallState.Incoming, u.remoteMuted, u.remoteCameraOn)),
+                groupId = group?.id, startedAt = clock(),
             )
             _state.value = ui
-            ringer?.start()
             notifications?.incoming(ui)
             return
         }
@@ -599,6 +653,7 @@ class CallManager(
         if (legState is CallState.Ended) {
             audio?.removeLeg(u.callId)
             releaseDecoder(u.callId)
+            speakers.remove(u.callId)
         }
         when {
             state is CallState.Ended -> {
@@ -606,7 +661,6 @@ class CallManager(
                 finish(next, missed = cur.state == CallState.Incoming && state.reason != "declined")
             }
             state == CallState.Active && cur.state != CallState.Active -> {
-                ringer?.stop()
                 notifications?.cancelIncoming()
                 startMedia(next)
                 if (next.cameraOn && next.video) startCamera()
@@ -661,7 +715,7 @@ class CallManager(
             cameraOn = video, video = s.video || video, state = CallState.Connecting,
             legs = s.legs.map { if (it.state == CallState.Incoming) it.copy(state = CallState.Connecting) else it },
         )
-        ringer?.stop()
+        sounds?.stopRinging()
         notifications?.cancelIncoming()
         CallService.start(context, _state.value!!)
         if (video) startCamera(previewOnly = true)
@@ -672,7 +726,7 @@ class CallManager(
     }
 
     private fun declineGroup(s: CallUi) {
-        ringer?.stop()
+        sounds?.stopRinging()
         rejectedSessions += s.session!!
         scope.launch {
             s.liveLegs.forEach { runCatching { backend.callDecline(it.callId) } }
@@ -689,7 +743,101 @@ class CallManager(
         }
     }
 
+    // ---- Joining a group call already in progress --------------------------------------------
+
+    /**
+     * The group call running in [groupId] that I'm not in, or null. Combines what this phone saw
+     * (rings it declined or missed, a call it left) with what members report ([refreshOngoing]);
+     * null while I'm in that call (or any call). For the group chat's join banner.
+     */
+    fun ongoingGroupCall(groupId: String): Flow<OngoingGroupCall?> =
+        combine(ongoing, _state) { map, cur ->
+            val live = map[groupId] ?: return@combine null
+            if (cur != null && !cur.ended) null else live
+        }.distinctUntilChanged()
+
+    /**
+     * Asks the group's members whether its call is still running (takes a few seconds; the
+     * banner polls this while the group chat is open). Forgets a call nobody reports any more:
+     * at once if a member had confirmed it, after [HINT_TTL_MS] if only this phone had seen it
+     * (members on 0.3 can't answer, so their calls are only known from rings).
+     */
+    suspend fun refreshOngoing(groupId: String) {
+        val live = runCatching { backend.callProbeGroup(groupId) }.getOrNull()
+        val now = clock()
+        if (live != null && live.participants.isNotEmpty()) {
+            val people = live.participants.mapNotNull { f -> runCatching { profileOf(f) }.getOrNull() }
+            noteOngoing(groupId, live.session, live.video, people, confirmed = true, replace = true)
+        } else {
+            ongoing.update { m ->
+                val h = m[groupId] ?: return@update m
+                if (h.confirmed || now - h.seenAt > HINT_TTL_MS) m - groupId else m
+            }
+        }
+    }
+
+    private fun noteOngoing(groupId: String, session: String, video: Boolean, people: List<Profile>, confirmed: Boolean, replace: Boolean = false) {
+        if (people.isEmpty()) return
+        val now = clock()
+        ongoing.update { m ->
+            val old = m[groupId]?.takeIf { it.session == session && !replace }
+            val merged = ((old?.participants ?: emptyList()) + people).distinctBy { it.feed }
+            m + (groupId to OngoingGroupCall(groupId, session, video || old?.video == true, merged, now, confirmed || old?.confirmed == true))
+        }
+    }
+
+    /** After a group call ends here: remember it if it's likely still going without me. */
+    private fun rememberOngoing(ended: CallUi) {
+        val groupId = ended.groupId ?: return
+        val session = ended.session ?: return
+        val wasIn = ended.activeSince != null
+        val reason = (ended.state as? CallState.Ended)?.reason
+        // Rang and I didn't pick up: the people ringing me are in it. Left it: the ones still talking are.
+        val others = if (!wasIn) ended.legs.map { it.peer } else ended.legs.filter { it.state == CallState.Active }.map { it.peer }
+        val stillOn = if (!wasIn) !ended.outgoing else reason == "hangup" && others.size >= 2
+        if (stillOn) noteOngoing(groupId, session, ended.video, others, confirmed = false, replace = true) else ongoing.update { it - groupId }
+    }
+
+    /**
+     * Joins the group call running in [groupId]: dials everyone in it with the call's session,
+     * as a member arriving late. Members already in the call pick up such a leg automatically
+     * (0.3 builds too), and the core checks the session on both ends. Microphone (and camera
+     * for [video]) permission must already be granted.
+     */
+    suspend fun joinGroup(groupId: String, video: Boolean): Result<Unit> = runCatching {
+        if (_state.value?.let { !it.ended } == true) error("You're already in a call")
+        val group = runCatching { backend.groups() }.getOrNull()?.firstOrNull { it.id == groupId } ?: error("This group isn't on this phone")
+        val me = backend.me()
+        if (group.members.none { it.feed == me.feed }) error("You're not in this group")
+        val live = ongoing.value[groupId] ?: run { refreshOngoing(groupId); ongoing.value[groupId] } ?: error("That call has ended")
+        val members = group.members.associateBy { it.feed }
+        val targets = live.participants.mapNotNull { members[it.feed] }.filter { it.feed != me.feed }
+        if (targets.isEmpty()) error("That call has ended")
+        if (targets.size + 1 > MAX_GROUP_CALL) error("Group calls are for up to $MAX_GROUP_CALL people")
+        rejectedSessions -= live.session
+        clearJob?.cancel()
+        minimized.value = false
+        note.value = null
+        val legs = ArrayList<Leg>()
+        for (m in targets) {
+            profiles[m.feed] = m
+            runCatching { backend.callStart(m.feed, video, live.session) }.onSuccess { legs += Leg(it, m, CallState.Outgoing) }
+        }
+        if (legs.isEmpty()) error("Couldn't reach anyone in the call")
+        ongoing.update { it - groupId }
+        _state.value = CallUi(
+            callId = live.session, peer = legs.first().peer, outgoing = true, state = CallState.Outgoing,
+            video = video, cameraOn = video, session = live.session, groupName = group.name, legs = legs,
+            groupId = group.id, startedAt = clock(), joined = true,
+        )
+        CallService.start(context, _state.value!!)
+        if (video) startCamera(previewOnly = true)
+    }
+
     companion object {
+        /** How long a group call this phone only saw ringing is offered for joining, unless a member confirms it. */
+        const val HINT_TTL_MS = 3 * 60_000L
+
         /** Most people in one group call, counting yourself. */
         const val MAX_GROUP_CALL = 4
         /** Hex characters of the group id a session starts with (the rest is random, per call). */

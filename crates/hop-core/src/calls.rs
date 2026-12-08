@@ -179,6 +179,27 @@ impl HopNode {
         self.call_net(|n| n.call_request_keyframe(&call_id))
     }
 
+    /// Asks the other members of group `group_id` (which I must be in) whether a call is
+    /// running in it, and who is in it. Blocks for up to about 6 s; members on builds older
+    /// than 0.4 can't answer. `None` when nobody who answered knows of a call. To join, call
+    /// `call_start_session` with the returned session for each participant.
+    pub fn call_probe_group(&self, group_id: String) -> Result<Option<LiveGroupCall>, HopError> {
+        let (gid, s) = self.my_group(&group_id)?;
+        if !s.members.contains(&self.inner.me) {
+            return Err(HopError::invalid("you are not in this group"));
+        }
+        let probe =
+            self.with_net(|n| n.call_probe_group(gid))
+                .ok_or_else(|| HopError::Network {
+                    msg: "not started".into(),
+                })?;
+        Ok(self.block_on(probe).map(|l| LiveGroupCall {
+            session: l.session,
+            video: l.video,
+            participants: l.participants.iter().map(|p| p.to_feed_id()).collect(),
+        }))
+    }
+
     pub fn call_stats(&self, call_id: String) -> Result<CallStats, HopError> {
         let s = self.call_stats_full(&call_id)?;
         Ok(CallStats {

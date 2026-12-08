@@ -211,6 +211,49 @@ mod v01 {
     }
 }
 
+/// The 0.2/0.3 extension enum, frozen verbatim from v0.3.1 (variants 0-3).
+/// A 0.3 node maps a `Dm` envelope to rich content only if its body decodes
+/// as this enum with no trailing bytes; anything else stays an opaque `Dm`
+/// that it stores and relays (and cannot open as a DM either).
+mod v03 {
+    use hop_proto::keys::{MsgId, PublicKey};
+    use hop_proto::message::{AvatarField, EXT_TAG, ImageMeta};
+    use serde::{Deserialize, Serialize};
+
+    #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+    pub enum Ext {
+        Post {
+            text: String,
+            reply_to: Option<MsgId>,
+            root: Option<MsgId>,
+            quote: Option<MsgId>,
+            images: Vec<ImageMeta>,
+        },
+        Profile {
+            display_name: Option<String>,
+            bio: Option<String>,
+            is_pub: bool,
+            avatar: Option<AvatarField>,
+        },
+        Group {
+            envelope: Vec<u8>,
+        },
+        PubDirectory {
+            pubs: Vec<PublicKey>,
+        },
+    }
+
+    /// What 0.3's `Content::from_ext` would see in `envelope`.
+    pub fn read_ext(envelope: &[u8]) -> Option<Ext> {
+        let (&tag, body) = envelope.split_first()?;
+        if tag != EXT_TAG {
+            return None;
+        }
+        let (ext, rest): (Ext, &[u8]) = postcard::take_from_bytes(body).ok()?;
+        rest.is_empty().then_some(ext)
+    }
+}
+
 fn webp(n: usize) -> Vec<u8> {
     let mut v = b"RIFF\0\0\0\0WEBPVP8 ".to_vec();
     v.resize(n, 7);
@@ -288,11 +331,127 @@ fn v02_contents() -> Vec<Content> {
     ]
 }
 
+// feed: 0.4 polls.
+/// The anchor post of a poll as 0.4 publishes it: plain 0.1 content whose
+/// text lists the question and options, so every version shows it.
+fn poll_anchor() -> Content {
+    Content::post(
+        "Where should we eat?\n\n1. Ramen\n2. Tacos\n3. Dosa\n\nPoll: vote in Hop 0.4 or later",
+        None,
+        None,
+        None,
+    )
+}
+
+/// The extension messages a 0.4 poll adds after its anchor post.
+fn v04_poll_contents() -> Vec<Content> {
+    let anchor = Hash::of(b"anchor post id");
+    vec![
+        Content::Poll {
+            post: anchor,
+            question: "Where should we eat?".into(),
+            options: vec!["Ramen".into(), "Tacos".into(), "Dosa".into()],
+            closes_at: 1_765_000_000_000,
+        },
+        Content::Poll {
+            post: anchor,
+            question: "q".repeat(hop_proto::message::MAX_POLL_QUESTION_CHARS),
+            options: (0..4)
+                .map(|i| format!("{i}").repeat(hop_proto::message::MAX_POLL_OPTION_CHARS))
+                .collect(),
+            closes_at: i64::MAX,
+        },
+        Content::PollVote {
+            poll: anchor,
+            choice: 0,
+        },
+        Content::PollVote {
+            poll: anchor,
+            choice: 3,
+        },
+    ]
+}
+
+/// Every extension message 0.2 to 0.4 can publish.
+fn ext_contents() -> Vec<Content> {
+    let mut all = v02_contents();
+    all.extend(v04_poll_contents());
+    all
+}
+
+#[test]
+fn poll_anchor_is_a_plain_v01_post() {
+    let id = Identity::generate();
+    let m = Message::create(&id, 1, None, 9, poll_anchor()).unwrap();
+    match v01::decode(&m.raw).unwrap().content {
+        v01::Content::Post { text, .. } => assert!(text.contains("2. Tacos")),
+        other => panic!("0.1 must read the anchor as a post, got {other:?}"),
+    }
+}
+
+#[test]
+fn polls_stay_opaque_on_v03_but_v02_content_does_not() {
+    let id = Identity::generate();
+    let envelope = |c: Content| {
+        let m = Message::create(&id, 1, None, 1, c).unwrap();
+        match v01::decode(&m.raw).unwrap().content {
+            v01::Content::Dm { envelope } => envelope,
+            other => panic!("{other:?}"),
+        }
+    };
+    for c in v02_contents() {
+        assert!(
+            v03::read_ext(&envelope(c)).is_some(),
+            "0.3 reads 0.2 content"
+        );
+    }
+    for c in v04_poll_contents() {
+        assert_eq!(
+            v03::read_ext(&envelope(c.clone())),
+            None,
+            "0.3 must not read {c:?}"
+        );
+    }
+}
+
+/// A feed mixing polls with ordinary posts verifies end to end on 0.1 with
+/// an unbroken chain: every message decodes, seqs are consecutive and each
+/// `prev` is the id of the message before, so old peers replicate it all.
+#[test]
+fn feed_with_polls_keeps_an_unbroken_chain_on_v01() {
+    let id = Identity::generate();
+    let mut contents = vec![Content::post("before", None, None, None), poll_anchor()];
+    contents.extend(v04_poll_contents());
+    contents.push(Content::post("after the poll", None, None, None));
+    let mut prev: Option<Hash> = None;
+    for (i, c) in contents.into_iter().enumerate() {
+        let seq = i as u64 + 1;
+        let m = Message::create(&id, seq, prev, 100 + i as i64, c).unwrap();
+        let old = v01::decode(&m.raw).expect("0.1 accepts every message of the feed");
+        assert_eq!(old.seq, seq);
+        assert_eq!(old.id, m.id);
+        let unsigned_prev: Option<Hash> = {
+            // Field 4 of the 0.1 wire struct: decode it back to check the link.
+            #[derive(serde::Deserialize)]
+            struct Head {
+                _version: u8,
+                _author: hop_proto::PublicKey,
+                _seq: u64,
+                prev: Option<Hash>,
+            }
+            let (h, _): (Head, &[u8]) = postcard::take_from_bytes(&m.raw).unwrap();
+            h.prev
+        };
+        assert_eq!(unsigned_prev, prev, "chain link at seq {seq}");
+        prev = Some(m.id);
+    }
+}
+
 #[test]
 fn every_v02_message_is_accepted_by_v01_as_opaque_content() {
     let id = Identity::generate();
     let mut prev = None;
-    for (i, c) in v02_contents().into_iter().enumerate() {
+    for (i, c) in ext_contents().into_iter().enumerate() {
         let m = Message::create(&id, i as u64 + 1, prev, 1_000 + i as i64, c.clone()).unwrap();
         assert!(m.raw.len() <= v01::MAX_MESSAGE_SIZE);
         let old = v01::decode(&m.raw).unwrap_or_else(|e| panic!("0.1 rejects {c:?}: {e}"));
@@ -399,11 +558,11 @@ proptest! {
     /// Both versions accept exactly the same byte strings.
     #[test]
     fn same_acceptance_under_mutation(
-        which in 0usize..6,
+        which in 0usize..10,
         flips in proptest::collection::vec((any::<usize>(), any::<u8>()), 0..6),
     ) {
         let id = Identity::generate();
-        let c = v02_contents().remove(which);
+        let c = ext_contents().remove(which);
         let m = Message::create(&id, 1, None, 5, c).unwrap();
         let mut raw = m.raw.clone();
         for (pos, val) in flips {

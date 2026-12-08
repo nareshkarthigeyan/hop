@@ -27,7 +27,8 @@ import social.hop.service.SyncController
  */
 class AppContainer(
     val context: Context?,
-    val backend: HopBackend,
+    /** The real backend; the UI reads it through [backend] (feed: local moderation). */
+    backend: HopBackend,
     val prefs: Prefs,
     /** True when [backend] is the in-memory demo network. */
     val isDemo: Boolean,
@@ -41,6 +42,16 @@ class AppContainer(
     pubsFetcher: social.hop.data.PubsFetcher? = null,
 ) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    // feed: appearance, bookmarks, drafts, muted words and blocks, kept on this phone.
+    val feedLocal: social.hop.data.feed.FeedLocalStore =
+        context?.let { social.hop.data.feed.FeedLocalStore.persistent(it, scope) } ?: social.hop.data.feed.FeedLocalStore()
+
+    /** Everything the UI reads, with blocked accounts and muted words filtered out (feed). */
+    val backend: HopBackend = social.hop.data.feed.FilteredBackend(backend, feedLocal)
+
+    /** The backend without local filtering (e.g. to reach FakeBackend's test hooks). */
+    val rawBackend: HopBackend get() = (backend as social.hop.data.feed.FilteredBackend).inner
 
     /** Replies already seen in the feed (they load folded). */
     val seen: SeenStore = seenStore ?: context?.let { DataStoreSeenStore(it, scope) } ?: MemorySeenStore()
@@ -124,6 +135,14 @@ class AppContainer(
     val chatPrefs: social.hop.data.ChatPrefs by lazy {
         context?.let { social.hop.data.DataStoreChatPrefs(it, scope) } ?: social.hop.data.MemoryChatPrefs()
     }
+
+    // ---- growth -------------------------------------------------------------
+
+    /** Text or pictures shared into Hop, waiting on the share screen (held through onboarding). */
+    val shareInbox = MutableStateFlow<social.hop.share.SharePayload?>(null) // growth
+
+    /** A share the person chose to post: the composer picks it up once. */
+    val shareDraft = MutableStateFlow<social.hop.share.SharePayload?>(null) // growth
 }
 
 /** Opens the node exactly once per process, whoever asks first (UI, worker, service). */

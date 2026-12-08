@@ -12,6 +12,7 @@ mod blob;
 pub mod call;
 mod conn;
 mod dialer;
+pub mod presence;
 mod shared;
 
 use std::net::SocketAddr;
@@ -202,6 +203,8 @@ impl Net {
                 hop_proto::wire::ALPN.to_vec(),
                 hop_proto::blob::ALPN.to_vec(),
                 hop_proto::call::ALPN.to_vec(),
+                // calls: group-call presence (0.4)
+                hop_proto::call::PRESENCE_ALPN.to_vec(),
             ])
             .address_lookup(lookup.clone());
         builder = match &cfg.relay {
@@ -390,6 +393,17 @@ impl Net {
 
     pub fn call_stats(&self, id: &str) -> Result<CallStatsSnapshot, String> {
         self.shared.call_stats(&call_id(id)?)
+    }
+
+    /// Asks the other members of group `gid` whether a call is running in it (blocks for up to
+    /// [`presence::PRESENCE_TIMEOUT`] plus a dial). See [`presence`].
+    /// The future owns what it needs, so the caller can let go of the `Net` while it runs.
+    pub fn call_probe_group(
+        &self,
+        gid: hop_proto::group::GroupId,
+    ) -> impl std::future::Future<Output = Option<presence::LiveSession>> + Send + use<> {
+        let shared = self.shared.clone();
+        async move { shared.probe_group_call(gid).await }
     }
 
     /// My current addresses, for invites.

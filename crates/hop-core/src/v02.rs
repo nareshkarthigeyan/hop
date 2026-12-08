@@ -553,6 +553,8 @@ impl HopNode {
         if events.iter().any(|e| !e.read) {
             store.mark_group_read(&gid)?;
         }
+        // chat: also clear 0.4 chat items, so notification "mark read" covers them.
+        store.mark_chat_read(&hop_store::ChatKey::Group(gid))?;
         let blobs = self.blobs();
         let ctx = Ctx::new(&store, &blobs)?;
         let mut out = Vec::with_capacity(events.len());

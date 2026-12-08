@@ -97,4 +97,10 @@ object HopIcons {
     val Pin = icon("pin", "M9 4.5h6", "M10 4.5v5.2L7.2 13.5h9.6L14 9.7V4.5", "M12 13.5v6")
     val BellOff = icon("bell.off", "M8.2 7.2A5.8 5.8 0 0 1 17.8 11v4", "M6.2 10.6v5.9l-1.4 1.8h12.6", "M10 20.6a2.3 2.3 0 0 0 4 0", "M4.5 4.5l15 15")
     val SendTo = icon("send.to", "M20 4 10.5 13.5", "M20 4l-6 16-3.5-6.5L4 10z")
+    // ---- 0.4 feed ----
+    private const val BOOKMARK = "M7 4.5h10a1 1 0 0 1 1 1v14l-6-4.2-6 4.2v-14a1 1 0 0 1 1-1z"
+    val Bookmark = icon("bookmark", BOOKMARK)
+    val BookmarkFilled = icon("bookmark.fill", BOOKMARK, filled = true)
+    val Poll = icon("poll", "M4.5 19.5h15", "M7.5 16v-5", "M12 16V6.5", "M16.5 16v-3")
+    val Palette = icon("palette", "M12 4a8 8 0 1 0 0 16c1.1 0 1.6-.8 1.3-1.7-.4-1.1.3-2.3 1.5-2.3H17a3 3 0 0 0 3-3c0-5-3.6-9-8-9z", "M8 11.5h.01", "M10.5 7.8h.01", "M15 8.3h.01", stroke = 1.6f)
 }

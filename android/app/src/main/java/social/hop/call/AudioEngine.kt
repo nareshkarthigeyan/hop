@@ -50,6 +50,8 @@ class AudioEngine(private val context: Context, private val send: (ShortArray) -
 
     @Volatile private var running = false
     @Volatile var muted = false
+    /** Audio focus is with another call for now (see [start]). */
+    @Volatile private var interrupted = false
     private val limiter = PeakLimiter()
 
     /** Called (on the main thread) when a headset is plugged in or removed and the route changed with it. */
@@ -112,7 +114,14 @@ class AudioEngine(private val context: Context, private val send: (ShortArray) -
             .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
             .build()
-        focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT).setAudioAttributes(attrs).build().also { am.requestAudioFocus(it) }
+        focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+            .setAudioAttributes(attrs)
+            // Another call (a phone call, another app) took the audio: stop sending our microphone
+            // until it's back, so the other side never hears that call.
+            .setOnAudioFocusChangeListener { change ->
+                interrupted = change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT
+            }
+            .build().also { am.requestAudioFocus(it) }
         setRoute(defaultRoute(video))
 
         val minRec = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
@@ -158,7 +167,7 @@ class AudioEngine(private val context: Context, private val send: (ShortArray) -
                 }
                 if (read < frame) continue
                 micFrames.incrementAndGet()
-                val out = if (muted) silence.copyOf() else buf.copyOf().also { limiter.process(it) }
+                val out = if (muted || interrupted) silence.copyOf() else buf.copyOf().also { limiter.process(it) }
                 runCatching { send(out) }
             }
         }, "hop-call-mic").apply { start() }

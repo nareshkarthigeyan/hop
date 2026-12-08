@@ -12,11 +12,14 @@ class CallActionReceiver : BroadcastReceiver() {
         when (intent.action) {
             ACTION_DECLINE -> calls.decline()
             ACTION_HANG_UP -> calls.end()
+            ACTION_TOGGLE_MUTE -> calls.toggleMute()
         }
     }
 
     companion object {
         const val ACTION_DECLINE = "social.hop.call.DECLINE"
         const val ACTION_HANG_UP = "social.hop.call.HANG_UP"
+        /** Mute or unmute (the picture-in-picture window's button). */
+        const val ACTION_TOGGLE_MUTE = "social.hop.call.TOGGLE_MUTE"
     }
 }

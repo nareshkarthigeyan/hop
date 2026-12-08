@@ -36,9 +36,28 @@ class MainActivity : ComponentActivity() {
                 showOverLockScreen(inCall)
             }
         }
+        // calls: picture-in-picture follows the call; the window closes when the call is over.
+        lifecycleScope.launch {
+            container.calls.state.collect { call ->
+                social.hop.call.CallPip.sync(this@MainActivity, call)
+                if (call == null && android.os.Build.VERSION.SDK_INT >= 26 && isInPictureInPictureMode) moveTaskToBack(true)
+            }
+        }
         setContent {
             HopRoot(container, deepLink, onDeepLinkHandled = { deepLink = null })
         }
+    }
+
+    // calls: picture-in-picture for video calls
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        social.hop.call.CallPip.onUserLeaveHint(this, (application as HopApp).container.calls.state.value)
+    }
+
+    // calls
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: android.content.res.Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        social.hop.call.CallPip.onModeChanged(isInPictureInPictureMode, (application as HopApp).container.calls)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -60,6 +79,10 @@ class MainActivity : ComponentActivity() {
         if (intent.hasExtra(EXTRA_CALL)) return null
         intent.getStringExtra(EXTRA_ROUTE)?.let { return it }
         val container = (application as HopApp).container
+        // growth: text, links and pictures shared into Hop (an invite in the text still opens the invite screen).
+        if (intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SEND_MULTIPLE) {
+            return social.hop.share.ShareRouting.handle(this, intent, container, lifecycleScope) { deepLink = it }
+        }
         val invite = when {
             intent.action == Intent.ACTION_VIEW && intent.data?.scheme == "hop" -> intent.dataString
             intent.action == Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)

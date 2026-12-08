@@ -157,6 +157,106 @@ impl Signal {
     }
 }
 
+/// Group-call presence (ALPN `hop/callq/1`, served next to `hop/call/1`): a member who is not
+/// in a group call asks another member whether one is running. One connection per question:
+/// the asker opens a bi-stream and sends one [`SessionQuery`], the other side answers with one
+/// [`SessionAnswer`] and closes. Each frame is `u32 BE length ‖ postcard`, ≤ [`MAX_PRESENCE`].
+/// Builds older than 0.4 don't serve the ALPN, so the dial fails and the asker learns nothing.
+pub const PRESENCE_ALPN: &[u8] = b"hop/callq/1";
+pub const MAX_PRESENCE: usize = 512;
+/// Most people an answer can list (a group call has at most 4; slack for older limits).
+pub const MAX_PARTICIPANTS: usize = 8;
+
+/// "Is there a call in the group whose id starts with `group`?"
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionQuery {
+    pub group: [u8; SESSION_GROUP_BYTES],
+}
+
+/// The answer: the session the responder knows to be live in that group, whether it carries
+/// video, and who is in it (responder included when it is in the call). `session: None` when
+/// there is no call, or when the asker is not a member of the group.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionAnswer {
+    pub session: Option<String>,
+    pub video: bool,
+    pub participants: Vec<[u8; 32]>,
+}
+
+fn encode_presence<T: Serialize>(v: &T) -> Result<Vec<u8>, ProtoError> {
+    let body = postcard::to_allocvec(v).map_err(|e| ProtoError::Encoding(e.to_string()))?;
+    if body.len() > MAX_PRESENCE {
+        return Err(ProtoError::TooLarge);
+    }
+    let mut out = (body.len() as u32).to_be_bytes().to_vec();
+    out.extend(body);
+    Ok(out)
+}
+
+/// Decodes a body and insists it re-encodes to the same bytes (one encoding per value).
+fn decode_presence<T: Serialize + for<'de> Deserialize<'de>>(body: &[u8]) -> Result<T, ProtoError> {
+    if body.len() > MAX_PRESENCE {
+        return Err(ProtoError::TooLarge);
+    }
+    let (v, rest): (T, &[u8]) =
+        postcard::take_from_bytes(body).map_err(|e| ProtoError::Encoding(e.to_string()))?;
+    if !rest.is_empty() {
+        return Err(ProtoError::Encoding("trailing bytes".into()));
+    }
+    let again = postcard::to_allocvec(&v).map_err(|e| ProtoError::Encoding(e.to_string()))?;
+    if again != body {
+        return Err(ProtoError::Encoding("non-canonical".into()));
+    }
+    Ok(v)
+}
+
+impl SessionQuery {
+    pub fn encode(&self) -> Result<Vec<u8>, ProtoError> {
+        encode_presence(self)
+    }
+
+    /// Decodes a frame body (without the 4-byte length prefix).
+    pub fn decode(body: &[u8]) -> Result<SessionQuery, ProtoError> {
+        decode_presence(body)
+    }
+}
+
+impl SessionAnswer {
+    /// "No call that you may know about."
+    pub fn none() -> SessionAnswer {
+        SessionAnswer {
+            session: None,
+            video: false,
+            participants: Vec::new(),
+        }
+    }
+
+    pub fn encode(&self) -> Result<Vec<u8>, ProtoError> {
+        self.check()?;
+        encode_presence(self)
+    }
+
+    /// Decodes a frame body (without the 4-byte length prefix).
+    pub fn decode(body: &[u8]) -> Result<SessionAnswer, ProtoError> {
+        let a: SessionAnswer = decode_presence(body)?;
+        a.check()?;
+        Ok(a)
+    }
+
+    fn check(&self) -> Result<(), ProtoError> {
+        if self.participants.len() > MAX_PARTICIPANTS {
+            return Err(ProtoError::Invalid("too many participants".into()));
+        }
+        match &self.session {
+            Some(s) if !valid_session(s) => Err(ProtoError::Invalid("bad session".into())),
+            None if !self.participants.is_empty() => {
+                Err(ProtoError::Invalid("participants without a session".into()))
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
 /// `AUDIO_MAGIC ‖ seq u32 BE ‖ opus packet`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AudioPacket {
@@ -358,6 +458,82 @@ mod tests {
                 prop_assert_eq!(&junk[..16], hex.as_str());
             }
             let _ = session_of(&[junk]);
+        }
+    }
+
+    #[test]
+    fn presence_frames_roundtrip_and_are_checked() {
+        let q = SessionQuery { group: [7; 8] };
+        let wire = q.encode().unwrap();
+        assert_eq!(SessionQuery::decode(&wire[4..]).unwrap(), q);
+        let a = SessionAnswer {
+            session: Some(group_session(&[3; 16], [1, 2, 3, 4])),
+            video: true,
+            participants: vec![[1; 32], [2; 32]],
+        };
+        let wire = a.encode().unwrap();
+        assert_eq!(
+            u32::from_be_bytes(wire[..4].try_into().unwrap()) as usize,
+            wire.len() - 4
+        );
+        assert_eq!(SessionAnswer::decode(&wire[4..]).unwrap(), a);
+        let none = SessionAnswer::none();
+        assert_eq!(
+            SessionAnswer::decode(&none.encode().unwrap()[4..]).unwrap(),
+            none
+        );
+        // Bad answers are refused on both sides.
+        let bad_session = SessionAnswer {
+            session: Some("nope".into()),
+            ..a.clone()
+        };
+        assert!(bad_session.encode().is_err());
+        let crowd = SessionAnswer {
+            participants: vec![[0; 32]; MAX_PARTICIPANTS + 1],
+            ..a.clone()
+        };
+        assert!(crowd.encode().is_err());
+        let stray = SessionAnswer {
+            session: None,
+            ..a.clone()
+        };
+        assert!(stray.encode().is_err());
+        let raw = postcard::to_allocvec(&crowd).unwrap();
+        assert!(SessionAnswer::decode(&raw).is_err());
+        // Trailing bytes are refused.
+        let mut long = wire[4..].to_vec();
+        long.push(0);
+        assert!(SessionAnswer::decode(&long).is_err());
+    }
+
+    proptest! {
+        #[test]
+        fn presence_answers_roundtrip(
+            gid in proptest::array::uniform16(any::<u8>()),
+            nonce in proptest::array::uniform4(any::<u8>()),
+            video in any::<bool>(),
+            n in 0usize..=MAX_PARTICIPANTS,
+            fill in any::<u8>(),
+        ) {
+            let a = SessionAnswer {
+                session: Some(group_session(&gid, nonce)),
+                video,
+                participants: (0..n).map(|i| [fill.wrapping_add(i as u8); 32]).collect(),
+            };
+            let wire = a.encode().unwrap();
+            prop_assert_eq!(SessionAnswer::decode(&wire[4..]).unwrap(), a);
+        }
+
+        #[test]
+        fn presence_decoders_never_panic_and_stay_canonical(
+            bytes in proptest::collection::vec(any::<u8>(), 0..600),
+        ) {
+            if let Ok(q) = SessionQuery::decode(&bytes) {
+                prop_assert_eq!(&q.encode().unwrap()[4..], &bytes[..]);
+            }
+            if let Ok(a) = SessionAnswer::decode(&bytes) {
+                prop_assert_eq!(&a.encode().unwrap()[4..], &bytes[..]);
+            }
         }
     }
 
