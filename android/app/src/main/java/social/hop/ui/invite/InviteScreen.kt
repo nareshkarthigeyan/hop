@@ -1,5 +1,18 @@
 package social.hop.ui.invite
 
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
+import com.google.zxing.client.android.Intents
+import social.hop.util.rememberHaptics
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -49,10 +62,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
-import com.google.zxing.BarcodeFormat
-import com.google.zxing.EncodeHintType
-import com.google.zxing.qrcode.QRCodeWriter
-import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -170,7 +179,7 @@ fun InviteScreen() {
             ) {
                 val code = state.code
                 when {
-                    code != null -> QrCode(code, Modifier.fillMaxSize())
+                    code != null -> QrCode(InviteQr.content(code), Modifier.fillMaxSize().testTag("invite-qr")) // growth: the link, so camera apps open Hop
                     state.error != null -> Text(state.error!!, style = HopTheme.type.callout, color = c.secondary, textAlign = TextAlign.Center)
                     else -> HopLoader()
                 }
@@ -221,11 +230,32 @@ fun AcceptInviteForm(
 ) {
     val c = HopTheme.colors
     val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
+    val haptics = rememberHaptics()
+    // growth: camera permission is asked for here, so a refusal gets an explanation and a way out.
+    var cameraDenied by remember { mutableStateOf(false) }
     val scan = rememberLauncherForActivityResult(ScanContract()) { result ->
-        result.contents?.let { code ->
-            onInput(code)
-            onAccept(code)
+        if (result.contents == null && result.originalIntent?.hasExtra(Intents.Scan.MISSING_CAMERA_PERMISSION) == true) {
+            cameraDenied = true
         }
+        result.contents?.let { scanned ->
+            // Not a Hop code: still try it, so the core explains what's wrong with it.
+            val code = InviteCodes.find(scanned)
+            if (code == null) haptics.reject() else haptics.tick()
+            onInput(code ?: scanned)
+            onAccept(code ?: scanned)
+        }
+    }
+    fun launchScan() = scan.launch(
+        ScanOptions()
+            .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+            .setPrompt("Point at a friend's Hop invite code")
+            .setBeepEnabled(false)
+            .setOrientationLocked(true),
+    )
+    val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        cameraDenied = !granted
+        if (granted) launchScan()
     }
     Column(modifier.fillMaxWidth()) {
         Box(
@@ -248,17 +278,18 @@ fun AcceptInviteForm(
         if (error != null) {
             Text(error, style = HopTheme.type.caption, color = c.danger, modifier = Modifier.padding(top = 6.dp).testTag("invite-error"))
         }
+        if (cameraDenied) {
+            CameraDeniedNote(onOpenSettings = { openAppSettings(context) })
+        }
         Spacer(Modifier.height(Space.m))
         Row(horizontalArrangement = Arrangement.spacedBy(Space.s), verticalAlignment = Alignment.CenterVertically) {
             PillButton("Scan", {
-                scan.launch(
-                    ScanOptions()
-                        .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-                        .setPrompt("Point at a Hop invite")
-                        .setBeepEnabled(false)
-                        .setOrientationLocked(true),
-                )
-            }, style = ButtonStyle.Outline, leading = HopIcons.Scan, small = true)
+                if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                    launchScan()
+                } else {
+                    cameraPermission.launch(Manifest.permission.CAMERA)
+                }
+            }, style = ButtonStyle.Outline, leading = HopIcons.Scan, small = true, modifier = Modifier.testTag("invite-scan"))
             PillButton("Paste", {
                 clipboard.getText()?.text?.let { onInput(InviteCodes.find(it) ?: it.trim()) }
             }, style = ButtonStyle.Outline, leading = HopIcons.Paste, small = true)
@@ -273,12 +304,7 @@ fun AcceptInviteForm(
 @Composable
 fun QrCode(text: String, modifier: Modifier = Modifier) {
     val c = HopTheme.colors
-    val matrix = remember(text) {
-        QRCodeWriter().encode(
-            text, BarcodeFormat.QR_CODE, 0, 0,
-            mapOf(EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.H, EncodeHintType.MARGIN to 0),
-        )
-    }
+    val matrix = remember(text) { InviteQr.encode(text) }
     // QR codes must stay dark-on-light to scan reliably, so the plate is always paper.
     val ink = Color(0xFF111214)
     val paper = Color(0xFFFAF8F5)
@@ -306,5 +332,34 @@ fun QrCode(text: String, modifier: Modifier = Modifier) {
             }
         }
         HopMark(size = 36.dp, ink = ink, dot = Color(0xFFFF5B2E))
+    }
+}
+
+// ---- growth: camera permission ----------------------------------------------
+
+@Composable
+private fun CameraDeniedNote(onOpenSettings: () -> Unit) {
+    val c = HopTheme.colors
+    Column(Modifier.fillMaxWidth().padding(top = Space.s).testTag("invite-camera-denied")) {
+        Text(
+            "Hop needs the camera to scan a code. You can paste the invite instead, or allow the camera in Settings.",
+            style = HopTheme.type.caption,
+            color = c.secondary,
+        )
+        Text(
+            "Open Settings",
+            style = HopTheme.type.label,
+            color = c.text,
+            modifier = Modifier.clickable(onClick = onOpenSettings).padding(vertical = Space.xs),
+        )
+    }
+}
+
+private fun openAppSettings(context: Context) {
+    runCatching {
+        context.startActivity(
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
     }
 }
