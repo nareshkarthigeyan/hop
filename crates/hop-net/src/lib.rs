@@ -165,6 +165,8 @@ pub enum NetEvent {
     BlobReady { hash: [u8; 32] },
     /// A call changed state.
     Call(CallInfo),
+    /// chat: `peer` has seen my messages up to `seq` of my feed (ephemeral).
+    Seen { peer: PublicKey, seq: u64 },
 }
 
 #[derive(Clone, Debug, Default)]
@@ -306,6 +308,12 @@ impl Net {
     /// Hand a group message directly to members that do not replicate us.
     pub fn group_sent(&self, members: &[PublicKey], raw: Vec<u8>) {
         self.shared.group_sent(members, raw);
+    }
+
+    /// chat: tells `author` (ephemerally) that I have seen their messages up
+    /// to `seq` of their feed. Delivered now or on the next connection.
+    pub fn send_seen(&self, author: PublicKey, seq: u64) {
+        self.shared.send_seen(author, seq);
     }
 
     /// Download a blob from whoever has it (`hints`: likely holders).
