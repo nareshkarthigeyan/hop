@@ -1,0 +1,1253 @@
+package social.hop.ui.messages
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import social.hop.AppContainer
+import social.hop.data.hopLength
+import social.hop.data.model.ChatIds
+import social.hop.data.model.ChatItem
+import social.hop.data.model.ChatLimits
+import social.hop.data.model.ChatMedia
+import social.hop.data.model.ChatMediaInput
+import social.hop.data.model.ChatMediaKind
+import social.hop.data.model.ChatReaction
+import social.hop.data.model.ChatSend
+import social.hop.data.model.ChatTick
+import social.hop.data.model.HopEvent
+import social.hop.data.model.Limits
+import social.hop.data.model.Profile
+import social.hop.data.model.SharedPost
+import social.hop.media.ImageCodec
+import social.hop.media.VoicePlayer
+import social.hop.media.VoiceRecorder
+import social.hop.ui.common.LocalAppContainer
+import social.hop.ui.LocalNavigator
+import social.hop.ui.avatar.Avatar
+import social.hop.ui.common.friendly
+import social.hop.ui.common.rememberImagePickers
+import social.hop.ui.components.Hairline
+import social.hop.ui.components.HopIconButton
+import social.hop.ui.components.HopIcons
+import social.hop.ui.components.LocalNow
+import social.hop.ui.components.ThinSpinner
+import social.hop.ui.compose.MentionSuggest
+import social.hop.ui.compose.MentionSuggestions
+import social.hop.ui.theme.HopTheme
+import social.hop.ui.theme.Space
+import social.hop.util.Format
+import social.hop.util.rememberHaptics
+
+// ---- Timeline rows ---------------------------------------------------------------
+
+/**
+ * One row of a chat timeline. Call history will add a `CallLogRow` here (a call
+ * placed or missed, at its time); the timeline renders rows by type, so it slots
+ * in without touching messages.
+ */
+sealed interface ChatRow {
+    val key: String
+    val ts: Long
+
+    /** A message (mine or theirs). [pending]: sent from this screen, not back from the store yet. */
+    data class Message(val item: ChatItem, val pending: Boolean = false) : ChatRow {
+        override val key get() = item.id
+        override val ts get() = item.ts
+    }
+
+    /** A group membership line ("Maya added Kenji"). */
+    data class System(val item: ChatItem) : ChatRow {
+        override val key get() = item.id
+        override val ts get() = item.ts
+    }
+}
+
+// ---- State -----------------------------------------------------------------------
+
+data class ChatThreadState(
+    val items: List<ChatItem> = emptyList(),
+    val pending: List<ChatItem> = emptyList(),
+    val draft: String = "",
+    val replyTo: ChatItem? = null,
+    val editing: ChatItem? = null,
+    val sendingMedia: Int = 0,
+    val loading: Boolean = true,
+    val error: String? = null,
+    val searchOpen: Boolean = false,
+    val query: String = "",
+    /** Index into [matches]; 0 is the newest match. */
+    val matchIndex: Int = 0,
+    /** A message to flash (a reply's original, a search match). */
+    val highlight: String? = null,
+) {
+    val rows: List<ChatRow> get() =
+        (items + pending.filter { p -> items.none { it.id == p.id } }).map { item ->
+            if (item.event != null) ChatRow.System(item) else ChatRow.Message(item, pending = item.id.startsWith("pending-"))
+        }
+
+    /** Ids of messages whose text contains [query], newest first. */
+    val matches: List<String> get() {
+        val q = query.trim()
+        if (q.isEmpty()) return emptyList()
+        return items.filter { it.event == null && it.text?.contains(q, ignoreCase = true) == true }.map { it.id }.asReversed()
+    }
+
+    val canSend: Boolean get() {
+        val t = draft.trim()
+        return t.isNotEmpty() && t.hopLength() <= Limits.DM_MAX_CHARS
+    }
+}
+
+class ChatThreadViewModel(private val container: AppContainer, val chat: String) : ViewModel() {
+    private val _state = MutableStateFlow(ChatThreadState())
+    val state = _state.asStateFlow()
+    /** Ask the screen to scroll a message into view. */
+    val scrollTo = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    private var me: Profile? = null
+    val isGroup = ChatIds.isGroup(chat)
+
+    init {
+        load()
+        viewModelScope.launch {
+            container.backend.events.collect { e ->
+                val mine = when (e) {
+                    is HopEvent.MessagesChanged -> e.withFeed == chat
+                    is HopEvent.GroupsChanged -> e.groupId == chat
+                    is HopEvent.ProfilesChanged -> true
+                    is HopEvent.ImageReady -> _state.value.items.any { i -> i.media.any { it.hash == e.hash } }
+                    else -> false
+                }
+                if (mine) load()
+            }
+        }
+    }
+
+    fun load() {
+        viewModelScope.launch {
+            if (me == null) me = runCatching { container.backend.me() }.getOrNull()
+            runCatching { container.backend.chatMessages(chat, 500) }
+                .onSuccess { m -> _state.update { it.copy(items = m, loading = false, error = null) } }
+                .onFailure { e -> _state.update { it.copy(loading = false, error = e.friendly()) } }
+        }
+    }
+
+    fun onDraft(text: String) = _state.update { it.copy(draft = text) }
+
+    fun reply(item: ChatItem) = _state.update { it.copy(replyTo = item, editing = null) }
+
+    fun startEdit(item: ChatItem) = _state.update { it.copy(editing = item, replyTo = null, draft = item.text.orEmpty()) }
+
+    fun cancelStrip() = _state.update { s -> s.copy(replyTo = null, editing = null, draft = if (s.editing != null) "" else s.draft) }
+
+    fun send() {
+        val s = _state.value
+        if (!s.canSend) return
+        val text = s.draft.trim()
+        s.editing?.let { target ->
+            _state.update { it.copy(editing = null, draft = "") }
+            viewModelScope.launch {
+                runCatching { container.backend.chatEdit(chat, target.id, text) }
+                    .onFailure { e -> _state.update { it.copy(draft = text, editing = target) }; container.toast(e.friendly()) }
+            }
+            return
+        }
+        submit(ChatSend(text, replyTo = s.replyTo?.id), text)
+    }
+
+    private fun submit(input: ChatSend, restoreDraft: String?) {
+        val author = me
+        val reply = _state.value.replyTo
+        val temp = author?.let {
+            ChatItem(
+                id = "pending-${System.nanoTime()}",
+                author = it,
+                fromMe = true,
+                ts = container.clock(),
+                text = input.text,
+                reply = reply?.let { r -> social.hop.data.model.ChatReply(r.id, r.author, r.text, r.removed) },
+                tick = ChatTick.Pending,
+            )
+        }
+        _state.update { it.copy(draft = if (restoreDraft != null) "" else it.draft, replyTo = null, pending = it.pending + listOfNotNull(temp)) }
+        viewModelScope.launch {
+            runCatching { container.backend.chatSend(chat, input) }
+                .onSuccess { sent ->
+                    _state.update { st ->
+                        st.copy(pending = st.pending - listOfNotNull(temp).toSet(), items = if (st.items.any { it.id == sent.id }) st.items else st.items + sent)
+                    }
+                }
+                .onFailure { e ->
+                    _state.update { it.copy(pending = it.pending - listOfNotNull(temp).toSet(), draft = restoreDraft ?: it.draft, replyTo = reply) }
+                    container.toast(e.friendly())
+                }
+        }
+    }
+
+    /** Photos picked: encoded like post images (WebP, ≤ 200 KB) and sent as one message. */
+    fun sendPhotos(bitmaps: List<Bitmap>) {
+        if (bitmaps.isEmpty()) return
+        val reply = _state.value.replyTo
+        _state.update { it.copy(sendingMedia = it.sendingMedia + 1, replyTo = null) }
+        viewModelScope.launch {
+            val inputs = runCatching {
+                withContext(Dispatchers.Default) {
+                    bitmaps.take(ChatLimits.MEDIA_PER_MESSAGE).map {
+                        val img = ImageCodec.postImage(it)
+                        ChatMediaInput(ChatMediaKind.IMAGE, img.data, img.mime, img.width, img.height, preview = img.preview)
+                    }
+                }
+            }.getOrElse {
+                _state.update { s -> s.copy(sendingMedia = s.sendingMedia - 1) }
+                container.toast("Couldn't prepare that photo")
+                return@launch
+            }
+            runCatching { container.backend.chatSend(chat, ChatSend("", replyTo = reply?.id, media = inputs)) }
+                .onSuccess { load() }
+                .onFailure { e -> container.toast(e.friendly()) }
+            _state.update { s -> s.copy(sendingMedia = s.sendingMedia - 1) }
+        }
+    }
+
+    fun sendVoice(bytes: ByteArray, durationMs: Long, waveform: ByteArray) {
+        val reply = _state.value.replyTo
+        _state.update { it.copy(sendingMedia = it.sendingMedia + 1, replyTo = null) }
+        viewModelScope.launch {
+            val input = ChatMediaInput(ChatMediaKind.VOICE, bytes, "audio/mp4", durationMs = durationMs, preview = waveform)
+            runCatching { container.backend.chatSend(chat, ChatSend("", replyTo = reply?.id, media = listOf(input))) }
+                .onSuccess { load() }
+                .onFailure { e -> container.toast(e.friendly()) }
+            _state.update { s -> s.copy(sendingMedia = s.sendingMedia - 1) }
+        }
+    }
+
+    /** Tapping the emoji I already reacted with removes it. */
+    fun react(item: ChatItem, emoji: String) {
+        val mine = item.reactions.firstOrNull { it.author.isMe }?.emoji
+        val next = if (mine == emoji) "" else emoji
+        viewModelScope.launch {
+            runCatching { container.backend.chatReact(chat, item.id, next) }
+                .onSuccess { load() }
+                .onFailure { e -> container.toast(e.friendly()) }
+        }
+    }
+
+    fun unsend(item: ChatItem) {
+        viewModelScope.launch {
+            runCatching { container.backend.chatUnsend(chat, item.id) }
+                .onSuccess { load() }
+                .onFailure { e -> container.toast(e.friendly()) }
+        }
+    }
+
+    fun jumpTo(id: String) {
+        _state.update { it.copy(highlight = id) }
+        scrollTo.tryEmit(id)
+        viewModelScope.launch {
+            delay(1_600)
+            _state.update { if (it.highlight == id) it.copy(highlight = null) else it }
+        }
+    }
+
+    // ---- search ----
+
+    fun openSearch() = _state.update { it.copy(searchOpen = true, query = "", matchIndex = 0) }
+    fun closeSearch() = _state.update { it.copy(searchOpen = false, query = "", matchIndex = 0, highlight = null) }
+
+    fun onQuery(q: String) {
+        _state.update { it.copy(query = q, matchIndex = 0) }
+        _state.value.matches.firstOrNull()?.let(::jumpTo)
+    }
+
+    /** [older]: towards the start of the chat. */
+    fun step(older: Boolean) {
+        val s = _state.value
+        val m = s.matches
+        if (m.isEmpty()) return
+        val i = ((s.matchIndex + if (older) 1 else -1) % m.size + m.size) % m.size
+        _state.update { it.copy(matchIndex = i) }
+        jumpTo(m[i])
+    }
+}
+
+// ---- The timeline ----------------------------------------------------------------
+
+/** The message list and composer shared by private and group chats. */
+@Composable
+fun ChatThread(
+    vm: ChatThreadViewModel,
+    state: ChatThreadState,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    members: List<Profile> = emptyList(),
+    intro: @Composable () -> Unit,
+    footer: (@Composable () -> Unit)? = null,
+) {
+    val list = rememberLazyListState()
+    val rows = state.rows
+    val reversed = rows.asReversed()
+    val haptics = rememberHaptics()
+    var actionsFor by remember { mutableStateOf<ChatItem?>(null) }
+    var reactorsFor by remember { mutableStateOf<ChatItem?>(null) }
+    LaunchedEffect(rows.size) { if (rows.isNotEmpty() && state.highlight == null) list.animateScrollToItem(0) }
+    LaunchedEffect(vm) {
+        vm.scrollTo.collect { id ->
+            val i = vm.state.value.rows.asReversed().indexOfFirst { it.key == id }
+            if (i >= 0) list.animateScrollToItem(i)
+        }
+    }
+    Column(modifier) {
+        Box(Modifier.weight(1f)) {
+            LazyColumn(
+                Modifier.fillMaxSize().testTag("chat"),
+                state = list,
+                reverseLayout = true,
+                contentPadding = PaddingValues(horizontal = Space.page, vertical = 12.dp),
+            ) {
+                itemsIndexed(reversed, key = { _, r -> r.key }) { i, row ->
+                    val older = reversed.getOrNull(i + 1)
+                    val newer = reversed.getOrNull(i - 1)
+                    val showTime = older == null || row.ts - older.ts > 30 * 60_000
+                    Column(Modifier.fillMaxWidth().animateItem()) {
+                        if (showTime) TimeDivider(row.ts)
+                        when (row) {
+                            is ChatRow.System -> SystemNote(row.item.event.orEmpty())
+                            is ChatRow.Message -> {
+                                val m = row.item
+                                fun same(o: ChatRow?) = o is ChatRow.Message && o.item.author.feed == m.author.feed && abs(o.ts - m.ts) <= 10 * 60_000
+                                MessageRow(
+                                    m,
+                                    showAuthor = vm.isGroup && !m.fromMe,
+                                    startsGroup = !same(older),
+                                    endsGroup = !same(newer),
+                                    pending = row.pending,
+                                    highlighted = state.highlight == m.id,
+                                    query = if (state.searchOpen) state.query.trim() else "",
+                                    onReply = { if (enabled && !m.removed) { haptics.threshold(); vm.reply(m) } },
+                                    onLongPress = { if (!row.pending && !m.removed) { haptics.longPress(); actionsFor = m } },
+                                    onQuote = { vm.jumpTo(it) },
+                                    onReactions = { reactorsFor = m },
+                                    onReact = { e -> vm.react(m, e) },
+                                )
+                            }
+                        }
+                    }
+                }
+                item("intro") { intro() }
+            }
+        }
+        if (footer != null) {
+            footer()
+        } else {
+            ChatComposer(vm, state, enabled, members)
+        }
+    }
+    actionsFor?.let { item ->
+        MessageActions(
+            item,
+            canReply = enabled,
+            onDismiss = { actionsFor = null },
+            onReact = { e -> haptics.tick(); vm.react(item, e); actionsFor = null },
+            onReply = { vm.reply(item); actionsFor = null },
+            onEdit = { vm.startEdit(item); actionsFor = null },
+            onUnsend = { vm.unsend(item); actionsFor = null },
+        )
+    }
+    reactorsFor?.let { item ->
+        val fresh = state.items.firstOrNull { it.id == item.id } ?: item
+        ReactorsDialog(fresh.reactions, onDismiss = { reactorsFor = null })
+    }
+}
+
+@Composable
+internal fun SystemNote(text: String) {
+    Text(
+        text,
+        style = HopTheme.type.caption,
+        color = HopTheme.colors.secondary,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp).testTag("system-line"),
+    )
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun MessageRow(
+    m: ChatItem,
+    showAuthor: Boolean,
+    startsGroup: Boolean,
+    endsGroup: Boolean,
+    pending: Boolean,
+    highlighted: Boolean,
+    query: String,
+    onReply: () -> Unit,
+    onLongPress: () -> Unit,
+    onQuote: (String) -> Unit,
+    onReactions: () -> Unit,
+    onReact: (String) -> Unit,
+) {
+    val c = HopTheme.colors
+    val density = LocalDensity.current
+    val threshold = with(density) { 64.dp.toPx() }
+    val drag = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val haptics = rememberHaptics()
+    var armed by remember { mutableStateOf(false) }
+    val flash = remember { Animatable(0f) }
+    LaunchedEffect(highlighted) {
+        if (highlighted) {
+            flash.snapTo(1f)
+            flash.animateTo(0f, tween(1_400))
+        }
+    }
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .background(c.accent.copy(alpha = 0.16f * flash.value), RoundedCornerShape(12.dp))
+            .pointerInput(m.id) {
+                detectHorizontalDragGestures(
+                    onDragEnd = {
+                        if (armed) onReply()
+                        armed = false
+                        scope.launch { drag.animateTo(0f, tween(180)) }
+                    },
+                    onDragCancel = { armed = false; scope.launch { drag.animateTo(0f) } },
+                ) { _, dx ->
+                    val next = (drag.value + dx).coerceIn(0f, threshold * 1.4f)
+                    scope.launch { drag.snapTo(next) }
+                    val nowArmed = next >= threshold
+                    if (nowArmed && !armed) haptics.select()
+                    armed = nowArmed
+                }
+            },
+    ) {
+        // The reply arrow appears behind the bubble as it slides right.
+        if (drag.value > 4f) {
+            Icon(
+                HopIcons.Reply,
+                null,
+                Modifier.align(Alignment.CenterStart).padding(start = 4.dp).size(20.dp),
+                tint = (if (armed) c.accent else c.secondary).copy(alpha = (drag.value / threshold).coerceIn(0f, 1f)),
+            )
+        }
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .offset { IntOffset(drag.value.roundToInt(), 0) }
+                .padding(top = if (startsGroup) 8.dp else 2.dp),
+            horizontalArrangement = if (m.fromMe) Arrangement.End else Arrangement.Start,
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            if (showAuthor) {
+                Box(Modifier.width(28.dp)) { if (endsGroup) Avatar(m.author, 28.dp) }
+                Spacer(Modifier.width(8.dp))
+            }
+            Column(horizontalAlignment = if (m.fromMe) Alignment.End else Alignment.Start) {
+                if (showAuthor && startsGroup) {
+                    Text(m.author.name, style = HopTheme.type.caption.copy(fontWeight = FontWeight.Medium), color = c.secondary, modifier = Modifier.padding(start = 12.dp, bottom = 3.dp).testTag("sender-name"))
+                }
+                Bubble(m, startsGroup, endsGroup, pending, query, onLongPress, onQuote)
+                if (m.reactions.isNotEmpty()) ReactionChips(m.reactions, onOpen = onReactions, onToggle = onReact)
+                if (m.fromMe && endsGroup) MetaLine(m, pending)
+                else if (m.edited && endsGroup) Text("edited", style = HopTheme.type.caption, color = c.tertiary, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun Bubble(
+    m: ChatItem,
+    startsGroup: Boolean,
+    endsGroup: Boolean,
+    pending: Boolean,
+    query: String,
+    onLongPress: () -> Unit,
+    onQuote: (String) -> Unit,
+) {
+    val c = HopTheme.colors
+    val nav = LocalNavigator.current
+    val big = 20.dp
+    val small = 6.dp
+    val shape = if (m.fromMe) {
+        RoundedCornerShape(topStart = big, topEnd = if (startsGroup) big else small, bottomEnd = if (endsGroup) big else small, bottomStart = big)
+    } else {
+        RoundedCornerShape(topStart = if (startsGroup) big else small, topEnd = big, bottomEnd = big, bottomStart = if (endsGroup) big else small)
+    }
+    val ink = if (m.fromMe) c.background else c.text
+    val fill = if (m.fromMe) c.text.copy(alpha = if (pending) 0.6f else 1f) else c.raised
+    if (m.removed) {
+        Text(
+            "Message removed",
+            style = HopTheme.type.body.copy(fontStyle = FontStyle.Italic),
+            color = c.secondary,
+            modifier = Modifier
+                .widthIn(max = 290.dp)
+                .border(1.dp, c.hairline, shape)
+                .padding(horizontal = 14.dp, vertical = 9.dp)
+                .testTag("bubble-removed"),
+        )
+        return
+    }
+    val onlyMedia = m.text.isNullOrEmpty() && m.reply == null && m.sharedPost == null && m.media.any { it.kind == ChatMediaKind.IMAGE }
+    Column(
+        Modifier
+            .widthIn(max = 290.dp)
+            .clip(shape)
+            .background(if (onlyMedia) Color.Transparent else fill)
+            .combinedClickable(remember { MutableInteractionSource() }, null, onClick = {}, onLongClick = onLongPress)
+            .padding(if (onlyMedia) 0.dp else 4.dp)
+            .testTag(if (m.fromMe) "bubble-me" else "bubble-them"),
+    ) {
+        m.reply?.let { r ->
+            ReplyQuote(r.author?.name, r.text, r.removed, ink, onClick = { onQuote(r.id) })
+        }
+        m.media.forEach { media ->
+            when (media.kind) {
+                ChatMediaKind.IMAGE -> ChatPhoto(media, if (onlyMedia) shape else RoundedCornerShape(16.dp))
+                ChatMediaKind.VOICE -> VoiceNote(media, ink)
+                else -> Text("An attachment this version can't open", style = HopTheme.type.caption, color = ink.copy(alpha = 0.7f), modifier = Modifier.padding(10.dp))
+            }
+        }
+        m.sharedPost?.let { SharedPostCard(it, ink, onOpen = { nav.thread(it.id) }) }
+        if (!m.text.isNullOrEmpty()) {
+            val onMention: (String) -> Unit = { nav.search("@$it") }
+            val text = remember(m.text, query, ink) { highlightQuery(social.hop.ui.components.linkify(m.text, ink, onMention), query, c.accent) }
+            Text(text, style = HopTheme.type.body, color = ink, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+        }
+    }
+}
+
+private fun highlightQuery(text: AnnotatedString, query: String, color: Color): AnnotatedString {
+    if (query.isEmpty()) return text
+    val b = AnnotatedString.Builder(text)
+    var from = 0
+    val s = text.text
+    while (true) {
+        val i = s.indexOf(query, from, ignoreCase = true)
+        if (i < 0) break
+        b.addStyle(androidx.compose.ui.text.SpanStyle(background = color.copy(alpha = 0.35f)), i, i + query.length)
+        from = i + query.length
+    }
+    return b.toAnnotatedString()
+}
+
+@Composable
+private fun ReplyQuote(author: String?, text: String?, removed: Boolean, ink: Color, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .padding(bottom = 2.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(ink.copy(alpha = 0.08f))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .testTag("reply-quote"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.width(2.dp).height(28.dp).background(ink.copy(alpha = 0.5f), RoundedCornerShape(1.dp)))
+        Spacer(Modifier.width(8.dp))
+        Column {
+            Text(author ?: "Earlier message", style = HopTheme.type.caption.copy(fontWeight = FontWeight.Medium), color = ink, maxLines = 1)
+            Text(
+                if (removed) "Message removed" else text ?: "Not on this phone",
+                style = HopTheme.type.caption,
+                color = ink.copy(alpha = 0.75f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun MetaLine(m: ChatItem, pending: Boolean) {
+    val c = HopTheme.colors
+    Row(Modifier.padding(horizontal = 6.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (m.edited) Text("edited · ", style = HopTheme.type.caption, color = c.tertiary)
+        Ticks(if (pending) ChatTick.Pending else m.tick ?: ChatTick.Pending)
+    }
+}
+
+/** One tick: a pub has it. Two: their phone has it. Two in accent: seen. */
+@Composable
+internal fun Ticks(tick: ChatTick, modifier: Modifier = Modifier) {
+    val c = HopTheme.colors
+    val label = when (tick) {
+        ChatTick.Pending -> "Sending"
+        ChatTick.Sent -> "Sent"
+        ChatTick.Delivered -> "Delivered"
+        ChatTick.Seen -> "Seen"
+    }
+    Row(modifier.semantics { contentDescription = label }.testTag("tick-${tick.name.lowercase()}"), verticalAlignment = Alignment.CenterVertically) {
+        when (tick) {
+            ChatTick.Pending -> Canvas(Modifier.size(10.dp)) {
+                drawCircle(c.tertiary, radius = size.minDimension / 2 - 1.dp.toPx(), style = androidx.compose.ui.graphics.drawscope.Stroke(1.2.dp.toPx()))
+            }
+            ChatTick.Sent -> Icon(HopIcons.Check, null, Modifier.size(13.dp), tint = c.tertiary)
+            ChatTick.Delivered, ChatTick.Seen -> {
+                val tint = if (tick == ChatTick.Seen) c.accent else c.tertiary
+                Box(Modifier.width(18.dp).height(13.dp)) {
+                    Icon(HopIcons.Check, null, Modifier.size(13.dp), tint = tint)
+                    Icon(HopIcons.Check, null, Modifier.size(13.dp).offset(x = 5.dp), tint = tint)
+                }
+            }
+        }
+        if (tick == ChatTick.Seen) Text(" Seen", style = HopTheme.type.caption, color = c.tertiary)
+    }
+}
+
+// ---- Reactions -------------------------------------------------------------------
+
+@Composable
+private fun ReactionChips(reactions: List<ChatReaction>, onOpen: () -> Unit, onToggle: (String) -> Unit) {
+    val c = HopTheme.colors
+    val grouped = reactions.groupBy { it.emoji }.entries.sortedByDescending { it.value.size }
+    Row(Modifier.padding(top = 3.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        for ((emoji, who) in grouped) {
+            val mine = who.any { it.author.isMe }
+            Row(
+                Modifier
+                    .clip(CircleShape)
+                    .background(if (mine) c.accentSoft else c.surface)
+                    .border(1.dp, if (mine) c.accent.copy(alpha = 0.5f) else c.hairline, CircleShape)
+                    .clickable(onClick = onOpen)
+                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                    .testTag("reaction-chip"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(emoji, style = HopTheme.type.callout)
+                if (who.size > 1) Text(" ${who.size}", style = HopTheme.type.caption, color = c.secondary)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReactorsDialog(reactions: List<ChatReaction>, onDismiss: () -> Unit) {
+    val c = HopTheme.colors
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .background(c.surface, RoundedCornerShape(20.dp))
+                .border(1.dp, c.hairline, RoundedCornerShape(20.dp))
+                .padding(vertical = 12.dp)
+                .testTag("reactors"),
+        ) {
+            Text("Reactions", style = HopTheme.type.headline, color = c.text, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+            if (reactions.isEmpty()) Text("No reactions any more.", style = HopTheme.type.callout, color = c.secondary, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+            for (r in reactions) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Avatar(r.author, 32.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Text(if (r.author.isMe) "You" else r.author.name, style = HopTheme.type.callout, color = c.text, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(r.emoji, style = HopTheme.type.title)
+                }
+            }
+        }
+    }
+}
+
+/** A simple emoji grid for "+": common faces, hands, hearts and things. */
+internal val EmojiGrid: List<String> = (
+    "😀 😃 😄 😁 😆 😅 🤣 😂 🙂 😉 😊 😇 🥰 😍 🤩 😘 😋 😛 😜 🤪 🤗 🤭 🤔 🤐 😐 😑 😶 😏 😒 🙄 😬 😌 😔 😪 😴 😷 🤒 🤯 🥳 😎 🤓 😕 😟 🙁 😮 😯 😲 😳 🥺 😦 😧 😨 😰 😥 😢 😭 😱 😖 😣 😞 😓 😩 😫 🥱 😤 😡 😠 " +
+        "👍 👎 👏 🙌 👐 🙏 🤝 💪 👀 👋 🤞 ✌️ 🤘 👌 🤌 ☝️ " +
+        "❤️ 🧡 💛 💚 💙 💜 🖤 🤍 💔 ❣️ 💕 💯 ✨ 🔥 ⭐ 🎉 🎊 🎈 🎁 🏆 ⚡ 🌈 ☀️ 🌙 🍀 🌸 🍕 🍰 ☕ 🍻 🚀 ✅ ❌ ❓ ❗ 💤"
+    ).split(' ').filter { it.isNotBlank() }
+
+@Composable
+private fun MessageActions(
+    item: ChatItem,
+    canReply: Boolean,
+    onDismiss: () -> Unit,
+    onReact: (String) -> Unit,
+    onReply: () -> Unit,
+    onEdit: () -> Unit,
+    onUnsend: () -> Unit,
+) {
+    val c = HopTheme.colors
+    val clipboard = LocalClipboardManager.current
+    val container = LocalAppContainer.current
+    var grid by remember { mutableStateOf(false) }
+    var confirmUnsend by remember { mutableStateOf(false) }
+    val mine = item.reactions.firstOrNull { it.author.isMe }?.emoji
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .background(c.surface, RoundedCornerShape(20.dp))
+                .border(1.dp, c.hairline, RoundedCornerShape(20.dp))
+                .padding(vertical = 10.dp)
+                .testTag("message-actions"),
+        ) {
+            if (grid) {
+                LazyVerticalGrid(GridCells.Adaptive(44.dp), Modifier.heightIn(max = 320.dp).padding(horizontal = 8.dp).testTag("emoji-grid")) {
+                    items(EmojiGrid) { e ->
+                        Box(Modifier.size(44.dp).clip(CircleShape).clickable { onReact(e) }, contentAlignment = Alignment.Center) {
+                            Text(e, style = HopTheme.type.title)
+                        }
+                    }
+                }
+                return@Column
+            }
+            if (confirmUnsend) {
+                Text("Unsend this message?", style = HopTheme.type.headline, color = c.text, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+                Text(
+                    "It's removed from this chat for everyone whose Hop is up to date. People may already have seen it, and older versions of Hop keep showing it.",
+                    style = HopTheme.type.callout,
+                    color = c.secondary,
+                    modifier = Modifier.padding(horizontal = 20.dp),
+                )
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.End) {
+                    Text("Cancel", style = HopTheme.type.label, color = c.text, modifier = Modifier.clip(CircleShape).clickable { confirmUnsend = false }.padding(12.dp))
+                    Text("Unsend", style = HopTheme.type.label, color = c.danger, modifier = Modifier.clip(CircleShape).clickable(onClick = onUnsend).padding(12.dp).testTag("confirm-unsend"))
+                }
+                return@Column
+            }
+            if (item.event == null) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    for (e in ChatLimits.QUICK_REACTIONS) {
+                        Box(
+                            Modifier.size(40.dp).clip(CircleShape).background(if (mine == e) c.accentSoft else Color.Transparent).clickable { onReact(e) }.testTag("react-$e"),
+                            contentAlignment = Alignment.Center,
+                        ) { Text(e, style = HopTheme.type.title) }
+                    }
+                    Box(
+                        Modifier.size(40.dp).clip(CircleShape).background(c.raised).clickable { grid = true }.testTag("react-more"),
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(HopIcons.Plus, "More reactions", Modifier.size(18.dp), tint = c.text) }
+                }
+                Hairline(Modifier.padding(vertical = 6.dp))
+            }
+            if (canReply) ActionRow("Reply", HopIcons.Reply, onClick = onReply)
+            if (!item.text.isNullOrEmpty()) ActionRow("Copy", HopIcons.Copy) {
+                clipboard.setText(AnnotatedString(item.text))
+                container.toast("Copied")
+                onDismiss()
+            }
+            if (item.fromMe) {
+                if (item.sharedPost == null || !item.text.isNullOrEmpty()) ActionRow("Edit", HopIcons.Pen, onClick = onEdit)
+                ActionRow("Unsend", HopIcons.Trash, destructive = true) { confirmUnsend = true }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ActionRow(text: String, icon: androidx.compose.ui.graphics.vector.ImageVector, destructive: Boolean = false, onClick: () -> Unit) {
+    val c = HopTheme.colors
+    val color = if (destructive) c.danger else c.text
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 12.dp).testTag("action-${text.lowercase()}"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, Modifier.size(18.dp), tint = color)
+        Spacer(Modifier.width(14.dp))
+        Text(text, style = HopTheme.type.label, color = color)
+    }
+}
+
+// ---- Attachments -----------------------------------------------------------------
+
+/** Decrypted attachment bytes; asks peers for it when it isn't on this phone. */
+@Composable
+private fun rememberChatMedia(media: ChatMedia): ByteArray? {
+    val container = LocalAppContainer.current
+    val bytes by produceState<ByteArray?>(null, media.hash, media.available) {
+        value = runCatching { container.backend.chatMedia(media.hash) }.getOrNull()
+        if (value == null) runCatching { container.backend.fetchChatMedia(media.hash) }
+    }
+    return bytes
+}
+
+@Composable
+private fun ChatPhoto(media: ChatMedia, shape: RoundedCornerShape) {
+    val c = HopTheme.colors
+    val bytes = rememberChatMedia(media)
+    val bitmap = remember(bytes) { bytes?.let { ImageCodec.decodeBytes(it, 1600) } }
+    val preview = remember(media.preview) { if (media.preview.isNotEmpty()) ImageCodec.decodeBytes(media.preview, 64) else null }
+    val ratio = if (media.width > 0 && media.height > 0) (media.width.toFloat() / media.height).coerceIn(0.6f, 1.8f) else 1f
+    var open by remember { mutableStateOf(false) }
+    Box(
+        Modifier
+            .width(240.dp)
+            .aspectRatio(ratio)
+            .padding(vertical = 1.dp)
+            .clip(shape)
+            .background(c.raised)
+            .clickable(enabled = bitmap != null) { open = true }
+            .testTag("chat-photo"),
+        contentAlignment = Alignment.Center,
+    ) {
+        val shown = bitmap ?: preview
+        if (shown != null) Image(shown.asImageBitmap(), "Photo", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        if (bitmap == null) ThinSpinner(18.dp, Color.White)
+    }
+    if (open && bitmap != null) {
+        Dialog(onDismissRequest = { open = false }, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+            Box(
+                Modifier.fillMaxSize().background(Color.Black).clickable { open = false }.testTag("chat-photo-viewer"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Image(bitmap.asImageBitmap(), "Photo", Modifier.fillMaxWidth(), contentScale = ContentScale.Fit)
+            }
+        }
+    }
+}
+
+@Composable
+private fun VoiceNote(media: ChatMedia, ink: Color) {
+    val context = LocalContext.current
+    val player = remember { voicePlayer(context) }
+    val playing by player.playing.collectAsState()
+    val bytes = rememberChatMedia(media)
+    val isMine = playing == media.hash
+    var progress by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(isMine) {
+        while (isMine) {
+            progress = player.progress()
+            delay(80)
+        }
+        progress = 0f
+    }
+    Row(
+        Modifier.widthIn(min = 200.dp).padding(horizontal = 6.dp, vertical = 6.dp).testTag("voice-note"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .size(36.dp)
+                .clip(CircleShape)
+                .background(ink.copy(alpha = 0.12f))
+                .clickable(enabled = bytes != null) { if (isMine) player.stop() else player.play(media.hash, bytes!!) }
+                .semantics { contentDescription = if (isMine) "Pause" else "Play voice message" },
+            contentAlignment = Alignment.Center,
+        ) {
+            when {
+                bytes == null -> ThinSpinner(14.dp, ink)
+                isMine -> Canvas(Modifier.size(12.dp)) {
+                    drawRect(ink, Offset(0f, 0f), Size(size.width * 0.35f, size.height))
+                    drawRect(ink, Offset(size.width * 0.65f, 0f), Size(size.width * 0.35f, size.height))
+                }
+                else -> Canvas(Modifier.size(12.dp)) {
+                    val p = androidx.compose.ui.graphics.Path().apply {
+                        moveTo(size.width * 0.15f, 0f); lineTo(size.width, size.height / 2); lineTo(size.width * 0.15f, size.height); close()
+                    }
+                    drawPath(p, ink)
+                }
+            }
+        }
+        Spacer(Modifier.width(10.dp))
+        Waveform(media.preview, progress, ink, Modifier.weight(1f).height(26.dp))
+        Spacer(Modifier.width(10.dp))
+        Text(clock(media.durationMs), style = HopTheme.type.caption, color = ink.copy(alpha = 0.75f))
+    }
+}
+
+private var sharedPlayer: VoicePlayer? = null
+private fun voicePlayer(context: android.content.Context): VoicePlayer =
+    sharedPlayer ?: VoicePlayer(context.applicationContext).also { sharedPlayer = it }
+
+@Composable
+private fun Waveform(levels: ByteArray, progress: Float, ink: Color, modifier: Modifier) {
+    Canvas(modifier) {
+        val bars = if (levels.isEmpty()) ByteArray(32) { 60 } else levels
+        val n = bars.size
+        val gap = 2.dp.toPx()
+        val w = ((size.width - gap * (n - 1)) / n).coerceAtLeast(1.5f)
+        for (i in 0 until n) {
+            val v = (bars[i].toInt() and 0xff) / 255f
+            val h = (size.height * (0.15f + 0.85f * v)).coerceAtLeast(2f)
+            val x = i * (w + gap)
+            val played = (i + 0.5f) / n <= progress
+            drawRoundRect(
+                ink.copy(alpha = if (played) 0.95f else 0.35f),
+                Offset(x, (size.height - h) / 2),
+                Size(w, h),
+                CornerRadius(w / 2, w / 2),
+            )
+        }
+    }
+}
+
+private fun clock(ms: Long): String {
+    val s = (ms / 1000).coerceAtLeast(0)
+    return "%d:%02d".format(s / 60, s % 60)
+}
+
+@Composable
+private fun SharedPostCard(post: SharedPost, ink: Color, onOpen: () -> Unit) {
+    val container = LocalAppContainer.current
+    val clickable = post.inNetwork
+    Column(
+        Modifier
+            .widthIn(min = 220.dp)
+            .padding(2.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .border(1.dp, ink.copy(alpha = 0.18f), RoundedCornerShape(14.dp))
+            .clickable(enabled = clickable) { if (post.held) onOpen() else container.toast("This post hasn't reached your phone yet") }
+            .padding(10.dp)
+            .testTag(if (post.inNetwork) "shared-post" else "shared-post-outside"),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Avatar(post.author, 20.dp)
+            Spacer(Modifier.width(6.dp))
+            Text(post.author.name, style = HopTheme.type.caption.copy(fontWeight = FontWeight.Medium), color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, false))
+            Text(" @${post.author.handle}", style = HopTheme.type.caption, color = ink.copy(alpha = 0.6f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (post.text.isNotEmpty()) {
+            Text(post.text, style = HopTheme.type.callout, color = ink, maxLines = 6, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+        }
+        if (post.imageCount > 0) {
+            Text(if (post.imageCount == 1) "1 photo" else "${post.imageCount} photos", style = HopTheme.type.caption, color = ink.copy(alpha = 0.6f), modifier = Modifier.padding(top = 4.dp))
+        }
+        if (!post.inNetwork) {
+            Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(HopIcons.Lock, null, Modifier.size(11.dp), tint = ink.copy(alpha = 0.6f))
+                Spacer(Modifier.width(4.dp))
+                Text("From outside your network", style = HopTheme.type.caption, color = ink.copy(alpha = 0.6f))
+            }
+        }
+    }
+}
+
+// ---- Composer --------------------------------------------------------------------
+
+@Composable
+private fun ChatComposer(vm: ChatThreadViewModel, state: ChatThreadState, enabled: Boolean, members: List<Profile>) {
+    val c = HopTheme.colors
+    val context = LocalContext.current
+    val haptics = rememberHaptics()
+    val container = LocalAppContainer.current
+    val pickers = rememberImagePickers(maxEdge = 1600, onImages = vm::sendPhotos, onError = container::toast)
+    var field by remember { mutableStateOf(TextFieldValue(state.draft, TextRange(state.draft.length))) }
+    if (field.text != state.draft) field = TextFieldValue(state.draft, TextRange(state.draft.length))
+    val cursor = field.selection.end
+    val suggestions = remember(members, state.draft, cursor) {
+        if (members.isEmpty()) emptyList() else MentionSuggest.active(state.draft, cursor)?.let { MentionSuggest.rank(members, it.query) } ?: emptyList()
+    }
+    // Voice recording: hold the mic, release to send, slide left to cancel.
+    val recorder = remember { VoiceRecorder(context.applicationContext) }
+    var recording by remember { mutableStateOf(false) }
+    var cancelArmed by remember { mutableStateOf(false) }
+    var elapsed by remember { mutableLongStateOf(0L) }
+    var level by remember { mutableFloatStateOf(0f) }
+    DisposableEffect(Unit) { onDispose { recorder.cancel() } }
+    LaunchedEffect(recording) {
+        while (recording) {
+            level = recorder.sample()
+            elapsed = recorder.elapsedMs
+            if (elapsed >= ChatLimits.VOICE_MAX_MS) {
+                recording = false
+                recorder.finish()?.let { vm.sendVoice(it.bytes, it.durationMs, it.waveform) }
+                haptics.send()
+            }
+            delay(100)
+        }
+    }
+    val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (!ok) container.toast("Hop needs the microphone to record a voice message")
+    }
+    fun hasMic() = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+    Column(Modifier.background(c.background).windowInsetsPadding(WindowInsets.navigationBars)) {
+        Hairline()
+        if (suggestions.isNotEmpty()) {
+            MentionSuggestions(suggestions) { person ->
+                val (text, at) = MentionSuggest.insert(state.draft, MentionSuggest.active(state.draft, cursor)!!, cursor, person.handle)
+                field = TextFieldValue(text, TextRange(at))
+                vm.onDraft(text)
+            }
+            Hairline()
+        }
+        val strip = state.editing ?: state.replyTo
+        if (strip != null) {
+            Row(Modifier.fillMaxWidth().padding(start = Space.page, end = 4.dp, top = 6.dp).testTag("reply-strip"), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.width(2.dp).height(30.dp).background(c.accent, RoundedCornerShape(1.dp)))
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        if (state.editing != null) "Editing" else "Replying to ${if (strip.fromMe) "yourself" else strip.author.name}",
+                        style = HopTheme.type.caption.copy(fontWeight = FontWeight.Medium),
+                        color = c.accentText,
+                    )
+                    Text(previewText(strip), style = HopTheme.type.caption, color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                HopIconButton(HopIcons.Close, "Cancel", vm::cancelStrip)
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.Bottom) {
+            if (recording) {
+                Row(
+                    Modifier.weight(1f).heightIn(min = 40.dp).background(c.raised, RoundedCornerShape(20.dp)).padding(horizontal = 16.dp, vertical = 10.dp).testTag("recording"),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.size((8 + 6 * level).dp).background(c.danger, CircleShape))
+                    Spacer(Modifier.width(10.dp))
+                    Text(clock(elapsed), style = HopTheme.type.callout, color = c.text)
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        if (cancelArmed) "Release to cancel" else "‹ Slide to cancel",
+                        style = HopTheme.type.caption,
+                        color = if (cancelArmed) c.danger else c.secondary,
+                    )
+                }
+            } else {
+                if (state.editing == null) {
+                    HopIconButton(HopIcons.Photo, "Send a photo", { pickers.pick(ChatLimits.MEDIA_PER_MESSAGE) }, enabled = enabled && state.sendingMedia == 0, modifier = Modifier.testTag("chat-photo-pick"))
+                }
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .heightIn(min = 40.dp)
+                        .background(c.raised, RoundedCornerShape(20.dp))
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                ) {
+                    if (state.draft.isEmpty()) {
+                        Text(
+                            when {
+                                !enabled -> "Out of reach"
+                                state.sendingMedia > 0 -> "Sending…"
+                                else -> "Message"
+                            },
+                            style = HopTheme.type.body,
+                            color = c.tertiary,
+                        )
+                    }
+                    BasicTextField(
+                        value = field,
+                        onValueChange = { field = it; vm.onDraft(it.text) },
+                        enabled = enabled,
+                        textStyle = HopTheme.type.body.copy(color = c.text),
+                        cursorBrush = SolidColor(c.accent),
+                        maxLines = 6,
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                        modifier = Modifier.fillMaxWidth().testTag("chat-field"),
+                    )
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            val showSend = state.draft.isNotBlank() || state.editing != null
+            if (showSend) {
+                Box(
+                    Modifier
+                        .size(40.dp)
+                        .background(if (state.canSend) c.accent else c.raised, CircleShape)
+                        .clickable(remember { MutableInteractionSource() }, ripple(bounded = false, radius = 20.dp), enabled = state.canSend) { haptics.send(); vm.send() }
+                        .semantics { contentDescription = if (state.editing != null) "Save" else "Send" }
+                        .testTag("chat-send"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(if (state.editing != null) HopIcons.Check else HopIcons.Send, null, Modifier.size(20.dp), tint = if (state.canSend) c.onAccent else c.tertiary)
+                }
+            } else {
+                val cancelPx = with(LocalDensity.current) { 96.dp.toPx() }
+                Box(
+                    Modifier
+                        .size(40.dp)
+                        .background(if (recording) c.danger else c.accent, CircleShape)
+                        .pointerInput(enabled) {
+                            if (!enabled) return@pointerInput
+                            awaitEachGesture {
+                                val down = awaitFirstDown()
+                                if (!hasMic()) {
+                                    micPermission.launch(Manifest.permission.RECORD_AUDIO)
+                                    return@awaitEachGesture
+                                }
+                                if (!recorder.start()) {
+                                    container.toast("Couldn't start recording")
+                                    return@awaitEachGesture
+                                }
+                                haptics.threshold()
+                                cancelArmed = false
+                                recording = true
+                                var cancelled = false
+                                while (true) {
+                                    val ev = awaitPointerEvent()
+                                    val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                    val dx = ch.position.x - down.position.x
+                                    val armedNow = dx < -cancelPx
+                                    if (armedNow != cancelArmed) { cancelArmed = armedNow; haptics.select() }
+                                    if (!ch.pressed) { cancelled = armedNow; break }
+                                    ch.consume()
+                                }
+                                if (!recording) return@awaitEachGesture // hit the time limit and was sent
+                                recording = false
+                                cancelArmed = false
+                                if (cancelled) {
+                                    recorder.cancel()
+                                    haptics.reject()
+                                } else {
+                                    val clip = recorder.finish()
+                                    if (clip == null) container.toast("Hold to record a voice message")
+                                    else { haptics.send(); vm.sendVoice(clip.bytes, clip.durationMs, clip.waveform) }
+                                }
+                            }
+                        }
+                        .semantics { contentDescription = "Hold to record a voice message" }
+                        .testTag("chat-mic"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(HopIcons.Mic, null, Modifier.size(20.dp), tint = c.onAccent)
+                }
+            }
+        }
+    }
+}
+
+internal fun previewText(item: ChatItem): String = when {
+    item.removed -> "Message removed"
+    !item.text.isNullOrBlank() -> item.text
+    item.media.any { it.kind == ChatMediaKind.VOICE } -> "Voice message"
+    item.media.isNotEmpty() -> if (item.media.size > 1) "${item.media.size} photos" else "Photo"
+    item.sharedPost != null -> "Shared a post"
+    else -> ""
+}
+
+// ---- Search bar ------------------------------------------------------------------
+
+/** Replaces the chat header while searching; jumps between matches, newest first. */
+@Composable
+fun ChatSearchBar(state: ChatThreadState, onQuery: (String) -> Unit, onOlder: () -> Unit, onNewer: () -> Unit, onClose: () -> Unit) {
+    val c = HopTheme.colors
+    val matches = state.matches
+    Column(Modifier.background(c.background).windowInsetsPadding(WindowInsets.statusBars)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            HopIconButton(HopIcons.Back, "Close search", onClose)
+            Box(Modifier.weight(1f).background(c.raised, RoundedCornerShape(18.dp)).padding(horizontal = 14.dp, vertical = 9.dp)) {
+                if (state.query.isEmpty()) Text("Search this chat", style = HopTheme.type.body, color = c.tertiary)
+                val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+                BasicTextField(
+                    value = state.query,
+                    onValueChange = onQuery,
+                    singleLine = true,
+                    textStyle = HopTheme.type.body.copy(color = c.text),
+                    cursorBrush = SolidColor(c.accent),
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus).testTag("chat-search-field"),
+                )
+                LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+            }
+            Text(
+                when {
+                    state.query.isBlank() -> ""
+                    matches.isEmpty() -> "0"
+                    else -> "${state.matchIndex + 1}/${matches.size}"
+                },
+                style = HopTheme.type.caption,
+                color = c.secondary,
+                modifier = Modifier.padding(horizontal = 8.dp).testTag("chat-search-count"),
+            )
+            HopIconButton(HopIcons.Chevron, "Older match", onOlder, enabled = matches.size > 1, modifier = Modifier.rotate(-90f).testTag("chat-search-older"))
+            HopIconButton(HopIcons.Chevron, "Newer match", onNewer, enabled = matches.size > 1, modifier = Modifier.rotate(90f).testTag("chat-search-newer"))
+        }
+        Hairline()
+    }
+}
+
+
+/** Kept for the time divider used by both chat screens. */
+@Composable
+internal fun ChatTime(ts: Long) = Text(Format.chat(ts, LocalNow.current), style = HopTheme.type.caption, color = HopTheme.colors.secondary)

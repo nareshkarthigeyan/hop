@@ -295,6 +295,10 @@ fun SettingsScreen() {
                 )
             }
 
+            // chat
+            Section("Chats")
+            social.hop.ui.messages.ChatPrivacySettings()
+
             Section("Pubs")
             Text(
                 "A pub is an always-on Hop peer anyone can run. It keeps your posts moving while your friends' phones sleep. Pubs see what your friends can see, nothing private.",
