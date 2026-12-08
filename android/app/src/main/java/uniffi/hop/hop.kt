@@ -811,6 +811,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_call_new_session(
     ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_call_probe_group(
+    ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_call_request_keyframe(
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_call_send_audio(
@@ -1003,6 +1005,8 @@ internal object UniffiLib {
     external fun uniffi_hop_core_fn_method_hopnode_call_end(`ptr`: Long,`callId`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Unit
     external fun uniffi_hop_core_fn_method_hopnode_call_new_session(`ptr`: Long,`groupId`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_hop_core_fn_method_hopnode_call_probe_group(`ptr`: Long,`groupId`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_hop_core_fn_method_hopnode_call_request_keyframe(`ptr`: Long,`callId`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Unit
@@ -1297,6 +1301,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_call_new_session() and 0xFFFF) != 20212) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_call_probe_group() and 0xFFFF) != 35097) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_call_request_keyframe() and 0xFFFF) != 23096) {
@@ -2080,6 +2087,14 @@ public interface HopNodeInterface {
     fun `callNewSession`(`groupId`: kotlin.String): kotlin.String
     
     /**
+     * Asks the other members of group `group_id` (which I must be in) whether a call is
+     * running in it, and who is in it. Blocks for up to about 6 s; members on builds older
+     * than 0.4 can't answer. `None` when nobody who answered knows of a call. To join, call
+     * `call_start_session` with the returned session for each participant.
+     */
+    fun `callProbeGroup`(`groupId`: kotlin.String): LiveGroupCall?
+    
+    /**
      * Asks the peer for a keyframe (e.g. my decoder lost sync).
      */
     fun `callRequestKeyframe`(`callId`: kotlin.String)
@@ -2520,6 +2535,27 @@ open class HopNode: Disposable, AutoCloseable, HopNodeInterface
     callWithHandle {
     uniffiRustCallWithError(HopException) { _status ->
     UniffiLib.uniffi_hop_core_fn_method_hopnode_call_new_session(
+        it,
+        
+        FfiConverterString.lower(`groupId`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Asks the other members of group `group_id` (which I must be in) whether a call is
+     * running in it, and who is in it. Blocks for up to about 6 s; members on builds older
+     * than 0.4 can't answer. `None` when nobody who answered knows of a call. To join, call
+     * `call_start_session` with the returned session for each participant.
+     */
+    @Throws(HopException::class)override fun `callProbeGroup`(`groupId`: kotlin.String): LiveGroupCall? {
+            return FfiConverterOptionalTypeLiveGroupCall.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_call_probe_group(
         it,
         
         FfiConverterString.lower(`groupId`),_status)
@@ -4264,6 +4300,55 @@ public object FfiConverterTypeInviteInfo: FfiConverterRustBuffer<InviteInfo> {
 
 
 
+data class LiveGroupCall (
+    /**
+     * The call's session (24 hex); dial members with `call_start_session` to join.
+     */
+    var `session`: kotlin.String
+    , 
+    var `video`: kotlin.Boolean
+    , 
+    /**
+     * Feed ids of the members in the call (never mine).
+     */
+    var `participants`: List<kotlin.String>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeLiveGroupCall: FfiConverterRustBuffer<LiveGroupCall> {
+    override fun read(buf: ByteBuffer): LiveGroupCall {
+        return LiveGroupCall(
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterSequenceString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: LiveGroupCall) = (
+            FfiConverterString.allocationSize(value.`session`) +
+            FfiConverterBoolean.allocationSize(value.`video`) +
+            FfiConverterSequenceString.allocationSize(value.`participants`)
+    )
+
+    override fun write(value: LiveGroupCall, buf: ByteBuffer) {
+            FfiConverterString.write(value.`session`, buf)
+            FfiConverterBoolean.write(value.`video`, buf)
+            FfiConverterSequenceString.write(value.`participants`, buf)
+    }
+}
+
+
+
 /**
  * `pubs`: invite codes of pub servers to use as sync peers/caches.
  * `relay_mode`: "full relay" (charging + Wi-Fi): more connections, serves more.
@@ -5992,6 +6077,38 @@ public object FfiConverterOptionalByteArray: FfiConverterRustBuffer<kotlin.ByteA
         } else {
             buf.put(1)
             FfiConverterByteArray.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeLiveGroupCall: FfiConverterRustBuffer<LiveGroupCall?> {
+    override fun read(buf: ByteBuffer): LiveGroupCall? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeLiveGroupCall.read(buf)
+    }
+
+    override fun allocationSize(value: LiveGroupCall?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeLiveGroupCall.allocationSize(value)
+        }
+    }
+
+    override fun write(value: LiveGroupCall?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeLiveGroupCall.write(value, buf)
         }
     }
 }
