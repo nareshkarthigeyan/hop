@@ -397,6 +397,7 @@ fun GroupChatScreen(id: String) {
         } else {
             GroupHeader(state.group, onBack = nav::back, onInfo = { nav.go(Routes.groupInfo(id)) }, onCall = { video -> state.group?.let { startGroupCall(it, video) } }, onSearch = thread::openSearch)
         }
+        if (state.group?.iAmMember == true) social.hop.ui.call.OngoingGroupCallBanner(id)
         when {
             state.loading || (ts.loading && state.group != null) -> Box(Modifier.weight(1f)) { CenteredLoader() }
             state.group == null -> Box(Modifier.weight(1f)) { EmptyState("Group not found", state.error ?: "It may have been left on this phone.") }

@@ -107,7 +107,8 @@ data class ShareState(
     /** Set once sent: the route of the chat to open. */
     val sentRoute: String? = null,
 ) {
-    val canSendText: Boolean get() = message.isNotBlank() && message.trim().hopLength() <= Limits.DM_MAX_CHARS
+    val canSendText: Boolean get() =
+        (message.isNotBlank() || payload?.hasImages == true) && message.trim().hopLength() <= Limits.DM_MAX_CHARS
 }
 
 class ShareViewModel(private val container: AppContainer) : ViewModel() {
@@ -144,7 +145,6 @@ class ShareViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun pickChat() {
-        if (_state.value.payload?.hasImages == true) return
         _state.update { it.copy(pickingChat = true, loadingChats = true) }
         viewModelScope.launch {
             val backend = container.backend
@@ -175,9 +175,26 @@ class ShareViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch {
             val text = s.message.trim()
             runCatching {
-                when (target) {
-                    is ChatTarget.Direct -> container.backend.sendMessage(target.person.feed, text)
-                    is ChatTarget.InGroup -> container.backend.sendGroupMessage(target.id, text)
+                val images = s.payload?.images.orEmpty()
+                if (images.isNotEmpty()) {
+                    // Pictures go as one encrypted chat message, encoded like photos picked in a chat.
+                    val context = container.context ?: error("Hop isn't ready yet.")
+                    val media = withContext(Dispatchers.Default) {
+                        images.take(social.hop.data.model.ChatLimits.MEDIA_PER_MESSAGE).map {
+                            val img = ImageCodec.postImage(ImageCodec.decode(context, it.toUri(), SHARE_IMAGE_EDGE))
+                            social.hop.data.model.ChatMediaInput(social.hop.data.model.ChatMediaKind.IMAGE, img.data, img.mime, img.width, img.height, preview = img.preview)
+                        }
+                    }
+                    val chat = when (target) {
+                        is ChatTarget.Direct -> target.person.feed
+                        is ChatTarget.InGroup -> target.id
+                    }
+                    container.backend.chatSend(chat, social.hop.data.model.ChatSend(text, media = media))
+                } else {
+                    when (target) {
+                        is ChatTarget.Direct -> container.backend.sendMessage(target.person.feed, text)
+                        is ChatTarget.InGroup -> container.backend.sendGroupMessage(target.id, text)
+                    }
                 }
             }.onSuccess {
                 container.shareInbox.value = null
@@ -259,9 +276,8 @@ fun ShareScreen() {
                 ChoiceRow(
                     icon = HopIcons.Messages,
                     title = "Send in a chat",
-                    detail = if (payload.hasImages) "Pictures can't be sent in chats yet. Post them instead." else "Send it privately to a friend or a group",
+                    detail = if (payload.hasImages) "Send the pictures privately to a friend or a group" else "Send it privately to a friend or a group",
                     tag = "share-chat",
-                    enabled = !payload.hasImages,
                 ) {
                     haptics.tick()
                     vm.pickChat()
@@ -433,3 +449,6 @@ private fun TargetRow(target: ChatTarget, state: ShareState, vm: ShareViewModel)
         }
     }
 }
+
+/** Longest edge a shared picture is decoded at before chat encoding shrinks it further. */
+private const val SHARE_IMAGE_EDGE = 2048

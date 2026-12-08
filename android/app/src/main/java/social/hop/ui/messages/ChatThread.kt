@@ -163,6 +163,12 @@ sealed interface ChatRow {
         override val key get() = item.id
         override val ts get() = item.ts
     }
+
+    /** A call with this person or group, from this phone's call history. */
+    data class Call(val entry: social.hop.call.CallLogEntry) : ChatRow {
+        override val key get() = "call-" + entry.id
+        override val ts get() = entry.startedAt
+    }
 }
 
 // ---- State -----------------------------------------------------------------------
@@ -182,11 +188,17 @@ data class ChatThreadState(
     val matchIndex: Int = 0,
     /** A message to flash (a reply's original, a search match). */
     val highlight: String? = null,
+    /** Calls with this person or group, kept on this phone. */
+    val calls: List<social.hop.call.CallLogEntry> = emptyList(),
 ) {
-    val rows: List<ChatRow> get() =
-        (items + pending.filter { p -> items.none { it.id == p.id } }).map { item ->
+    val rows: List<ChatRow> get() {
+        val messages = (items + pending.filter { p -> items.none { it.id == p.id } }).map { item ->
             if (item.event != null) ChatRow.System(item) else ChatRow.Message(item, pending = item.id.startsWith("pending-"))
         }
+        if (calls.isEmpty()) return messages
+        // Stable sort: messages keep their order, calls slot in at their time.
+        return (messages + calls.map { ChatRow.Call(it) }).sortedBy { it.ts }
+    }
 
     /** Ids of messages whose text contains [query], newest first. */
     val matches: List<String> get() {
@@ -211,6 +223,12 @@ class ChatThreadViewModel(private val container: AppContainer, val chat: String)
 
     init {
         load()
+        viewModelScope.launch {
+            val history = container.calls.history
+            (if (isGroup) history.forGroup(chat) else history.forPeer(chat)).collect { calls ->
+                _state.update { it.copy(calls = calls) }
+            }
+        }
         viewModelScope.launch {
             container.backend.events.collect { e ->
                 val mine = when (e) {
@@ -391,6 +409,7 @@ fun ChatThread(
     val haptics = rememberHaptics()
     var actionsFor by remember { mutableStateOf<ChatItem?>(null) }
     var reactorsFor by remember { mutableStateOf<ChatItem?>(null) }
+    val callBack = social.hop.ui.call.rememberCallLogCallBack()
     LaunchedEffect(rows.size) { if (rows.isNotEmpty() && state.highlight == null) list.animateScrollToItem(0) }
     LaunchedEffect(vm) {
         vm.scrollTo.collect { id ->
@@ -414,6 +433,7 @@ fun ChatThread(
                         if (showTime) TimeDivider(row.ts)
                         when (row) {
                             is ChatRow.System -> SystemNote(row.item.event.orEmpty())
+                            is ChatRow.Call -> social.hop.ui.call.CallLogRow(row.entry, callBack)
                             is ChatRow.Message -> {
                                 val m = row.item
                                 fun same(o: ChatRow?) = o is ChatRow.Message && o.item.author.feed == m.author.feed && abs(o.ts - m.ts) <= 10 * 60_000
