@@ -97,10 +97,24 @@ optional).
 
 ## Reproducible builds
 
-Not set up: F-Droid signs with its own key. Shipping the developer-signed APK
-would need an upstream APK byte-identical to F-Droid's build, i.e. the
-release workflow would also have to publish per-ABI APKs built with
-`-Phop.fdroid=true`, and the Rust core would have to build identically on
-F-Droid's Debian build server (pinned rustc, cargo-ndk and NDK, path
-remapping). See the pull request that added this directory for what was
-tested.
+Not set up: F-Droid signs with its own key. To ship the developer-signed
+APK instead, F-Droid's build would have to be byte-identical to an APK the
+project publishes. Three things stand in the way:
+
+- **The APKs differ by design.** The GitHub APK is universal and keeps the
+  updater; F-Droid's are per-ABI and built with `-Phop.fdroid=true`. The
+  release workflow would have to also build, sign and publish
+  `-Phop.fdroid=true -Phop.abi=<abi>` APKs, which the recipe would then
+  name in `Binaries:`, with `AllowedAPKSigningKeys:
+  1040ce006fbbbcd9d98ddbed2c9b4694489414db27ff0470b17b6a6357a6dd46`.
+- **The Rust core embeds build paths today.** A plain release build of
+  `libhop_core.so` contains hundreds of absolute paths (source tree and
+  `~/.cargo`). With `--remap-path-prefix` for the tree, `~/.cargo` and
+  `~/.rustup` in `RUSTFLAGS`, plus `-ffile-prefix-map` for the C parts
+  (SQLite, ring), two arm64 builds of the same commit in different
+  directories on one Mac came out byte-identical, with no host paths left.
+  `build-android.sh` would need those flags, and rustc, cargo-ndk and the
+  NDK would have to be pinned identically in CI and in the recipe.
+- **Linux builds weren't compared.** The GitHub runner and F-Droid's
+  Debian server were never checked against each other, and neither was the
+  Gradle side (R8, baseline profiles).
