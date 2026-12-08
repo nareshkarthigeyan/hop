@@ -21,6 +21,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.clickable
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
@@ -87,14 +89,19 @@ fun CharacterRing(count: Int, limit: Int, modifier: Modifier = Modifier) {
     }
 }
 
-/** "1 hop" / "2 hops" pill: how far this person is from you in the follow graph. */
+/**
+ * "1 hop" / "2 hops" pill: how far this person is from you in the follow graph. With [onClick]
+ * it is a tappable chip ([label] replaces the text, and hop 0 is allowed for your own profile).
+ */
 @Composable
-fun HopBadge(hop: Int?, modifier: Modifier = Modifier) {
-    if (hop == null || hop == 0) return
+fun HopBadge(hop: Int?, modifier: Modifier = Modifier, label: String? = null, onClick: (() -> Unit)? = null) {
+    if (hop == null || (hop == 0 && label == null)) return
     val c = HopTheme.colors
     Row(
         modifier
+            .clip(CircleShape)
             .border(1.dp, c.hairline, CircleShape)
+            .then(if (onClick != null) Modifier.clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick) else Modifier)
             .padding(start = 7.dp, end = 9.dp, top = 3.dp, bottom = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -116,7 +123,7 @@ fun HopBadge(hop: Int?, modifier: Modifier = Modifier) {
         }
         Spacer(Modifier.width(6.dp))
         Text(
-            if (hop == 1) "1 hop away" else "$hop hops away",
+            label ?: if (hop == 1) "1 hop away" else "$hop hops away",
             style = HopTheme.type.caption.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium),
             color = c.secondary,
         )
