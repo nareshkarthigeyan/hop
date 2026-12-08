@@ -316,6 +316,34 @@ Implementation notes and deviations from the original 0.2 draft:
 - Pubs (`hop-pub`) fetch and serve every image of the feeds they replicate,
   with their own cache limit (`--image-cache-mb`, default 2048).
 
+### Chat (0.4)
+
+A chat id is the peer's feed id (`@…`) for a private chat or the group id (32
+hex chars). Groups and private chats share one timeline API; the 0.3 calls
+(`messages`, `send_message`, `group_messages`, …) still work.
+
+```
+fn chat_messages(chat: String, limit: u32) -> Vec<ChatItemView>   // oldest first, resolved; marks read (+ Seen)
+fn chat_send(chat: String, input: ChatSendInput { text, reply_to, media: Vec<ChatMediaInput>, shared_post_id })
+    -> ChatItemView                                                // plain text goes out in the 0.3 format
+fn chat_react(chat, message_id, emoji)    // "" removes; one per person
+fn chat_edit(chat, message_id, text)      fn chat_unsend(chat, message_id)
+fn chat_media(hash) -> Option<Vec<u8>>    // decrypted, if on this phone
+fn fetch_chat_media(hash)                 // ImageReady { hash } follows
+fn chat_previews() -> Vec<ChatPreview { chat, last_text, last_ts, unread, last_tick }>
+fn set_read_receipts(on: bool)  fn read_receipts() -> bool       // default off
+fn voice_note_max_ms() -> u32   fn chat_media_max_bytes() -> u32
+
+ChatItemView { id, author, from_me, ts, text?, event?, reply: Option<ChatReplyView>,
+               media: Vec<ChatMediaView>, shared_post: Option<SharedPostView { …, in_network, held }>,
+               edited, removed, reactions: Vec<ChatReactionView { emoji, author }>,
+               tick: Option<ChatTick { Pending | Sent | Delivered | Seen }> }
+```
+
+Ticks change without a new message: `MessagesChanged` / `GroupsChanged` fire
+when a peer's acknowledged position of my feed moves. See PROTOCOL.md
+"0.4 chat bodies". Records live in `hop-core/src/chat.rs` (not `types.rs`).
+
 ### Pubs (0.2)
 
 ```
