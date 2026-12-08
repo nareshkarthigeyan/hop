@@ -99,9 +99,14 @@ android {
         debug {
             // Demo mode (in-memory FakeBackend) is only reachable in debug builds.
             buildConfigField("boolean", "DEMO_AVAILABLE", "true")
+            // Debug builds stay off the real default pubs, so test accounts don't
+            // become members there. Pass -Phop.joinDefaultPubs=true to opt in.
+            val joinDefaults = providers.gradleProperty("hop.joinDefaultPubs").orNull == "true"
+            buildConfigField("boolean", "JOIN_DEFAULT_PUBS", joinDefaults.toString())
         }
         release {
             buildConfigField("boolean", "DEMO_AVAILABLE", "false")
+            buildConfigField("boolean", "JOIN_DEFAULT_PUBS", "true")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -116,6 +121,7 @@ android {
             matchingFallbacks += listOf("release")
             val feed = providers.gradleProperty("hop.updateFeed").orNull ?: "http://10.0.2.2:8765/latest.json"
             buildConfigField("String", "UPDATE_FEED_URL", "\"$feed\"")
+            buildConfigField("boolean", "JOIN_DEFAULT_PUBS", "false")
         }
     }
 

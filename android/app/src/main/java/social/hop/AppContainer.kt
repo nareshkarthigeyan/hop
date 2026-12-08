@@ -63,7 +63,7 @@ class AppContainer(
      * join default pubs not yet joined, then refresh the list if a day old.
      */
     fun syncDefaultPubs() {
-        if (isDemo) return
+        if (isDemo || !BuildConfig.JOIN_DEFAULT_PUBS) return
         scope.launch {
             runCatching { defaultPubs.apply() }
             if (runCatching { defaultPubs.refreshIfDue() }.getOrDefault(false)) runCatching { defaultPubs.apply() }
