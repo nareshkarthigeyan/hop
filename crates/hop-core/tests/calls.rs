@@ -520,3 +520,103 @@ fn group_call_legs_share_a_session() {
     ));
     assert!(c.rec.ended(&ac).is_none());
 }
+
+#[test]
+fn late_joiner_finds_a_running_group_call_and_joins_it() {
+    let mut net = Net::new();
+    let (a, b, c, d) = (
+        party(node(&mut net)),
+        party(node(&mut net)),
+        party(node(&mut net)),
+        party(node(&mut net)),
+    );
+    friends(&a.node, &b.node);
+    friends(&a.node, &c.node);
+    friends(&b.node, &c.node);
+    friends(&c.node, &d.node);
+    let g = a
+        .node
+        .create_group("Late".into(), vec![b.node.feed_id(), c.node.feed_id()])
+        .unwrap();
+    for p in [&b, &c] {
+        assert!(
+            wait_until(T, || p
+                .node
+                .groups()
+                .map(|gs| gs.iter().any(|x| x.id == g.id))
+                .unwrap_or(false))
+            .is_some()
+        );
+    }
+    // No call yet: nothing to find. Outsiders can't even ask.
+    assert_eq!(c.node.call_probe_group(g.id.clone()).unwrap(), None);
+    assert!(d.node.call_probe_group(g.id.clone()).is_err());
+
+    // a and b are in a call; c never heard about it.
+    let s = a.node.call_new_session(g.id.clone()).unwrap();
+    let ab = a
+        .node
+        .call_start_session(b.node.feed_id(), true, s.clone())
+        .unwrap();
+    assert!(wait_until(T, || b.rec.has_state(&ab, &CallState::Incoming)).is_some());
+    b.node.call_accept(ab.clone(), true).unwrap();
+    assert!(
+        wait_until(T, || a.rec.has_state(&ab, &CallState::Active)
+            && b.rec.has_state(&ab, &CallState::Active))
+        .is_some()
+    );
+
+    let live = c
+        .node
+        .call_probe_group(g.id.clone())
+        .unwrap()
+        .expect("c should learn the call is running");
+    assert_eq!(live.session, s);
+    assert!(live.video);
+    let mut who = live.participants.clone();
+    who.sort();
+    let mut want = vec![a.node.feed_id(), b.node.feed_id()];
+    want.sort();
+    assert_eq!(who, want);
+
+    // c dials into the mesh with the session; both pick up, as members already in it do.
+    let legs: Vec<(String, &Party)> = [&a, &b]
+        .into_iter()
+        .map(|p| {
+            (
+                c.node
+                    .call_start_session(p.node.feed_id(), false, s.clone())
+                    .unwrap(),
+                p,
+            )
+        })
+        .collect();
+    for (id, p) in &legs {
+        assert!(wait_until(T, || p.rec.has_state(id, &CallState::Incoming)).is_some());
+        assert_eq!(session_of_call(&p.rec, id).as_deref(), Some(s.as_str()));
+        p.node.call_accept(id.clone(), false).unwrap();
+    }
+    assert!(
+        wait_until(T, || legs
+            .iter()
+            .all(|(id, p)| c.rec.has_state(id, &CallState::Active)
+                && p.rec.has_state(id, &CallState::Active)))
+        .is_some(),
+        "the late joiner should be connected to everyone"
+    );
+
+    // Once everyone hangs up there is nothing left to find.
+    a.node.call_end(ab.clone()).unwrap();
+    for (id, _) in &legs {
+        c.node.call_end(id.clone()).unwrap();
+    }
+    assert!(wait_until(T, || b.rec.ended(&ab).is_some()).is_some());
+    assert!(
+        wait_until(T, || c
+            .node
+            .call_probe_group(g.id.clone())
+            .unwrap()
+            .is_none())
+        .is_some()
+    );
+}

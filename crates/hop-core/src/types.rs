@@ -393,3 +393,13 @@ pub trait CallMediaListener: Send + Sync {
     /// were dropped under congestion).
     fn on_keyframe_request(&self, call_id: String);
 }
+
+// calls: a group call that is running, as other members report it (0.4).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct LiveGroupCall {
+    /// The call's session (24 hex); dial members with `call_start_session` to join.
+    pub session: String,
+    pub video: bool,
+    /// Feed ids of the members in the call (never mine).
+    pub participants: Vec<String>,
+}

@@ -61,6 +61,9 @@ impl Shared {
             a if a == hop_proto::wire::ALPN => {}
             a if a == hop_proto::blob::ALPN => return self.serve_blobs(conn).await,
             a if a == hop_proto::call::ALPN => return self.handle_call_conn(conn).await,
+            a if a == hop_proto::call::PRESENCE_ALPN => {
+                return self.handle_presence_conn(conn).await;
+            }
             _ => {
                 conn.close(1u32.into(), b"bad alpn");
                 return;
