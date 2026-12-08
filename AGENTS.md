@@ -509,7 +509,7 @@ that is ready to merge but should not ship yet.
      `SKIP_CORE=1 HOP_VERSION=X.Y.Z`, which passes `-Phop.versionName=X.Y.Z`
      and `-Phop.versionCode=MAJOR*10000+MINOR*100+PATCH`;
    - checks the APK: package, version name and code, `libhop_core.so` for
-     both ABIs carrying the version, and the **signer
+     both ABIs, and the **signer
      certificate SHA-256** against the one hard-coded in `main.yml` (the key
      every release so far is signed with). A mismatch aborts;
    - assembles `hop-X.Y.Z.apk`, the six pub archives and `SHA256SUMS`, and

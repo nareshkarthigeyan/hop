@@ -205,10 +205,9 @@ jobs:
             || { echo "::error::expected exactly libhop_core.so for arm64-v8a and x86_64"; find . -type f; exit 1; }
           [[ "$(file -b arm64-v8a/libhop_core.so)" == *'ARM aarch64'* ]] || { echo "::error::arm64-v8a core is not aarch64"; exit 1; }
           [[ "$(file -b x86_64/libhop_core.so)" == *'x86-64'* ]] || { echo "::error::x86_64 core is not x86-64"; exit 1; }
+          # (hop_core::VERSION is only used off Android, so the Android core has
+          # no version string to look for; the artifact's MANIFEST carries it.)
           for abi in arm64-v8a x86_64; do
-            hits="$(strings -a "$abi/libhop_core.so" | grep -F -- "$HOP_VERSION" || true)"
-            [[ -n "$hits" ]] || { echo "::error::$abi core does not carry version $HOP_VERSION"; exit 1; }
-            echo "$abi: strings with $HOP_VERSION:"; head -n5 <<<"$hits" | cut -c1-160
             # A release-profile build carries no DWARF; a debug one does.
             if readelf -S -W "$abi/libhop_core.so" | grep -F .debug_info; then
               echo "::error::$abi core has debug info: not a release-profile build"; exit 1

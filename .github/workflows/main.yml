@@ -308,16 +308,13 @@ jobs:
           code=$(( ma * 10000 + mi * 100 + pa ))
           grep -q "name='social.hop' versionCode='$code' versionName='$VERSION'" <<<"$line" \
             || { echo "::error::the APK is not social.hop $VERSION ($code)"; exit 1; }
-          # The core inside, for both ABIs, built with this version.
+          # The core inside, for both ABIs. (Its version was checked against the
+          # artifact's MANIFEST in "Release core": hop_core::VERSION is only
+          # used off Android, so the .so has no version string to look for.)
           libs="$(unzip -Z1 "$apk" 'lib/*' | LC_ALL=C sort)"
           echo "$libs"
           for abi in arm64-v8a x86_64; do
             grep -qxF "lib/$abi/libhop_core.so" <<<"$libs" || { echo "::error::the APK lacks the $abi core"; exit 1; }
-            so="$RUNNER_TEMP/apk-$abi-libhop_core.so"
-            unzip -p "$apk" "lib/$abi/libhop_core.so" > "$so"
-            hits="$(strings -a "$so" | grep -F -- "$VERSION" || true)"
-            [[ -n "$hits" ]] || { echo "::error::the $abi core in the APK does not carry version $VERSION"; exit 1; }
-            echo "$abi core carries $VERSION"
           done
           if [[ "$SIGN" == true ]]; then
             # Newer apksigner versions label signers per SDK range ("Signer (minSdkVersion=…)")
