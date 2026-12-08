@@ -107,6 +107,7 @@ pub(crate) fn apply(
         profile_changed: false,
         group: None,
         group_joined: false,
+        chat_media: Vec::new(),
     };
     if msg.seq > i64::MAX as u64 {
         return Err(StoreError::Invalid(hop_proto::ProtoError::Invalid(
@@ -362,7 +363,9 @@ pub(crate) fn index_content(
             out.graph_changed = prev_pub.unwrap_or(0) != *is_pub as i64;
         }
         Content::Dm { envelope } => {
-            if let Some(opened) = dm::open(me, &author, envelope) {
+            if let Some(dm::Opened::Chat(_)) = dm::open_any(me, &author, envelope) {
+                index_chat(tx, me, my_pk, msg, sort_ts, out)?;
+            } else if let Some(opened) = dm::open(me, &author, envelope) {
                 let from_me = !from_other;
                 let peer = if from_me { opened.to } else { opened.from };
                 tx.execute(
@@ -398,13 +401,72 @@ pub(crate) fn index_content(
         }
         // Read on demand (`Store::pub_directory`).
         Content::PubDirectory { .. } => {}
-        Content::GroupMsg { envelope } => {
-            if let Some(plain) = group::open(me, &author, envelope) {
+        Content::GroupMsg { envelope } => match group::open_any(me, &author, envelope) {
+            Some(group::OpenedGroup::V1(plain)) => {
                 crate::groups::record_event(tx, my_pk, msg, sort_ts, &plain, out)?;
             }
-        }
+            Some(group::OpenedGroup::Chat(_)) => {
+                index_chat(tx, me, my_pk, msg, sort_ts, out)?;
+            }
+            None => {}
+        },
     }
     Ok(())
+}
+
+/// chat: indexes a 0.4 chat envelope (DM version 3 or group version 2).
+/// Returns false if `msg` holds none readable by me.
+pub(crate) fn index_chat(
+    tx: &Connection,
+    me: &Identity,
+    my_pk: PublicKey,
+    msg: &Message,
+    sort_ts: i64,
+    out: &mut Ingested,
+) -> Result<bool> {
+    let author = msg.author;
+    match &msg.content {
+        Content::Dm { envelope } => {
+            let Some(c) = dm::open_chat(me, &author, envelope) else {
+                return Ok(false);
+            };
+            let peer = if author == my_pk { c.to } else { c.from };
+            crate::chat::record(
+                tx,
+                my_pk,
+                msg,
+                sort_ts,
+                crate::chat::ChatKey::Direct(peer),
+                &c.body,
+                out,
+            )?;
+            out.dm_with = Some(peer);
+            if author != my_pk {
+                out.graph_changed |= tx.execute(
+                    "INSERT OR IGNORE INTO correspondents (feed, added) VALUES (?1, ?2)",
+                    params![&author.0[..], now_ms()],
+                )? > 0;
+            }
+            Ok(true)
+        }
+        Content::GroupMsg { envelope } => {
+            let Some(p) = group::open_chat(me, &author, envelope) else {
+                return Ok(false);
+            };
+            crate::chat::record(
+                tx,
+                my_pk,
+                msg,
+                sort_ts,
+                crate::chat::ChatKey::Group(p.group_id),
+                &p.body,
+                out,
+            )?;
+            out.group = Some(p.group_id);
+            Ok(true)
+        }
+        _ => Ok(false),
+    }
 }
 
 /// True if `text` mentions `@handle` as a whole token.

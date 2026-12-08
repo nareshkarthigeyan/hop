@@ -40,19 +40,41 @@ pub struct GroupState {
 /// Replays `events` (any order). Returns the final state and, for each
 /// accepted event, its index in `events`, in replay order.
 pub(crate) fn replay(gid: &GroupId, events: &[GroupEvent]) -> (Option<GroupState>, Vec<usize>) {
-    let mut order: Vec<usize> = (0..events.len()).collect();
-    order.sort_by(|&a, &b| {
-        let (x, y) = (&events[a], &events[b]);
-        (x.ts, x.author, x.seq).cmp(&(y.ts, y.author, y.seq))
-    });
+    let (state, accepted, _) = replay_full(gid, events, &[]);
+    (state, accepted)
+}
+
+/// chat: [`replay`] with 0.4 chat items interleaved. `chats` holds each chat
+/// item's `(ts, author, seq)`; like text, an item is accepted only if its
+/// author is a member at that point of the replay. Returns the indices of
+/// accepted chat items too (in replay order).
+pub(crate) fn replay_full(
+    gid: &GroupId,
+    events: &[GroupEvent],
+    chats: &[(i64, PublicKey, u64)],
+) -> (Option<GroupState>, Vec<usize>, Vec<usize>) {
+    // Entries: (is_chat, index). Sorted by (ts, author, seq).
+    let key = |e: &(bool, usize)| -> (i64, PublicKey, u64) {
+        if e.0 {
+            chats[e.1]
+        } else {
+            let x = &events[e.1];
+            (x.ts, x.author, x.seq)
+        }
+    };
+    let mut order: Vec<(bool, usize)> = (0..events.len())
+        .map(|i| (false, i))
+        .chain((0..chats.len()).map(|i| (true, i)))
+        .collect();
+    order.sort_by_key(|e| key(e));
     // The founding Create (ids are bound to the admin, so only the admin's
     // Create can match; if the admin sent several, the earliest wins).
     let create = order
         .iter()
-        .copied()
-        .find(|&i| matches!(events[i].body, GroupBody::Create { .. }));
+        .find(|e| !e.0 && matches!(events[e.1].body, GroupBody::Create { .. }))
+        .map(|e| e.1);
     let Some(ci) = create else {
-        return (None, Vec::new());
+        return (None, Vec::new(), Vec::new());
     };
     let mut state = match &events[ci].body {
         GroupBody::Create { name, members, .. } => {
@@ -70,10 +92,17 @@ pub(crate) fn replay(gid: &GroupId, events: &[GroupEvent]) -> (Option<GroupState
                 epoch: 0,
             }
         }
-        _ => return (None, Vec::new()),
+        _ => return (None, Vec::new(), Vec::new()),
     };
     let mut accepted = vec![ci];
-    for i in order {
+    let mut accepted_chats = Vec::new();
+    for (is_chat, i) in order {
+        if is_chat {
+            if state.members.contains(&chats[i].1) {
+                accepted_chats.push(i);
+            }
+            continue;
+        }
         if i == ci {
             continue;
         }
@@ -117,10 +146,10 @@ pub(crate) fn replay(gid: &GroupId, events: &[GroupEvent]) -> (Option<GroupState
             accepted.push(i);
         }
     }
-    (Some(state), accepted)
+    (Some(state), accepted, accepted_chats)
 }
 
-fn load_events(conn: &Connection, gid: &GroupId) -> Result<Vec<GroupEvent>> {
+pub(crate) fn load_events(conn: &Connection, gid: &GroupId) -> Result<Vec<GroupEvent>> {
     let mut st = conn.prepare_cached(
         "SELECT id, author, seq, ts, sort_ts, body, read FROM group_events WHERE group_id = ?1",
     )?;

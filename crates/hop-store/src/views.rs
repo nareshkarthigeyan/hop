@@ -473,21 +473,31 @@ impl Store {
     }
 
     /// My DMs to `peer` (raw messages), newest first, for delivery hints.
+    /// Plain-text ones first (every version can open them); with none, the
+    /// newest 0.4 chat message.
     pub fn my_dms_to(&self, peer: &PublicKey, limit: u32) -> Result<Vec<Vec<u8>>> {
         let mut st = self.conn.prepare_cached(
             "SELECT m.raw FROM dms d JOIN messages m ON m.id = d.id
              WHERE d.peer = ?1 AND d.from_me = 1 ORDER BY d.sort_ts DESC LIMIT ?2",
         )?;
         let rows = st.query_map(params![&peer.0[..], limit as i64], |r| r.get(0))?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        let mut out: Vec<Vec<u8>> = rows.collect::<rusqlite::Result<_>>()?;
+        if out.is_empty()
+            && limit > 0
+            && let Some(raw) = self.my_chat_dm_to(peer)?
+        {
+            out.push(raw);
+        }
+        Ok(out)
     }
 
-    /// Peers I have sent DMs to.
+    /// Peers I have sent DMs to (0.3 or 0.4).
     pub fn dm_recipients(&self) -> Result<Vec<PublicKey>> {
-        let mut st = self
-            .conn
-            .prepare_cached("SELECT DISTINCT peer FROM dms WHERE from_me = 1")?;
-        let rows = st.query_map([], |r| col_pk(r, 0))?;
+        let mut st = self.conn.prepare_cached(
+            "SELECT DISTINCT peer FROM dms WHERE from_me = 1
+             UNION SELECT convo FROM chat_items WHERE length(convo) = 32 AND author = ?1",
+        )?;
+        let rows = st.query_map([&self.my_pk.0[..]], |r| col_pk(r, 0))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 }

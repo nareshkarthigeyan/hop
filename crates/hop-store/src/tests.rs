@@ -45,11 +45,11 @@ fn migrations_idempotent_and_persistent() {
     let id = Identity::generate();
     {
         let mut s = Store::open(&path, id.clone()).unwrap();
-        assert_eq!(s.schema_version().unwrap(), 2);
+        assert_eq!(s.schema_version().unwrap(), 3);
         s.publish(post("persist me")).unwrap();
     }
     let s = Store::open(&path, id.clone()).unwrap();
-    assert_eq!(s.schema_version().unwrap(), 2);
+    assert_eq!(s.schema_version().unwrap(), 3);
     assert_eq!(s.head(&id.public()).unwrap().unwrap().0, 1);
     assert_eq!(s.posts_by(&id.public(), false, 10, None).unwrap().len(), 1);
 }
@@ -779,4 +779,270 @@ fn reindexes_extension_content_stored_by_01() {
         Some("pic")
     );
     assert_eq!(s.profile(&b.pk()).unwrap().avatar, Some(webp(5)));
+}
+
+// ---- chat (0.4) ---------------------------------------------------------------
+
+fn chat_msg(text: &str, reply_to: Option<MsgId>) -> hop_proto::chat::ChatBody {
+    hop_proto::chat::ChatBody::Message(hop_proto::chat::ChatMessage {
+        text: text.into(),
+        reply_to,
+        media: vec![],
+        shared_post: None,
+    })
+}
+
+#[test]
+fn chat_bodies_resolve_in_private_chats() {
+    use hop_proto::chat::{ChatBody, ChatMedia, ChatMessage, MEDIA_IMAGE};
+    let (me, mut s) = store();
+    let mut a = Author::new();
+    // 0.3 plain text from A, then a 0.4 reply, reaction, edit and unsend.
+    let m1 = a.next(Content::Dm {
+        envelope: dm::seal(&a.id, &me.public(), "plain").unwrap(),
+    });
+    let reply = a.next(Content::Dm {
+        envelope: dm::seal_chat(&a.id, &me.public(), &chat_msg("a reply", Some(m1.id))).unwrap(),
+    });
+    let media = ChatMedia {
+        kind: MEDIA_IMAGE,
+        hash: [7; 32],
+        size: 900,
+        key: [8; 32],
+        mime: 0,
+        width: 10,
+        height: 10,
+        duration_ms: 0,
+        preview: vec![],
+    };
+    let pic = a.next(Content::Dm {
+        envelope: dm::seal_chat(
+            &a.id,
+            &me.public(),
+            &ChatBody::Message(ChatMessage {
+                text: String::new(),
+                reply_to: None,
+                media: vec![media.clone()],
+                shared_post: None,
+            }),
+        )
+        .unwrap(),
+    });
+    let edit = a.next(Content::Dm {
+        envelope: dm::seal_chat(
+            &a.id,
+            &me.public(),
+            &ChatBody::Edit {
+                target: reply.id,
+                text: "an edited reply".into(),
+            },
+        )
+        .unwrap(),
+    });
+    for m in [&m1, &reply, &pic, &edit] {
+        let r = s.ingest(&m.raw).unwrap();
+        assert_eq!(r.dm_with, Some(a.pk()));
+    }
+    assert!(s.correspondents().unwrap().contains(&a.pk()));
+    assert_eq!(
+        s.chat_media(&[7; 32]).unwrap(),
+        Some(([8; 32], 900, a.pk()))
+    );
+    // I react to the plain text and unsend nothing of theirs (not allowed).
+    let react = s
+        .publish(Content::Dm {
+            envelope: dm::seal_chat(
+                &me,
+                &a.pk(),
+                &ChatBody::Reaction {
+                    target: m1.id,
+                    emoji: "\u{1F525}".into(),
+                },
+            )
+            .unwrap(),
+        })
+        .unwrap();
+    let key = ChatKey::Direct(a.pk());
+    let tl = s.chat_timeline(&key).unwrap();
+    assert_eq!(tl.len(), 3);
+    assert_eq!(tl[0].text.as_deref(), Some("plain"));
+    assert_eq!(
+        tl[0].reactions,
+        vec![(me.public(), "\u{1F525}".to_string())]
+    );
+    assert_eq!(tl[1].text.as_deref(), Some("an edited reply"));
+    assert!(tl[1].edited);
+    assert_eq!(tl[1].reply_to, Some(m1.id));
+    assert_eq!(tl[2].media, vec![media]);
+    // Three unread messages from A (annotations never count).
+    let unread = s
+        .chat_entries(&key)
+        .unwrap()
+        .iter()
+        .filter(|e| !e.read)
+        .count();
+    assert_eq!(unread, 3);
+    s.mark_dms_read(&a.pk()).unwrap();
+    s.mark_chat_read(&key).unwrap();
+    assert!(s.chat_entries(&key).unwrap().iter().all(|e| e.read));
+    // A unsends the picture.
+    let unsend = a.next(Content::Dm {
+        envelope: dm::seal_chat(&a.id, &me.public(), &ChatBody::Unsend { target: pic.id }).unwrap(),
+    });
+    s.ingest(&unsend.raw).unwrap();
+    let tl = s.chat_timeline(&key).unwrap();
+    assert!(tl[2].removed && tl[2].media.is_empty() && tl[2].text.is_none());
+    // Delivery hints and recipients include 0.4 messages.
+    assert_eq!(s.dm_recipients().unwrap(), vec![a.pk()]);
+    assert_eq!(s.my_dms_to(&a.pk(), 1).unwrap(), vec![react.raw]);
+    assert_eq!(s.direct_chat_peers().unwrap(), vec![a.pk()]);
+    assert_eq!(s.latest_seq_from(&a.pk()).unwrap(), unsend.seq);
+}
+
+/// What a 0.3 node does with a body it cannot read, mirrored with an
+/// envelope version that even 0.4 does not know: the message is stored as
+/// an opaque DM, nothing is indexed, and the author's chain continues.
+#[test]
+fn unreadable_envelopes_are_skipped_and_the_chain_continues() {
+    let (me, mut s) = store();
+    let mut a = Author::new();
+    let mut future = dm::seal(&a.id, &me.public(), "x").unwrap();
+    future[0] = 0x09;
+    let m1 = a.next(Content::Dm { envelope: future });
+    let m2 = a.next(post("after"));
+    let r = s.ingest(&m1.raw).unwrap();
+    assert!(r.new);
+    assert_eq!(r.dm_with, None);
+    assert!(s.ingest(&m2.raw).unwrap().new);
+    assert_eq!(s.head(&a.pk()).unwrap().unwrap().0, 2);
+    assert!(s.direct_chat_peers().unwrap().is_empty());
+}
+
+#[test]
+fn reindexes_chat_stored_by_03() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("db.sqlite");
+    let me = Identity::generate();
+    let mut a = Author::new();
+    let m = a.next(Content::Dm {
+        envelope: dm::seal_chat(&a.id, &me.public(), &chat_msg("from 0.4", None)).unwrap(),
+    });
+    {
+        let mut s = Store::open(&path, me.clone()).unwrap();
+        s.ingest(&m.raw).unwrap();
+        // Make it look like 0.3 stored it: an opaque DM, nothing indexed.
+        s.conn
+            .execute_batch(
+                "DELETE FROM chat_items; DELETE FROM meta WHERE key = 'reindexed_chat_v4';",
+            )
+            .unwrap();
+    }
+    let s = Store::open(&path, me).unwrap();
+    let tl = s.chat_timeline(&ChatKey::Direct(a.pk())).unwrap();
+    assert_eq!(tl.len(), 1);
+    assert_eq!(tl[0].text.as_deref(), Some("from 0.4"));
+}
+
+#[test]
+fn group_chat_items_follow_membership() {
+    use hop_proto::chat::ChatBody;
+    use hop_proto::group::{self, GroupBody, GroupChatPlain, GroupPlain};
+    let mut admin = Author::new();
+    let mut b = Author::new();
+    let mut c = Author::new();
+    let mut sb = Store::open_in_memory(b.id.clone()).unwrap();
+    let salt = [3u8; 16];
+    let gid = group::group_id(&admin.pk(), &salt);
+    let all = [admin.pk(), b.pk(), c.pk()];
+    let create = admin.next(Content::GroupMsg {
+        envelope: group::seal(
+            &admin.id,
+            &all,
+            &GroupPlain {
+                from: admin.pk(),
+                group_id: gid,
+                epoch: 0,
+                body: GroupBody::Create {
+                    name: "G".into(),
+                    salt,
+                    members: vec![b.pk()],
+                },
+            },
+        )
+        .unwrap(),
+    });
+    let chat = |from: &mut Author, body: ChatBody| {
+        let p = GroupChatPlain {
+            from: from.pk(),
+            group_id: gid,
+            epoch: 0,
+            body,
+        };
+        let env = group::seal_chat(&from.id, &all, &p).unwrap();
+        from.next(Content::GroupMsg { envelope: env })
+    };
+    let hello = chat(&mut admin, chat_msg("hello", None));
+    let react = chat(
+        &mut b,
+        ChatBody::Reaction {
+            target: hello.id,
+            emoji: "x".into(),
+        },
+    );
+    // C is not a member: their message and reaction are ignored.
+    let intruder = chat(&mut c, chat_msg("let me in", None));
+    let intruder_react = chat(
+        &mut c,
+        ChatBody::Reaction {
+            target: hello.id,
+            emoji: "y".into(),
+        },
+    );
+    for m in [&create, &hello, &react, &intruder, &intruder_react] {
+        let r = sb.ingest(&m.raw).unwrap();
+        if m.id != create.id {
+            assert_eq!(r.group, Some(gid));
+        }
+    }
+    let tl = sb.chat_timeline(&ChatKey::Group(gid)).unwrap();
+    let texts: Vec<_> = tl.iter().filter_map(|i| i.text.clone()).collect();
+    assert_eq!(texts, vec!["hello"]);
+    let hello_item = tl.iter().find(|i| i.id == hello.id).unwrap();
+    assert_eq!(hello_item.reactions, vec![(b.pk(), "x".to_string())]);
+    assert!(tl[0].event.is_some(), "the Create shows as an event");
+    // 0.3 views are unchanged by 0.4 items.
+    assert_eq!(sb.group_timeline(&gid, 10).unwrap().len(), 1);
+}
+
+#[test]
+fn acks_and_receipts() {
+    let (me, mut s) = store();
+    let bob = Identity::generate().public();
+    let pub_ = Identity::generate().public();
+    let sent = s
+        .publish(Content::Dm {
+            envelope: dm::seal(&me, &bob, "one").unwrap(),
+        })
+        .unwrap();
+    let sent2 = s
+        .publish(Content::Dm {
+            envelope: dm::seal_chat(&me, &bob, &chat_msg("two", None)).unwrap(),
+        })
+        .unwrap();
+    assert_eq!((sent.seq, sent2.seq), (1, 2));
+    // Claims past my head are capped; only increases are reported.
+    let ch = s.record_acks(&[(pub_, 9), (bob, 1)]).unwrap();
+    assert_eq!(ch, vec![(pub_, 0, 2), (bob, 0, 1)]);
+    assert!(s.record_acks(&[(pub_, 1)]).unwrap().is_empty());
+    let acks = s.acks().unwrap();
+    assert_eq!(tick(2, &[bob], &acks), Tick::Sent);
+    assert_eq!(tick(1, &[bob], &acks), Tick::Delivered);
+    assert_eq!(s.record_seen(&bob, 2).unwrap(), Some(0));
+    assert_eq!(s.record_seen(&bob, 1).unwrap(), None);
+    assert_eq!(tick(2, &[bob], &s.acks().unwrap()), Tick::Seen);
+    assert_eq!(
+        s.my_chats_between(0, 2).unwrap(),
+        vec![ChatKey::Direct(bob)]
+    );
+    assert!(s.my_chats_between(2, 5).unwrap().is_empty());
 }
