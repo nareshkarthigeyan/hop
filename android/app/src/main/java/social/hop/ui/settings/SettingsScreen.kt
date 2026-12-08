@@ -300,6 +300,7 @@ fun SettingsScreen() {
             // chat
             Section("Chats")
             social.hop.ui.messages.ChatPrivacySettings()
+            social.hop.ui.components.LinkPreviewSetting() // links: belongs under Privacy & safety
 
             Section("Pubs")
             Text(
