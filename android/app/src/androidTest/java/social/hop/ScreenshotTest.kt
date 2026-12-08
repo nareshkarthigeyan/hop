@@ -15,6 +15,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performScrollTo
@@ -167,6 +169,8 @@ class ScreenshotTest {
         rule.onNodeWithTag("tab-me").performClick()
         waitTag("open-settings")
         rule.onNodeWithTag("open-settings").performClick()
+        waitTag("settings-section-about")
+        rule.onNodeWithTag("settings-section-about").performClick()
         waitTag("settings-updates")
         rule.onNodeWithTag("settings-updates").performScrollTo()
         rule.mainClock.advanceTimeBy(600)
@@ -180,11 +184,42 @@ class ScreenshotTest {
         rule.onNodeWithTag("tab-me").performClick()
         waitTag("open-settings")
         rule.onNodeWithTag("open-settings").performClick()
+        waitTag("settings-section-network")
+        rule.onNodeWithTag("settings-section-network").performClick()
         waitTag("settings-storage")
         rule.onNodeWithTag("settings-storage").performScrollTo().performClick()
         waitTag("storage-total")
         rule.mainClock.advanceTimeBy(1_000)
         shot("50_storage")
+    }
+
+    /** Settings: the top level, search, and each category. `scripts/v02-screenshots.sh settings` */
+    @Test
+    fun settings() {
+        start()
+        waitTag("compose-fab")
+        rule.onNodeWithTag("tab-me").performClick()
+        waitTag("open-settings")
+        rule.onNodeWithTag("open-settings").performClick()
+        waitTag("settings-section-account")
+        rule.mainClock.advanceTimeBy(800)
+        shot("80_settings")
+        rule.onNodeWithTag("settings-search").performTextInput("dark")
+        waitTag("settings-result-theme")
+        shot("81_settings_search")
+        rule.onNodeWithTag("settings-search").performTextClearance()
+        for ((i, key) in listOf("account", "privacy", "notifications", "appearance", "network", "about", "advanced").withIndex()) {
+            waitTag("settings-section-$key")
+            rule.onNodeWithTag("settings-section-$key").performScrollTo().performClick()
+            waitTag("settings-$key".replace("settings-network", "settings-network-data"))
+            if (key == "account") {
+                rule.onNodeWithTag("show-words").performScrollTo().performClick()
+                waitTag("word-grid")
+            }
+            rule.mainClock.advanceTimeBy(800)
+            shot("8${i + 2}_settings_$key")
+            rule.onNodeWithContentDescription("Back").performClick()
+        }
     }
 
     @Test

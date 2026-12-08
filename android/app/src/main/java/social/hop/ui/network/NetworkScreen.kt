@@ -1,6 +1,7 @@
 package social.hop.ui.network
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,10 +20,16 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
@@ -195,6 +202,7 @@ fun NetworkScreen() {
                 "Every post is signed with its author's key on their own phone. Any phone or pub can carry it, and nobody along the way can change it or pretend to be you. " +
                     "The more friends and pubs that hold a copy, the harder it is for a post to get lost, and no single company can switch it off.",
             )
+            TechnicalDetails(h) // settings
             Spacer(Modifier.height(Space.xxl))
         }
     }
@@ -230,5 +238,35 @@ private fun Stat(label: String, value: String, dot: Color, tag: String) {
         Box(Modifier.size(7.dp).background(dot, CircleShape))
         Spacer(Modifier.width(6.dp))
         Text(value, style = HopTheme.type.numeric.copy(fontWeight = FontWeight.SemiBold), color = c.text)
+    }
+}
+
+// settings: raw ids and sequence numbers stay folded away under "Technical details".
+@Composable
+private fun TechnicalDetails(h: NetworkHealth) {
+    val c = HopTheme.colors
+    var open by rememberSaveable { mutableStateOf(false) }
+    Spacer(Modifier.height(Space.l))
+    Hairline()
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Button) { open = !open }
+            .padding(horizontal = Space.page, vertical = Space.m)
+            .testTag("network-technical"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("Technical details", style = HopTheme.type.headline, color = c.text, modifier = Modifier.weight(1f))
+        Icon(HopIcons.Chevron, if (open) "Hide" else "Show", Modifier.size(18.dp).rotate(if (open) 90f else 0f), tint = c.tertiary)
+    }
+    if (!open) return
+    val mono = HopTheme.type.caption.copy(fontFamily = FontFamily.Monospace)
+    Text("Your latest post: seq ${h.latestPostSeq ?: "none"}", style = mono, color = c.secondary, modifier = Modifier.padding(horizontal = Space.page, vertical = Space.xs))
+    h.pubs.forEach { p ->
+        Column(Modifier.fillMaxWidth().padding(horizontal = Space.page, vertical = Space.xs)) {
+            Text(ReachText.pubName(p), style = HopTheme.type.callout, color = c.text)
+            Text(p.feed, style = mono, color = c.secondary)
+            Text("holds your feed up to seq ${p.mySeq}", style = mono, color = c.secondary)
+        }
     }
 }

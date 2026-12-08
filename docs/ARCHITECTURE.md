@@ -384,7 +384,7 @@ Default pubs come from `pubs.json` at the repository root
 refreshed at most daily from GitHub (app: `DefaultPubs`, with ETag; CLI and
 `hop-pub`: cached in the data dir, `HOP_PUBS_URL` overrides the URL). The app
 joins every default pub when an identity is created and on each start adds
-newly listed ones; a default the user removed stays removed. Settings → Pubs
+newly listed ones; a default the user removed stays removed. Settings → Network & data → Pubs
 shows Default, Auto and Added-by-you pubs. `hop-pub` joins the default pubs
 unless `--no-default-pubs`. See PROTOCOL.md "Pubs" for joins, pinning and the
 directory.
@@ -409,7 +409,7 @@ Cheap enough to poll every few seconds: one hop-graph query, two indexed post
 lookups and one meta row per pub. When a pub finishes answering a Hello
 (`NetEvent::SyncDone`) the core records the time and the seq of my feed it
 holds in `meta` (`pub_sync:<feed id>`, 16 bytes), rewriting an unchanged
-record at most once a minute. The app shows it in Settings → How reachable am I.
+record at most once a minute. The app shows it in Settings → Network & data → How reachable am I.
 
 Counts (likes, replies, reposts) are computed from the feeds this node holds, so
 they are local views, as in any decentralized network.
@@ -431,3 +431,35 @@ Logging: on Android the core sends `tracing` output to logcat under the tag `hop
 - `HopService`: foreground service (`specialUse`) runs the node. Modes: Full relay
   (charging + Wi-Fi), Light sync (WorkManager every 15 min), Always on (opt-in).
 - minSdk 26, targetSdk 35, ABIs arm64-v8a + x86_64 (emulator).
+
+### Settings (`ui/settings`)
+
+The top-level screen is the profile (opens Account), a search box, and short groups of
+categories; each category is its own screen at `settings/{section}`
+(`SettingsRoutes.SECTION`). Technical details live only under Advanced, so the other
+screens stay in plain language.
+
+```
+Settings
+├── Account            profile (name, photo, @handle) · Edit profile · Backup words
+├── Privacy & safety   Read receipts · [Link previews] · Who can call you · Muted words · Blocked accounts
+├── Notifications      Notifications permission (13+) · Incoming calls full screen (14+) · Muted chats
+├── Appearance         Theme (System / Light / Dark) · Colours (palette)
+├── Network & data     Sync mode · Run in the background · Pubs (list, add, community pubs)
+│                      · How reachable am I · Storage
+├── Bookmarks, Drafts  open their lists directly
+├── About & support    Version and updates · How Hop works · Credits (contributors) · GitHub · Host a pub · Licences
+└── Advanced           This node (status, peers, feeds, messages, relay) · Node id · Developer (debug builds)
+```
+
+- Every row is built from `SettingsComponents.kt` (`SettingsHeader`, `SettingsNavRow`,
+  `SettingsSwitchRow`, `SettingsChoiceRow`, `SettingsActionRow`, `SettingsValueRow`,
+  `SettingsDestructiveRow`, `SettingsFootnote`, `SettingsWarningCard`): one padding, one
+  type scale, hairlines between groups.
+- `SettingsIndex` lists the categories and every row with search keywords; the search box
+  filters it (`SettingsIndexTest`). A new row gets an index entry in the same change.
+- The backup words sit behind a warning card, are masked and blurred until tapped, and the
+  screen is `FLAG_SECURE` while they are shown.
+- Credits come from `assets/contributors.json`, written by `scripts/contributors.sh` (bots
+  and AI assistants removed) and refreshed by the release job before each build. Nothing
+  is fetched at runtime.

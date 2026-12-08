@@ -1,0 +1,148 @@
+package social.hop.ui.settings
+
+/**
+ * The shape of Settings: the categories on the top-level screen and an index of every row
+ * inside them, which the search box at the top of Settings filters. Plain Kotlin, so the
+ * hierarchy and the search are unit-tested (SettingsIndexTest).
+ *
+ * When you add a row to a sub-screen, add an [SettingsEntry] for it here too.
+ */
+enum class SettingsSection(val key: String, val title: String, val summary: String) {
+    Account("account", "Account", "Profile and backup words"),
+    Privacy("privacy", "Privacy & safety", "Read receipts, blocked accounts, muted words"),
+    Notifications("notifications", "Notifications", "Permission, incoming calls, muted chats"),
+    Appearance("appearance", "Appearance", "Theme and colours"),
+    Network("network", "Network & data", "Sync, pubs, reach, storage"),
+    About("about", "About & support", "Version, updates, credits"),
+    Advanced("advanced", "Advanced", "Node id, connection details, developer tools"),
+    ;
+
+    companion object {
+        fun fromKey(key: String?): SettingsSection? = entries.firstOrNull { it.key == key }
+    }
+}
+
+/** When a row is shown. Search only offers rows the phone would actually show. */
+enum class SettingsGate {
+    /** Android 13+: the notification permission. */
+    Api33,
+
+    /** Android 14+: the full-screen intent permission. */
+    Api34,
+
+    /** Debug builds, where demo mode exists. */
+    DemoBuild,
+
+    /** Running on the demo network. */
+    DemoOn,
+}
+
+/**
+ * One searchable row. [route]: open this screen directly instead of the section's sub-screen
+ * (rows such as Bookmarks that sit on the top-level screen). [keywords]: other words people
+ * might type for it.
+ */
+data class SettingsEntry(
+    val id: String,
+    val title: String,
+    val section: SettingsSection,
+    val keywords: List<String> = emptyList(),
+    val route: String? = null,
+    val gates: Set<SettingsGate> = emptySet(),
+) {
+    /** Shown under the title in search results: where the row lives. */
+    val breadcrumb: String get() = if (route != null) "Settings" else section.title
+}
+
+object SettingsIndex {
+
+    /** The top-level screen, in order: each inner list is one group, separated by a hairline. */
+    val groups: List<List<SettingsSection>> = listOf(
+        listOf(SettingsSection.Account, SettingsSection.Privacy, SettingsSection.Notifications),
+        listOf(SettingsSection.Appearance, SettingsSection.Network),
+        // Bookmarks and Drafts sit between these two groups as direct rows (SettingsScreen).
+        listOf(SettingsSection.About, SettingsSection.Advanced),
+    )
+
+    val entries: List<SettingsEntry> = listOf(
+        // Account
+        SettingsEntry("edit-profile", "Edit profile", SettingsSection.Account, listOf("name", "photo", "avatar", "bio", "picture")),
+        SettingsEntry("backup-words", "Show backup words", SettingsSection.Account, listOf("recovery", "phrase", "mnemonic", "24 words", "key", "backup", "seed", "restore")),
+        SettingsEntry("handle", "Handle", SettingsSection.Account, listOf("username", "@")),
+        // Privacy & safety
+        SettingsEntry("read-receipts", "Read receipts", SettingsSection.Privacy, listOf("seen", "ticks", "chat", "messages")),
+        SettingsEntry("who-can-call", "Who can call you", SettingsSection.Privacy, listOf("calls", "mutual", "follow")),
+        SettingsEntry("muted-words", "Muted words", SettingsSection.Privacy, listOf("filter", "hide", "mute")),
+        SettingsEntry("blocked", "Blocked accounts", SettingsSection.Privacy, listOf("block", "people", "unblock")),
+        // Notifications
+        SettingsEntry("notifications", "Notifications", SettingsSection.Notifications, listOf("permission", "alerts", "messages", "replies", "mentions"), gates = setOf(SettingsGate.Api33)),
+        SettingsEntry("incoming-calls", "Incoming calls", SettingsSection.Notifications, listOf("full screen", "lock screen", "ring", "calls"), gates = setOf(SettingsGate.Api34)),
+        SettingsEntry("muted-chats", "Muted chats", SettingsSection.Notifications, listOf("mute", "silence", "chat", "messages")),
+        // Appearance
+        SettingsEntry("theme", "Theme", SettingsSection.Appearance, listOf("dark", "light", "system", "mode", "night")),
+        SettingsEntry("palette", "Colours", SettingsSection.Appearance, listOf("colors", "palette", "accent", "paper")),
+        // Network & data
+        SettingsEntry("sync", "Sync", SettingsSection.Network, listOf("full relay", "light", "always on", "battery", "background")),
+        SettingsEntry("background", "Run in the background", SettingsSection.Network, listOf("battery", "optimisation", "optimization", "sleep")),
+        SettingsEntry("pubs", "Pubs", SettingsSection.Network, listOf("server", "relay", "invite", "add pub", "always on")),
+        SettingsEntry("auto-pubs", "Use community pubs automatically", SettingsSection.Network, listOf("pubs", "auto")),
+        SettingsEntry("reach", "How reachable am I", SettingsSection.Network, listOf("network", "peers", "reach", "health")),
+        SettingsEntry("storage", "Storage", SettingsSection.Network, listOf("cache", "images", "space", "download", "wi-fi", "data")),
+        // Rows on the top-level screen itself ([section] only groups them for search).
+        SettingsEntry("bookmarks", "Bookmarks", SettingsSection.Privacy, listOf("saved", "posts"), route = social.hop.ui.Routes.BOOKMARKS),
+        SettingsEntry("drafts", "Drafts", SettingsSection.Privacy, listOf("unsent", "posts"), route = social.hop.ui.Routes.DRAFTS),
+        // About & support
+        SettingsEntry("updates", "Check for updates", SettingsSection.About, listOf("version", "update", "release", "upgrade")),
+        SettingsEntry("guidelines", "How Hop works", SettingsSection.About, listOf("guidelines", "rules", "community", "help")),
+        SettingsEntry("github", "Hop on GitHub", SettingsSection.About, listOf("source", "code", "repo", "support", "contribute")),
+        SettingsEntry("host-pub", "Host a pub", SettingsSection.About, listOf("run", "server", "support", "pub")),
+        SettingsEntry("credits", "Credits", SettingsSection.About, listOf("contributors", "thanks", "people", "github")),
+        SettingsEntry("licences", "Licences", SettingsSection.About, listOf("licenses", "font", "inter", "open source")),
+        // Advanced
+        SettingsEntry("node-id", "Node id", SettingsSection.Advanced, listOf("identity", "public key", "feed id", "copy")),
+        SettingsEntry("this-node", "This node", SettingsSection.Advanced, listOf("status", "peers", "feeds", "messages stored", "online")),
+        SettingsEntry("relay", "Relay", SettingsSection.Advanced, listOf("connection", "iroh", "server")),
+        SettingsEntry("demo", "Demo network", SettingsSection.Advanced, listOf("fake", "sample", "debug"), gates = setOf(SettingsGate.DemoBuild)),
+        SettingsEntry("demo-ring", "Incoming call", SettingsSection.Advanced, listOf("ring", "test call", "simulate"), gates = setOf(SettingsGate.DemoBuild, SettingsGate.DemoOn)),
+    )
+
+    /**
+     * Rows matching [query]: every word of the query must appear in the row's title, keywords or
+     * section name (case-insensitive). Rows whose title starts with the query come first, then
+     * rows whose title contains it, then matches on keywords only; ties keep index order.
+     */
+    fun search(query: String, open: Set<SettingsGate>): List<SettingsEntry> {
+        val q = query.trim().lowercase()
+        if (q.isEmpty()) return emptyList()
+        val words = q.split(Regex("\\s+"))
+        return entries
+            .asSequence()
+            .filter { open.containsAll(it.gates) }
+            .filter { e ->
+                val hay = (listOf(e.title, e.breadcrumb) + e.keywords).joinToString(" ").lowercase()
+                words.all { it in hay }
+            }
+            .sortedBy { e ->
+                val t = e.title.lowercase()
+                when {
+                    t.startsWith(q) -> 0
+                    q in t -> 1
+                    words.all { it in t } -> 2
+                    else -> 3
+                }
+            }
+            .toList()
+    }
+
+    /** Where a search result leads. */
+    fun routeOf(entry: SettingsEntry): String = entry.route ?: SettingsRoutes.section(entry.section)
+}
+
+/** Settings routes. Registered in HopRoot (marked `// settings`). */
+object SettingsRoutes {
+    const val SECTION = "settings/{section}"
+    fun section(s: SettingsSection) = "settings/${s.key}"
+
+    /** Everyone in Credits, when there are more than fit on the About screen. */
+    const val CONTRIBUTORS = "settingsContributors"
+}

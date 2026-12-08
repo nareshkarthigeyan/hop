@@ -341,7 +341,7 @@ python3 -u scripts/e2e/two_phones.py --peers --shots brand/screenshots/e2e
 **0.2 scenario** (`scripts/e2e/v02.py`, reuses `two_phones.py` and
 `hopui.py`): AVDs `e2eA` on `emulator-5560` and `e2eB` on `emulator-5562`
 (Android 15, headless, emulated cameras), CLI peers C and D, and a throwaway
-`hop-pub` on port 7790 that the driver adds through Settings → Pubs.
+`hop-pub` on port 7790 that the driver adds through Settings → Network & data → Pubs.
 
 ```sh
 python3 -u scripts/e2e/v02.py --apk <signed release apk> --workdir /tmp/hop-e2e-v02 \

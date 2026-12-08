@@ -27,7 +27,7 @@ network: two hops.
 4. Open **Invite**, and send the code (or show the QR) to a friend who has
    installed Hop. When they accept it, you follow each other.
 
-Write down your 24 recovery words from **Settings → Backup**. They are the only
+Write down your 24 recovery words from **Settings → Account → Backup words**. They are the only
 way to move your account to another phone.
 
 Hop checks GitHub for new releases and offers to update itself. It installs an
@@ -95,7 +95,7 @@ irm https://raw.githubusercontent.com/nareshkarthigeyan/hop/main/scripts/install
 The installer downloads the latest release, checks it against `SHA256SUMS`, and
 sets the pub up as a service. A new pub joins the default pubs, so phones can
 find it on their own; it also prints an invite code to paste in **Settings →
-Pubs**. Docker, flags, logs and updates: [docs/RUN_A_PUB.md](docs/RUN_A_PUB.md).
+Network & data → Pubs**. Docker, flags, logs and updates: [docs/RUN_A_PUB.md](docs/RUN_A_PUB.md).
 
 ## Build from source
 
