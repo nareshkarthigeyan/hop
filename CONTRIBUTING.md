@@ -57,19 +57,54 @@ every pull request.
 
 ## Pull requests
 
-- One focused change per pull request, on a branch from `main`. Keep
-  unrelated reformatting and generated files out of it.
-- Fill in the template: what changed, why, and how you tested it.
-- Update the docs in the same pull request when behaviour changes
-  (`ARCHITECTURE.md` for the API, `PROTOCOL.md` for the wire format).
-- All CI checks must pass; the maintainer reviews every change
-  ([CODEOWNERS](.github/CODEOWNERS)).
-- Write commit messages in the style of the existing history: a short
-  subject saying what the change does, a body saying why when it isn't
-  obvious.
-- No AI attribution in commits, PRs, code or docs (no `Co-Authored-By`
-  trailers for AI tools, no "Generated with" lines). You are the author and
-  you answer for the change.
+Every change, including the maintainer's, reaches `main` through a pull
+request; `main` accepts no direct pushes and PRs are squash-merged.
+
+1. **Branch** from `main`: `feat/<topic>`, `fix/<topic>`, `docs/<topic>`,
+   `refactor/<topic>`, `ci/<topic>` or `chore/<topic>`. (`release/vX.Y.Z` is
+   used only by the release script.)
+2. **One focused change.** Keep unrelated reformatting and generated files
+   out of it. Commit messages on your branch are up to you; they are squashed.
+3. **Title it as a Conventional Commit**, because it becomes the commit on
+   `main` and the line in the CHANGELOG: `type(scope): description`, with
+   type one of `feat`, `fix`, `docs`, `refactor`, `perf`, `test`, `build`,
+   `ci`, `chore`, `release`, an optional lowercase scope, and `!` before the
+   colon for breaking changes. For example `fix(net): redial pinned pubs after
+   a relay change`. A check enforces it.
+4. **Fill in the template**: what changed, why, how you tested it. Update the
+   docs in the same PR when behaviour changes (`ARCHITECTURE.md` for the API,
+   `PROTOCOL.md` for the wire format).
+5. **Checks**: the required ones (Rust fmt/clippy/tests/sim, Android build
+   and unit tests, scripts, `pubs.json`, PR title) must be green. Labels for
+   the areas you touched are added automatically.
+6. **Review**: CodeRabbit reviews automatically (once its GitHub App is
+   installed on the repository; that is done by the owner), then the code
+   owner, [@nareshkarthigeyan](https://github.com/nareshkarthigeyan)
+   ([CODEOWNERS](.github/CODEOWNERS)), whose approval is required. Every
+   review thread must be resolved before merging.
+7. **Merge**: only the code owner merges, as a squash. Coding agents and
+   scripts never merge pull requests.
+8. No AI attribution in commits, PRs, code or docs (no `Co-Authored-By`
+   trailers for AI tools, no "Generated with" lines). You are the author and
+   you answer for the change.
+
+## After a merge
+
+`main.yml` runs every check again on `main`, builds the debug APK and all pub
+archives, and refreshes the **[`nightly`
+prerelease](https://github.com/nareshkarthigeyan/hop/releases/tag/nightly)**
+with them. Use it to try a fix before it ships:
+
+- `hop-nightly-debug.apk` is a debug build signed with a throwaway key. It
+  can't update a release install or another nightly: use a spare device, or
+  back up your 24 words and uninstall Hop first. The app never offers
+  nightlies as updates.
+- `hop-pub-nightly-*` are pub builds of the same commit, for testing; the
+  one-line installers only install releases.
+
+Releases are cut by the maintainer with `scripts/release.sh`, which opens a
+`release: vX.Y.Z` pull request and waits for the maintainer to merge it
+before tagging and publishing (see AGENTS.md, "Releases").
 
 ## Protocol changes
 

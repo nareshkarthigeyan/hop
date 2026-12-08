@@ -5,10 +5,9 @@
 
 # Hop
 
-[![Rust](https://github.com/nareshkarthigeyan/hop/actions/workflows/rust.yml/badge.svg)](https://github.com/nareshkarthigeyan/hop/actions/workflows/rust.yml)
-[![Android](https://github.com/nareshkarthigeyan/hop/actions/workflows/android.yml/badge.svg)](https://github.com/nareshkarthigeyan/hop/actions/workflows/android.yml)
-[![Instrumented tests](https://github.com/nareshkarthigeyan/hop/actions/workflows/instrumented.yml/badge.svg)](https://github.com/nareshkarthigeyan/hop/actions/workflows/instrumented.yml)
-[![Scripts](https://github.com/nareshkarthigeyan/hop/actions/workflows/scripts.yml/badge.svg)](https://github.com/nareshkarthigeyan/hop/actions/workflows/scripts.yml)
+[![Main](https://github.com/nareshkarthigeyan/hop/actions/workflows/main.yml/badge.svg?branch=main)](https://github.com/nareshkarthigeyan/hop/actions/workflows/main.yml)
+[![Instrumented tests](https://github.com/nareshkarthigeyan/hop/actions/workflows/instrumented.yml/badge.svg?branch=main)](https://github.com/nareshkarthigeyan/hop/actions/workflows/instrumented.yml)
+[![Latest release](https://img.shields.io/github/v/release/nareshkarthigeyan/hop)](https://github.com/nareshkarthigeyan/hop/releases/latest)
 
 A social network with no servers. You write short posts, share photos, reply,
 like, repost, message friends, chat in groups and call each other, as you
@@ -34,6 +33,10 @@ way to move your account to another phone.
 Hop checks GitHub for new releases and offers to update itself. It installs an
 update only if the APK matches the release's `SHA256SUMS` and is signed with the
 same key as the Hop you have.
+
+Want to test what's next? The [`nightly`](../../releases/tag/nightly) prerelease
+is rebuilt from `main` after every merge. It is unstable and debug-signed, so it
+can't update (or be updated by) a release install, and the app never offers it.
 
 ## How it works
 
