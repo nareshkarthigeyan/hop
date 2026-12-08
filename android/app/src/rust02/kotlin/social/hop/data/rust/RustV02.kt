@@ -83,6 +83,10 @@ internal object RustV02 {
 
     fun profileExtras(p: Profile, v: ProfileView): Profile = p.copy(avatarImage = v.avatarImage)
 
+    fun quotedExtras(q: social.hop.data.model.QuotedPost, v: uniffi.hop.QuotedPost): social.hop.data.model.QuotedPost = q.copy(
+        images = v.images.map { PostImage(it.hash, it.width.toInt(), it.height.toInt(), it.preview, it.available) },
+    )
+
     fun postExtras(p: Post, v: PostView): Post = p.copy(
         images = v.images.map { PostImage(it.hash, it.width.toInt(), it.height.toInt(), it.preview, it.available) },
         parent = v.parent?.toApp(),

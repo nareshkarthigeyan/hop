@@ -49,6 +49,7 @@ internal object RustV02 {
 
     fun profileExtras(p: Profile, v: ProfileView): Profile = p
     fun postExtras(p: Post, v: PostView): Post = p
+    fun quotedExtras(q: social.hop.data.model.QuotedPost, v: uniffi.hop.QuotedPost): social.hop.data.model.QuotedPost = q
 
     fun setAvatar(n: HopNode, image: ByteArray?): Unit = old()
     fun postWithImages(n: HopNode, text: String, replyTo: String?, quote: String?, images: List<ImageInput>): Post =

@@ -88,6 +88,8 @@ pub struct QuotedPost {
     pub author: ProfileView,
     pub text: Option<String>,
     pub ts: i64,
+    /// The quoted post's images (0..4), so a quote shows them too.
+    pub images: Vec<ImageView>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]

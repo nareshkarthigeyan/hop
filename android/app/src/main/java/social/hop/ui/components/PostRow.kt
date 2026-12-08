@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -288,14 +289,20 @@ fun QuoteCard(q: QuotedPost, onClick: () -> Unit, modifier: Modifier = Modifier)
             Text(q.author.name, style = HopTheme.type.label.copy(fontWeight = FontWeight.SemiBold), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
             Text(" @${q.author.handle} · ${Format.relative(q.ts, now)}", style = HopTheme.type.caption, color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Spacer(Modifier.height(4.dp))
-        Text(
-            q.text ?: "This post was deleted by its author.",
-            style = HopTheme.type.callout,
-            color = if (q.text == null) c.secondary else c.text,
-            maxLines = 5,
-            overflow = TextOverflow.Ellipsis,
-        )
+        if (q.text == null || q.text.isNotEmpty()) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                q.text ?: "This post was deleted by its author.",
+                style = HopTheme.type.callout,
+                color = if (q.text == null) c.secondary else c.text,
+                maxLines = 5,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (q.text != null && q.images.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            PostImages(q.images, postId = "quote-" + q.id)
+        }
     }
 }
 
@@ -303,13 +310,16 @@ fun QuoteCard(q: QuotedPost, onClick: () -> Unit, modifier: Modifier = Modifier)
 private fun ActionBar(post: Post, actions: PostActions) {
     val c = HopTheme.colors
     var repostMenu by remember { mutableStateOf(false) }
+    // Four equal slots, each icon at its slot's start (counts to its right), and the
+    // bookmark flush with the right edge: icons line up with the text above.
     Row(
-        Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 4.dp).padding(end = 24.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CountAction(HopIcons.Reply, post.replyCount, c.secondary, "Reply", Modifier.testTag("reply-${post.id}")) { actions.reply(post) }
-        Box {
+        Box(Modifier.weight(1f)) {
+            CountAction(HopIcons.Reply, post.replyCount, c.secondary, "Reply", Modifier.testTag("reply-${post.id}")) { actions.reply(post) }
+        }
+        Box(Modifier.weight(1f)) {
             CountAction(
                 HopIcons.Repost,
                 post.repostCount,
@@ -322,9 +332,9 @@ private fun ActionBar(post: Post, actions: PostActions) {
                 HopMenuItem("Quote", HopIcons.Quote) { repostMenu = false; actions.quote(post) }
             }
         }
-        LikeAction(post, actions)
-        CountAction(HopIcons.Share, 0, c.secondary, "Share") { actions.share(post) }
-        social.hop.ui.feed.BookmarkAction(post) // feed
+        Box(Modifier.weight(1f)) { LikeAction(post, actions) }
+        Box(Modifier.weight(1f)) { CountAction(HopIcons.Share, 0, c.secondary, "Share") { actions.share(post) } }
+        Box(Modifier.offset(x = 9.dp)) { social.hop.ui.feed.BookmarkAction(post) } // feed: icon flush right
     }
 }
 

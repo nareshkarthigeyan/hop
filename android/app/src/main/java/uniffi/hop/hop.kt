@@ -6105,6 +6105,11 @@ data class QuotedPost (
     var `text`: kotlin.String?
     , 
     var `ts`: kotlin.Long
+    , 
+    /**
+     * The quoted post's images (0..4), so a quote shows them too.
+     */
+    var `images`: List<ImageView>
     
 ){
     
@@ -6125,6 +6130,7 @@ public object FfiConverterTypeQuotedPost: FfiConverterRustBuffer<QuotedPost> {
             FfiConverterTypeProfileView.read(buf),
             FfiConverterOptionalString.read(buf),
             FfiConverterLong.read(buf),
+            FfiConverterSequenceTypeImageView.read(buf),
         )
     }
 
@@ -6132,7 +6138,8 @@ public object FfiConverterTypeQuotedPost: FfiConverterRustBuffer<QuotedPost> {
             FfiConverterString.allocationSize(value.`id`) +
             FfiConverterTypeProfileView.allocationSize(value.`author`) +
             FfiConverterOptionalString.allocationSize(value.`text`) +
-            FfiConverterLong.allocationSize(value.`ts`)
+            FfiConverterLong.allocationSize(value.`ts`) +
+            FfiConverterSequenceTypeImageView.allocationSize(value.`images`)
     )
 
     override fun write(value: QuotedPost, buf: ByteBuffer) {
@@ -6140,6 +6147,7 @@ public object FfiConverterTypeQuotedPost: FfiConverterRustBuffer<QuotedPost> {
             FfiConverterTypeProfileView.write(value.`author`, buf)
             FfiConverterOptionalString.write(value.`text`, buf)
             FfiConverterLong.write(value.`ts`, buf)
+            FfiConverterSequenceTypeImageView.write(value.`images`, buf)
     }
 }
 

@@ -389,7 +389,9 @@ fun ComposeScreen(replyTo: String?, quote: String?, draft: String? = null) {
                             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 120.dp)
+                                // A tall empty field only when nothing hangs below it; with a quote,
+                                // pictures or a poll it hugs the text so they sit right under it.
+                                .heightIn(min = if (state.quote != null || state.images.isNotEmpty() || state.poll != null) 0.dp else 120.dp)
                                 .focusRequester(focus)
                                 .testTag("compose-field"),
                         )
@@ -403,7 +405,7 @@ fun ComposeScreen(replyTo: String?, quote: String?, draft: String? = null) {
                     }
                     state.quote?.let { q ->
                         Spacer(Modifier.height(Space.m))
-                        QuoteCard(QuotedPost(q.id, q.author, q.text, q.ts), onClick = {})
+                        QuoteCard(QuotedPost(q.id, q.author, q.text, q.ts, q.images), onClick = {})
                     }
                     Spacer(Modifier.height(Space.xl))
                 }

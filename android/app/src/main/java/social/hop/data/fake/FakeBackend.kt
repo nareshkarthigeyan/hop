@@ -482,7 +482,7 @@ class FakeBackend(
     private fun postLocked(p: PostRec, repostedBy: FeedId?, repostTs: Long? = null): Post {
         val m = me
         val quoted = p.quote?.let { postsById[it] }?.let { q ->
-            QuotedPost(q.id, profileLocked(q.author), q.text, q.ts)
+            QuotedPost(q.id, profileLocked(q.author), q.text, q.ts, q.images.map { PostImage(it.hash, it.width, it.height, it.preview, imageAvailableLocked(it.hash)) })
         }
         return Post(
             id = p.id,

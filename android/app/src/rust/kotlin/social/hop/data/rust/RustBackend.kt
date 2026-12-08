@@ -356,7 +356,7 @@ internal fun ProfileView.toApp() = Profile(
     blocked = blocked,
 ).let { RustV02.profileExtras(it, this) }
 
-internal fun CoreQuoted.toApp() = QuotedPost(id = id, author = author.toApp(), text = text, ts = ts)
+internal fun CoreQuoted.toApp() = RustV02.quotedExtras(QuotedPost(id = id, author = author.toApp(), text = text, ts = ts), this)
 
 internal fun PostView.toApp() = Post(
     id = id,

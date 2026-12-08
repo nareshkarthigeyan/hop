@@ -79,6 +79,8 @@ data class QuotedPost(
     /** Null when the post was deleted (tombstone). */
     val text: String?,
     val ts: Long,
+    /** The quoted post's images, shown in the quote card. */
+    val images: List<PostImage> = emptyList(),
 )
 
 data class Post(

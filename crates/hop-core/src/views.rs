@@ -83,21 +83,7 @@ impl<'a> Ctx<'a> {
             Some(p) => self.quoted(p)?,
             None => None,
         };
-        let images = if row.deleted {
-            Vec::new()
-        } else {
-            self.store.post_images(&row.id)?
-        };
-        let images = images
-            .into_iter()
-            .map(|m| ImageView {
-                hash: hex(&m.hash),
-                width: m.width,
-                height: m.height,
-                available: self.blobs.has(&m.hash),
-                preview: m.preview,
-            })
-            .collect();
+        let images = self.images(row)?;
         Ok(PostView {
             id: row.id.to_msg_id(),
             author: self.profile(&row.author)?,
@@ -155,6 +141,25 @@ impl<'a> Ctx<'a> {
         }))
     }
 
+    /// A post's images (none once deleted), with whether each blob is here yet.
+    fn images(&self, row: &PostRow) -> Result<Vec<ImageView>, HopError> {
+        if row.deleted {
+            return Ok(Vec::new());
+        }
+        Ok(self
+            .store
+            .post_images(&row.id)?
+            .into_iter()
+            .map(|m| ImageView {
+                hash: hex(&m.hash),
+                width: m.width,
+                height: m.height,
+                available: self.blobs.has(&m.hash),
+                preview: m.preview,
+            })
+            .collect())
+    }
+
     fn quoted(&self, id: &MsgId) -> Result<Option<QuotedPost>, HopError> {
         let Some(q) = self.store.post(id)? else {
             return Ok(None);
@@ -167,6 +172,7 @@ impl<'a> Ctx<'a> {
             author: self.profile(&q.author)?,
             text: if q.deleted { None } else { q.text.clone() },
             ts: q.ts,
+            images: self.images(&q)?,
         }))
     }
 
