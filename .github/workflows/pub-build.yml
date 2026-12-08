@@ -93,21 +93,14 @@ jobs:
   # The macOS archives need the macOS SDK (Security, SystemConfiguration and
   # CoreFoundation frameworks), so they are built on a Mac; zig on Linux cannot
   # link them. macOS runners are sometimes not acquired for lack of capacity,
-  # so both archives are built on two runner pools at once, Apple Silicon and
-  # Intel. Each can build both targets; SHA256SUMS takes the Apple Silicon
-  # build when there is one, else the Intel one, and fails only if neither
-  # finished.
+  # so when the Apple Silicon build does not succeed, the same build runs on
+  # an Intel Mac (a different runner pool). Either builds both targets.
   macos:
-    name: Pub build (${{ matrix.os }})
+    name: Pub build (macos)
     needs: version
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, macos-15-intel]
-    runs-on: ${{ matrix.os }}
-    # A build takes about 5 minutes; do not let a stuck one hold the release.
+    runs-on: macos-latest
+    # A build takes 5-8 minutes; do not let a stuck one hold the release.
     timeout-minutes: 30
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -115,23 +108,50 @@ jobs:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
       - uses: Swatinem/rust-cache@v2
         with:
-          key: pub-${{ matrix.os }}
+          key: pub-macos
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: build-pub-all.sh
         run: scripts/build-pub-all.sh "${{ needs.version.outputs.version }}" dist macos-arm64 macos-x86_64
       - uses: actions/upload-artifact@v4
         with:
-          name: pub-macos-${{ matrix.os }}
+          name: pub-macos-arm
+          path: dist/*.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  macos-intel:
+    name: Pub build (macos, Intel fallback)
+    needs: [version, macos]
+    # always(): also when the job above was cancelled for want of a runner.
+    if: ${{ always() && needs.version.result == 'success' && needs.macos.result != 'success' }}
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: pub-macos-intel
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: build-pub-all.sh
+        run: scripts/build-pub-all.sh "${{ needs.version.outputs.version }}" dist macos-arm64 macos-x86_64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pub-macos-intel
           path: dist/*.tar.gz
           if-no-files-found: error
           retention-days: 7
 
   sums:
     name: Pub SHA256SUMS
-    needs: [version, linux-windows, macos]
-    # Runs when one of the two macOS builds is missing (see "macos" above); the
-    # step below fails unless at least one of them uploaded its archives.
-    if: ${{ !cancelled() && needs.version.result == 'success' && needs.linux-windows.result == 'success' }}
+    needs: [version, linux-windows, macos, macos-intel]
+    # Runs when one of the two macOS jobs failed or was skipped (see "macos"
+    # above); the step below fails unless one of them uploaded its archives.
+    if: >-
+      ${{ always() && needs.version.result == 'success' && needs.linux-windows.result == 'success'
+          && (needs.macos.result == 'success' || needs.macos-intel.result == 'success') }}
     runs-on: ubuntu-latest
     outputs:
       ok: ${{ steps.done.outputs.ok }}
@@ -149,7 +169,7 @@ jobs:
         run: |
           set -euo pipefail
           ls -R macos || true
-          for os in macos-latest macos-15-intel; do
+          for os in arm intel; do
             if compgen -G "macos/pub-macos-$os/*.tar.gz" > /dev/null; then
               echo "macOS archives from $os"
               cp "macos/pub-macos-$os/"*.tar.gz dist/

@@ -496,9 +496,9 @@ that is ready to merge but should not ship yet.
 2. **Pubs**: `build-pub-all.sh X.Y.Z` on Linux (zig) and macOS runners, with
    the version built into `hop-pub --version` and `hop --version`
    (`hop_core::VERSION` reads `HOP_VERSION` at build time). The macOS
-   archives need the macOS SDK, so they are built on Macs, on both the
-   `macos-latest` and `macos-15-intel` pools at once; the release goes ahead
-   if either finishes (GitHub sometimes has no macOS runner to give).
+   archives need the macOS SDK, so they are built on a Mac: `macos-latest`,
+   or `macos-15-intel` when that fails or never gets a runner (GitHub
+   sometimes has no macOS runner to give).
 3. **Release** job (environment `release`, the only job with the signing
    key and `contents: write`; serialized, never cancelled):
    - takes the release core (`libhop_core.so`, arm64-v8a + x86_64, release
