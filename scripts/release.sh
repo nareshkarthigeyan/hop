@@ -348,7 +348,7 @@ expected="$( { echo "hop-$VERSION.apk"; echo SHA256SUMS
   done; } | LC_ALL=C sort)"
 actual="$(cd "$OUT" && find . -maxdepth 1 -type f ! -name '.*' | sed 's|^\./||' | LC_ALL=C sort)"
 [[ "$expected" == "$actual" ]] || die "unexpected release files in $OUT:"$'\n'"$actual"$'\n'"expected:"$'\n'"$expected"
-[[ "$(wc -l < "$OUT/SHA256SUMS")" -eq 8 ]] || die "SHA256SUMS should list 8 files"
+[[ "$(wc -l < "$OUT/SHA256SUMS")" -eq 7 ]] || die "SHA256SUMS should list the 7 other files"
 grep -Eqv '^[0-9a-f]{64}  [^ ]+$' "$OUT/SHA256SUMS" && die "SHA256SUMS has a malformed line"
 check_sums "$OUT"
 
