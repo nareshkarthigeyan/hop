@@ -8,6 +8,7 @@ mod android;
 mod calls;
 mod logging;
 mod node;
+mod polls; // feed
 mod pubs;
 mod types;
 mod v02;

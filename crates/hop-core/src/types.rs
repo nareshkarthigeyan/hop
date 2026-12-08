@@ -120,6 +120,9 @@ pub struct PostView {
     pub parent: Option<QuotedPost>,
     /// For replies: id of the thread's root post.
     pub root: Option<String>,
+    /// Set when the post is a poll (0.4). Its `question` replaces `text`,
+    /// which holds the plain-text version older apps show. // feed
+    pub poll: Option<PollView>,
 }
 
 /// An image attached to a post. `hash` is the lowercase hex blake3 of the
@@ -392,4 +395,23 @@ pub trait CallMediaListener: Send + Sync {
     /// Produce a keyframe as soon as possible (peer lost sync, or frames
     /// were dropped under congestion).
     fn on_keyframe_request(&self, call_id: String);
+}
+
+// feed: 0.4 polls.
+
+/// A poll on a post. Counts include every vote this phone holds (votes are
+/// public feed messages); each voter's latest vote before `closes_at` counts.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct PollView {
+    pub question: String,
+    /// 2 to 4 options.
+    pub options: Vec<String>,
+    /// Votes per option, in option order.
+    pub counts: Vec<u32>,
+    pub total_votes: u32,
+    /// Unix ms.
+    pub closes_at: i64,
+    pub ended: bool,
+    /// The option I voted for, if any.
+    pub my_vote: Option<u8>,
 }

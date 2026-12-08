@@ -45,11 +45,11 @@ fn migrations_idempotent_and_persistent() {
     let id = Identity::generate();
     {
         let mut s = Store::open(&path, id.clone()).unwrap();
-        assert_eq!(s.schema_version().unwrap(), 2);
+        assert_eq!(s.schema_version().unwrap(), schema::MIGRATIONS.len() as i64);
         s.publish(post("persist me")).unwrap();
     }
     let s = Store::open(&path, id.clone()).unwrap();
-    assert_eq!(s.schema_version().unwrap(), 2);
+    assert_eq!(s.schema_version().unwrap(), schema::MIGRATIONS.len() as i64);
     assert_eq!(s.head(&id.public()).unwrap().unwrap().0, 1);
     assert_eq!(s.posts_by(&id.public(), false, 10, None).unwrap().len(), 1);
 }
@@ -768,7 +768,7 @@ fn reindexes_extension_content_stored_by_01() {
         s.conn
             .execute_batch(
                 "UPDATE messages SET kind = 10; DELETE FROM posts; DELETE FROM post_images;
-                 DELETE FROM profiles; DELETE FROM meta WHERE key = 'reindexed_ext_v2';",
+                 DELETE FROM profiles; DELETE FROM meta WHERE key LIKE 'reindexed_ext_%';",
             )
             .unwrap();
     }
@@ -779,4 +779,114 @@ fn reindexes_extension_content_stored_by_01() {
         Some("pic")
     );
     assert_eq!(s.profile(&b.pk()).unwrap().avatar, Some(webp(5)));
+}
+
+// feed: 0.4 polls.
+
+fn poll_of(anchor: Hash, closes_at: i64) -> Content {
+    Content::Poll {
+        post: anchor,
+        question: "Lunch?".into(),
+        options: vec!["Ramen".into(), "Tacos".into()],
+        closes_at,
+    }
+}
+
+#[test]
+fn polls_and_votes_are_indexed_and_tallied() {
+    let (_, mut s) = store();
+    let mut a = Author::new();
+    let mut v = Author::new();
+    let anchor = a.next(post("Lunch?\n\n1. Ramen\n2. Tacos"));
+    let poll = a.next(poll_of(anchor.id, 10_000));
+    let v1 = v.next(Content::PollVote {
+        poll: anchor.id,
+        choice: 0,
+    });
+    let v2 = v.next(Content::PollVote {
+        poll: anchor.id,
+        choice: 1,
+    });
+    // A vote can arrive before the poll itself.
+    for m in [&v1, &v2, &anchor, &poll] {
+        s.ingest(&m.raw).unwrap();
+    }
+    let row = s.poll(&anchor.id).unwrap().unwrap();
+    assert_eq!(row.options, vec!["Ramen", "Tacos"]);
+    assert_eq!(row.author, a.pk());
+    let votes = s.poll_votes(&anchor.id).unwrap();
+    assert_eq!(polls::tally(2, row.closes_at, &votes), vec![0, 1]);
+    // Pruning the voter drops their votes.
+    s.prune_feed(&v.pk()).unwrap();
+    assert!(s.poll_votes(&anchor.id).unwrap().is_empty());
+}
+
+#[test]
+fn only_the_anchor_author_can_make_a_post_a_poll() {
+    let (_, mut s) = store();
+    let mut a = Author::new();
+    let mut mallory = Author::new();
+    let anchor = a.next(post("just a post"));
+    s.ingest(&anchor.raw).unwrap();
+    let fake = mallory.next(poll_of(anchor.id, 10_000));
+    // Accepted into Mallory's chain, but it makes nothing a poll.
+    s.ingest(&fake.raw).unwrap();
+    assert_eq!(s.poll(&anchor.id).unwrap(), None);
+    assert_eq!(s.head(&mallory.pk()).unwrap().unwrap().0, 1);
+}
+
+/// What an older node or pub does with a poll: the extension variant is
+/// unknown to it, so the message is an opaque `Dm` it cannot open. It is
+/// stored and relayed, and the author's chain continues past it.
+#[test]
+fn unknown_extension_content_keeps_the_chain_going() {
+    let (_, mut s) = store();
+    let mut a = Author::new();
+    let m1 = a.next(post("before"));
+    // A variant from a version after this one (0x7f), as 0.3 sees a poll.
+    let m2 = a.next(Content::Dm {
+        envelope: vec![hop_proto::message::EXT_TAG, 0x7f, 1, 2, 3],
+    });
+    let m3 = a.next(post("after"));
+    for m in [&m1, &m2, &m3] {
+        s.ingest(&m.raw).unwrap();
+    }
+    assert_eq!(s.head(&a.pk()).unwrap().unwrap().0, 3);
+    assert_eq!(
+        s.messages_from(&a.pk(), 1, 10, 1 << 20).unwrap(),
+        vec![m1.raw.clone(), m2.raw.clone(), m3.raw.clone()],
+        "relayed in full"
+    );
+    assert!(s.post(&m3.id).unwrap().is_some());
+}
+
+#[test]
+fn reindexes_polls_stored_by_an_older_version() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("db.sqlite");
+    let me = Identity::generate();
+    let mut a = Author::new();
+    let anchor = a.next(post("Lunch?"));
+    let poll = a.next(poll_of(anchor.id, 10_000));
+    let vote = a.next(Content::PollVote {
+        poll: anchor.id,
+        choice: 1,
+    });
+    {
+        let mut s = Store::open(&path, me.clone()).unwrap();
+        for m in [&anchor, &poll, &vote] {
+            s.ingest(&m.raw).unwrap();
+        }
+        // Make it look like a 0.3 store: opaque Dm rows, no poll indexes.
+        s.conn
+            .execute_batch(
+                "UPDATE messages SET kind = 10 WHERE seq > 1; DELETE FROM polls;
+                 DELETE FROM poll_votes; DELETE FROM meta WHERE key = 'reindexed_ext_v4';",
+            )
+            .unwrap();
+        assert_eq!(s.poll(&anchor.id).unwrap(), None);
+    }
+    let s = Store::open(&path, me).unwrap();
+    assert!(s.poll(&anchor.id).unwrap().is_some());
+    assert_eq!(s.poll_votes(&anchor.id).unwrap().len(), 1);
 }
