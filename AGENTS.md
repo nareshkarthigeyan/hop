@@ -410,11 +410,18 @@ Workflows in `.github/workflows/`:
 | `instrumented.yml` | nightly, manual, and changes to itself | `connectedDebugAndroidTest` on an API 34 x86_64 emulator |
 | `pub-build.yml` | `v*` tags, manual, and changes to packaging | `build-pub-all.sh` for all six targets + `make-sums.sh`, as artifacts. Never touches releases. |
 
-What CI cannot run: the two-emulator e2e suites (they need two emulators
-reaching each other through public relays, CLI and pub peers, and up to half
-an hour of real-time steps; hosted runners can't run two accelerated arm64
-emulators), anything that needs the signing key, and call quality on real
-networks. Those are run locally before a release, as above.
+What CI does not run, and why:
+
+- The two-emulator e2e suites. They test the **signed** release APK (the
+  key never leaves the maintainer's machine, and the updater phase depends
+  on it), run two emulators with cameras that reach each other only through
+  iroh's public relays, plus CLI and pub peers, and take up to half an hour
+  of real-time steps with propagation timeouts that are too noisy on shared
+  runners to gate merges on.
+- Anything else that needs the signing key, and call quality on real
+  networks.
+
+These are run locally before a release, as described above.
 
 ## Releases
 
