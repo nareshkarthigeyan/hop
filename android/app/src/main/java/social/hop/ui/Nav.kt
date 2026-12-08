@@ -92,3 +92,11 @@ class Navigator(val controller: NavHostController) {
 }
 
 val LocalNavigator = staticCompositionLocalOf<Navigator> { error("No navigator") }
+
+// ---- growth -----------------------------------------------------------------
+
+/** Routes added in 0.4. Registered in HopRoot. */
+object GrowthRoutes { // growth
+    /** "How reachable am I", from Settings. */
+    const val NETWORK = "network"
+}
