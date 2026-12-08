@@ -978,6 +978,17 @@ class V02:
         # Busy: B is in a call with C; A calls B.
         self.c = self.c or self.cli("C", "Cora Cli")
         self.join_cli(self.c)
+        # 0.4: one-to-one calls need a mutual follow, so B accepts an invite from C first.
+        if not getattr(self.c, "mutual_b", False):
+            code_c = self.c.cmd("invite", "invite ").split(" ", 1)[1]
+            tab(self.b, "home")
+            self.b.tap(desc="Invite a friend")
+            self.b.type_into("invite-input", code_c)
+            self.b.key("KEYCODE_BACK")
+            self.b.tap(tag="invite-connect")
+            self.b.wait(tag="follow-button", timeout=90)
+            self.b.back()
+            self.c.mutual_b = True
         time.sleep(10)
         feed_b = self.feed_of(self.b)
         line = self.c.cmd(f"call {feed_b}", "call ", timeout=30)
