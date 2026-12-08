@@ -103,4 +103,10 @@ object HopIcons {
     val BookmarkFilled = icon("bookmark.fill", BOOKMARK, filled = true)
     val Poll = icon("poll", "M4.5 19.5h15", "M7.5 16v-5", "M12 16V6.5", "M16.5 16v-3")
     val Palette = icon("palette", "M12 4a8 8 0 1 0 0 16c1.1 0 1.6-.8 1.3-1.7-.4-1.1.3-2.3 1.5-2.3H17a3 3 0 0 0 3-3c0-5-3.6-9-8-9z", "M8 11.5h.01", "M10.5 7.8h.01", "M15 8.3h.01", stroke = 1.6f)
+    // ---- links ----
+    val Link = icon("link", "M10.2 13.8a3.6 3.6 0 0 0 5.1 0l3-3a3.6 3.6 0 0 0-5.1-5.1l-1.1 1.1", "M13.8 10.2a3.6 3.6 0 0 0-5.1 0l-3 3a3.6 3.6 0 0 0 5.1 5.1l1.1-1.1")
+    val Play = icon("play", "M8.5 5.8v12.4L18.5 12z", filled = true, stroke = 1.2f)
+    val Warning = icon("warning", "M12 4.5 20.2 19H3.8z", "M12 10v4.2", "M12 16.6v.01", stroke = 1.7f)
+    val External = icon("external", "M13.5 4.5h6v6", "M19.5 4.5 11 13", "M17.5 14v4.5a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1v-11a1 1 0 0 1 1-1H10")
+    val Shield = icon("shield", "M12 3.8 18.8 6.5v5c0 4.2-2.9 7.3-6.8 8.7-3.9-1.4-6.8-4.5-6.8-8.7v-5z")
 }

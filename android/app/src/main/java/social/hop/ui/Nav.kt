@@ -57,6 +57,10 @@ object Routes {
     // chat: pick a chat to send a post to.
     const val SHARE_TO_CHAT = "shareToChat/{post}"
     fun shareToChat(post: String) = "shareToChat/${Uri.encode(post)}"
+
+    // links: the sandboxed in-app browser for links in posts and chats.
+    const val BROWSER = "browser?url={url}"
+    fun browser(url: String) = "browser?url=${Uri.encode(url)}"
 }
 
 /** Typed navigation helpers over the NavController. */
@@ -90,6 +94,7 @@ class Navigator(val controller: NavHostController) {
     fun chat(feed: String) = go(Routes.chat(feed))
     fun search(q: String) = go(Routes.search(q))
     fun group(id: String) = go(Routes.group(id))
+    fun browser(url: String) = controller.navigate(Routes.browser(url)) // links
 
     fun toMain() {
         controller.navigate(Routes.HOME) {
