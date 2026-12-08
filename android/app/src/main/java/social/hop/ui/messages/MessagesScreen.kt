@@ -57,6 +57,7 @@ import social.hop.ui.components.Hairline
 import social.hop.ui.components.HopIconButton
 import social.hop.ui.components.HopIcons
 import social.hop.ui.components.HopRefreshBox
+import social.hop.ui.components.HopTabs
 import social.hop.ui.components.HopTopBar
 import social.hop.ui.components.LocalNow
 import social.hop.ui.components.PersonRow
@@ -83,6 +84,20 @@ sealed interface Inbox {
     }
 }
 
+/** The tabs over the messages list. */
+enum class InboxTab(val label: String, val tag: String) {
+    All("All", "messages-tab-all"),
+    Direct("DMs", "messages-tab-dms"),
+    Groups("Groups", "messages-tab-groups"),
+}
+
+/** [rows] (already pinned-first, newest-first) narrowed to [tab]; the order is kept. */
+fun filterInbox(rows: List<Inbox>, tab: InboxTab): List<Inbox> = when (tab) {
+    InboxTab.All -> rows
+    InboxTab.Direct -> rows.filterIsInstance<Inbox.Direct>()
+    InboxTab.Groups -> rows.filterIsInstance<Inbox.InGroup>()
+}
+
 data class MessagesState(
     val conversations: List<Conversation> = emptyList(),
     val groups: List<Group> = emptyList(),
@@ -93,7 +108,12 @@ data class MessagesState(
     val loading: Boolean = true,
     val refreshing: Boolean = false,
     val error: String? = null,
+    /** Kept in the ViewModel, so it survives opening a chat and coming back. */
+    val tab: InboxTab = InboxTab.All,
 ) {
+    /** The rows of the selected tab. */
+    val shown: List<Inbox> get() = filterInbox(inbox, tab)
+
     val inbox: List<Inbox> get() {
         val direct = conversations.map { c ->
             val p = previews[c.peer.feed]
@@ -147,6 +167,8 @@ class MessagesViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+    fun selectTab(tab: InboxTab) = _state.update { it.copy(tab = tab) }
+
     fun togglePin(chat: String) = container.chatPrefs.setPinned(chat, chat !in container.chatPrefs.pinned.value)
     fun toggleMute(chat: String) = container.chatPrefs.setMuted(chat, chat !in container.chatPrefs.muted.value)
 }
@@ -156,6 +178,7 @@ fun MessagesScreen() {
     val vm = hopViewModel { MessagesViewModel(it) }
     val state by vm.state.collectAsStateWithLifecycle()
     val nav = LocalNavigator.current
+    val haptics = social.hop.util.rememberHaptics()
     androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
         vm.load(silent = true)
         onPauseOrDispose { }
@@ -170,18 +193,40 @@ fun MessagesScreen() {
             state.error != null && state.inbox.isEmpty() -> ErrorState(state.error!!, { vm.load() })
             else -> HopRefreshBox(state.refreshing, { vm.load(refreshing = true) }) {
                 LazyColumn(Modifier.fillMaxSize().testTag("conversations")) {
+                    stickyHeader("tabs") {
+                        HopTabs(
+                            InboxTab.entries.map { it.label },
+                            state.tab.ordinal,
+                            onSelect = { haptics.select(); vm.selectTab(InboxTab.entries[it]) },
+                            tags = InboxTab.entries.map { it.tag },
+                        )
+                    }
                     item("privacy") { PrivacyNote() }
-                    if (state.inbox.isEmpty()) {
-                        item("empty") {
-                            EmptyState(
-                                "No messages yet",
-                                "Message anyone within two hops. Only you and they can read it; the friends who carry it can't.",
-                                action = "New message",
-                                onAction = { nav.go(Routes.NEW_MESSAGE) },
-                            )
+                    if (state.shown.isEmpty()) {
+                        item("empty-${state.tab.name}") {
+                            when (state.tab) {
+                                InboxTab.Groups -> EmptyState(
+                                    "No groups yet",
+                                    "Start a group with people within two hops. Only members can read it.",
+                                    action = "New group",
+                                    onAction = { nav.go(Routes.NEW_GROUP) },
+                                )
+                                InboxTab.Direct -> EmptyState(
+                                    "No direct messages yet",
+                                    "Message anyone within two hops. Only you and they can read it; the friends who carry it can't.",
+                                    action = "New message",
+                                    onAction = { nav.go(Routes.NEW_MESSAGE) },
+                                )
+                                InboxTab.All -> EmptyState(
+                                    "No messages yet",
+                                    "Message anyone within two hops. Only you and they can read it; the friends who carry it can't.",
+                                    action = "New message",
+                                    onAction = { nav.go(Routes.NEW_MESSAGE) },
+                                )
+                            }
                         }
                     }
-                    items(state.inbox, key = { it.key }) { row ->
+                    items(state.shown, key = { it.key }) { row ->
                         InboxRow(
                             row,
                             pinned = row.chat in state.pinned,
