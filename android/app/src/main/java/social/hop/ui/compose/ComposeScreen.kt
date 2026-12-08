@@ -130,6 +130,8 @@ class ComposeViewModel(
     val state = _state.asStateFlow()
 
     init {
+        // growth: a share from another app ("Share to Hop → New post") fills a new post.
+        if (replyToId == null && quoteId == null) social.hop.ui.share.ShareDraft.applyTo(container, viewModelScope, ::onText, ::addImages)
         viewModelScope.launch {
             val me = runCatching { container.backend.me() }.getOrNull()
             val reply = replyToId?.let { id -> runCatching { container.backend.thread(id).post }.getOrNull() }

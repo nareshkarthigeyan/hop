@@ -263,6 +263,24 @@ class RustBackend(
     override suspend fun setAutoPubs(on: Boolean) = call { setAutoPubs(on) }
     override suspend fun autoPubsEnabled(): Boolean = call { autoPubsEnabled() }
 
+    // ---- growth: network health --------------------------------------------
+
+    override suspend fun networkHealth(): social.hop.data.model.NetworkHealth = call { // growth
+        val h = networkHealth()
+        social.hop.data.model.NetworkHealth(
+            online = h.online,
+            peers = h.peers.toInt(),
+            following = h.following.toInt(),
+            friendsOfFriends = h.friendsOfFriends.toInt(),
+            pubs = h.pubs.map {
+                social.hop.data.model.PubHealth(it.feed, it.name, it.auto, it.connected, it.lastSyncMs, it.mySeq.toLong())
+            },
+            latestPostSeq = h.latestPostSeq?.toLong(),
+            latestPostTs = h.latestPostTs,
+            latestPostPubs = h.latestPostPubs.toInt(),
+        )
+    }
+
     // ---- plumbing --------------------------------------------------------
 
     private suspend fun <T> call(block: HopNode.() -> T): T = withContext(io) {

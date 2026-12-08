@@ -190,6 +190,28 @@ interface HopBackend {
     /** "Use community pubs automatically" (default on). */
     suspend fun setAutoPubs(on: Boolean) {}
     suspend fun autoPubsEnabled(): Boolean = true
+
+    // ---- growth: network health (0.4) --------------------------------------
+
+    /**
+     * "How reachable am I": pubs with their last sync, peers, hop 1 / hop 2 reach,
+     * and whether my latest post reached a pub. Cheap enough to poll.
+     * The default composes what older backends already have.
+     */
+    suspend fun networkHealth(): social.hop.data.model.NetworkHealth { // growth
+        val status = status()
+        val me = me()
+        return social.hop.data.model.NetworkHealth(
+            online = status.online,
+            peers = status.peers,
+            following = me.followingCount,
+            friendsOfFriends = 0,
+            pubs = pubs().map { social.hop.data.model.PubHealth(it.feed, it.name, it.auto, it.connected, null, 0) },
+            latestPostSeq = null,
+            latestPostTs = null,
+            latestPostPubs = 0,
+        )
+    }
 }
 
 /** Number of user-perceived characters, as counted against the 500 limit. */

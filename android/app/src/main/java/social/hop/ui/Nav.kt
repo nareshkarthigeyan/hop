@@ -92,3 +92,14 @@ class Navigator(val controller: NavHostController) {
 }
 
 val LocalNavigator = staticCompositionLocalOf<Navigator> { error("No navigator") }
+
+// ---- growth -----------------------------------------------------------------
+
+/** Routes added in 0.4 for sharing into Hop and network health. Registered in HopRoot. */
+object GrowthRoutes { // growth
+    /** Content shared from another app: post it or send it in a chat. */
+    const val SHARE = "share"
+
+    /** "How reachable am I", from Settings. */
+    const val NETWORK = "network"
+}

@@ -342,6 +342,7 @@ fun SettingsScreen() {
             StatRow("Peers connected", st?.peers?.toString() ?: "–")
             StatRow("Feeds replicated", st?.feeds?.toString() ?: "–")
             StatRow("Messages stored", st?.messages?.toString() ?: "–")
+            NavRow("How reachable am I", "Your pubs, peers and how far your posts travel", tag = "settings-network") { nav.go(social.hop.ui.GrowthRoutes.NETWORK) } // growth
             NavRow("Storage", "${Format.bytes(state.storageBytes)} on this phone. Images, cache limit", tag = "settings-storage") { nav.go(social.hop.ui.Routes.STORAGE) }
             st?.relayUrl?.let { StatRow("Relay", it.substringAfter("://").trimEnd('/', '.')) }
             st?.nodeId?.let { id ->

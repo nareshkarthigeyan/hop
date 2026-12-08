@@ -1254,6 +1254,49 @@ class FakeBackend(
     /** Test hook: the demo slug's feed id. */
     fun feedOf(slug: String): FeedId = slugs.getValue(slug)
 
+    // ---- growth: network health -----------------------------------------------------------
+
+    /**
+     * Two demo pubs: one connected while online, one automatic pub last seen hours ago.
+     * The connected pub gets my posts a few seconds after I write them.
+     */
+    override suspend fun networkHealth(): social.hop.data.model.NetworkHealth = io { // growth
+        val m = requireMe()
+        val now = clock()
+        val mine = posts.filter { it.author == m }
+        val latest = mine.maxByOrNull { it.ts }
+        val seq = mine.size.toLong()
+        val delivered = online && latest != null && now - latest.ts >= FAKE_PUB_DELAY_MS
+        val pubs = listOf(
+            social.hop.data.model.PubHealth(
+                feed = "@demo-pub-community",
+                name = "Hop community pub",
+                auto = false,
+                connected = online,
+                lastSyncMs = if (online) now - 40_000 else now - 26 * MINUTE,
+                mySeq = if (delivered) seq else (seq - 1).coerceAtLeast(0),
+            ),
+            social.hop.data.model.PubHealth(
+                feed = "@demo-pub-frankfurt",
+                name = "Frankfurt pub",
+                auto = true,
+                connected = false,
+                lastSyncMs = now - 3 * 60 * MINUTE,
+                mySeq = (seq - 2).coerceAtLeast(0),
+            ),
+        )
+        social.hop.data.model.NetworkHealth(
+            online = online,
+            peers = if (online) follows.getValue(m).count { it !in blocked }.coerceAtMost(8) + 1 else 0,
+            following = follows.getValue(m).count { it !in blocked },
+            friendsOfFriends = users.keys.count { hopOf(it) == 2 },
+            pubs = pubs,
+            latestPostSeq = latest?.let { seq },
+            latestPostTs = latest?.ts,
+            latestPostPubs = if (latest == null) 0 else pubs.count { it.mySeq >= seq },
+        )
+    }
+
     companion object {
         private const val MINUTE = 60_000L
         private const val DAY = 24 * 60 * MINUTE
@@ -1263,5 +1306,7 @@ class FakeBackend(
         const val CALL_CONNECT_MS = 600L
         const val CALL_RING_TIMEOUT_MS = 45_000L
         const val LOOPBACK_FRAMES = 10
+        /** growth: how long the demo pub takes to pick up a new post. */
+        const val FAKE_PUB_DELAY_MS = 4_000L
     }
 }

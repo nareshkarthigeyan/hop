@@ -7,5 +7,6 @@
     <string name="channel_replies_desc">When someone replies to you or mentions you</string>
     <string name="channel_sync">Sync</string>
     <string name="channel_sync_desc">Shown while Hop relays posts between your friends</string>
-    <string name="share_target_invite">Join on Hop</string>
+    <!-- growth -->
+    <string name="share_target">Hop</string>
 </resources>

@@ -317,6 +317,8 @@ private fun NavGraphBuilder.graph() {
     screen(Routes.GROUP, listOf(navArgument("id") { type = NavType.StringType })) { social.hop.ui.messages.GroupChatScreen(it.arguments!!.getString("id")!!) }
     screen(Routes.GROUP_INFO, listOf(navArgument("id") { type = NavType.StringType })) { social.hop.ui.messages.GroupInfoScreen(it.arguments!!.getString("id")!!) }
     screen(Routes.GROUP_ADD, listOf(navArgument("id") { type = NavType.StringType })) { social.hop.ui.messages.GroupAddScreen(it.arguments!!.getString("id")!!) }
+    screen(GrowthRoutes.SHARE) { social.hop.ui.share.ShareScreen() } // growth
+    screen(GrowthRoutes.NETWORK) { social.hop.ui.network.NetworkScreen() } // growth
 }
 
 private fun NavGraphBuilder.screen(
