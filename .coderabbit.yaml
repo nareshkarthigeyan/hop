@@ -1,0 +1,120 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+# CodeRabbit review settings. Takes effect once the CodeRabbit GitHub App is
+# installed on the repository (see CONTRIBUTING.md).
+language: en-US
+tone_instructions: "Be direct and specific. Point to the rule in AGENTS.md a change breaks. No praise, no emoji."
+
+reviews:
+  # Assertive: Hop parses untrusted bytes from strangers and must stay
+  # compatible with every installed version, so nitpicks on those paths are
+  # worth it.
+  profile: assertive
+  request_changes_workflow: false
+  # Keep pull request descriptions written by their authors; the summary goes
+  # in the review comment instead.
+  high_level_summary: false
+  high_level_summary_in_walkthrough: true
+  poem: false
+  review_status: true
+  collapse_walkthrough: true
+  sequence_diagrams: false
+  changed_files_summary: true
+  auto_review:
+    enabled: true
+    drafts: false
+    base_branches: ["main"]
+  path_filters:
+    - "!android/app/src/main/java/uniffi/hop/hop.kt"
+    - "!brand/**/*.png"
+    - "!brand/screenshots/**"
+    - "!brand/explorations/**"
+    - "!**/proptest-regressions/**"
+    - "!Cargo.lock"
+  path_instructions:
+    - path: "crates/hop-proto/**"
+      instructions: |
+        Wire format, signing and validation. Enforce AGENTS.md "Protocol compatibility rules":
+        - The wire Content enum (variants 0-11) is frozen. New content must use the extension
+          envelope (Dm with 0x02 || postcard(Ext)), appended as a new Ext variant at the end.
+        - Never change the canonical encoding, field order, signing context (b"hop/msg/1"),
+          verify_strict, or message ids of existing messages.
+        - crates/hop-proto/tests/compat_v01.rs must keep passing; flag any edit to its
+          embedded 0.1 decoder. New content needs cases there.
+        - No panics on untrusted input: no unwrap/expect/indexing/slicing on decoded data,
+          no unchecked arithmetic on lengths.
+        - Every size limit (message 16 KiB, text, DM, images, previews, list lengths) is
+          checked before allocation. Decoders reject non-canonical encodings.
+        - New decoders need proptests (round-trip; arbitrary bytes never panic).
+        - Limit changes need a compatibility plan (lowering breaks old chains).
+    - path: "crates/hop-store/**"
+      instructions: |
+        Ingest must happen inside a transaction (one savepoint per message in batches);
+        a bad message never leaves partial state. Fork, gap and prev-mismatch handling
+        must match docs/PROTOCOL.md "Ingest". Pub follow edges never count in the hop graph.
+    - path: "crates/hop-net/**"
+      instructions: |
+        Network code handles hostile peers. Check for: a timeout on every read, handshake
+        and request; bounded buffers and channels; length prefixes validated against limits
+        before allocating; caps on connections, rounds and rates; exponential back-off with
+        jitter on redials; no feeds sent outside the receiver's Hello; no panics. ALPNs
+        (hop/sync/1, hop/blob/1, hop/call/1) are versioned: incompatible changes need a new ALPN.
+    - path: "crates/hop-core/**"
+      instructions: |
+        This is the uniffi API. Names must match docs/ARCHITECTURE.md, which must change in
+        the same PR. Errors map to HopError; no panics across the FFI. If the exported API
+        changes, the committed bindings (android/app/src/main/java/uniffi/hop/hop.kt) must be
+        regenerated and HopBackend, RustBackend and FakeBackend updated.
+    - path: "crates/hop-media/**"
+      instructions: |
+        Real-time audio: no allocation or blocking on the per-frame path where avoidable,
+        bounded jitter buffer, sequence wrap-around handled, concealment never louder than
+        the last real frame.
+    - path: "crates/hop-pub/**"
+      instructions: |
+        The pub runs unattended on other people's machines. One identity per machine
+        (fork detection must stay); bounded resource use; clear log messages; flags keep
+        their environment-variable equivalents documented in docs/RUN_A_PUB.md.
+    - path: "android/**"
+      instructions: |
+        - UI talks only to social.hop.data.HopBackend and app models, never to uniffi.hop.*.
+        - Backend calls suspend and run on Dispatchers.IO; never on the main thread.
+        - ViewModels expose StateFlow; composables don't hold business state.
+        - FakeBackend must implement every new HopBackend feature (previews, tests, demo mode).
+        - minSdk 26: anything newer needs a Build.VERSION.SDK_INT check.
+        - Design (brand/BRAND.md): theme tokens only (paper/ink), one persimmon accent used
+          sparingly (primary action, unread markers; never body text on light), Inter type
+          scale, hairlines instead of shadows, calm spring motion with a reduced-motion path,
+          no glows, gradients or decorative emoji.
+        - Don't rename or remove testTag values without updating androidTest and scripts/e2e.
+    - path: "scripts/**/*.sh"
+      instructions: |
+        install-pub.sh and make-sums.sh are POSIX sh (they run via `curl | sh` on minimal
+        systems): no bashisms there. Other scripts are bash with `set -euo pipefail`. Quote
+        every expansion, fail with a clear message, never print or upload secrets, and keep
+        install-pub.sh's checksum verification intact. The SHA256SUMS format
+        (`<64 hex>  <name>`) is read by the app updater and the installers: don't change it.
+    - path: "scripts/release.sh"
+      instructions: |
+        Must never publish if any check fails, never push to main and never merge a pull
+        request (the maintainer merges the release PR), and keep the signing key local.
+        Releases are drafts until their downloaded assets are verified.
+    - path: ".github/workflows/**"
+      instructions: |
+        Minimal permissions (contents: write only in the nightly publish job), actions pinned
+        to major versions, no secrets in logs, no workflow that creates or edits v* releases.
+    - path: "pubs.json"
+      instructions: |
+        Fetched from main by every installed app within a day. Only pub invites (hop1.,
+        flags & 1), at most 32, names 1-64 characters. A listed pub must already be running.
+
+knowledge_base:
+  code_guidelines:
+    enabled: true
+    filePatterns:
+      - "AGENTS.md"
+      - "CONTRIBUTING.md"
+      - "brand/BRAND.md"
+      - "docs/PROTOCOL.md"
+
+chat:
+  auto_reply: true
