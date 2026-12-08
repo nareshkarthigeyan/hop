@@ -143,11 +143,15 @@ fn own_feed_fork_stops_publishing() {
     let other = there.publish(post("there")).unwrap();
     assert_eq!(here.my_fork().unwrap(), None);
     assert!(matches!(
-        here.ingest_batch(std::slice::from_ref(&other.raw)).remove(0),
+        here.ingest_batch(std::slice::from_ref(&other.raw))
+            .remove(0),
         Err(StoreError::Rejected(Reject::ForkDetected(1)))
     ));
     assert_eq!(here.my_fork().unwrap(), Some(1));
-    assert!(here.publish(post("more")).is_err(), "publishing refused once forked");
+    assert!(
+        here.publish(post("more")).is_err(),
+        "publishing refused once forked"
+    );
 }
 
 #[test]
@@ -169,7 +173,10 @@ fn pub_directory_lists_followed_pubs_only() {
     s.ingest(&f1.raw).unwrap();
     s.ingest(&d.raw).unwrap();
     assert_eq!(s.pub_directory(&p.public()).unwrap(), vec![a.public()]);
-    assert!(s.has_kind(&p.public(), hop_proto::ContentKind::PubDirectory).unwrap());
+    assert!(
+        s.has_kind(&p.public(), hop_proto::ContentKind::PubDirectory)
+            .unwrap()
+    );
     // My own view: follows marked as pubs.
     let prof = Message::create(
         &a,

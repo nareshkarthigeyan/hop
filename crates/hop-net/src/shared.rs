@@ -503,7 +503,10 @@ impl Shared {
             if !already && self.cfg.is_pub {
                 let members = store.follows_of(&self.me).map(|v| v.len()).unwrap_or(0);
                 if members >= self.cfg.max_members {
-                    tracing::warn!("member limit ({}) reached; not accepting {remote:?}", self.cfg.max_members);
+                    tracing::warn!(
+                        "member limit ({}) reached; not accepting {remote:?}",
+                        self.cfg.max_members
+                    );
                     return;
                 }
                 let mut joins = lock(&self.joins);
@@ -562,7 +565,10 @@ impl Shared {
 
     /// Consecutive failed dials to `peer` (0 once a dial succeeds).
     pub fn dial_failures(&self, peer: &PublicKey) -> u32 {
-        lock(&self.backoff).get(peer).map(|b| b.failures).unwrap_or(0)
+        lock(&self.backoff)
+            .get(peer)
+            .map(|b| b.failures)
+            .unwrap_or(0)
     }
 
     /// Restore finished (or started): replay invite accepts that waited.

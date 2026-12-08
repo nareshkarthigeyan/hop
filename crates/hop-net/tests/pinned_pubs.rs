@@ -9,7 +9,11 @@ use hop_net::{Net, NetConfig};
 use hop_proto::{Content, Identity};
 use hop_store::Store;
 
-async fn start(lookup: &MemoryLookup, id: &Identity, max_outbound: usize) -> (Arc<Mutex<Store>>, Net) {
+async fn start(
+    lookup: &MemoryLookup,
+    id: &Identity,
+    max_outbound: usize,
+) -> (Arc<Mutex<Store>>, Net) {
     let store = Arc::new(Mutex::new(Store::open_in_memory(id.clone()).unwrap()));
     let dir = tempfile::tempdir().unwrap().keep();
     let blobs = Arc::new(Mutex::new(
@@ -59,7 +63,10 @@ async fn pub_connection_is_pinned_and_redialed() {
     }
     // The single slot is in use before the pub is added.
     assert!(
-        eventually(10, || others.iter().any(|(id, _, _)| na.is_connected(&id.public()))).await,
+        eventually(10, || others
+            .iter()
+            .any(|(id, _, _)| na.is_connected(&id.public())))
+        .await,
         "a followed peer connects"
     );
 
@@ -81,7 +88,10 @@ async fn pub_connection_is_pinned_and_redialed() {
     }
     // Rotation churns the regular slot, but it stays in use next to the pub.
     assert!(
-        eventually(10, || others.iter().any(|(id, _, _)| na.is_connected(&id.public()))).await,
+        eventually(10, || others
+            .iter()
+            .any(|(id, _, _)| na.is_connected(&id.public())))
+        .await,
         "the pub must not take the regular outbound slot"
     );
 

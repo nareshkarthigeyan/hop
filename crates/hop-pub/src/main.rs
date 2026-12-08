@@ -96,7 +96,11 @@ fn main() -> Result<()> {
     let mut pubs = args.pubs.clone();
     if !args.no_default_pubs {
         std::fs::create_dir_all(&args.data_dir).context("creating data dir")?;
-        pubs.extend(hop_core::default_pubs_cached(&args.data_dir).into_iter().map(|p| p.invite));
+        pubs.extend(
+            hop_core::default_pubs_cached(&args.data_dir)
+                .into_iter()
+                .map(|p| p.invite),
+        );
     }
     for code in &pubs {
         hop_core::parse_invite(code.clone()).context("bad --pub invite code")?;

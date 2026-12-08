@@ -446,7 +446,6 @@ impl NetHandle {
         conn.close(0u32.into(), b"probe");
         Some(rtt)
     }
-
 }
 
 pub fn to_invite_addr(addr: &EndpointAddr) -> InviteAddr {

@@ -69,8 +69,12 @@ fn fresh_pub_is_discovered_and_used_while_default_pub_is_down() {
     // P comes back: it gets the post from the community pub.
     let p = net.node_at(&p_dir, cfg());
     assert!(
-        wait_until(Duration::from_secs(30), || has_post(&p, &q.feed_id(), "via the community pub"))
-            .is_some(),
+        wait_until(Duration::from_secs(30), || has_post(
+            &p,
+            &q.feed_id(),
+            "via the community pub"
+        ))
+        .is_some(),
         "P receives Q's post from the community pub while the default pub is down"
     );
     assert!(!p.connected_peers().contains(&q.public_key()));

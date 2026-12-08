@@ -19,7 +19,8 @@ use crate::types::*;
 /// The default pubs list, baked in from the repository's `pubs.json`.
 pub const BAKED_PUBS_JSON: &str = include_str!("../../../pubs.json");
 /// Where clients refresh the default list (at most daily).
-pub const PUBS_JSON_URL: &str = "https://raw.githubusercontent.com/nareshkarthigeyan/hop/main/pubs.json";
+pub const PUBS_JSON_URL: &str =
+    "https://raw.githubusercontent.com/nareshkarthigeyan/hop/main/pubs.json";
 
 const META_AUTO_PUBS: &str = "auto_pubs";
 const META_AVOID_PUBS: &str = "avoid_pubs";
@@ -85,7 +86,11 @@ pub fn parse_pubs_json(text: String) -> Result<Vec<DefaultPub>, HopError> {
     let mut out: Vec<DefaultPub> = Vec::new();
     for p in list {
         let name = p.get("name").and_then(|n| n.as_str()).unwrap_or("").trim();
-        let invite = p.get("invite").and_then(|n| n.as_str()).unwrap_or("").trim();
+        let invite = p
+            .get("invite")
+            .and_then(|n| n.as_str())
+            .unwrap_or("")
+            .trim();
         if name.is_empty() || name.chars().count() > 64 || name.chars().any(char::is_control) {
             return Err(bad("bad pub name"));
         }
@@ -134,7 +139,9 @@ pub fn default_pubs_cached(dir: &std::path::Path) -> Vec<DefaultPub> {
     }
     let _ = std::fs::create_dir_all(dir);
     let _ = std::fs::write(&checked, b"");
-    let etag = std::fs::read_to_string(&etag_file).ok().filter(|_| cached.is_some());
+    let etag = std::fs::read_to_string(&etag_file)
+        .ok()
+        .filter(|_| cached.is_some());
     // HOP_PUBS_URL overrides the source (testing, mirrors).
     let url = std::env::var("HOP_PUBS_URL").unwrap_or_else(|_| PUBS_JSON_URL.to_string());
     match fetch_pubs_json(&url, etag.as_deref()) {
@@ -201,7 +208,10 @@ fn fetch_pubs_json(url: &str, etag: Option<&str>) -> Option<FetchResult> {
         if bytes.len() > 64 * 1024 {
             return None;
         }
-        Some(FetchResult::Fresh(String::from_utf8(bytes.to_vec()).ok()?, tag))
+        Some(FetchResult::Fresh(
+            String::from_utf8(bytes.to_vec()).ok()?,
+            tag,
+        ))
     })
 }
 
@@ -230,7 +240,10 @@ impl Health {
     fn score(&self) -> (u32, i64) {
         let total = self.ok + self.failed;
         let uptime = (self.ok * 100).checked_div(total).unwrap_or(0);
-        let rtt = self.best_rtt.map(|d| d.as_millis() as i64).unwrap_or(i64::MAX / 2);
+        let rtt = self
+            .best_rtt
+            .map(|d| d.as_millis() as i64)
+            .unwrap_or(i64::MAX / 2);
         (uptime, -rtt)
     }
 }
@@ -330,7 +343,8 @@ impl HopNode {
             .with_net(|n| {
                 auto.iter()
                     .filter(|p| {
-                        n.dial_failures(p) >= MAX_DIAL_FAILURES || n.bad_data_from(p) >= MAX_BAD_DATA
+                        n.dial_failures(p) >= MAX_DIAL_FAILURES
+                            || n.bad_data_from(p) >= MAX_BAD_DATA
                     })
                     .copied()
                     .collect()
@@ -398,7 +412,8 @@ impl HopNode {
             .into_iter()
             .filter(|p| health.get(p).is_some_and(|h| h.ok > 0))
             .collect();
-        ranked.sort_by_key(|p| std::cmp::Reverse(health.get(p).copied().unwrap_or_default().score()));
+        ranked
+            .sort_by_key(|p| std::cmp::Reverse(health.get(p).copied().unwrap_or_default().score()));
         ranked.truncate(wanted);
         // Join new picks, leave automatic pubs no longer chosen.
         for p in &auto {
@@ -439,7 +454,11 @@ impl HopNode {
         self.inner.handle.spawn(async move {
             let mut first = true;
             loop {
-                let wait = if first { every.min(Duration::from_secs(20)) } else { every };
+                let wait = if first {
+                    every.min(Duration::from_secs(20))
+                } else {
+                    every
+                };
                 first = false;
                 tokio::time::sleep(wait).await;
                 let Some(inner) = weak.upgrade() else {
@@ -563,7 +582,11 @@ impl HopNode {
     }
 
     pub fn auto_pubs_enabled(&self) -> bool {
-        self.store().meta_get(META_AUTO_OFF).ok().flatten().is_none()
+        self.store()
+            .meta_get(META_AUTO_OFF)
+            .ok()
+            .flatten()
+            .is_none()
     }
 
     /// Runs pub maintenance now (directory, automatic choice) and waits.
@@ -624,6 +647,10 @@ mod tests {
         let doc = format!(
             "{{\"version\":1,\"pubs\":[{{\"name\":\"x\",\"invite\":\"{pubinv}\"}},{{\"name\":\"y\",\"invite\":\"{pubinv}\"}}]}}"
         );
-        assert_eq!(parse_pubs_json(doc).unwrap().len(), 1, "duplicates collapse");
+        assert_eq!(
+            parse_pubs_json(doc).unwrap().len(),
+            1,
+            "duplicates collapse"
+        );
     }
 }
