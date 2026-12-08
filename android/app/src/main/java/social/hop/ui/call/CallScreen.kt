@@ -152,9 +152,8 @@ internal fun callPermissions(video: Boolean): List<String> = buildList {
 
 fun callStatus(call: CallUi, now: Long): String = when (val s = call.state) {
     CallState.Incoming -> if (call.isGroup) (if (call.video) "Incoming group video call" else "Incoming group call") else if (call.video) "Incoming video call" else "Incoming call"
-    CallState.Outgoing -> "Calling…"
-    CallState.Ringing -> "Ringing…"
-    CallState.Connecting -> "Connecting…"
+    CallState.Outgoing, CallState.Ringing -> if (call.joined) "Joining…" else if (s == CallState.Outgoing) "Calling…" else "Ringing…"
+    CallState.Connecting -> if (call.joined) "Joining…" else "Connecting…"
     CallState.Active -> duration(now - (call.activeSince ?: now))
     is CallState.Ended -> when (s.reason) {
         "declined" -> if (call.outgoing) "Declined" else "Call ended"
@@ -202,6 +201,9 @@ internal fun DismissKeyboardOnShow() {
 
 @Composable
 fun CallScreen(calls: CallManager, call: CallUi) {
+    // In a picture-in-picture window: just the picture (its own buttons mute and hang up).
+    val inPip by social.hop.call.CallPip.active.collectAsStateWithLifecycle()
+    if (inPip) return PipCallView(calls, call)
     val container = LocalAppContainer.current
     val context = LocalContext.current
     BackHandler(enabled = !call.ended) { calls.minimized.value = true }
@@ -415,30 +417,60 @@ internal fun ActiveControls(calls: CallManager, call: CallUi, onCamera: () -> Un
         if (call.cameraOn && dark) {
             RoundButton(HopIcons.Flip, "Flip", calls::flipCamera, "call-flip", dark = dark)
         }
-        val routeIcon = when (call.route) {
-            AudioRoute.Bluetooth -> HopIcons.Bluetooth
-            AudioRoute.Wired -> HopIcons.Headphones
-            AudioRoute.Earpiece -> HopIcons.Earpiece
-            else -> HopIcons.Speaker
-        }
-        // Phone and speaker only: one plainly named switch. With headphones or Bluetooth it cycles
-        // through the routes and is named after the one in use.
-        val cycles = AudioRoute.Bluetooth in call.routes || AudioRoute.Wired in call.routes
+        RouteButton(calls, call, dark)
+        RoundButton(if (call.cameraOn) HopIcons.Video else HopIcons.VideoOff, if (call.cameraOn) "Camera on" else "Camera", onCamera, "call-camera", on = call.cameraOn, dark = dark)
+        RoundButton(HopIcons.PhoneDown, "End", calls::end, "call-end", dark = dark, fill = c.danger)
+    }
+}
+
+internal fun routeIcon(r: AudioRoute): ImageVector = when (r) {
+    AudioRoute.Bluetooth -> HopIcons.Bluetooth
+    AudioRoute.Wired -> HopIcons.Headphones
+    AudioRoute.Earpiece -> HopIcons.Earpiece
+    AudioRoute.Speaker -> HopIcons.Speaker
+}
+
+/**
+ * Where the sound goes. Phone and speaker only: one plainly named Speaker switch. Two routes
+ * with headphones: a switch named after the one in use. Three or more (Bluetooth): a picker.
+ */
+@Composable
+private fun RouteButton(calls: CallManager, call: CallUi, dark: Boolean) {
+    val haptics = social.hop.util.rememberHaptics()
+    var picking by remember { mutableStateOf(false) }
+    val many = call.routes.size > 2
+    val named = many || AudioRoute.Bluetooth in call.routes || AudioRoute.Wired in call.routes
+    Box {
         RoundButton(
-            if (cycles) routeIcon else HopIcons.Speaker,
-            if (cycles) call.route.label else "Speaker",
+            if (named) routeIcon(call.route) else HopIcons.Speaker,
+            if (named) call.route.label else "Speaker",
             {
-                if (cycles) {
-                    val i = call.routes.indexOf(call.route)
-                    calls.setRoute(call.routes[(i + 1) % call.routes.size])
-                } else calls.toggleSpeaker()
+                when {
+                    many -> picking = true
+                    named -> call.routes.firstOrNull { it != call.route }?.let { haptics.select(); calls.setRoute(it) }
+                    else -> { haptics.select(); calls.toggleSpeaker() }
+                }
             },
             "call-speaker",
             on = call.route == AudioRoute.Speaker,
             dark = dark,
         )
-        RoundButton(if (call.cameraOn) HopIcons.Video else HopIcons.VideoOff, if (call.cameraOn) "Camera on" else "Camera", onCamera, "call-camera", on = call.cameraOn, dark = dark)
-        RoundButton(HopIcons.PhoneDown, "End", calls::end, "call-end", dark = dark, fill = c.danger)
+        social.hop.ui.components.HopMenu(expanded = picking, onDismiss = { picking = false }) {
+            val c = HopTheme.colors
+            call.routes.forEach { r ->
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text(r.label, style = HopTheme.type.label, color = c.text) },
+                    leadingIcon = { Icon(routeIcon(r), null, Modifier.size(18.dp), tint = c.text) },
+                    trailingIcon = if (r == call.route) ({ Icon(HopIcons.Check, "In use", Modifier.size(16.dp), tint = c.text) }) else null,
+                    onClick = {
+                        picking = false
+                        haptics.select()
+                        calls.setRoute(r)
+                    },
+                    modifier = Modifier.testTag("route-${r.name.lowercase()}"),
+                )
+            }
+        }
     }
 }
 
@@ -570,7 +602,7 @@ private fun VideoCall(calls: CallManager, call: CallUi, accept: (Boolean) -> Uni
 }
 
 @Composable
-private fun RemoteVideo(calls: CallManager, size: Pair<Int, Int>?, modifier: Modifier) {
+internal fun RemoteVideo(calls: CallManager, size: Pair<Int, Int>?, modifier: Modifier) {
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         // The video is 9:16, close to a phone screen's shape, so filling the screen trims only a
         // sliver from the sides (the same framing as your own full-screen preview).
