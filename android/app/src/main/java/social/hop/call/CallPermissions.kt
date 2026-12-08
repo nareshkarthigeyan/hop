@@ -55,6 +55,25 @@ object CallPermissions {
         else -> Access.Denied
     }
 
+    /**
+     * Whether an incoming call may take over the screen of a locked phone. Android 14+ grants
+     * this only to calling apps, and lets people turn it off; without it the call still rings
+     * and shows as a heads-up notification with Answer and Decline.
+     */
+    fun canUseFullScreenIntent(context: Context): Boolean =
+        android.os.Build.VERSION.SDK_INT < 34 ||
+            context.getSystemService(android.app.NotificationManager::class.java)?.canUseFullScreenIntent() != false
+
+    /** Opens the system page where full-screen calls can be allowed for Hop. */
+    fun openFullScreenIntentSettings(context: Context) {
+        val intent = if (android.os.Build.VERSION.SDK_INT >= 34) {
+            Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.fromParts("package", context.packageName, null))
+        } else {
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
+        }.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { context.startActivity(intent) }.onFailure { openAppSettings(context) }
+    }
+
     /** Opens Hop's page in the system settings, where permissions can be turned back on. */
     fun openAppSettings(context: Context) {
         val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
