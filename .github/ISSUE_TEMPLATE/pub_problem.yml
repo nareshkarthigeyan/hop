@@ -1,0 +1,64 @@
+name: Pub or hosting problem
+description: hop-pub, the install-pub scripts, Docker, or a pub that phones can't reach.
+labels: ["pub"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Check [docs/RUN_A_PUB.md](https://github.com/nareshkarthigeyan/hop/blob/main/docs/RUN_A_PUB.md) first; it lists where the logs are on each system.
+        **Never paste `identity.key`** or its contents: it is the pub.
+  - type: input
+    id: version
+    attributes:
+      label: hop-pub version
+      description: Output of `hop-pub --version`.
+      placeholder: hop-pub 0.2.0
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Linux x86_64
+        - Linux arm64 (including Raspberry Pi 64-bit)
+        - Linux armv7 (Raspberry Pi 32-bit)
+        - macOS (Apple silicon)
+        - macOS (Intel)
+        - Windows
+        - Docker
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: os_detail
+    attributes:
+      label: Distribution and version
+      placeholder: Raspberry Pi OS Lite (64-bit, Bookworm), Ubuntu 24.04, Windows 11 …
+  - type: dropdown
+    id: install
+    attributes:
+      label: How it was installed
+      options:
+        - One-line installer (install-pub.sh / install-pub.ps1)
+        - Release archive
+        - Docker
+        - Built from source
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened
+      description: What you ran, what you expected, what you saw. Include whether UDP 7777 is open.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: |
+        Linux: `journalctl -u hop-pub -n 200 --no-pager` · macOS: `tail -n 200 /usr/local/var/log/hop-pub.log` · Windows: `%ProgramData%\Hop\logs\hop-pub.log` · Docker: `docker logs hop-pub`
+      render: text
+    validations:
+      required: true

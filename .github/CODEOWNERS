@@ -1,0 +1,8 @@
+# Every change is reviewed by the maintainer.
+*       @nareshkarthigeyan
+
+# Called out so reviews of these paths are never skipped.
+/crates/hop-proto/   @nareshkarthigeyan
+/pubs.json           @nareshkarthigeyan
+/scripts/            @nareshkarthigeyan
+/.github/            @nareshkarthigeyan

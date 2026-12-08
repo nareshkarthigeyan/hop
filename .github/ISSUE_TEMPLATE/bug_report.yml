@@ -1,0 +1,84 @@
+name: Bug report
+description: Something in the Hop app doesn't work as it should.
+labels: ["bug", "app"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time. Security problems go to [private reporting](https://github.com/nareshkarthigeyan/hop/security/advisories/new), not here.
+        Please don't paste your 24 recovery words, private messages or anything else private.
+  - type: input
+    id: app_version
+    attributes:
+      label: Hop version
+      description: Settings → About (for example 0.2.0).
+      placeholder: 0.2.0
+    validations:
+      required: true
+  - type: input
+    id: android_version
+    attributes:
+      label: Android version
+      placeholder: Android 15
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device
+      description: Make and model.
+      placeholder: Pixel 8
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      multiple: true
+      options:
+        - Onboarding, identity or backup
+        - Invites and following
+        - Posts, replies, likes, reposts
+        - Images or profile photo
+        - Private messages
+        - Group chats
+        - Calls
+        - Notifications
+        - Sync, offline or background
+        - Pubs (in the app)
+        - In-app update
+        - Something else
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open …
+        2. Tap …
+        3. …
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened instead
+      description: Screenshots or a screen recording help a lot.
+    validations:
+      required: true
+  - type: textarea
+    id: network
+    attributes:
+      label: Network and setup
+      description: Wi-Fi or mobile data, sync mode (Full relay / Light sync / Always on), pubs you use, whether the other person was online.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: If you can, `adb logcat -s hop` while reproducing. Check it for anything private before pasting.
+      render: text

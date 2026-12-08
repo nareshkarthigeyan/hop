@@ -10,3 +10,4 @@ android/app/src/main/jniLibs
 *.keystore
 !android/debug-shared.keystore
 __pycache__/
+/dist
