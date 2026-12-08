@@ -131,6 +131,11 @@ class AppContainer(
      */
     val pendingInvite = MutableStateFlow<String?>(null)
 
+    // chat: per-chat mute and pin, kept on this phone.
+    val chatPrefs: social.hop.data.ChatPrefs by lazy {
+        context?.let { social.hop.data.DataStoreChatPrefs(it, scope) } ?: social.hop.data.MemoryChatPrefs()
+    }
+
     // ---- growth -------------------------------------------------------------
 
     /** Text or pictures shared into Hop, waiting on the share screen (held through onboarding). */

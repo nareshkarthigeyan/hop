@@ -87,6 +87,8 @@ pub(crate) struct Peer {
     pub wants: Mutex<HashMap<PublicKey, u64>>,
     pub got_hello: AtomicBool,
     pub is_pub: AtomicBool,
+    /// chat: the peer's Hello set `HELLO_FLAG_RECEIPTS` (it decodes `Seen`).
+    pub receipts: AtomicBool,
     /// Feeds with new data for this peer.
     pub dirty: mpsc::Sender<PublicKey>,
     /// Our replication set changed: send a new Hello.
@@ -147,6 +149,9 @@ pub(crate) struct Shared {
     /// through all candidates instead of handing every freed slot back to
     /// the same few.
     pub disconnected_at: Mutex<HashMap<PublicKey, Instant>>,
+    /// chat: read receipts waiting for a connection to their author
+    /// (ephemeral: kept in memory only, newest seq per peer).
+    pub pending_seen: Mutex<HashMap<PublicKey, u64>>,
     /// Test hook run once, right after a set recomputation has read the store.
     #[cfg(test)]
     pub set_read_hook: Mutex<Option<Box<dyn FnOnce() + Send>>>,
@@ -196,6 +201,7 @@ impl Shared {
             joins: Mutex::new(Default::default()),
             bad_data: Mutex::new(HashMap::new()),
             disconnected_at: Mutex::new(HashMap::new()),
+            pending_seen: Mutex::new(HashMap::new()),
             #[cfg(test)]
             set_read_hook: Mutex::new(None),
         });
@@ -642,12 +648,15 @@ impl Shared {
                 return;
             }
             let readable = match &msg.content {
-                Content::Dm { envelope } => {
-                    matches!(dm::open(store.identity(), &remote, envelope), Some(o) if o.to == self.me)
-                }
+                Content::Dm { envelope } => match dm::open_any(store.identity(), &remote, envelope)
+                {
+                    Some(dm::Opened::Text(o)) => o.to == self.me,
+                    Some(dm::Opened::Chat(o)) => o.to == self.me,
+                    None => false,
+                },
                 // A group message wrapped for me: the sender added me to a group.
                 Content::GroupMsg { envelope } => {
-                    hop_proto::group::open(store.identity(), &remote, envelope).is_some()
+                    hop_proto::group::open_any(store.identity(), &remote, envelope).is_some()
                 }
                 _ => false,
             };
@@ -717,6 +726,40 @@ pub(crate) fn postcard_addr(addr: &InviteAddr) -> Result<Vec<u8>, ()> {
 pub(crate) fn decode_addr(bytes: &[u8]) -> Option<InviteAddr> {
     let s = std::str::from_utf8(bytes).ok()?;
     hop_proto::Invite::decode(s).ok().map(|i| i.addr)
+}
+
+// chat: ephemeral read receipts ------------------------------------------------
+
+impl Shared {
+    /// Tells `author` that I have seen their messages up to `seq` of their
+    /// feed: now if connected to them (and they understand it), otherwise
+    /// on the next connection. Never stored in any feed.
+    pub(crate) fn send_seen(&self, author: PublicKey, seq: u64) {
+        let peer = lock(&self.conns).get(&author).cloned();
+        if let Some(p) = peer
+            && p.receipts.load(Ordering::Relaxed)
+            && p.control.try_send(Frame::Seen { seq }).is_ok()
+        {
+            lock(&self.pending_seen).remove(&author);
+            return;
+        }
+        let mut pending = lock(&self.pending_seen);
+        let e = pending.entry(author).or_insert(0);
+        *e = (*e).max(seq);
+    }
+
+    /// A receipt waiting for `peer`, if any (taken).
+    pub(crate) fn take_pending_seen(&self, peer: &PublicKey) -> Option<u64> {
+        lock(&self.pending_seen).remove(peer)
+    }
+
+    /// `remote` says it has seen my messages up to `seq`.
+    pub(crate) fn handle_seen(&self, remote: PublicKey, seq: u64) {
+        if seq == 0 || self.store().is_blocked(&remote).unwrap_or(true) {
+            return;
+        }
+        self.emit(NetEvent::Seen { peer: remote, seq });
+    }
 }
 
 #[cfg(test)]

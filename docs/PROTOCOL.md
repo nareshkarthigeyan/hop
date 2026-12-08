@@ -119,6 +119,7 @@ Frame = 0 Hello { version: u16 (=1), heads: Vec<([u8;32], u64)>, flags: u32 }  /
       | 4 AcceptInvite { nonce }
       | 5 InviteAccepted { nonce }
       | 6 DmNotify(raw)
+      | 7 Seen { seq }                // 0.4, only to peers with Hello flags & 2
 ```
 
 Both sides run the same symmetric state machine with **independent reader and
@@ -272,6 +273,71 @@ group_id   = blake3("hop/group/1/id" ‖ admin ‖ salt)[..16]   // salt random
   A member added later therefore also learns about the group from the first
   message wrapped for it.
 - Name ≤ 64 chars, text ≤ 2000 chars, member lists ≤ 32.
+
+## 0.4 chat bodies
+
+Replies, reactions, edits, unsends, photos, voice notes and shared posts. They
+ride in the existing `Dm` and `GroupMsg` contents; only the envelope's version
+byte changes, so the wire `Content` enum is untouched:
+
+```
+DM envelope    version 3 (VERSION_CHAT): same layout as version 1,
+               body = postcard(ChatPlain { from, to, body: ChatBody })
+group envelope version 2 (VERSION_CHAT): same layout as version 1,
+               body = postcard(GroupChatPlain { from, group_id, epoch, body: ChatBody })
+ChatBody   = 0 Message(ChatMessage) | 1 Reaction { target: MsgId, emoji: String }
+           | 2 Edit { target: MsgId, text: String } | 3 Unsend { target: MsgId }
+ChatMessage = { text, reply_to: Option<MsgId>, media: Vec<ChatMedia> (≤ 4),
+                shared_post: Option<raw signed Post message> }
+ChatMedia  = { kind: u8 (0 image, 1 voice; others kept, shown as unsupported),
+               hash: blake3(ciphertext), size: u32 (≤ 200 KiB), key: [u8;32],
+               mime: u8, width: u16, height: u16, duration_ms: u32, preview: bytes }
+media blob = ChaCha20-Poly1305(key, nonce = 0^12, plain, aad = "hop/chat-media/1")
+```
+
+- The version byte is in the AEAD associated data, so a version-3 body can
+  never be read as text or the reverse. Plain text with nothing else is still
+  sent as version 1 (0.3 apps read it); everything else is version 3 / 2.
+- 0.3.x apps and pubs: `open` returns nothing for an unknown version, so the
+  message is stored as unreadable but valid content (`Dm`/`GroupMsg` ≤ 12 KiB)
+  and the chain continues. Nothing is shown, nothing breaks.
+  `crates/hop-proto/tests/compat_chat.rs` pins this against frozen 0.3 code.
+- Each attachment is a blob of the existing blob protocol, encrypted under a
+  fresh random key that only travels inside the sealed chat message. Pubs do
+  not see the hash, so receivers fetch from the sender (or any peer that has
+  it) and pin it. Voice notes: AAC in MP4, recorded ≤ 60 s, accepted ≤ 15 min.
+- Resolution: edits and unsends count only from the target's author; the
+  newest edit by feed seq wins and an unsend is final. One reaction per person
+  per message: the newest by that person's seq, `""` removes it. Annotations
+  on unknown targets are ignored. In groups a chat body counts only if its
+  author is a member at that point of the membership replay.
+- Unsend is a request: apps that understand it hide the message; copies on
+  0.3 apps, and anything already seen, remain.
+- A shared post is the whole signed message, so the receiver verifies the
+  author. It is "in network" when its author is me or within 2 hops.
+
+### Delivery ticks and read receipts
+
+No log entry is written per received message. Ticks are inferred from
+replication: a peer's `Hello` heads (and what we pushed to it) say how far it
+holds my feed. The app samples this every 2 s for connected peers and keeps
+the highest value per peer (`feed_acks`). My message at seq `s` is *sent*
+when any peer holds `s`, *delivered* when the recipient (every current member,
+in a group) holds `s`. Approximations: a recipient that got the message
+through a relay but never connected to me directly shows *sent* until we
+meet; "every member" uses today's member list.
+
+Read receipts are an ephemeral frame, never stored in a feed:
+
+```
+Frame = … | 7 Seen { seq: u64 }     // "I have read your messages up to seq of your feed"
+Hello.flags & 2 = HELLO_FLAG_RECEIPTS  // "I understand Seen"
+```
+
+0.3.x ignores unknown Hello flag bits but would drop the connection on an
+unknown frame, so `Seen` is only sent to peers whose Hello set the flag, and
+waits in memory for the next connection otherwise. Receipts are off by default
+and mutual (off: none sent, none shown). Private chats only.
 
 ## Blob transfer `hop/blob/1`
 

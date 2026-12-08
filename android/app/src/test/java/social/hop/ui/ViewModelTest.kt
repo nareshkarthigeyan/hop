@@ -22,7 +22,7 @@ import social.hop.data.fake.FakeBackend
 import social.hop.ui.compose.ComposeViewModel
 import social.hop.ui.discover.DiscoverViewModel
 import social.hop.ui.home.HomeViewModel
-import social.hop.ui.messages.ChatViewModel
+import social.hop.ui.messages.ChatThreadViewModel
 import social.hop.ui.notifications.NotificationsViewModel
 import social.hop.ui.onboarding.OnboardingStep
 import social.hop.ui.onboarding.OnboardingViewModel
@@ -168,16 +168,18 @@ class ViewModelTest {
     @Test
     fun chatSendsMessage() = runTest(dispatcher) {
         val maya = backend.feedOf("maya")
-        val vm = ChatViewModel(container, maya)
+        val vm = ChatThreadViewModel(container, maya)
         advanceUntilIdle()
-        val before = vm.state.value.messages.size
+        val before = vm.state.value.items.size
         vm.onDraft("See you Sunday")
         vm.send()
         assertEquals("", vm.state.value.draft)
         advanceUntilIdle()
-        assertEquals(before + 1, vm.state.value.all.size)
-        assertEquals("See you Sunday", vm.state.value.all.last().text)
-        assertTrue(vm.state.value.all.last().fromMe)
+        val rows = vm.state.value.rows
+        assertEquals(before + 1, rows.size)
+        val last = (rows.last() as social.hop.ui.messages.ChatRow.Message).item
+        assertEquals("See you Sunday", last.text)
+        assertTrue(last.fromMe)
     }
 
     @Test

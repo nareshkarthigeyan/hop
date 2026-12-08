@@ -83,17 +83,11 @@ import social.hop.util.rememberHaptics
 
 data class ChatState(
     val peer: Profile? = null,
-    val messages: List<ChatMessage> = emptyList(),
-    /** Messages sent from this screen that haven't come back from the store yet. */
-    val pending: List<ChatMessage> = emptyList(),
-    val draft: String = "",
     val loading: Boolean = true,
     val error: String? = null,
-) {
-    val all: List<ChatMessage> get() = messages + pending.filter { p -> messages.none { it.id == p.id } }
-    val canSend: Boolean get() = draft.isNotBlank() && draft.trim().hopLength() <= Limits.DM_MAX_CHARS && peer?.reachable == true
-}
+)
 
+/** The person on the other side; the timeline itself is [ChatThreadViewModel]. */
 class ChatViewModel(private val container: AppContainer, private val feed: String) : ViewModel() {
     private val _state = MutableStateFlow(ChatState())
     val state = _state.asStateFlow()
@@ -102,36 +96,16 @@ class ChatViewModel(private val container: AppContainer, private val feed: Strin
         load()
         viewModelScope.launch {
             container.backend.events
-                .filter { it is HopEvent.MessagesChanged && it.withFeed == feed }
+                .filter { (it is HopEvent.ProfilesChanged && feed in it.feeds) || it is HopEvent.TimelineChanged }
                 .collect { load() }
         }
     }
 
     fun load() {
         viewModelScope.launch {
-            runCatching { container.backend.profile(feed) to container.backend.messages(feed, 500) }
-                .onSuccess { (p, m) -> _state.update { it.copy(peer = p, messages = m, loading = false, error = null) } }
+            runCatching { container.backend.profile(feed) }
+                .onSuccess { p -> _state.update { it.copy(peer = p, loading = false, error = null) } }
                 .onFailure { e -> _state.update { it.copy(loading = false, error = e.friendly()) } }
-        }
-    }
-
-    fun onDraft(text: String) = _state.update { it.copy(draft = text) }
-
-    fun send() {
-        val s = _state.value
-        if (!s.canSend) return
-        val text = s.draft.trim()
-        val temp = ChatMessage("pending-${System.nanoTime()}", true, text, container.clock())
-        _state.update { it.copy(draft = "", pending = it.pending + temp) }
-        viewModelScope.launch {
-            runCatching { container.backend.sendMessage(feed, text) }
-                .onSuccess { sent ->
-                    _state.update { st -> st.copy(pending = st.pending - temp, messages = if (st.messages.any { it.id == sent.id }) st.messages else st.messages + sent) }
-                }
-                .onFailure { e ->
-                    _state.update { it.copy(pending = it.pending - temp, draft = text) }
-                    container.toast(e.friendly())
-                }
         }
     }
 }
@@ -139,56 +113,41 @@ class ChatViewModel(private val container: AppContainer, private val feed: Strin
 @Composable
 fun ChatScreen(feed: String) {
     val vm = hopViewModel(key = "chat-$feed") { ChatViewModel(it, feed) }
+    val thread = hopViewModel(key = "chat-thread-$feed") { ChatThreadViewModel(it, feed) }
     val state by vm.state.collectAsStateWithLifecycle()
+    val ts by thread.state.collectAsStateWithLifecycle()
     val nav = LocalNavigator.current
-    val haptics = rememberHaptics()
     val c = HopTheme.colors
-    val list = rememberLazyListState()
-    val messages = state.all
-    LaunchedEffect(messages.size) {
-        if (messages.isNotEmpty()) list.animateScrollToItem(0)
-    }
 
     Column(Modifier.fillMaxSize().background(c.background).imePadding()) {
         val startCall = social.hop.ui.call.rememberCallStarter()
-        ChatHeader(state.peer, onBack = nav::back, onProfile = { state.peer?.let { nav.profile(it.feed) } }, onCall = { video -> state.peer?.let { startCall(it, video) } })
-        Box(Modifier.weight(1f)) {
-            when {
-                state.loading -> CenteredLoader()
-                else -> LazyColumn(
-                    Modifier.fillMaxSize().testTag("chat"),
-                    state = list,
-                    reverseLayout = true,
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = Space.page, vertical = 12.dp),
-                ) {
-                    val reversed = messages.asReversed()
-                    itemsIndexed(reversed, key = { _, m -> m.id }) { i, m ->
-                        val older = reversed.getOrNull(i + 1)
-                        val newer = reversed.getOrNull(i - 1)
-                        val startsGroup = older == null || older.fromMe != m.fromMe || m.ts - older.ts > 10 * 60_000
-                        val endsGroup = newer == null || newer.fromMe != m.fromMe || newer.ts - m.ts > 10 * 60_000
-                        val showTime = older == null || m.ts - older.ts > 30 * 60_000
-                        Column(Modifier.fillMaxWidth().animateItem()) {
-                            if (showTime) TimeDivider(m.ts)
-                            Bubble(m, startsGroup, endsGroup, pending = m.id.startsWith("pending-"))
-                        }
-                    }
-                    if (state.peer != null) item("intro") { ChatIntro(state.peer!!) }
-                }
-            }
+        if (ts.searchOpen) {
+            ChatSearchBar(ts, thread::onQuery, onOlder = { thread.step(older = true) }, onNewer = { thread.step(older = false) }, onClose = thread::closeSearch)
+        } else {
+            ChatHeader(
+                state.peer,
+                onBack = nav::back,
+                onProfile = { state.peer?.let { nav.profile(it.feed) } },
+                onCall = { video -> state.peer?.let { startCall(it, video) } },
+                onSearch = thread::openSearch,
+            )
         }
-        Composer(
-            draft = state.draft,
-            enabled = state.peer?.reachable == true,
-            canSend = state.canSend,
-            onDraft = vm::onDraft,
-            onSend = { haptics.send(); vm.send() },
-        )
+        if (state.loading || ts.loading) {
+            Box(Modifier.weight(1f)) { CenteredLoader() }
+        } else {
+            ChatThread(
+                thread,
+                ts,
+                enabled = state.peer?.reachable == true,
+                modifier = Modifier.weight(1f),
+                intro = { state.peer?.let { ChatIntro(it) } },
+            )
+        }
     }
 }
 
 @Composable
-private fun ChatHeader(peer: Profile?, onBack: () -> Unit, onProfile: () -> Unit, onCall: (Boolean) -> Unit) {
+private fun ChatHeader(peer: Profile?, onBack: () -> Unit, onProfile: () -> Unit, onCall: (Boolean) -> Unit, onSearch: () -> Unit) {
     val c = HopTheme.colors
     Column(Modifier.background(c.background).windowInsetsPadding(WindowInsets.statusBars)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -209,6 +168,7 @@ private fun ChatHeader(peer: Profile?, onBack: () -> Unit, onProfile: () -> Unit
                         }
                     }
                 }
+                HopIconButton(HopIcons.Search, "Search this chat", onSearch, modifier = Modifier.testTag("chat-search"))
                 if (peer.reachable && !peer.blocked) {
                     HopIconButton(HopIcons.Phone, "Voice call", { onCall(false) }, modifier = Modifier.testTag("chat-call"))
                     HopIconButton(HopIcons.Video, "Video call", { onCall(true) }, modifier = Modifier.testTag("chat-video"))
@@ -248,33 +208,6 @@ internal fun TimeDivider(ts: Long) {
         textAlign = TextAlign.Center,
         modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
     )
-}
-
-@Composable
-private fun Bubble(m: ChatMessage, startsGroup: Boolean, endsGroup: Boolean, pending: Boolean) {
-    val c = HopTheme.colors
-    val big = 20.dp
-    val small = 6.dp
-    val shape = if (m.fromMe) {
-        RoundedCornerShape(topStart = big, topEnd = if (startsGroup) big else small, bottomEnd = if (endsGroup) big else small, bottomStart = big)
-    } else {
-        RoundedCornerShape(topStart = if (startsGroup) big else small, topEnd = big, bottomEnd = big, bottomStart = if (endsGroup) big else small)
-    }
-    Row(
-        Modifier.fillMaxWidth().padding(top = if (startsGroup) 8.dp else 2.dp),
-        horizontalArrangement = if (m.fromMe) Arrangement.End else Arrangement.Start,
-    ) {
-        Text(
-            m.text,
-            style = HopTheme.type.body,
-            color = if (m.fromMe) c.background else c.text,
-            modifier = Modifier
-                .widthIn(max = 290.dp)
-                .background(if (m.fromMe) c.text.copy(alpha = if (pending) 0.6f else 1f) else c.raised, shape)
-                .padding(horizontal = 14.dp, vertical = 9.dp)
-                .testTag(if (m.fromMe) "bubble-me" else "bubble-them"),
-        )
-    }
 }
 
 @Composable

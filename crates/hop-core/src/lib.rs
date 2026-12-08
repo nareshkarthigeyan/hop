@@ -6,6 +6,7 @@
 #[cfg(target_os = "android")]
 mod android;
 mod calls;
+mod chat;
 mod health; // growth
 mod logging;
 mod node;
@@ -15,6 +16,10 @@ mod types;
 mod v02;
 mod views;
 
+pub use chat::{
+    ChatItemView, ChatMediaInput, ChatMediaView, ChatPreview, ChatReactionView, ChatReplyView,
+    ChatSendInput, ChatTick, SharedPostView,
+};
 pub use node::{HopNode, InviteInfo, NodeOptions, has_identity, parse_invite};
 #[cfg(not(target_os = "android"))]
 pub use pubs::default_pubs_cached;

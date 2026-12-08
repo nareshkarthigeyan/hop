@@ -3,6 +3,7 @@ package social.hop.ui.messages
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -109,11 +110,11 @@ fun GroupFace(group: Group, size: Dp, modifier: Modifier = Modifier) {
 }
 
 @Composable
-internal fun GroupRow(group: Group, onClick: () -> Unit) {
+internal fun GroupRow(group: Group, onClick: () -> Unit, onLongClick: (() -> Unit)? = null, trailing: @Composable () -> Unit = {}) {
     val c = HopTheme.colors
     val now = LocalNow.current
     val unread = group.unread > 0
-    Column(Modifier.fillMaxWidth().clickable(remember { MutableInteractionSource() }, ripple(), onClick = onClick).testTag("group-row-${group.name}")) {
+    Column(Modifier.fillMaxWidth().combinedClickable(remember { MutableInteractionSource() }, ripple(), onLongClick = onLongClick, onClick = onClick).testTag("group-row-${group.name}")) {
         Row(Modifier.padding(horizontal = Space.page, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             GroupFace(group, 48.dp)
             Spacer(Modifier.width(Space.m))
@@ -132,6 +133,7 @@ internal fun GroupRow(group: Group, onClick: () -> Unit) {
                     modifier = Modifier.padding(top = 2.dp),
                 )
             }
+            trailing()
             if (unread) {
                 Spacer(Modifier.width(Space.m))
                 UnreadDot()
@@ -354,16 +356,11 @@ fun NewGroupScreen() {
 
 data class GroupChatState(
     val group: Group? = null,
-    val messages: List<GroupMessage> = emptyList(),
-    val pending: List<GroupMessage> = emptyList(),
-    val draft: String = "",
     val loading: Boolean = true,
     val error: String? = null,
-) {
-    val all: List<GroupMessage> get() = messages + pending.filter { p -> messages.none { it.id == p.id } }
-    val canSend: Boolean get() = group?.iAmMember == true && draft.isNotBlank() && draft.trim().hopLength() <= Limits.DM_MAX_CHARS
-}
+)
 
+/** The group itself (name, members); the timeline is [ChatThreadViewModel]. */
 class GroupChatViewModel(private val container: AppContainer, private val id: String) : ViewModel() {
     private val _state = MutableStateFlow(GroupChatState())
     val state = _state.asStateFlow()
@@ -377,28 +374,9 @@ class GroupChatViewModel(private val container: AppContainer, private val id: St
 
     fun load() {
         viewModelScope.launch {
-            runCatching {
-                val g = container.backend.groups().firstOrNull { it.id == id } ?: throw social.hop.data.model.HopException.NotFound("This group is gone")
-                g to container.backend.groupMessages(id, 500)
-            }
-                .onSuccess { (g, m) -> _state.update { it.copy(group = g, messages = m, loading = false, error = null) } }
+            runCatching { container.backend.groups().firstOrNull { it.id == id } ?: throw social.hop.data.model.HopException.NotFound("This group is gone") }
+                .onSuccess { g -> _state.update { it.copy(group = g, loading = false, error = null) } }
                 .onFailure { e -> _state.update { it.copy(loading = false, error = e.friendly()) } }
-        }
-    }
-
-    fun onDraft(t: String) = _state.update { it.copy(draft = t) }
-
-    fun send() {
-        val s = _state.value
-        if (!s.canSend) return
-        val text = s.draft.trim()
-        val me = s.group?.members?.firstOrNull { it.isMe } ?: return
-        val temp = GroupMessage("pending-${System.nanoTime()}", me, true, text, null, container.clock())
-        _state.update { it.copy(draft = "", pending = it.pending + temp) }
-        viewModelScope.launch {
-            runCatching { container.backend.sendGroupMessage(id, text) }
-                .onSuccess { sent -> _state.update { st -> st.copy(pending = st.pending - temp, messages = if (st.messages.any { it.id == sent.id }) st.messages else st.messages + sent) } }
-                .onFailure { e -> _state.update { it.copy(pending = it.pending - temp, draft = text) }; container.toast(e.friendly()) }
         }
     }
 }
@@ -406,62 +384,44 @@ class GroupChatViewModel(private val container: AppContainer, private val id: St
 @Composable
 fun GroupChatScreen(id: String) {
     val vm = hopViewModel(key = "group-$id") { GroupChatViewModel(it, id) }
+    val thread = hopViewModel(key = "group-thread-$id") { ChatThreadViewModel(it, id) }
     val state by vm.state.collectAsStateWithLifecycle()
+    val ts by thread.state.collectAsStateWithLifecycle()
     val nav = LocalNavigator.current
-    val haptics = rememberHaptics()
     val c = HopTheme.colors
-    val list = rememberLazyListState()
     val startGroupCall = social.hop.ui.call.rememberGroupCallStarter()
-    val messages = state.all
-    LaunchedEffect(messages.size) { if (messages.isNotEmpty()) list.animateScrollToItem(0) }
 
     Column(Modifier.fillMaxSize().background(c.background).imePadding().testTag("group-chat")) {
-        GroupHeader(state.group, onBack = nav::back, onInfo = { nav.go(Routes.groupInfo(id)) }, onCall = { video -> state.group?.let { startGroupCall(it, video) } })
-        Box(Modifier.weight(1f)) {
-            when {
-                state.loading -> CenteredLoader()
-                state.group == null -> EmptyState("Group not found", state.error ?: "It may have been left on this phone.")
-                else -> LazyColumn(
-                    Modifier.fillMaxSize().testTag("group-messages"),
-                    state = list,
-                    reverseLayout = true,
-                    contentPadding = PaddingValues(horizontal = Space.page, vertical = 12.dp),
-                ) {
-                    val reversed = messages.asReversed()
-                    itemsIndexed(reversed, key = { _, m -> m.id }) { i, m ->
-                        val older = reversed.getOrNull(i + 1)
-                        val newer = reversed.getOrNull(i - 1)
-                        fun same(a: GroupMessage?, b: GroupMessage) = a != null && a.event == null && b.event == null && a.author.feed == b.author.feed && kotlin.math.abs(a.ts - b.ts) <= 10 * 60_000
-                        val startsGroup = !same(older, m)
-                        val endsGroup = !same(newer, m)
-                        val showTime = older == null || m.ts - older.ts > 30 * 60_000
-                        Column(Modifier.fillMaxWidth().animateItem()) {
-                            if (showTime) TimeDivider(m.ts)
-                            if (m.event != null) SystemLine(m.event) else GroupBubble(m, startsGroup, endsGroup, pending = m.id.startsWith("pending-"))
-                        }
-                    }
-                    item("intro") { GroupIntro(state.group!!) }
-                }
-            }
-        }
-        if (state.group?.iAmMember == false) {
-            Hairline()
-            Text("You left this group.", style = HopTheme.type.callout, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(Space.l))
+        if (ts.searchOpen) {
+            ChatSearchBar(ts, thread::onQuery, onOlder = { thread.step(older = true) }, onNewer = { thread.step(older = false) }, onClose = thread::closeSearch)
         } else {
-            Composer(
-                draft = state.draft,
-                enabled = state.group != null,
-                canSend = state.canSend,
-                onDraft = vm::onDraft,
-                onSend = { haptics.send(); vm.send() },
+            GroupHeader(state.group, onBack = nav::back, onInfo = { nav.go(Routes.groupInfo(id)) }, onCall = { video -> state.group?.let { startGroupCall(it, video) } }, onSearch = thread::openSearch)
+        }
+        when {
+            state.loading || (ts.loading && state.group != null) -> Box(Modifier.weight(1f)) { CenteredLoader() }
+            state.group == null -> Box(Modifier.weight(1f)) { EmptyState("Group not found", state.error ?: "It may have been left on this phone.") }
+            else -> ChatThread(
+                thread,
+                ts,
+                enabled = state.group?.iAmMember == true,
+                modifier = Modifier.weight(1f).testTag("group-messages"),
                 members = state.group?.members.orEmpty(),
+                intro = { GroupIntro(state.group!!) },
+                footer = if (state.group?.iAmMember == false) {
+                    {
+                        Hairline()
+                        Text("You left this group.", style = HopTheme.type.callout, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(Space.l))
+                    }
+                } else {
+                    null
+                },
             )
         }
     }
 }
 
 @Composable
-private fun GroupHeader(group: Group?, onBack: () -> Unit, onInfo: () -> Unit, onCall: (video: Boolean) -> Unit) {
+private fun GroupHeader(group: Group?, onBack: () -> Unit, onInfo: () -> Unit, onCall: (video: Boolean) -> Unit, onSearch: () -> Unit) {
     val c = HopTheme.colors
     Column(Modifier.background(c.background).windowInsetsPadding(WindowInsets.statusBars)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -484,6 +444,7 @@ private fun GroupHeader(group: Group?, onBack: () -> Unit, onInfo: () -> Unit, o
                         )
                     }
                 }
+                HopIconButton(HopIcons.Search, "Search this chat", onSearch, modifier = Modifier.testTag("chat-search"))
                 if (group.iAmMember && group.members.size > 1) {
                     HopIconButton(HopIcons.Phone, "Voice call", { onCall(false) }, modifier = Modifier.testTag("group-call-voice"))
                     HopIconButton(HopIcons.Video, "Video call", { onCall(true) }, modifier = Modifier.testTag("group-call-video"))
@@ -511,65 +472,6 @@ private fun GroupIntro(group: Group) {
             textAlign = TextAlign.Center,
             modifier = Modifier.widthIn(max = 280.dp),
         )
-    }
-}
-
-@Composable
-private fun SystemLine(text: String) {
-    Text(
-        text,
-        style = HopTheme.type.caption,
-        color = HopTheme.colors.secondary,
-        textAlign = TextAlign.Center,
-        modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp).testTag("system-line"),
-    )
-}
-
-@Composable
-private fun GroupBubble(m: GroupMessage, startsGroup: Boolean, endsGroup: Boolean, pending: Boolean) {
-    val c = HopTheme.colors
-    val nav = LocalNavigator.current
-    val onMention: (String) -> Unit = { nav.search("@$it") }
-    val big = 20.dp
-    val small = 6.dp
-    val shape = if (m.fromMe) {
-        RoundedCornerShape(topStart = big, topEnd = if (startsGroup) big else small, bottomEnd = if (endsGroup) big else small, bottomStart = big)
-    } else {
-        RoundedCornerShape(topStart = if (startsGroup) big else small, topEnd = big, bottomEnd = big, bottomStart = if (endsGroup) big else small)
-    }
-    if (m.fromMe) {
-        Row(Modifier.fillMaxWidth().padding(top = if (startsGroup) 8.dp else 2.dp), horizontalArrangement = Arrangement.End) {
-            Text(
-                remember(m.text, c) { linkify(m.text.orEmpty(), c.background, onMention) },
-                style = HopTheme.type.body,
-                color = c.background,
-                modifier = Modifier
-                    .widthIn(max = 290.dp)
-                    .background(c.text.copy(alpha = if (pending) 0.6f else 1f), shape)
-                    .padding(horizontal = 14.dp, vertical = 9.dp)
-                    .testTag("bubble-me"),
-            )
-        }
-        return
-    }
-    Row(Modifier.fillMaxWidth().padding(top = if (startsGroup) 8.dp else 2.dp), verticalAlignment = Alignment.Bottom) {
-        Box(Modifier.width(28.dp)) { if (endsGroup) Avatar(m.author, 28.dp) }
-        Spacer(Modifier.width(8.dp))
-        Column {
-            if (startsGroup) {
-                Text(m.author.name, style = HopTheme.type.caption.copy(fontWeight = FontWeight.Medium), color = c.secondary, modifier = Modifier.padding(start = 12.dp, bottom = 3.dp).testTag("sender-name"))
-            }
-            Text(
-                remember(m.text, c) { linkify(m.text.orEmpty(), c.text, onMention) },
-                style = HopTheme.type.body,
-                color = c.text,
-                modifier = Modifier
-                    .widthIn(max = 260.dp)
-                    .background(c.raised, shape)
-                    .padding(horizontal = 14.dp, vertical = 9.dp)
-                    .testTag("bubble-them"),
-            )
-        }
     }
 }
 

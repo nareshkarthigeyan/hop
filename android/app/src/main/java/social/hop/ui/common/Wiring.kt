@@ -34,6 +34,7 @@ fun rememberPostActions(vm: PostListViewModel): PostActions {
                 container.toast("Copied")
             },
             mention = { nav.search("@$it") },
+            sendInChat = { nav.go(social.hop.ui.Routes.shareToChat(it.id)) },
         )
     }
 }

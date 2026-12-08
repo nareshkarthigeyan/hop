@@ -76,6 +76,18 @@ class FilteredBackend(
     override suspend fun messages(withFeed: FeedId, limit: Int): List<ChatMessage> =
         moderation.messages(withFeed, inner.messages(withFeed, limit))
 
+    // chat: the 0.4 chat API hides locally blocked accounts the same way.
+    override suspend fun chatMessages(chat: String, limit: Int): List<social.hop.data.model.ChatItem> {
+        val m = moderation
+        if (m.isBlocked(chat)) return emptyList()
+        return inner.chatMessages(chat, limit)
+            .filterNot { m.isBlocked(it.author.feed) }
+            .map { item -> item.copy(reactions = item.reactions.filterNot { m.isBlocked(it.author.feed) }) }
+    }
+
+    override suspend fun chatPreviews(): List<social.hop.data.model.ChatPreview> =
+        moderation.let { m -> inner.chatPreviews().filterNot { m.isBlocked(it.chat) } }
+
     companion object {
         const val MAX_ROUNDS = 5
     }

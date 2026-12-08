@@ -1,0 +1,25 @@
+package social.hop.data.rust
+
+import social.hop.data.model.ChatItem
+import social.hop.data.model.ChatPreview
+import social.hop.data.model.ChatSend
+import social.hop.data.model.HopException
+import uniffi.hop.HopNode
+
+/** Compiled with bindings older than 0.4: chat features report that the core is too old. */
+internal object RustChat {
+    const val AVAILABLE = false
+
+    private fun old(): Nothing = throw HopException.Unavailable("This feature needs Hop core 0.4.")
+
+    fun messages(n: HopNode, chat: String, limit: Int): List<ChatItem> = old()
+    fun send(n: HopNode, chat: String, input: ChatSend): ChatItem = old()
+    fun react(n: HopNode, chat: String, id: String, emoji: String): Unit = old()
+    fun edit(n: HopNode, chat: String, id: String, text: String): Unit = old()
+    fun unsend(n: HopNode, chat: String, id: String): Unit = old()
+    fun media(n: HopNode, hash: String): ByteArray? = null
+    fun fetchMedia(n: HopNode, hash: String) {}
+    fun previews(n: HopNode): List<ChatPreview> = emptyList()
+    fun setReadReceipts(n: HopNode, on: Boolean) {}
+    fun readReceipts(n: HopNode): Boolean = false
+}

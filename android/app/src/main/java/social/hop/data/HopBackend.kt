@@ -191,6 +191,50 @@ interface HopBackend {
     suspend fun setAutoPubs(on: Boolean) {}
     suspend fun autoPubsEnabled(): Boolean = true
 
+    // chat ---- 0.4 chat: replies, reactions, edits, unsends, media, shared posts, ticks ----
+    // The defaults fall back to the 0.3 text API, so a backend without them still shows chats.
+
+    /** The last [limit] items of a chat ([social.hop.data.model.ChatIds]), oldest first. Marks it read. */
+    suspend fun chatMessages(chat: String, limit: Int): List<social.hop.data.model.ChatItem> =
+        if (social.hop.data.model.ChatIds.isGroup(chat)) {
+            groupMessages(chat, limit).map { social.hop.data.model.ChatItem(it.id, it.author, it.fromMe, it.ts, it.text, it.event) }
+        } else {
+            val peer = profile(chat)
+            val me = me()
+            messages(chat, limit).map { social.hop.data.model.ChatItem(it.id, if (it.fromMe) me else peer, it.fromMe, it.ts, it.text) }
+        }
+
+    /** Plain text goes out in the 0.3 format; anything else needs 0.4. */
+    suspend fun chatSend(chat: String, input: social.hop.data.model.ChatSend): social.hop.data.model.ChatItem {
+        if (!input.isPlainText) throw social.hop.data.model.HopException.Invalid("This version can only send text.")
+        return if (social.hop.data.model.ChatIds.isGroup(chat)) {
+            sendGroupMessage(chat, input.text).let { social.hop.data.model.ChatItem(it.id, it.author, true, it.ts, it.text) }
+        } else {
+            sendMessage(chat, input.text).let { social.hop.data.model.ChatItem(it.id, me(), true, it.ts, it.text) }
+        }
+    }
+
+    /** One reaction per person; "" removes mine. */
+    suspend fun chatReact(chat: String, messageId: String, emoji: String): Unit =
+        throw social.hop.data.model.HopException.Invalid("Reactions need a newer version.")
+    suspend fun chatEdit(chat: String, messageId: String, text: String): Unit =
+        throw social.hop.data.model.HopException.Invalid("Editing needs a newer version.")
+    suspend fun chatUnsend(chat: String, messageId: String): Unit =
+        throw social.hop.data.model.HopException.Invalid("Unsending needs a newer version.")
+
+    /** Decrypted attachment bytes if on this phone. */
+    suspend fun chatMedia(hash: String): ByteArray? = null
+
+    /** Downloads an attachment; [HopEvent.ImageReady] follows. */
+    suspend fun fetchChatMedia(hash: String) {}
+
+    /** Inbox lines (resolved last message, unread, tick) for every chat. Empty: use [conversations]/[groups]. */
+    suspend fun chatPreviews(): List<social.hop.data.model.ChatPreview> = emptyList()
+
+    /** "Seen" read receipts: off by default, mutual. */
+    suspend fun setReadReceipts(on: Boolean) {}
+    suspend fun readReceipts(): Boolean = false
+
     // ---- growth: network health (0.4) --------------------------------------
 
     /**

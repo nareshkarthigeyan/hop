@@ -38,15 +38,6 @@ fn parse_feed(s: &str) -> Result<PublicKey, HopError> {
     PublicKey::parse(s).map_err(|_| HopError::invalid(format!("not a feed id: {s}")))
 }
 
-fn short_name(p: &ProfileView) -> String {
-    if p.is_me {
-        return "You".into();
-    }
-    p.display_name
-        .clone()
-        .unwrap_or_else(|| p.generated_name.clone())
-}
-
 fn kind_groupable(k: NotificationKind) -> bool {
     matches!(
         k,
@@ -56,11 +47,9 @@ fn kind_groupable(k: NotificationKind) -> bool {
 
 impl HopNode {
     fn group_view(&self, ctx: &Ctx, gid: &GroupId, s: &GroupState) -> Result<GroupView, HopError> {
-        let timeline = ctx.store.group_timeline(gid, 1)?;
-        let (last_text, last_ts) = match timeline.last() {
-            Some(e) => (Some(self.describe(ctx, e, s)?), Some(e.sort_ts)),
-            None => (None, None),
-        };
+        // 0.4: the resolved timeline (edits, unsends, attachments).
+        let preview = self.preview_of(ctx, &hop_store::ChatKey::Group(*gid))?;
+        let (last_text, last_ts) = (preview.last_text, preview.last_ts);
         Ok(GroupView {
             id: hex(gid),
             name: s.name.clone(),
@@ -72,34 +61,14 @@ impl HopNode {
             admin: s.admin.to_feed_id(),
             last_text,
             last_ts,
-            unread: ctx.store.group_unread(gid)?,
+            unread: preview.unread,
             i_am_member: s.members.contains(&self.inner.me),
         })
     }
 
     /// Text for a group event: the message itself, or "Maya added Kenji".
-    fn describe(&self, ctx: &Ctx, e: &GroupEvent, s: &GroupState) -> Result<String, HopError> {
-        let who = short_name(&ctx.profile(&e.author)?);
-        let names = |list: &[PublicKey]| -> Result<String, HopError> {
-            let v: Vec<String> = list
-                .iter()
-                .map(|p| ctx.profile(p).map(|v| short_name(&v)))
-                .collect::<Result<_, _>>()?;
-            Ok(v.join(", "))
-        };
-        Ok(match &e.body {
-            GroupBody::Text(t) => t.clone(),
-            GroupBody::Create { name, .. } => {
-                format!("{who} created the group \u{201c}{name}\u{201d}")
-            }
-            GroupBody::AddMembers(l) => format!("{who} added {}", names(l)?),
-            GroupBody::RemoveMembers(l) => format!("{who} removed {}", names(l)?),
-            GroupBody::Rename(n) => format!("{who} renamed the group to \u{201c}{n}\u{201d}"),
-            GroupBody::Leave => {
-                let _ = s;
-                format!("{who} left")
-            }
-        })
+    fn describe(&self, ctx: &Ctx, e: &GroupEvent, _s: &GroupState) -> Result<String, HopError> {
+        crate::chat::describe_event(ctx, &e.author, &e.body)
     }
 
     /// Feeds I may add to a group: within my replication set, not blocked.
@@ -584,6 +553,8 @@ impl HopNode {
         if events.iter().any(|e| !e.read) {
             store.mark_group_read(&gid)?;
         }
+        // chat: also clear 0.4 chat items, so notification "mark read" covers them.
+        store.mark_chat_read(&hop_store::ChatKey::Group(gid))?;
         let blobs = self.blobs();
         let ctx = Ctx::new(&store, &blobs)?;
         let mut out = Vec::with_capacity(events.len());

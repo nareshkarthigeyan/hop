@@ -265,6 +265,23 @@ class RustBackend(
     override suspend fun setAutoPubs(on: Boolean) = call { setAutoPubs(on) }
     override suspend fun autoPubsEnabled(): Boolean = call { autoPubsEnabled() }
 
+    // chat ---- 0.4 chat (mapped in RustChat; older bindings fall back to the 0.3 text API) ----
+
+    override suspend fun chatMessages(chat: String, limit: Int): List<social.hop.data.model.ChatItem> =
+        if (RustChat.AVAILABLE) call { RustChat.messages(this, chat, limit) } else super.chatMessages(chat, limit)
+
+    override suspend fun chatSend(chat: String, input: social.hop.data.model.ChatSend): social.hop.data.model.ChatItem =
+        if (RustChat.AVAILABLE) call { RustChat.send(this, chat, input) } else super.chatSend(chat, input)
+
+    override suspend fun chatReact(chat: String, messageId: String, emoji: String) = call { RustChat.react(this, chat, messageId, emoji) }
+    override suspend fun chatEdit(chat: String, messageId: String, text: String) = call { RustChat.edit(this, chat, messageId, text) }
+    override suspend fun chatUnsend(chat: String, messageId: String) = call { RustChat.unsend(this, chat, messageId) }
+    override suspend fun chatMedia(hash: String): ByteArray? = call { RustChat.media(this, hash) }
+    override suspend fun fetchChatMedia(hash: String) = call { RustChat.fetchMedia(this, hash) }
+    override suspend fun chatPreviews(): List<social.hop.data.model.ChatPreview> = call { RustChat.previews(this) }
+    override suspend fun setReadReceipts(on: Boolean) = call { RustChat.setReadReceipts(this, on) }
+    override suspend fun readReceipts(): Boolean = call { RustChat.readReceipts(this) }
+
     // ---- growth: network health --------------------------------------------
 
     override suspend fun networkHealth(): social.hop.data.model.NetworkHealth = call { // growth

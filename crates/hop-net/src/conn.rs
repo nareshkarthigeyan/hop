@@ -9,7 +9,8 @@ use std::time::{Duration, Instant};
 
 use hop_proto::PublicKey;
 use hop_proto::wire::{
-    Frame, HELLO_FLAG_PUB, MAX_BATCH, MAX_BATCH_BYTES, MAX_FRAME, PROTOCOL_VERSION,
+    Frame, HELLO_FLAG_PUB, HELLO_FLAG_RECEIPTS, MAX_BATCH, MAX_BATCH_BYTES, MAX_FRAME,
+    PROTOCOL_VERSION,
 };
 use iroh::endpoint::{Connection, RecvStream, SendStream};
 use tokio::sync::{Notify, mpsc};
@@ -76,7 +77,7 @@ impl Writer {
             HELLO_FLAG_PUB
         } else {
             0
-        };
+        } | HELLO_FLAG_RECEIPTS; // chat
         self.hello_pending = false;
         self.last_hello = Instant::now();
         self.write(&Frame::Hello {
@@ -196,6 +197,12 @@ impl Writer {
         for raw in dm_hint {
             self.write(&Frame::DmNotify(raw)).await?;
         }
+        // chat: a read receipt that waited for this connection.
+        if self.peer.receipts.load(Ordering::Relaxed)
+            && let Some(seq) = self.shared.take_pending_seen(&self.peer.remote)
+        {
+            self.write(&Frame::Seen { seq }).await?;
+        }
         Ok(())
     }
 
@@ -280,6 +287,8 @@ async fn reader(
                 *peer.wants() = heads.into_iter().collect();
                 peer.is_pub
                     .store(flags & HELLO_FLAG_PUB != 0, Ordering::Relaxed);
+                peer.receipts
+                    .store(flags & HELLO_FLAG_RECEIPTS != 0, Ordering::Relaxed);
                 peer.got_hello.store(true, Ordering::Relaxed);
                 peer.answer.notify_one();
             }
@@ -308,6 +317,7 @@ async fn reader(
             Frame::AcceptInvite { nonce } => shared.handle_accept_invite(&peer, nonce),
             Frame::InviteAccepted { nonce } => shared.handle_invite_accepted(peer.remote, nonce),
             Frame::DmNotify(raw) => shared.handle_dm_notify(peer.remote, &raw),
+            Frame::Seen { seq } => shared.handle_seen(peer.remote, seq),
         }
     }
 }
@@ -334,6 +344,7 @@ pub(crate) async fn run(
         wants: Default::default(),
         got_hello: false.into(),
         is_pub: false.into(),
+        receipts: false.into(),
         dirty: dirty_tx,
         rehello: Notify::new(),
         answer: Notify::new(),

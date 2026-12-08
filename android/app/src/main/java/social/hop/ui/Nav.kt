@@ -53,6 +53,10 @@ object Routes {
     fun group(id: String) = "group/${Uri.encode(id)}"
     fun groupInfo(id: String) = "groupInfo/${Uri.encode(id)}"
     fun groupAdd(id: String) = "groupAdd/${Uri.encode(id)}"
+
+    // chat: pick a chat to send a post to.
+    const val SHARE_TO_CHAT = "shareToChat/{post}"
+    fun shareToChat(post: String) = "shareToChat/${Uri.encode(post)}"
 }
 
 /** Typed navigation helpers over the NavController. */

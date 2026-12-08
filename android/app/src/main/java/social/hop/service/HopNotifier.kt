@@ -66,14 +66,22 @@ class HopNotifier(private val context: Context, private val container: AppContai
     // growth: DMs and group messages are MessagingStyle notifications with Reply and Mark read.
     private suspend fun notifyMessages(feed: String) {
         if (!container.session.opened) return
-        val convo = container.backend.conversations().firstOrNull { it.peer.feed == feed } ?: return
-        if (convo.unread == 0 || shownMessages[feed] == convo.lastTs) return
-        shownMessages[feed] = convo.lastTs
-        MessageNotifications.showIncoming(context, ChatThread(group = false, target = feed, title = convo.peer.name), convo.lastText, convo.lastTs)
+        if (container.chatPrefs.isMuted(feed)) return // chat: muted chats stay silent
+        // chat: 0.4 previews also cover photos, voice notes and shared posts.
+        val preview = runCatching { container.backend.chatPreviews() }.getOrDefault(emptyList()).firstOrNull { it.chat == feed }
+        val convo = container.backend.conversations().firstOrNull { it.peer.feed == feed }
+        val unread = preview?.unread ?: convo?.unread ?: return
+        val lastTs = preview?.lastTs ?: convo?.lastTs ?: return
+        val text = preview?.lastText ?: convo?.lastText ?: return
+        if (unread == 0 || shownMessages[feed] == lastTs) return
+        shownMessages[feed] = lastTs
+        val title = convo?.peer?.name ?: container.backend.profile(feed).name
+        MessageNotifications.showIncoming(context, ChatThread(group = false, target = feed, title = title), text, lastTs)
     }
 
     private suspend fun notifyGroup(groupId: String) { // growth
         if (!container.session.opened) return
+        if (container.chatPrefs.isMuted(groupId)) return // chat: muted chats stay silent
         val group = container.backend.groups().firstOrNull { it.id == groupId } ?: return
         val text = group.lastText ?: return
         val ts = group.lastTs ?: return

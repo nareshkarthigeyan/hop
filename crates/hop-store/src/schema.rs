@@ -211,4 +211,43 @@ CREATE TABLE poll_votes (
 CREATE INDEX poll_votes_poll ON poll_votes (poll);
 "#,
     ),
+    // chat: 0.4 chat.
+    (
+        4,
+        r#"
+-- 0.4 chat: replies, reactions, edits, unsends, media and shared posts
+-- (DM envelope version 3 and group envelope version 2). `convo` is the
+-- peer's 32-byte key for a private chat or the 16-byte group id.
+CREATE TABLE chat_items (
+    id      BLOB PRIMARY KEY,
+    convo   BLOB NOT NULL,
+    author  BLOB NOT NULL,
+    seq     INTEGER NOT NULL,
+    ts      INTEGER NOT NULL,
+    sort_ts INTEGER NOT NULL,
+    body    BLOB NOT NULL,
+    read    INTEGER NOT NULL
+) WITHOUT ROWID;
+CREATE INDEX chat_items_convo ON chat_items (convo, sort_ts);
+CREATE INDEX chat_items_author_seq ON chat_items (author, seq);
+
+-- Keys of encrypted chat attachments (blobs are stored by hash).
+CREATE TABLE chat_media (
+    hash   BLOB PRIMARY KEY,
+    key    BLOB NOT NULL,
+    size   INTEGER NOT NULL,
+    author BLOB NOT NULL
+) WITHOUT ROWID;
+
+-- What each peer is known to hold of my feed (`seq`, from its Hellos and
+-- what we streamed to it) and has seen (`seen`, ephemeral read receipts).
+-- Local only: delivery ticks are inferred, never written to a feed.
+CREATE TABLE feed_acks (
+    peer    BLOB PRIMARY KEY,
+    seq     INTEGER NOT NULL DEFAULT 0,
+    seen    INTEGER NOT NULL DEFAULT 0,
+    updated INTEGER NOT NULL
+) WITHOUT ROWID;
+"#,
+    ),
 ];

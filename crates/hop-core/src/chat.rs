@@ -1,0 +1,899 @@
+//! The 0.4 chat API: one timeline for private chats and groups with replies,
+//! reactions, edits, unsends, photos, voice notes, shared posts, delivery
+//! ticks and optional read receipts.
+//!
+//! A chat id is the peer's feed id (`@…`) for a private chat, or the group
+//! id (32 hex chars). Plain text still goes out in the 0.3 format (see
+//! `send_message`), so 0.3 apps keep reading it; everything else uses the
+//! versioned chat bodies of `hop_proto::chat`, which 0.3 apps skip.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::Duration;
+
+use hop_proto::chat::{
+    self, AUDIO_AAC_MP4, ChatBody, ChatMedia, ChatMessage, MAX_CHAT_MEDIA, MAX_MEDIA_PLAIN_BYTES,
+    MEDIA_IMAGE, MEDIA_VOICE, VOICE_SEND_MAX_MS,
+};
+use hop_proto::group::{self, GroupBody, GroupChatPlain};
+use hop_proto::message::{MAX_PREVIEW_BYTES, mime_from_name, mime_name, sniff_image};
+use hop_proto::{Content, Hash, MsgId, ProtoError, PublicKey, dm};
+use hop_store::{Ack, ChatKey, ResolvedItem, Tick};
+
+use crate::node::{HopNode, Inner, lock};
+use crate::types::{HopError, HopEvent, ProfileView};
+use crate::views::{Ctx, hex};
+
+/// Read receipts setting (meta key; "1" = on). Off by default.
+const META_READ_RECEIPTS: &str = "chat_read_receipts";
+/// How often what peers hold of my feed is sampled for delivery ticks.
+const ACK_EVERY: Duration = Duration::from_secs(2);
+/// Chat attachments re-queued after a start.
+const REQUEUE_MEDIA: u32 = 200;
+/// Slack on the voice-note limit (recorders overshoot by a few ms).
+const VOICE_SLACK_MS: u32 = 1000;
+
+// ------------------------------------------------------------------ records
+
+/// Delivery state of one of my messages.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum ChatTick {
+    /// Only on this phone so far.
+    Pending,
+    /// A pub (or another peer) has it.
+    Sent,
+    /// The recipient's phone has it (every member's, in a group).
+    Delivered,
+    /// The recipient opened the chat (private chats, read receipts on).
+    Seen,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ChatMediaView {
+    /// Blob hash (64 hex chars); pass to `chat_media` / `fetch_chat_media`.
+    pub hash: String,
+    /// 0 image, 1 voice note, anything else: from a later version.
+    pub kind: u8,
+    /// "image/webp", "image/jpeg", "image/png" or "audio/mp4".
+    pub mime: String,
+    pub width: u16,
+    pub height: u16,
+    pub duration_ms: u32,
+    pub size: u32,
+    /// Image: tiny preview. Voice: waveform amplitudes (0..255).
+    pub preview: Vec<u8>,
+    /// The encrypted blob is on this phone.
+    pub available: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ChatMediaInput {
+    /// 0 image, 1 voice note.
+    pub kind: u8,
+    /// The plain bytes (encrypted here). At most ~200 KiB.
+    pub data: Vec<u8>,
+    /// "image/webp", "image/jpeg", "image/png" or "audio/mp4".
+    pub mime: String,
+    pub width: u16,
+    pub height: u16,
+    pub duration_ms: u32,
+    pub preview: Vec<u8>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ChatReactionView {
+    pub emoji: String,
+    pub author: ProfileView,
+}
+
+/// What a reply points at.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ChatReplyView {
+    pub id: String,
+    /// `None` when the original is not on this phone.
+    pub author: Option<ProfileView>,
+    /// A one-line summary ("Photo", "Voice message", the text…).
+    pub text: Option<String>,
+    pub removed: bool,
+}
+
+/// A post sent in a chat.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SharedPostView {
+    pub id: String,
+    pub author: ProfileView,
+    pub text: String,
+    pub ts: i64,
+    pub image_count: u32,
+    /// The author is me, someone I follow, or within 2 hops. When false the
+    /// card says "From outside your network" and offers no reply or like.
+    pub in_network: bool,
+    /// The post is in my store, so `thread(id)` works.
+    pub held: bool,
+}
+
+/// One row of a chat timeline. Calls (later) are a separate kind of row in
+/// the app; this is a message or a group event.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ChatItemView {
+    pub id: String,
+    pub author: ProfileView,
+    pub from_me: bool,
+    pub ts: i64,
+    /// Current text; `None` for events and removed messages.
+    pub text: Option<String>,
+    /// Group membership event ("Maya added Kenji").
+    pub event: Option<String>,
+    pub reply: Option<ChatReplyView>,
+    pub media: Vec<ChatMediaView>,
+    pub shared_post: Option<SharedPostView>,
+    pub edited: bool,
+    /// Unsent by its author: show "Message removed".
+    pub removed: bool,
+    /// One per person (their latest), oldest first.
+    pub reactions: Vec<ChatReactionView>,
+    /// My messages only.
+    pub tick: Option<ChatTick>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ChatSendInput {
+    pub text: String,
+    pub reply_to: Option<String>,
+    pub media: Vec<ChatMediaInput>,
+    /// A post id to embed (the whole signed post goes along).
+    pub shared_post_id: Option<String>,
+}
+
+/// Inbox line of a chat (private or group).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ChatPreview {
+    pub chat: String,
+    pub last_text: Option<String>,
+    pub last_ts: Option<i64>,
+    pub unread: u32,
+    /// Tick of the last message when it is mine.
+    pub last_tick: Option<ChatTick>,
+}
+
+// ------------------------------------------------------------------ helpers
+
+pub(crate) fn parse_chat(s: &str) -> Result<ChatKey, HopError> {
+    let s = s.trim();
+    if s.len() == 32 && s.bytes().all(|b| b.is_ascii_hexdigit()) {
+        let mut g = [0u8; 16];
+        for (i, c) in s.as_bytes().chunks(2).enumerate() {
+            let c = std::str::from_utf8(c).map_err(|_| HopError::invalid("not a chat id"))?;
+            g[i] = u8::from_str_radix(c, 16).map_err(|_| HopError::invalid("not a chat id"))?;
+        }
+        return Ok(ChatKey::Group(g));
+    }
+    PublicKey::parse(s)
+        .map(ChatKey::Direct)
+        .map_err(|_| HopError::invalid("not a chat id"))
+}
+
+pub(crate) fn chat_id(key: &ChatKey) -> String {
+    match key {
+        ChatKey::Direct(p) => p.to_feed_id(),
+        ChatKey::Group(g) => hex(g),
+    }
+}
+
+fn parse_msg(s: &str) -> Result<MsgId, HopError> {
+    Hash::parse(s.trim()).map_err(|_| HopError::invalid("not a message id"))
+}
+
+fn parse_hash(s: &str) -> Result<[u8; 32], HopError> {
+    hop_store::blobs::from_hex(s.trim()).ok_or_else(|| HopError::invalid("not a media hash"))
+}
+
+fn media_mime(m: &ChatMedia) -> String {
+    match m.kind {
+        MEDIA_IMAGE => mime_name(m.mime).to_string(),
+        MEDIA_VOICE => "audio/mp4".to_string(),
+        _ => "application/octet-stream".to_string(),
+    }
+}
+
+fn to_tick(t: Tick) -> ChatTick {
+    match t {
+        Tick::Pending => ChatTick::Pending,
+        Tick::Sent => ChatTick::Sent,
+        Tick::Delivered => ChatTick::Delivered,
+        Tick::Seen => ChatTick::Seen,
+    }
+}
+
+fn short_name(p: &ProfileView) -> String {
+    if p.is_me {
+        return "You".into();
+    }
+    p.display_name
+        .clone()
+        .unwrap_or_else(|| p.generated_name.clone())
+}
+
+/// Text for a group membership event, e.g. "Maya added Kenji".
+pub(crate) fn describe_event(
+    ctx: &Ctx,
+    author: &PublicKey,
+    body: &GroupBody,
+) -> Result<String, HopError> {
+    let who = short_name(&ctx.profile(author)?);
+    let names = |list: &[PublicKey]| -> Result<String, HopError> {
+        let v: Vec<String> = list
+            .iter()
+            .map(|p| ctx.profile(p).map(|v| short_name(&v)))
+            .collect::<Result<_, _>>()?;
+        Ok(v.join(", "))
+    };
+    Ok(match body {
+        GroupBody::Text(t) => t.clone(),
+        GroupBody::Create { name, .. } => {
+            format!("{who} created the group \u{201c}{name}\u{201d}")
+        }
+        GroupBody::AddMembers(l) => format!("{who} added {}", names(l)?),
+        GroupBody::RemoveMembers(l) => format!("{who} removed {}", names(l)?),
+        GroupBody::Rename(n) => format!("{who} renamed the group to \u{201c}{n}\u{201d}"),
+        GroupBody::Leave => format!("{who} left"),
+    })
+}
+
+/// One-line summary of an item (inbox and reply quotes).
+pub(crate) fn summary(ctx: &Ctx, item: &ResolvedItem) -> Result<String, HopError> {
+    if item.removed {
+        return Ok("Message removed".into());
+    }
+    if let Some(e) = &item.event {
+        return describe_event(ctx, &item.author, e);
+    }
+    let text = item.text.clone().unwrap_or_default();
+    if !text.trim().is_empty() {
+        return Ok(text);
+    }
+    if let Some(m) = item.media.first() {
+        return Ok(match m.kind {
+            MEDIA_IMAGE if item.media.len() > 1 => format!("{} photos", item.media.len()),
+            MEDIA_IMAGE => "Photo".into(),
+            MEDIA_VOICE => "Voice message".into(),
+            _ => "Attachment".into(),
+        });
+    }
+    if item.shared_post.is_some() {
+        return Ok("Shared a post".into());
+    }
+    Ok(text)
+}
+
+fn receipts_on(store: &hop_store::Store) -> bool {
+    store.meta_get(META_READ_RECEIPTS).ok().flatten().as_deref() == Some(b"1")
+}
+
+/// Who my messages in `key` are for (ticks).
+fn chat_recipients(
+    store: &hop_store::Store,
+    me: &PublicKey,
+    key: &ChatKey,
+) -> Result<Vec<PublicKey>, HopError> {
+    Ok(match key {
+        ChatKey::Direct(p) => vec![*p],
+        ChatKey::Group(g) => store
+            .group_state(g)?
+            .map(|s| s.members.into_iter().filter(|m| m != me).collect())
+            .unwrap_or_default(),
+    })
+}
+
+impl HopNode {
+    pub(crate) fn read_receipts_on(&self) -> bool {
+        receipts_on(&self.store())
+    }
+
+    fn tick_of(
+        &self,
+        item: &ResolvedItem,
+        recipients: &[PublicKey],
+        acks: &HashMap<PublicKey, Ack>,
+        receipts: bool,
+    ) -> Option<ChatTick> {
+        if item.author != self.inner.me || item.event.is_some() {
+            return None;
+        }
+        let t = hop_store::tick(item.seq, recipients, acks);
+        // Read receipts are mutual: with mine off I do not see theirs.
+        Some(to_tick(if t == Tick::Seen && !receipts {
+            Tick::Delivered
+        } else {
+            t
+        }))
+    }
+
+    fn shared_post_view(&self, ctx: &Ctx, raw: &[u8]) -> Option<SharedPostView> {
+        let msg = chat::shared_post(raw).ok()?;
+        let Content::Post { text, images, .. } = &msg.content else {
+            return None;
+        };
+        let blocked = ctx.blocked.contains(&msg.author);
+        let in_network = !blocked && (msg.author == ctx.me || ctx.hops.get(&msg.author).is_some());
+        let held = ctx.store.post(&msg.id).ok().flatten().is_some();
+        Some(SharedPostView {
+            id: msg.id.to_msg_id(),
+            author: ctx.profile(&msg.author).ok()?,
+            text: text.clone(),
+            ts: msg.ts,
+            image_count: images.len() as u32,
+            in_network,
+            held,
+        })
+    }
+
+    fn item_views(
+        &self,
+        ctx: &Ctx,
+        key: &ChatKey,
+        items: &[ResolvedItem],
+        from: usize,
+    ) -> Result<Vec<ChatItemView>, HopError> {
+        let recipients = chat_recipients(ctx.store, &self.inner.me, key)?;
+        let acks = ctx.store.acks()?;
+        let receipts = receipts_on(ctx.store);
+        let by_id: HashMap<MsgId, &ResolvedItem> = items.iter().map(|i| (i.id, i)).collect();
+        let mut out = Vec::with_capacity(items.len() - from);
+        for item in &items[from..] {
+            if ctx.blocked.contains(&item.author) {
+                continue;
+            }
+            let reply = match &item.reply_to {
+                Some(r) => Some(match by_id.get(r) {
+                    Some(t) => ChatReplyView {
+                        id: r.to_msg_id(),
+                        author: Some(ctx.profile(&t.author)?),
+                        text: Some(summary(ctx, t)?),
+                        removed: t.removed,
+                    },
+                    None => ChatReplyView {
+                        id: r.to_msg_id(),
+                        author: None,
+                        text: None,
+                        removed: false,
+                    },
+                }),
+                None => None,
+            };
+            let media = item
+                .media
+                .iter()
+                .map(|m| ChatMediaView {
+                    hash: hex(&m.hash),
+                    kind: m.kind,
+                    mime: media_mime(m),
+                    width: m.width,
+                    height: m.height,
+                    duration_ms: m.duration_ms,
+                    size: m.size,
+                    preview: m.preview.clone(),
+                    available: ctx.blobs.has(&m.hash),
+                })
+                .collect();
+            let mut reactions = Vec::with_capacity(item.reactions.len());
+            for (who, emoji) in &item.reactions {
+                if !ctx.blocked.contains(who) {
+                    reactions.push(ChatReactionView {
+                        emoji: emoji.clone(),
+                        author: ctx.profile(who)?,
+                    });
+                }
+            }
+            out.push(ChatItemView {
+                id: item.id.to_msg_id(),
+                author: ctx.profile(&item.author)?,
+                from_me: item.author == self.inner.me,
+                ts: item.ts,
+                text: item.text.clone(),
+                event: match &item.event {
+                    Some(e) => Some(describe_event(ctx, &item.author, e)?),
+                    None => None,
+                },
+                reply,
+                media,
+                shared_post: item
+                    .shared_post
+                    .as_deref()
+                    .and_then(|raw| self.shared_post_view(ctx, raw)),
+                edited: item.edited,
+                removed: item.removed,
+                reactions,
+                tick: self.tick_of(item, &recipients, &acks, receipts),
+            });
+        }
+        Ok(out)
+    }
+
+    /// Inbox line for a chat, from its resolved timeline.
+    pub(crate) fn preview_of(&self, ctx: &Ctx, key: &ChatKey) -> Result<ChatPreview, HopError> {
+        let items = ctx.store.chat_timeline(key)?;
+        let visible: Vec<&ResolvedItem> = items
+            .iter()
+            .filter(|i| !ctx.blocked.contains(&i.author))
+            .collect();
+        let unread = visible
+            .iter()
+            .filter(|i| !i.read && i.author != self.inner.me && i.event.is_none() && !i.removed)
+            .count() as u32;
+        let (last_text, last_ts, last_tick) = match visible.last() {
+            Some(i) => {
+                let recipients = chat_recipients(ctx.store, &self.inner.me, key)?;
+                let acks = ctx.store.acks()?;
+                (
+                    Some(summary(ctx, i)?),
+                    Some(i.sort_ts),
+                    self.tick_of(i, &recipients, &acks, receipts_on(ctx.store)),
+                )
+            }
+            None => (None, None, None),
+        };
+        Ok(ChatPreview {
+            chat: chat_id(key),
+            last_text,
+            last_ts,
+            unread,
+            last_tick,
+        })
+    }
+
+    /// Seals and publishes a chat body to a private chat or a group.
+    fn send_chat_body(
+        &self,
+        key: &ChatKey,
+        body: ChatBody,
+    ) -> Result<hop_proto::Message, HopError> {
+        body.validate()?;
+        let too_large = |e: ProtoError| match e {
+            ProtoError::TooLarge => HopError::invalid("that is too large to send in a chat"),
+            e => e.into(),
+        };
+        match key {
+            ChatKey::Direct(to) => {
+                self.check_can_message(to)?;
+                let envelope = dm::seal_chat(&self.inner.identity, to, &body).map_err(too_large)?;
+                let msg = self.publish(Content::Dm { envelope })?;
+                self.with_net(|net| net.dm_sent(*to, msg.raw.clone()));
+                self.emit(vec![HopEvent::MessagesChanged {
+                    with_feed: to.to_feed_id(),
+                }]);
+                Ok(msg)
+            }
+            ChatKey::Group(gid) => {
+                let s = self.store().group_state(gid)?.ok_or(HopError::NotFound)?;
+                if !s.members.contains(&self.inner.me) {
+                    return Err(HopError::invalid("you are not a member of this group"));
+                }
+                let mut to = vec![self.inner.me];
+                to.extend(s.members.iter().copied().filter(|p| *p != self.inner.me));
+                let plain = GroupChatPlain {
+                    from: self.inner.me,
+                    group_id: *gid,
+                    epoch: s.epoch,
+                    body,
+                };
+                let envelope =
+                    group::seal_chat(&self.inner.identity, &to, &plain).map_err(too_large)?;
+                let msg = self.publish(Content::GroupMsg { envelope })?;
+                let raw = msg.raw.clone();
+                self.with_net(|net| {
+                    net.refresh();
+                    net.group_sent(&to, raw);
+                });
+                self.emit(vec![HopEvent::GroupsChanged { group_id: hex(gid) }]);
+                Ok(msg)
+            }
+        }
+    }
+
+    fn check_can_message(&self, to: &PublicKey) -> Result<(), HopError> {
+        if *to == self.inner.me {
+            return Err(HopError::invalid("you cannot message yourself"));
+        }
+        let store = self.store();
+        if store.is_blocked(to)? {
+            return Err(HopError::invalid("you blocked this person"));
+        }
+        let in_hops = store.hops()?.get(to).is_some();
+        if !in_hops && !store.correspondents()?.contains(to) {
+            return Err(HopError::invalid(
+                "you can message people within 2 hops of you",
+            ));
+        }
+        Ok(())
+    }
+
+    /// The resolved item `id` in `key`.
+    fn chat_item(&self, key: &ChatKey, id: &MsgId) -> Result<ResolvedItem, HopError> {
+        self.store()
+            .chat_timeline(key)?
+            .into_iter()
+            .find(|i| i.id == *id)
+            .ok_or(HopError::NotFound)
+    }
+
+    fn one_view(&self, key: &ChatKey, id: &MsgId) -> Result<ChatItemView, HopError> {
+        let store = self.store();
+        let blobs = self.blobs();
+        let ctx = Ctx::new(&store, &blobs)?;
+        let items = store.chat_timeline(key)?;
+        let i = items
+            .iter()
+            .position(|x| x.id == *id)
+            .ok_or(HopError::NotFound)?;
+        let mut v = self.item_views(&ctx, key, &items[..=i], i)?;
+        v.pop().ok_or(HopError::NotFound)
+    }
+
+    fn seal_attachment(&self, m: &ChatMediaInput) -> Result<ChatMedia, HopError> {
+        if m.data.is_empty() || m.data.len() > MAX_MEDIA_PLAIN_BYTES {
+            return Err(HopError::invalid("attachments must be at most 200 KiB"));
+        }
+        if m.preview.len() > MAX_PREVIEW_BYTES {
+            return Err(HopError::invalid("attachment preview too large"));
+        }
+        let (mime, width, height, duration_ms) = match m.kind {
+            MEDIA_IMAGE => {
+                let mime = mime_from_name(&m.mime)
+                    .ok_or_else(|| HopError::invalid("photos must be WebP, JPEG or PNG"))?;
+                if sniff_image(&m.data) != Some(mime) {
+                    return Err(HopError::invalid("image bytes do not match their type"));
+                }
+                (mime, m.width, m.height, 0)
+            }
+            MEDIA_VOICE => {
+                if m.duration_ms == 0 || m.duration_ms > VOICE_SEND_MAX_MS + VOICE_SLACK_MS {
+                    return Err(HopError::invalid(
+                        "voice messages can be up to a minute long",
+                    ));
+                }
+                if m.preview.len() > 64 {
+                    return Err(HopError::invalid("voice waveform too large"));
+                }
+                (AUDIO_AAC_MP4, 0, 0, m.duration_ms.min(VOICE_SEND_MAX_MS))
+            }
+            _ => return Err(HopError::invalid("unknown attachment kind")),
+        };
+        let sealed = chat::seal_media(&m.data)?;
+        self.blobs().put_own(&sealed.ciphertext)?;
+        Ok(ChatMedia {
+            kind: m.kind,
+            hash: sealed.hash,
+            size: sealed.ciphertext.len() as u32,
+            key: sealed.key,
+            mime,
+            width,
+            height,
+            duration_ms,
+            preview: m.preview.clone(),
+        })
+    }
+
+    // -------------------------------------------------------------- network glue
+
+    /// New chat attachments from others: always fetched (from the sender,
+    /// or whoever has them; pubs cannot see which blobs a chat uses).
+    pub(crate) fn fetch_chat_media_list(&self, list: Vec<(PublicKey, [u8; 32], u32)>) {
+        let wanted: Vec<_> = {
+            let blobs = self.blobs();
+            list.into_iter().filter(|(_, h, _)| !blobs.has(h)).collect()
+        };
+        if wanted.is_empty() {
+            return;
+        }
+        self.with_net(|net| {
+            for (author, h, size) in wanted {
+                net.fetch_blob(h, size, vec![author]);
+            }
+        });
+    }
+
+    /// After a start: re-queue chat attachments not held yet.
+    pub(crate) fn requeue_chat_media(&self) {
+        let list = self
+            .store()
+            .recent_chat_media(REQUEUE_MEDIA)
+            .unwrap_or_default();
+        self.fetch_chat_media_list(list.into_iter().map(|(h, s, a)| (a, h, s)).collect());
+    }
+
+    /// A blob arrived: pin it if it is a chat attachment (the cache must not
+    /// evict a conversation's photos and voice notes).
+    pub(crate) fn chat_blob_ready(&self, hash: &[u8; 32]) {
+        if self.store().is_chat_media(hash).unwrap_or(false) {
+            self.blobs().pin(hash);
+        }
+    }
+
+    /// A read receipt arrived.
+    pub(crate) fn chat_seen(&self, peer: PublicKey, seq: u64) -> Option<HopEvent> {
+        self.store().record_seen(&peer, seq).ok().flatten()?;
+        Some(HopEvent::MessagesChanged {
+            with_feed: peer.to_feed_id(),
+        })
+    }
+
+    /// Samples what connected peers hold of my feed and emits changes for
+    /// chats whose ticks moved.
+    fn sample_acks(&self) -> Vec<HopEvent> {
+        let held = self
+            .with_net(|net| net.peers_listing(&self.inner.me))
+            .unwrap_or_default();
+        let mut store = self.store();
+        let Ok(changed) = store.record_acks(&held) else {
+            return Vec::new();
+        };
+        if changed.is_empty() {
+            return Vec::new();
+        }
+        let from = changed.iter().map(|c| c.1).min().unwrap_or(0);
+        let to = changed.iter().map(|c| c.2).max().unwrap_or(0);
+        let keys = store.my_chats_between(from, to).unwrap_or_default();
+        keys.into_iter()
+            .map(|k| match k {
+                ChatKey::Direct(p) => HopEvent::MessagesChanged {
+                    with_feed: p.to_feed_id(),
+                },
+                ChatKey::Group(g) => HopEvent::GroupsChanged { group_id: hex(&g) },
+            })
+            .collect()
+    }
+
+    /// Starts the delivery-tick sampler (lives as long as the node).
+    pub(crate) fn spawn_ack_task(inner: &Arc<Inner>) {
+        let weak = Arc::downgrade(inner);
+        inner.handle.spawn(async move {
+            let mut every = tokio::time::interval(ACK_EVERY);
+            every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            loop {
+                every.tick().await;
+                let Some(inner) = weak.upgrade() else {
+                    return;
+                };
+                if lock(&inner.net).is_none() || inner.opts.is_pub {
+                    continue;
+                }
+                let node = HopNode { inner };
+                let events = tokio::task::block_in_place(|| node.sample_acks());
+                if !events.is_empty() {
+                    node.emit(events);
+                }
+            }
+        });
+    }
+}
+
+#[uniffi::export]
+impl HopNode {
+    /// The last `limit` items of a chat (oldest first), resolved: edits,
+    /// unsends and reactions applied. Marks the chat read and, with read
+    /// receipts on, tells the other person (private chats only).
+    pub fn chat_messages(&self, chat: String, limit: u32) -> Result<Vec<ChatItemView>, HopError> {
+        let key = parse_chat(&chat)?;
+        let limit = limit.clamp(1, 2000) as usize;
+        let (items, had_unread) = {
+            let mut store = self.store();
+            let items = store.chat_timeline(&key)?;
+            let had_unread = items.iter().any(|i| !i.read && i.author != self.inner.me);
+            if had_unread {
+                match &key {
+                    ChatKey::Direct(p) => store.mark_dms_read(p)?,
+                    ChatKey::Group(g) => store.mark_group_read(g)?,
+                }
+                store.mark_chat_read(&key)?;
+            }
+            (items, had_unread)
+        };
+        if had_unread
+            && let ChatKey::Direct(peer) = &key
+            && self.read_receipts_on()
+        {
+            let seq = self.store().latest_seq_from(peer)?;
+            if seq > 0 {
+                self.with_net(|net| net.send_seen(*peer, seq));
+            }
+        }
+        let store = self.store();
+        let blobs = self.blobs();
+        let ctx = Ctx::new(&store, &blobs)?;
+        let from = items.len().saturating_sub(limit);
+        self.item_views(&ctx, &key, &items, from)
+    }
+
+    /// Sends a message. Plain text with nothing else goes out in the 0.3
+    /// format (every app reads it); replies, attachments and shared posts
+    /// use a 0.4 chat body (0.3 apps skip it).
+    pub fn chat_send(&self, chat: String, input: ChatSendInput) -> Result<ChatItemView, HopError> {
+        let key = parse_chat(&chat)?;
+        let text = input.text.trim().to_string();
+        if input.media.len() > MAX_CHAT_MEDIA {
+            return Err(HopError::invalid("at most 4 attachments per message"));
+        }
+        let shared_post = match &input.shared_post_id {
+            Some(id) => {
+                let id = parse_msg(id)?;
+                let msg = self.store().message(&id)?.ok_or(HopError::NotFound)?;
+                if !matches!(msg.content, Content::Post { .. }) {
+                    return Err(HopError::invalid("only posts can be sent in a chat"));
+                }
+                Some(msg.raw)
+            }
+            None => None,
+        };
+        let reply_to = input.reply_to.as_deref().map(parse_msg).transpose()?;
+        if text.is_empty() && input.media.is_empty() && shared_post.is_none() {
+            return Err(HopError::invalid("nothing to send"));
+        }
+        let id = if reply_to.is_none() && input.media.is_empty() && shared_post.is_none() {
+            // 0.3-compatible plain text.
+            match key {
+                ChatKey::Direct(to) => {
+                    let v = self.send_message(to.to_feed_id(), text)?;
+                    parse_msg(&v.id)?
+                }
+                ChatKey::Group(g) => {
+                    let v = self.send_group_message(hex(&g), text)?;
+                    parse_msg(&v.id)?
+                }
+            }
+        } else {
+            let mut media = Vec::with_capacity(input.media.len());
+            for m in &input.media {
+                media.push(self.seal_attachment(m)?);
+            }
+            let body = ChatBody::Message(ChatMessage {
+                text,
+                reply_to,
+                media,
+                shared_post,
+            });
+            self.send_chat_body(&key, body)?.id
+        };
+        self.one_view(&key, &id)
+    }
+
+    /// Reacts to a message; `emoji` "" removes my reaction. One per person:
+    /// my newest reaction replaces the previous one.
+    pub fn chat_react(
+        &self,
+        chat: String,
+        message_id: String,
+        emoji: String,
+    ) -> Result<(), HopError> {
+        let key = parse_chat(&chat)?;
+        let target = parse_msg(&message_id)?;
+        let item = self.chat_item(&key, &target)?;
+        if item.event.is_some() || item.removed {
+            return Err(HopError::invalid("you cannot react to that"));
+        }
+        let emoji = emoji.trim().to_string();
+        self.send_chat_body(&key, ChatBody::Reaction { target, emoji })?;
+        Ok(())
+    }
+
+    /// Replaces the text of my message.
+    pub fn chat_edit(
+        &self,
+        chat: String,
+        message_id: String,
+        text: String,
+    ) -> Result<(), HopError> {
+        let key = parse_chat(&chat)?;
+        let target = parse_msg(&message_id)?;
+        let item = self.chat_item(&key, &target)?;
+        if item.author != self.inner.me || item.event.is_some() || item.removed {
+            return Err(HopError::invalid("you can only edit your own messages"));
+        }
+        let text = text.trim().to_string();
+        if text.is_empty() && item.media.is_empty() && item.shared_post.is_none() {
+            return Err(HopError::invalid("a message cannot be empty"));
+        }
+        self.send_chat_body(&key, ChatBody::Edit { target, text })?;
+        Ok(())
+    }
+
+    /// Marks my message removed. Apps that understand it hide it; a copy
+    /// someone already saw, or an older app, may keep it.
+    pub fn chat_unsend(&self, chat: String, message_id: String) -> Result<(), HopError> {
+        let key = parse_chat(&chat)?;
+        let target = parse_msg(&message_id)?;
+        let item = self.chat_item(&key, &target)?;
+        if item.author != self.inner.me || item.event.is_some() {
+            return Err(HopError::invalid("you can only unsend your own messages"));
+        }
+        if item.removed {
+            return Ok(());
+        }
+        self.send_chat_body(&key, ChatBody::Unsend { target })?;
+        Ok(())
+    }
+
+    /// Decrypted attachment bytes if the blob is on this phone.
+    pub fn chat_media(&self, hash: String) -> Option<Vec<u8>> {
+        let h = parse_hash(&hash).ok()?;
+        let (key, _, _) = self.store().chat_media(&h).ok()??;
+        let ct = self.blobs().get(&h)?;
+        chat::open_media(&ct, &key, &h)
+    }
+
+    /// Downloads an attachment; `ImageReady { hash }` follows.
+    pub fn fetch_chat_media(&self, hash: String) -> Result<(), HopError> {
+        let h = parse_hash(&hash)?;
+        if self.blobs().has(&h) {
+            self.emit(vec![HopEvent::ImageReady { hash: hex(&h) }]);
+            return Ok(());
+        }
+        let (_, size, author) = self.store().chat_media(&h)?.ok_or(HopError::NotFound)?;
+        self.with_net(|net| net.fetch_blob(h, size, vec![author]))
+            .ok_or_else(|| HopError::Network {
+                msg: "not started".into(),
+            })
+    }
+
+    /// Inbox lines for every chat (private and group), newest first.
+    pub fn chat_previews(&self) -> Result<Vec<ChatPreview>, HopError> {
+        let store = self.store();
+        let blobs = self.blobs();
+        let ctx = Ctx::new(&store, &blobs)?;
+        let mut keys: Vec<ChatKey> = store
+            .direct_chat_peers()?
+            .into_iter()
+            .filter(|p| !ctx.blocked.contains(p))
+            .map(ChatKey::Direct)
+            .collect();
+        keys.extend(store.group_ids()?.into_iter().map(ChatKey::Group));
+        let mut out = Vec::with_capacity(keys.len());
+        for k in keys {
+            out.push(self.preview_of(&ctx, &k)?);
+        }
+        out.sort_by_key(|p| std::cmp::Reverse(p.last_ts.unwrap_or(0)));
+        Ok(out)
+    }
+
+    /// Read receipts ("Seen"): off by default. Mutual: with them off I send
+    /// none and see none.
+    pub fn set_read_receipts(&self, on: bool) -> Result<(), HopError> {
+        let mut store = self.store();
+        if on {
+            store.meta_set(META_READ_RECEIPTS, b"1")?;
+        } else {
+            store.meta_delete(META_READ_RECEIPTS)?;
+        }
+        Ok(())
+    }
+
+    pub fn read_receipts(&self) -> bool {
+        self.read_receipts_on()
+    }
+
+    /// Longest voice message this version records, in milliseconds.
+    pub fn voice_note_max_ms(&self) -> u32 {
+        VOICE_SEND_MAX_MS
+    }
+
+    /// Largest attachment (plain bytes) a chat message can carry.
+    pub fn chat_media_max_bytes(&self) -> u32 {
+        MAX_MEDIA_PLAIN_BYTES as u32
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn chat_ids_round_trip() {
+        let g: hop_proto::group::GroupId = [0xab; 16];
+        let k = ChatKey::Group(g);
+        assert_eq!(parse_chat(&chat_id(&k)).unwrap(), k);
+        let p = hop_proto::Identity::generate().public();
+        let k = ChatKey::Direct(p);
+        assert_eq!(parse_chat(&chat_id(&k)).unwrap(), k);
+        assert!(parse_chat("nope").is_err());
+    }
+}

@@ -14,6 +14,11 @@
 //! the next of 2, 4, 8, 16, 32, so neither the members nor the exact group
 //! size are visible; readers trial-decrypt. Removed members are simply not
 //! wrapped for, so they cannot read anything sent after their removal.
+//!
+//! Version 1 carries a [`GroupPlain`] (text and membership). Version 2 (0.4)
+//! carries a [`GroupChatPlain`] (replies, reactions, edits, unsends, media,
+//! shared posts) with the same crypto. 0.3 apps fail the version check and
+//! skip version-2 messages without error.
 
 use chacha20poly1305::ChaCha20Poly1305;
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
@@ -23,10 +28,13 @@ use sha2::Sha256;
 use zeroize::Zeroizing;
 
 use crate::ProtoError;
+use crate::chat::ChatBody;
 use crate::keys::{Identity, PublicKey, random_bytes, x25519_public};
 use crate::message::bad_chars;
 
 const VERSION: u8 = 1;
+/// Envelope version of 0.4 chat bodies ([`GroupChatPlain`]).
+pub const VERSION_CHAT: u8 = 2;
 const SLOT: usize = 48;
 /// Members per group, creator included.
 pub const MAX_GROUP_MEMBERS: usize = 32;
@@ -60,6 +68,23 @@ pub struct GroupPlain {
     /// The sender's count of membership changes when sending (informational).
     pub epoch: u32,
     pub body: GroupBody,
+}
+
+/// The version-2 plaintext: a 0.4 chat body in a group. Like `Text`, it is
+/// only accepted from someone who is a member when it is replayed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GroupChatPlain {
+    pub from: PublicKey,
+    pub group_id: GroupId,
+    pub epoch: u32,
+    pub body: ChatBody,
+}
+
+/// Either version of a group message.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum OpenedGroup {
+    V1(GroupPlain),
+    Chat(GroupChatPlain),
 }
 
 /// `blake3("hop/group/1/id" ‖ admin ‖ salt)[..16]`.
@@ -156,6 +181,40 @@ pub fn seal(
         ));
     }
     plain.validate()?;
+    let body_plain = Zeroizing::new(
+        postcard::to_allocvec(plain).map_err(|e| ProtoError::Encoding(e.to_string()))?,
+    );
+    seal_raw(recipients, VERSION, &body_plain)
+}
+
+/// Encrypts a 0.4 chat body for `recipients` (envelope version 2). 0.3 apps
+/// reject the version and skip the message.
+pub fn seal_chat(
+    sender: &Identity,
+    recipients: &[PublicKey],
+    plain: &GroupChatPlain,
+) -> Result<Vec<u8>, ProtoError> {
+    if plain.from != sender.public() {
+        return Err(ProtoError::Invalid(
+            "group message must be from the sender".into(),
+        ));
+    }
+    plain.body.validate()?;
+    let body_plain = Zeroizing::new(
+        postcard::to_allocvec(plain).map_err(|e| ProtoError::Encoding(e.to_string()))?,
+    );
+    let out = seal_raw(recipients, VERSION_CHAT, &body_plain)?;
+    if out.len() > crate::message::MAX_ENVELOPE_BYTES - 16 {
+        return Err(ProtoError::TooLarge);
+    }
+    Ok(out)
+}
+
+fn seal_raw(
+    recipients: &[PublicKey],
+    version: u8,
+    body_plain: &[u8],
+) -> Result<Vec<u8>, ProtoError> {
     let mut parties: Vec<PublicKey> = Vec::new();
     for r in recipients {
         if !parties.contains(r) {
@@ -199,7 +258,7 @@ pub fn seal(
     }
 
     let mut header = Vec::with_capacity(2 + 32 + slots.len() * SLOT);
-    header.push(VERSION);
+    header.push(version);
     header.extend_from_slice(&eph_pub);
     header.push(slots.len() as u8);
     for s in &slots {
@@ -207,14 +266,11 @@ pub fn seal(
     }
     let mut nonce = [0u8; 12];
     random_bytes(&mut nonce);
-    let body_plain = Zeroizing::new(
-        postcard::to_allocvec(plain).map_err(|e| ProtoError::Encoding(e.to_string()))?,
-    );
     let body = cipher(&content_key)?
         .encrypt(
             &nonce_from(&nonce)?,
             Payload {
-                msg: &body_plain,
+                msg: body_plain,
                 aad: &header,
             },
         )
@@ -225,11 +281,13 @@ pub fn seal(
     Ok(out)
 }
 
-/// Trial-decrypts a group envelope found in `author`'s feed. `None` if it
-/// is not readable by `me`, malformed, over limits, or claims another
-/// sender. Never panics.
-pub fn open(me: &Identity, author: &PublicKey, envelope: &[u8]) -> Option<GroupPlain> {
-    if envelope.len() < 2 + 32 || envelope[0] != VERSION {
+/// Trial-decrypts the outer layer: the version byte and plaintext.
+fn open_raw(me: &Identity, envelope: &[u8]) -> Option<(u8, Zeroizing<Vec<u8>>)> {
+    if envelope.len() < 2 + 32 {
+        return None;
+    }
+    let version = envelope[0];
+    if version != VERSION && version != VERSION_CHAT {
         return None;
     }
     let n = envelope[33] as usize;
@@ -272,12 +330,42 @@ pub fn open(me: &Identity, author: &PublicKey, envelope: &[u8]) -> Option<GroupP
             },
         )
         .ok()?;
-    let plain = Zeroizing::new(plain);
-    let (p, rest): (GroupPlain, &[u8]) = postcard::take_from_bytes(&plain).ok()?;
-    if !rest.is_empty() || p.from != *author || p.validate().is_err() {
+    Some((version, Zeroizing::new(plain)))
+}
+
+/// Trial-decrypts a version-1 group envelope found in `author`'s feed.
+/// `None` if it is not readable by `me`, malformed, over limits, claims
+/// another sender, or is a 0.4 chat envelope. Never panics.
+pub fn open(me: &Identity, author: &PublicKey, envelope: &[u8]) -> Option<GroupPlain> {
+    match open_any(me, author, envelope)? {
+        OpenedGroup::V1(p) => Some(p),
+        OpenedGroup::Chat(_) => None,
+    }
+}
+
+/// Trial-decrypts a version-2 (0.4 chat) group envelope. Never panics.
+pub fn open_chat(me: &Identity, author: &PublicKey, envelope: &[u8]) -> Option<GroupChatPlain> {
+    match open_any(me, author, envelope)? {
+        OpenedGroup::Chat(p) => Some(p),
+        OpenedGroup::V1(_) => None,
+    }
+}
+
+/// Opens either version. Never panics.
+pub fn open_any(me: &Identity, author: &PublicKey, envelope: &[u8]) -> Option<OpenedGroup> {
+    let (version, plain) = open_raw(me, envelope)?;
+    if version == VERSION {
+        let (p, rest): (GroupPlain, &[u8]) = postcard::take_from_bytes(&plain).ok()?;
+        if !rest.is_empty() || p.from != *author || p.validate().is_err() {
+            return None;
+        }
+        return Some(OpenedGroup::V1(p));
+    }
+    let (p, rest): (GroupChatPlain, &[u8]) = postcard::take_from_bytes(&plain).ok()?;
+    if !rest.is_empty() || p.from != *author || p.body.validate().is_err() {
         return None;
     }
-    Some(p)
+    Some(OpenedGroup::Chat(p))
 }
 
 #[cfg(test)]
@@ -386,11 +474,44 @@ mod tests {
         }
     }
 
+    #[test]
+    fn chat_envelopes_open_only_as_chat() {
+        let a = Identity::generate();
+        let b = Identity::generate();
+        let eve = Identity::generate();
+        let gid = group_id(&a.public(), &[1; 16]);
+        let p = GroupChatPlain {
+            from: a.public(),
+            group_id: gid,
+            epoch: 3,
+            body: ChatBody::Reaction {
+                target: crate::keys::Hash::of(b"m"),
+                emoji: "\u{2764}\u{FE0F}".into(),
+            },
+        };
+        let env = seal_chat(&a, &[a.public(), b.public()], &p).unwrap();
+        assert_eq!(env[0], VERSION_CHAT);
+        assert_eq!(open_chat(&b, &a.public(), &env).unwrap(), p);
+        assert!(open(&b, &a.public(), &env).is_none());
+        assert!(open_chat(&eve, &a.public(), &env).is_none());
+        assert!(open_chat(&b, &eve.public(), &env).is_none());
+        let v1 = seal(&a, &[a.public(), b.public()], &text(&a, gid, "hi")).unwrap();
+        assert!(open_chat(&b, &a.public(), &v1).is_none());
+        let mut relabelled = env.clone();
+        relabelled[0] = 1;
+        assert!(open_any(&b, &a.public(), &relabelled).is_none());
+        let forged = GroupChatPlain {
+            from: b.public(),
+            ..p
+        };
+        assert!(seal_chat(&a, &[a.public()], &forged).is_err());
+    }
+
     proptest! {
         #[test]
         fn open_never_panics(bytes in proptest::collection::vec(any::<u8>(), 0..2000)) {
             let me = Identity::generate();
-            let _ = open(&me, &me.public(), &bytes);
+            let _ = open_any(&me, &me.public(), &bytes);
         }
 
         #[test]

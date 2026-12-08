@@ -297,6 +297,8 @@ impl HopNode {
                 pub_task: Mutex::new(None),
             }),
         });
+        // chat: delivery-tick sampler.
+        HopNode::spawn_ack_task(&node.inner);
         if node.inner.opts.is_pub && !node.is_restoring() {
             node.ensure_pub_profile()?;
         }
@@ -633,6 +635,7 @@ impl HopNode {
         let restoring = &self.inner.restoring;
         let mut profiles: Vec<String> = Vec::new();
         let mut images: Vec<(PublicKey, [u8; 32], u32)> = Vec::new();
+        let mut chat_media: Vec<(PublicKey, [u8; 32], u32)> = Vec::new(); // chat
         for e in batch {
             match e {
                 NetEvent::Ingested(list) => {
@@ -669,6 +672,8 @@ impl HopNode {
                         for (h, size) in i.images {
                             images.push((i.author, h, size));
                         }
+                        // chat: attachments of new chat messages.
+                        chat_media.extend(i.chat_media.iter().map(|(h, s)| (i.author, *h, *s)));
                     }
                 }
                 NetEvent::PeersChanged => {
@@ -699,6 +704,7 @@ impl HopNode {
                     if mine {
                         self.blobs().pin(&hash);
                     }
+                    self.chat_blob_ready(&hash); // chat
                     push(
                         &mut out,
                         HopEvent::ImageReady {
@@ -707,6 +713,12 @@ impl HopNode {
                     );
                 }
                 NetEvent::Call(info) => out.push(crate::calls::call_event(info)),
+                // chat: a read receipt.
+                NetEvent::Seen { peer, seq } => {
+                    if let Some(e) = self.chat_seen(peer, seq) {
+                        push(&mut out, e);
+                    }
+                }
             }
         }
         if !profiles.is_empty() {
@@ -714,6 +726,9 @@ impl HopNode {
         }
         if !images.is_empty() {
             self.auto_fetch(images);
+        }
+        if !chat_media.is_empty() {
+            self.fetch_chat_media_list(chat_media); // chat
         }
         if restoring.load(Ordering::Relaxed)
             && online_since.is_some_and(|t| t.elapsed() > RESTORE_GRACE)
@@ -849,6 +864,7 @@ impl HopNode {
         *guard = Some(net);
         drop(guard);
         self.requeue_images();
+        self.requeue_chat_media(); // chat
         self.emit(vec![HopEvent::StatusChanged]);
         Ok(())
     }
@@ -1308,6 +1324,8 @@ impl HopNode {
         if rows.iter().any(|r| !r.read) {
             store.mark_dms_read(&pk)?;
         }
+        // chat: also clear 0.4 chat items, so notification "mark read" covers them.
+        store.mark_chat_read(&hop_store::ChatKey::Direct(pk))?;
         Ok(rows
             .into_iter()
             .map(|r| ChatMessageView {
