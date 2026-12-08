@@ -93,7 +93,17 @@ jobs:
       # Unit tests, proptests, the frozen 0.1 decoder (compat_v01) and the
       # hop-core/hop-net integration tests over real iroh endpoints on
       # 127.0.0.1 (no relays, no internet).
-      - run: cargo test --workspace --locked
+      - name: cargo test
+        if: runner.os != 'macOS'
+        run: cargo test --workspace --locked
+      # On GitHub's virtualised macOS runners the real-time call test measures
+      # 550-630 ms mouth-to-ear latency (limit 250 ms; 20-30 ms on Linux
+      # runners and on a Mac workstation), with or without other tests
+      # running. Calls run on Android (Linux), where the Linux job covers it;
+      # everything else runs here.
+      - name: cargo test (without the real-time call latency test)
+        if: runner.os == 'macOS'
+        run: cargo test --workspace --locked -- --skip full_call_audio_video_mute_end
 
   sim:
     name: Rust sim
