@@ -85,19 +85,28 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # Cross-built on Linux with zig, like the Linux and Windows archives: macOS
+  # runners are often unavailable ("not acquired ... capacity constraints"),
+  # and the macOS archives are release assets.
   macos:
     name: Pub build (macos)
     needs: version
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: ${{ env.ZIG_VERSION }}
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-zigbuild
       - uses: Swatinem/rust-cache@v2
         with:
-          key: pub-macos
+          key: pub-macos-zig
       - name: build-pub-all.sh
         run: scripts/build-pub-all.sh "${{ needs.version.outputs.version }}" dist macos-arm64 macos-x86_64
       - uses: actions/upload-artifact@v4
