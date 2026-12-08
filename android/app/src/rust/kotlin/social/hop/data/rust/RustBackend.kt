@@ -213,6 +213,8 @@ class RustBackend(
     override suspend fun callSetMuted(callId: String, muted: Boolean) = call { RustV02.callSetMuted(this, callId, muted) }
     override suspend fun callSetCamera(callId: String, on: Boolean) = call { RustV02.callSetCamera(this, callId, on) }
     override suspend fun callStats(callId: String): CallStats = call { RustV02.callStats(this, callId) }
+    // calls
+    override suspend fun callProbeGroup(groupId: String): social.hop.data.model.LiveGroupCall? = call { RustV02.callProbeGroup(this, groupId) }
 
     // Media frames: called from the audio/codec threads, so no dispatcher hop; errors are dropped.
     override fun callSendAudio(callId: String, pcm: ShortArray) {

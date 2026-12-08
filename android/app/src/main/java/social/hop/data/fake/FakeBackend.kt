@@ -131,6 +131,8 @@ class FakeBackend(
     }
     private class GroupMsgRec(val id: String, val author: FeedId, val text: String?, val event: String?, val ts: Long)
     private class CallRec(val id: String, val peer: FeedId, var video: Boolean, var state: CallState, val outgoing: Boolean) {
+        /** calls: the group call this is a leg of (echoed in events, so demo group calls hold together). */
+        var session: String? = null
         var muted = false
         var cameraOn = video
         var startedAt = 0L
@@ -145,6 +147,8 @@ class FakeBackend(
     private var metered = false
     private var autoDownloadNetwork = false
     private val groupRecs = LinkedHashMap<String, GroupRec>()
+    // calls: group calls running without me, by group id
+    private val liveGroupCalls = HashMap<String, social.hop.data.model.LiveGroupCall>()
     private var call: CallRec? = null
     @Volatile private var mediaListener: CallMediaListener? = null
     private val loopback = ArrayDeque<ShortArray>()
@@ -283,6 +287,8 @@ class FakeBackend(
             for ((author, text, ago) in g.lines) rec.messages += GroupMsgRec(nextId("g"), feed(author), text, null, baseTs - ago * MINUTE)
             rec.unread = if (g.key == "ride") 2 else 0
             groupRecs[rec.id] = rec
+            // calls: a voice call already running in "Kiln Fridays", for the join banner.
+            if (g.key == "kiln") liveGroupCalls[rec.id] = social.hop.data.model.LiveGroupCall(rec.id.take(16) + "c0ffee00", false, listOf(feed("ines"), feed("priya")))
         }
         for ((slug, lines) in DemoData.conversations) {
             val peer = feed(slug)
@@ -1056,7 +1062,7 @@ class FakeBackend(
     private fun emitCall(c: CallRec) {
         _events.tryEmit(
             HopEvent.CallChanged(
-                CallUpdate(c.id, c.peer, c.state, c.video, remoteMuted = false, remoteCameraOn = c.video && c.state !is CallState.Ended),
+                CallUpdate(c.id, c.peer, c.state, c.video, remoteMuted = false, remoteCameraOn = c.video && c.state !is CallState.Ended, session = c.session),
             ),
         )
     }
@@ -1089,7 +1095,7 @@ class FakeBackend(
             val hop = hopOf(feed)
             if (hop == null || hop == 0) throw HopException.Invalid("You can call people up to two hops away")
             if (call != null) throw HopException.Invalid("You're already in a call")
-            CallRec(nextId("call").removePrefix("%").take(20), feed, video, CallState.Outgoing, outgoing = true).also { call = it }
+            CallRec(nextId("call").removePrefix("%").take(20), feed, video, CallState.Outgoing, outgoing = true).also { it.session = session; call = it }
         }
         emitCall(c)
         scope.launch {
@@ -1253,6 +1259,26 @@ class FakeBackend(
 
     /** Test hook: the demo slug's feed id. */
     fun feedOf(slug: String): FeedId = slugs.getValue(slug)
+
+    // ---- calls: group-call presence (0.4) ------------------------------------------------
+
+    override suspend fun callProbeGroup(groupId: String): social.hop.data.model.LiveGroupCall? = io {
+        val g = requireGroup(groupId)
+        val m = requireMe()
+        if (m !in g.members || g.left) throw HopException.Invalid("You're not in this group")
+        liveGroupCalls[groupId]?.let { live -> live.copy(participants = live.participants.filter { it in g.members && it != m }) }
+            ?.takeIf { it.participants.isNotEmpty() }
+    }
+
+    /** Test hook and demo: a call is running in [groupId] among [participants] (feed ids). */
+    fun simulateGroupCallLive(groupId: String, session: String, participants: List<FeedId>, video: Boolean = false) {
+        synchronized(lock) { liveGroupCalls[groupId] = social.hop.data.model.LiveGroupCall(session, video, participants) }
+    }
+
+    /** Test hook: the call in [groupId] is over. */
+    fun simulateGroupCallOver(groupId: String) {
+        synchronized(lock) { liveGroupCalls.remove(groupId) }
+    }
 
     companion object {
         private const val MINUTE = 60_000L

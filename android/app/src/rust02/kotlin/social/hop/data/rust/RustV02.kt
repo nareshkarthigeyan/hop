@@ -186,6 +186,10 @@ internal object RustV02 {
         )
     }
 
+    // calls: group-call presence (0.4)
+    fun callProbeGroup(n: HopNode, groupId: String): social.hop.data.model.LiveGroupCall? =
+        n.callProbeGroup(groupId)?.let { social.hop.data.model.LiveGroupCall(it.session, it.video, it.participants) }
+
     fun callSendAudio(n: HopNode, callId: String, pcm: ShortArray) = n.callSendAudio(callId, pcm.asList())
     fun callSendVideo(n: HopNode, callId: String, frame: ByteArray, keyframe: Boolean, tsUs: Long) =
         n.callSendVideo(callId, frame, keyframe, tsUs)
