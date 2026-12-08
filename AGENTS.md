@@ -512,8 +512,8 @@ that is ready to merge but should not ship yet.
      both ABIs, and the **signer
      certificate SHA-256** against the one hard-coded in `main.yml` (the key
      every release so far is signed with). A mismatch aborts;
-   - assembles `hop-X.Y.Z.apk`, the six pub archives and `SHA256SUMS`, and
-     checks them;
+   - assembles `hop-X.Y.Z.apk`, the six pub archives, `version.txt` (name
+     and code, for F-Droid's update check) and `SHA256SUMS`, and checks them;
    - creates the annotated tag `vX.Y.Z` on the merge commit through the API;
    - uploads everything to a **draft** release, downloads it again and checks
      the sums and bytes, then publishes it as **latest**.
@@ -536,8 +536,9 @@ Never publish a release by hand while the workflow can do it.
 Rules the updater and installers depend on:
 
 - **Assets**: exactly `hop-X.Y.Z.apk` (the only `.apk`: the updater takes the
-  first `hop-*.apk`), the six `hop-pub-X.Y.Z-<os>-<arch>` archives, and
-  `SHA256SUMS`.
+  first `hop-*.apk`), the six `hop-pub-X.Y.Z-<os>-<arch>` archives,
+  `version.txt` (`versionName=X.Y.Z` / `versionCode=N`: F-Droid's update check
+  reads it from `releases/latest/download/version.txt`), and `SHA256SUMS`.
 - **SHA256SUMS format** is exactly `<64 lowercase hex>  <filename>` per line,
   sorted by name, as `make-sums.sh` writes it. The in-app updater
   (`Checksums.parse`) and both pub installers read it; an asset missing from
@@ -554,6 +555,21 @@ Rules the updater and installers depend on:
   a day, independent of releases). A new default pub must be running and
   reachable before it is listed; remove a pub from the list before shutting
   it down.
+
+### F-Droid
+
+F-Droid builds Hop from source with the recipe in `fdroid/social.hop.yml`
+(the copy submitted to fdroiddata) and signs it with its own key. Its build
+passes `-Phop.fdroid=true`, which sets `BuildConfig.UPDATER = false` (no
+update checks, no update card, Settings shows the version only) and merges
+`src/fdroid/AndroidManifest.xml` (no `REQUEST_INSTALL_PACKAGES`), and
+`-Phop.abi=<abi>`, which builds one ABI with version code
+`10 * code + digit` (arm64-v8a 1, x86_64 2). `HOP_ABIS=<abi>
+scripts/build-android.sh` builds the core for that ABI only. Store text and
+screenshots are in `fastlane/metadata/android/en-US/`; to give a release its
+own "What's new" text, run `scripts/fdroid-changelog.sh X.Y.Z notes.txt` in a
+pull request merged before the release (otherwise `changelogs/default.txt`
+shows).
 
 ## Secrets
 

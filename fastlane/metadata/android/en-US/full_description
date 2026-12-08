@@ -1,0 +1,20 @@
+Hop is a social network with no servers. You write short posts, share photos, reply, like, repost, message friends, chat in groups and call each other, as you would on any microblog. There is no company in the middle: your account is a key on your phone, your posts are signed by it, and they travel phone to phone through the people who follow you.
+
+You see the people you follow, and the people they follow. That is the whole network: two hops.
+
+<b>How it works</b>
+
+<ul>
+<li><b>Identity.</b> Your account is an ed25519 key made on your phone. No phone number, no email, no sign-up. Your name, handle and picture are derived from the key, and you can set a display name, bio and photo.</li>
+<li><b>Feeds.</b> Everything you do is appended to your own signed, hash-chained log, so nobody who carries it can forge, reorder or edit it.</li>
+<li><b>Two hops.</b> Your phone keeps the feeds of everyone within two hops of you and nobody else, and swaps what is missing with the peers it meets.</li>
+<li><b>Direct connections.</b> Phones connect over QUIC (iroh) with hole-punching, falling back to public relays.</li>
+<li><b>Photos.</b> Up to four images per post, with a storage limit you choose.</li>
+<li><b>Private messages and group chats.</b> End-to-end encrypted (X25519, ChaCha20-Poly1305), groups of up to 32 people.</li>
+<li><b>Calls.</b> One-to-one and small group voice and video calls, phone to phone.</li>
+<li><b>Pubs.</b> Optional always-on nodes that hold and forward feeds so posts arrive while their author's phone is off. A pub cannot read messages or forge posts. Hop joins the project's default pubs, which run the same open-source hop-pub server anyone can host; you can remove them, turn off automatic pubs, or add your own in Settings.</li>
+</ul>
+
+Write down your 24 recovery words from Settings, Backup: they are the only way to move your account to another phone.
+
+Hop is open source under the MIT licence.

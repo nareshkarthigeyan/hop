@@ -333,6 +333,9 @@ jobs:
           fi
           mkdir -p dist
           cp "$apk" "dist/hop-$VERSION.apk"
+          # For F-Droid's update check (fdroid/social.hop.yml, UpdateCheckData):
+          # the code can't be derived from the tag by a regex.
+          printf 'versionName=%s\nversionCode=%s\n' "$VERSION" "$code" > dist/version.txt
 
       - uses: actions/download-artifact@v4
         with:
@@ -349,11 +352,11 @@ jobs:
           (cd pub && sha256sum -c SHA256SUMS)
           cp pub/*.tar.gz pub/*.zip dist/
           scripts/make-sums.sh dist
-          expected="$(printf '%s\n' "hop-$VERSION.apk" SHA256SUMS \
+          expected="$(printf '%s\n' "hop-$VERSION.apk" SHA256SUMS version.txt \
             "hop-pub-$VERSION-"{linux-arm64,linux-armv7,linux-x86_64,macos-arm64,macos-x86_64}.tar.gz \
             "hop-pub-$VERSION-windows-x86_64.zip" | LC_ALL=C sort)"
           [[ "$(ls -1 dist | LC_ALL=C sort)" == "$expected" ]] || { echo "::error::unexpected asset set"; ls -l dist; exit 1; }
-          [[ "$(wc -l < dist/SHA256SUMS)" -eq 7 ]] || { echo "::error::SHA256SUMS should list 7 files"; exit 1; }
+          [[ "$(wc -l < dist/SHA256SUMS)" -eq 8 ]] || { echo "::error::SHA256SUMS should list 8 files"; exit 1; }
           (cd dist && sha256sum -c SHA256SUMS)
           tar -xzf "dist/hop-pub-$VERSION-linux-x86_64.tar.gz" -C "$RUNNER_TEMP"
           [[ "$("$RUNNER_TEMP/hop-pub-$VERSION-linux-x86_64/hop-pub" --version)" == "hop-pub $VERSION" ]]
