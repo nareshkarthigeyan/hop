@@ -11,6 +11,11 @@
 //! One slot is wrapped for the recipient and one for the sender (so the
 //! sender can read their own sent messages on any device). Slot order is
 //! random. Nothing in the envelope names the recipient: readers trial-decrypt.
+//!
+//! Version 1 carries `{from, to, text}` and is what every app reads. Version 3
+//! (0.4) carries `{from, to, body: ChatBody}` with the same crypto; the version
+//! byte is authenticated, and 0.3 apps reject it at their version check, so
+//! they skip such messages without error (see `chat`).
 
 use chacha20poly1305::ChaCha20Poly1305;
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
@@ -20,10 +25,14 @@ use sha2::Sha256;
 use zeroize::Zeroizing;
 
 use crate::ProtoError;
+use crate::chat::ChatBody;
 use crate::keys::{Identity, PublicKey, random_bytes, x25519_public};
-use crate::message::MAX_DM_CHARS;
+use crate::message::{MAX_DM_CHARS, MAX_ENVELOPE_BYTES};
 
 const VERSION: u8 = 1;
+/// Envelope version of 0.4 chat bodies. (2 is taken: a `Dm` envelope that
+/// starts with `EXT_TAG` is extension content, not a private message.)
+pub const VERSION_CHAT: u8 = 3;
 const SLOT: usize = 48;
 const HEADER: usize = 1 + 32 + SLOT * 2 + 12;
 
@@ -32,6 +41,29 @@ struct Plain {
     from: PublicKey,
     to: PublicKey,
     text: String,
+}
+
+/// The version-3 plaintext: a 0.4 chat body.
+#[derive(Serialize, Deserialize)]
+struct ChatPlain {
+    from: PublicKey,
+    to: PublicKey,
+    body: ChatBody,
+}
+
+/// A decrypted 0.4 chat message.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OpenedChat {
+    pub from: PublicKey,
+    pub to: PublicKey,
+    pub body: ChatBody,
+}
+
+/// Either kind of private message.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Opened {
+    Text(OpenedDm),
+    Chat(OpenedChat),
 }
 
 /// A decrypted DM.
@@ -61,7 +93,7 @@ fn nonce_from(bytes: &[u8]) -> Result<chacha20poly1305::Nonce, ProtoError> {
     chacha20poly1305::Nonce::try_from(bytes).map_err(|_| ProtoError::Crypto("nonce".into()))
 }
 
-/// Encrypts `text` from `sender` to `to`.
+/// Encrypts `text` from `sender` to `to` (version 1: what every version reads).
 pub fn seal(sender: &Identity, to: &PublicKey, text: &str) -> Result<Vec<u8>, ProtoError> {
     if text.chars().count() > MAX_DM_CHARS {
         return Err(ProtoError::Invalid("message too long".into()));
@@ -69,6 +101,41 @@ pub fn seal(sender: &Identity, to: &PublicKey, text: &str) -> Result<Vec<u8>, Pr
     if text.trim().is_empty() {
         return Err(ProtoError::Invalid("empty message".into()));
     }
+    let plain = postcard::to_allocvec(&Plain {
+        from: sender.public(),
+        to: *to,
+        text: text.to_string(),
+    })
+    .map_err(|e| ProtoError::Encoding(e.to_string()))?;
+    seal_raw(sender, to, VERSION, &Zeroizing::new(plain))
+}
+
+/// Encrypts a 0.4 chat body (version 3). 0.3 apps cannot open it and skip it.
+pub fn seal_chat(
+    sender: &Identity,
+    to: &PublicKey,
+    body: &ChatBody,
+) -> Result<Vec<u8>, ProtoError> {
+    body.validate()?;
+    let plain = postcard::to_allocvec(&ChatPlain {
+        from: sender.public(),
+        to: *to,
+        body: body.clone(),
+    })
+    .map_err(|e| ProtoError::Encoding(e.to_string()))?;
+    let out = seal_raw(sender, to, VERSION_CHAT, &Zeroizing::new(plain))?;
+    if out.len() > MAX_ENVELOPE_BYTES {
+        return Err(ProtoError::TooLarge);
+    }
+    Ok(out)
+}
+
+fn seal_raw(
+    sender: &Identity,
+    to: &PublicKey,
+    version: u8,
+    plain: &[u8],
+) -> Result<Vec<u8>, ProtoError> {
     let recipient_x = x25519_public(to)?;
     let sender_x = x25519_public(&sender.public())?;
 
@@ -100,15 +167,8 @@ pub fn seal(sender: &Identity, to: &PublicKey, text: &str) -> Result<Vec<u8>, Pr
 
     let mut nonce = [0u8; 12];
     random_bytes(&mut nonce);
-    let plain = postcard::to_allocvec(&Plain {
-        from: sender.public(),
-        to: *to,
-        text: text.to_string(),
-    })
-    .map_err(|e| ProtoError::Encoding(e.to_string()))?;
-    let plain = Zeroizing::new(plain);
     let mut aad = Vec::with_capacity(1 + 32 + 2 * SLOT);
-    aad.push(VERSION);
+    aad.push(version);
     aad.extend_from_slice(&eph_pub);
     aad.extend_from_slice(&slots[0]);
     aad.extend_from_slice(&slots[1]);
@@ -116,26 +176,26 @@ pub fn seal(sender: &Identity, to: &PublicKey, text: &str) -> Result<Vec<u8>, Pr
         .encrypt(
             &nonce_from(&nonce)?,
             Payload {
-                msg: &plain,
+                msg: plain,
                 aad: &aad,
             },
         )
         .map_err(|_| ProtoError::Crypto("seal".into()))?;
 
     let mut out = Vec::with_capacity(HEADER + body.len());
-    out.push(VERSION);
-    out.extend_from_slice(&eph_pub);
-    out.extend_from_slice(&slots[0]);
-    out.extend_from_slice(&slots[1]);
+    out.extend_from_slice(&aad);
     out.extend_from_slice(&nonce);
     out.extend_from_slice(&body);
     Ok(out)
 }
 
-/// Trial-decrypts an envelope found in `author`'s feed. Returns `None` if it
-/// is not readable by `me` or is malformed or inconsistent. Never panics.
-pub fn open(me: &Identity, author: &PublicKey, envelope: &[u8]) -> Option<OpenedDm> {
-    if envelope.len() < HEADER + 16 || envelope[0] != VERSION {
+/// Trial-decrypts the outer layer; returns the version byte and plaintext.
+fn open_raw(me: &Identity, envelope: &[u8]) -> Option<(u8, Zeroizing<Vec<u8>>)> {
+    if envelope.len() < HEADER + 16 {
+        return None;
+    }
+    let version = envelope[0];
+    if version != VERSION && version != VERSION_CHAT {
         return None;
     }
     let eph_pub: [u8; 32] = envelope[1..33].try_into().ok()?;
@@ -172,20 +232,61 @@ pub fn open(me: &Identity, author: &PublicKey, envelope: &[u8]) -> Option<Opened
             },
         )
         .ok()?;
-    let plain = Zeroizing::new(plain);
-    let (p, rest): (Plain, &[u8]) = postcard::take_from_bytes(&plain).ok()?;
-    if !rest.is_empty() || p.from != *author || p.text.chars().count() > MAX_DM_CHARS {
-        return None;
-    }
+    Some((version, Zeroizing::new(plain)))
+}
+
+fn parties_ok(me: &Identity, author: &PublicKey, from: &PublicKey, to: &PublicKey) -> bool {
     let me_pk = me.public();
-    if p.to != me_pk && p.from != me_pk {
+    from == author && (*to == me_pk || *from == me_pk)
+}
+
+/// Trial-decrypts a version-1 (plain text) envelope found in `author`'s feed.
+/// Returns `None` if it is not readable by `me` or is malformed or
+/// inconsistent. Never panics.
+pub fn open(me: &Identity, author: &PublicKey, envelope: &[u8]) -> Option<OpenedDm> {
+    match open_any(me, author, envelope)? {
+        Opened::Text(d) => Some(d),
+        Opened::Chat(_) => None,
+    }
+}
+
+/// Trial-decrypts a version-3 (chat body) envelope. Never panics.
+pub fn open_chat(me: &Identity, author: &PublicKey, envelope: &[u8]) -> Option<OpenedChat> {
+    match open_any(me, author, envelope)? {
+        Opened::Chat(c) => Some(c),
+        Opened::Text(_) => None,
+    }
+}
+
+/// Opens either version. Never panics.
+pub fn open_any(me: &Identity, author: &PublicKey, envelope: &[u8]) -> Option<Opened> {
+    let (version, plain) = open_raw(me, envelope)?;
+    if version == VERSION {
+        let (p, rest): (Plain, &[u8]) = postcard::take_from_bytes(&plain).ok()?;
+        if !rest.is_empty() || p.text.chars().count() > MAX_DM_CHARS {
+            return None;
+        }
+        if !parties_ok(me, author, &p.from, &p.to) {
+            return None;
+        }
+        return Some(Opened::Text(OpenedDm {
+            from: p.from,
+            to: p.to,
+            text: p.text,
+        }));
+    }
+    let (p, rest): (ChatPlain, &[u8]) = postcard::take_from_bytes(&plain).ok()?;
+    if !rest.is_empty() || p.body.validate().is_err() {
         return None;
     }
-    Some(OpenedDm {
+    if !parties_ok(me, author, &p.from, &p.to) {
+        return None;
+    }
+    Some(Opened::Chat(OpenedChat {
         from: p.from,
         to: p.to,
-        text: p.text,
-    })
+        body: p.body,
+    }))
 }
 
 #[cfg(test)]
@@ -250,11 +351,70 @@ mod tests {
         assert!(seal(&a, &c.public(), " ").is_err());
     }
 
+    fn chat_text(t: &str) -> ChatBody {
+        ChatBody::Message(crate::chat::ChatMessage {
+            text: t.into(),
+            reply_to: Some(crate::keys::Hash::of(b"parent")),
+            media: vec![],
+            shared_post: None,
+        })
+    }
+
+    #[test]
+    fn chat_bodies_round_trip_and_stay_apart_from_text() {
+        let a = Identity::generate();
+        let c = Identity::generate();
+        let eve = Identity::generate();
+        let body = chat_text("a reply");
+        let env = seal_chat(&a, &c.public(), &body).unwrap();
+        assert_eq!(env[0], VERSION_CHAT);
+        let got = open_chat(&c, &a.public(), &env).unwrap();
+        assert_eq!(
+            (got.from, got.to, got.body.clone()),
+            (a.public(), c.public(), body.clone())
+        );
+        assert_eq!(open_chat(&a, &a.public(), &env).unwrap().body, body);
+        assert!(open_chat(&eve, &a.public(), &env).is_none());
+        assert!(open_chat(&c, &eve.public(), &env).is_none());
+        // The version-1 reader skips it; the version-3 reader skips plain text.
+        assert!(open(&c, &a.public(), &env).is_none());
+        let plain = seal(&a, &c.public(), "plain").unwrap();
+        assert_eq!(plain[0], VERSION);
+        assert!(open_chat(&c, &a.public(), &plain).is_none());
+        assert!(matches!(
+            open_any(&c, &a.public(), &plain),
+            Some(Opened::Text(_))
+        ));
+        // Relabelling the version byte breaks the authenticated header.
+        let mut relabelled = env.clone();
+        relabelled[0] = VERSION;
+        assert!(open_any(&c, &a.public(), &relabelled).is_none());
+        // Invalid bodies are refused on both ends.
+        let empty = ChatBody::Message(crate::chat::ChatMessage {
+            text: " ".into(),
+            reply_to: None,
+            media: vec![],
+            shared_post: None,
+        });
+        assert!(seal_chat(&a, &c.public(), &empty).is_err());
+    }
+
     proptest! {
         #[test]
         fn open_never_panics(bytes in proptest::collection::vec(any::<u8>(), 0..400)) {
             let me = Identity::generate();
-            let _ = open(&me, &me.public(), &bytes);
+            let _ = open_any(&me, &me.public(), &bytes);
+        }
+
+        #[test]
+        fn chat_mutations_never_panic(flips in proptest::collection::vec((any::<usize>(), any::<u8>()), 1..6)) {
+            let a = Identity::generate();
+            let mut env = seal_chat(&a, &a.public(), &chat_text("x")).unwrap();
+            for (p, v) in flips {
+                let i = p % env.len();
+                env[i] = v;
+            }
+            let _ = open_any(&a, &a.public(), &env);
         }
     }
 }

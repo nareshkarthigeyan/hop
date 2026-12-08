@@ -3,6 +3,7 @@
 
 pub mod blob;
 pub mod call;
+pub mod chat;
 pub mod dm;
 pub mod group;
 pub mod invite;

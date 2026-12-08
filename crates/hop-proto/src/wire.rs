@@ -16,8 +16,12 @@ pub const MAX_BATCH: usize = 256;
 /// Soft cap on bytes of messages in one `Messages` frame.
 pub const MAX_BATCH_BYTES: usize = 512 * 1024;
 
-/// Hello flags.
+/// Hello flags. Every version ignores bits it does not know.
 pub const HELLO_FLAG_PUB: u32 = 1;
+/// 0.4+: this node understands [`Frame::Seen`]. Never send `Seen` to a peer
+/// whose Hello lacks it: older nodes fail to decode unknown frames and drop
+/// the connection.
+pub const HELLO_FLAG_RECEIPTS: u32 = 2;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Frame {
@@ -40,6 +44,10 @@ pub enum Frame {
     /// A direct DM delivery hint: the sender's DM message, so a recipient who
     /// does not yet replicate the sender can verify it and start doing so.
     DmNotify(Vec<u8>),
+    /// 0.4+, ephemeral read receipt: "I have seen your messages to me up to
+    /// `seq` of your feed". Only sent to peers that set [`HELLO_FLAG_RECEIPTS`],
+    /// only when the sender turned read receipts on, and never stored in a feed.
+    Seen { seq: u64 },
 }
 
 impl Frame {
@@ -95,6 +103,8 @@ mod tests {
         assert_eq!(Frame::decode(&enc[4..]).unwrap(), f);
         let m = Frame::Messages(vec![vec![1, 2], vec![3]]);
         assert_eq!(Frame::decode(&m.encode().unwrap()[4..]).unwrap(), m);
+        let s = Frame::Seen { seq: 42 };
+        assert_eq!(Frame::decode(&s.encode().unwrap()[4..]).unwrap(), s);
     }
 
     #[test]

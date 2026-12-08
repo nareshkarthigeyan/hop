@@ -436,3 +436,60 @@ proptest! {
         }
     }
 }
+
+/// 0.4 chat bodies (replies, reactions, edits, unsends, media, shared
+/// posts) ride in DM envelope version 3 and group envelope version 2: 0.1
+/// accepts the containing messages as opaque `Dm` content with the same id.
+#[test]
+fn every_v04_chat_message_is_accepted_by_v01_as_opaque_content() {
+    use hop_proto::chat::{ChatBody, ChatMessage};
+    let id = Identity::generate();
+    let to = Identity::generate().public();
+    let gid = group::group_id(&id.public(), &[4; 16]);
+    let post = Message::create(&id, 1, None, 1, Content::post("p", None, None, None)).unwrap();
+    let h = Hash::of(b"t");
+    let bodies = vec![
+        ChatBody::Message(ChatMessage {
+            text: "reply".into(),
+            reply_to: Some(h),
+            media: vec![],
+            shared_post: Some(post.raw),
+        }),
+        ChatBody::Reaction {
+            target: h,
+            emoji: "x".into(),
+        },
+        ChatBody::Edit {
+            target: h,
+            text: "e".into(),
+        },
+        ChatBody::Unsend { target: h },
+    ];
+    let mut prev = None;
+    let mut seq = 0;
+    for b in bodies {
+        let gp = group::GroupChatPlain {
+            from: id.public(),
+            group_id: gid,
+            epoch: 0,
+            body: b.clone(),
+        };
+        let contents = vec![
+            Content::Dm {
+                envelope: hop_proto::dm::seal_chat(&id, &to, &b).unwrap(),
+            },
+            Content::GroupMsg {
+                envelope: group::seal_chat(&id, &[id.public(), to], &gp).unwrap(),
+            },
+        ];
+        for c in contents {
+            seq += 1;
+            let m = Message::create(&id, seq, prev, seq as i64, c.clone()).unwrap();
+            let old = v01::decode(&m.raw).unwrap_or_else(|e| panic!("0.1 rejects {c:?}: {e}"));
+            assert_eq!(old.id, m.id);
+            assert!(matches!(old.content, v01::Content::Dm { .. }));
+            assert_eq!(Message::decode(&m.raw).unwrap().content, c);
+            prev = Some(m.id);
+        }
+    }
+}
