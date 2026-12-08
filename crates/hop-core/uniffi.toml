@@ -1,3 +1,8 @@
 [bindings.kotlin]
 package_name = "uniffi.hop"
 cdylib_name = "hop_core"
+# The app's minSdk is 26. The default bindings call
+# java.lang.ref.Reference.reachabilityFence (API 28) on every object method
+# and java.lang.ref.Cleaner (API 33); this uses a volatile write and JNA's
+# cleaner instead, which work on every API level.
+java_8_compatible = true
