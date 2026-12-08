@@ -45,11 +45,11 @@ fn migrations_idempotent_and_persistent() {
     let id = Identity::generate();
     {
         let mut s = Store::open(&path, id.clone()).unwrap();
-        assert_eq!(s.schema_version().unwrap(), 3);
+        assert_eq!(s.schema_version().unwrap(), 4);
         s.publish(post("persist me")).unwrap();
     }
     let s = Store::open(&path, id.clone()).unwrap();
-    assert_eq!(s.schema_version().unwrap(), 3);
+    assert_eq!(s.schema_version().unwrap(), 4);
     assert_eq!(s.head(&id.public()).unwrap().unwrap().0, 1);
     assert_eq!(s.posts_by(&id.public(), false, 10, None).unwrap().len(), 1);
 }

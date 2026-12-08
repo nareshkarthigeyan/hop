@@ -126,25 +126,16 @@ impl ChatMedia {
         if self.preview.len() > MAX_PREVIEW_BYTES {
             return bad("attachment preview too large");
         }
+        let bad_image = self.width == 0
+            || self.height == 0
+            || self.width > MAX_IMAGE_DIM
+            || self.height > MAX_IMAGE_DIM
+            || self.mime > crate::message::MIME_PNG;
+        let bad_voice =
+            self.duration_ms == 0 || self.duration_ms > MAX_VOICE_MS || self.preview.len() > 64;
         match self.kind {
-            MEDIA_IMAGE => {
-                if self.width == 0
-                    || self.height == 0
-                    || self.width > MAX_IMAGE_DIM
-                    || self.height > MAX_IMAGE_DIM
-                    || self.mime > crate::message::MIME_PNG
-                {
-                    return bad("bad image attachment");
-                }
-            }
-            MEDIA_VOICE => {
-                if self.duration_ms == 0
-                    || self.duration_ms > MAX_VOICE_MS
-                    || self.preview.len() > 64
-                {
-                    return bad("bad voice note");
-                }
-            }
+            MEDIA_IMAGE if bad_image => return bad("bad image attachment"),
+            MEDIA_VOICE if bad_voice => return bad("bad voice note"),
             _ => {}
         }
         Ok(())

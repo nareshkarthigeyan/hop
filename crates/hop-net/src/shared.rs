@@ -728,6 +728,40 @@ pub(crate) fn decode_addr(bytes: &[u8]) -> Option<InviteAddr> {
     hop_proto::Invite::decode(s).ok().map(|i| i.addr)
 }
 
+// chat: ephemeral read receipts ------------------------------------------------
+
+impl Shared {
+    /// Tells `author` that I have seen their messages up to `seq` of their
+    /// feed: now if connected to them (and they understand it), otherwise
+    /// on the next connection. Never stored in any feed.
+    pub(crate) fn send_seen(&self, author: PublicKey, seq: u64) {
+        let peer = lock(&self.conns).get(&author).cloned();
+        if let Some(p) = peer
+            && p.receipts.load(Ordering::Relaxed)
+            && p.control.try_send(Frame::Seen { seq }).is_ok()
+        {
+            lock(&self.pending_seen).remove(&author);
+            return;
+        }
+        let mut pending = lock(&self.pending_seen);
+        let e = pending.entry(author).or_insert(0);
+        *e = (*e).max(seq);
+    }
+
+    /// A receipt waiting for `peer`, if any (taken).
+    pub(crate) fn take_pending_seen(&self, peer: &PublicKey) -> Option<u64> {
+        lock(&self.pending_seen).remove(peer)
+    }
+
+    /// `remote` says it has seen my messages up to `seq`.
+    pub(crate) fn handle_seen(&self, remote: PublicKey, seq: u64) {
+        if seq == 0 || self.store().is_blocked(&remote).unwrap_or(true) {
+            return;
+        }
+        self.emit(NetEvent::Seen { peer: remote, seq });
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -803,39 +837,5 @@ mod tests {
         );
         assert!(shared.wants_feed(&f1) && shared.wants_feed(&f2));
         net.shutdown().await;
-    }
-}
-
-// chat: ephemeral read receipts ------------------------------------------------
-
-impl Shared {
-    /// Tells `author` that I have seen their messages up to `seq` of their
-    /// feed: now if connected to them (and they understand it), otherwise
-    /// on the next connection. Never stored in any feed.
-    pub(crate) fn send_seen(&self, author: PublicKey, seq: u64) {
-        let peer = lock(&self.conns).get(&author).cloned();
-        if let Some(p) = peer
-            && p.receipts.load(Ordering::Relaxed)
-            && p.control.try_send(Frame::Seen { seq }).is_ok()
-        {
-            lock(&self.pending_seen).remove(&author);
-            return;
-        }
-        let mut pending = lock(&self.pending_seen);
-        let e = pending.entry(author).or_insert(0);
-        *e = (*e).max(seq);
-    }
-
-    /// A receipt waiting for `peer`, if any (taken).
-    pub(crate) fn take_pending_seen(&self, peer: &PublicKey) -> Option<u64> {
-        lock(&self.pending_seen).remove(peer)
-    }
-
-    /// `remote` says it has seen my messages up to `seq`.
-    pub(crate) fn handle_seen(&self, remote: PublicKey, seq: u64) {
-        if seq == 0 || self.store().is_blocked(&remote).unwrap_or(true) {
-            return;
-        }
-        self.emit(NetEvent::Seen { peer: remote, seq });
     }
 }

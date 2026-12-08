@@ -127,7 +127,7 @@ pub fn resolve(entries: Vec<ChatEntry>) -> Vec<ResolvedItem> {
             EntryKind::Chat(_) => notes.push(e),
         }
     }
-    base.sort_by(|a, b| (a.sort_ts, a.author, a.seq).cmp(&(b.sort_ts, b.author, b.seq)));
+    base.sort_by_key(|a| (a.sort_ts, a.author, a.seq));
     let index: HashMap<MsgId, usize> = base.iter().enumerate().map(|(i, b)| (b.id, i)).collect();
     notes.sort_by_key(|n| (n.author, n.seq));
     // (target index, reactor) -> (seq, emoji)

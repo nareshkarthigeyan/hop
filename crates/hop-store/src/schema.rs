@@ -188,8 +188,9 @@ CREATE TABLE group_events (
 CREATE INDEX group_events_gid ON group_events (group_id, ts);
 "#,
     ),
+    // 3 is the feed branch's polls migration.
     (
-        3,
+        4,
         r#"
 -- 0.4 chat: replies, reactions, edits, unsends, media and shared posts
 -- (DM envelope version 3 and group envelope version 2). `convo` is the
