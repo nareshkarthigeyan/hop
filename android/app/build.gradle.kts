@@ -73,7 +73,7 @@ android {
         // (see scripts/next-version.sh). Local builds use the fallback name, and
         // the code always follows the name by the same formula unless
         // -Phop.versionCode is given (update-test APKs, scripts/e2e/v02.py).
-        versionName = providers.gradleProperty("hop.versionName").orNull ?: "0.2.0"
+        versionName = providers.gradleProperty("hop.versionName").orNull ?: "0.2.1"
         versionCode = providers.gradleProperty("hop.versionCode").orNull?.toInt() ?: hopVersionCode(versionName!!)
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }

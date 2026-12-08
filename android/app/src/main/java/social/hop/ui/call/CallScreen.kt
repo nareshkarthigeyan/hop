@@ -83,7 +83,12 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import social.hop.call.Access
 import social.hop.call.AudioRoute
+import social.hop.call.CallMedia
+import social.hop.call.CallNote
+import social.hop.call.CallPermissions
+import social.hop.call.decideCallMedia
 import social.hop.call.CallManager
 import social.hop.call.CallQuality
 import social.hop.call.CallUi
@@ -106,16 +111,17 @@ fun rememberCallStarter(): (Profile, Boolean) -> Unit {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var pending by remember { mutableStateOf<Pair<Profile, Boolean>?>(null) }
-    fun place(p: Profile, video: Boolean) {
-        scope.launch { container.calls.place(p, video).onFailure { e -> container.toast(e.message ?: "Couldn't start the call") } }
+    fun place(p: Profile, video: Boolean, note: CallNote? = null) {
+        scope.launch { container.calls.place(p, video, note).onFailure { e -> container.toast(e.message ?: "Couldn't start the call") } }
     }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         val (p, video) = pending ?: return@rememberLauncherForActivityResult
         pending = null
-        if (result[Manifest.permission.RECORD_AUDIO] == false) {
-            container.toast("Hop needs the microphone for calls")
+        val media = decideAfterPrompt(context, video, result)
+        if (!media.canCall) {
+            container.toast(media.note?.text ?: "Hop needs the microphone for calls.")
         } else {
-            place(p, video && result[Manifest.permission.CAMERA] != false)
+            place(p, media.video, media.note)
         }
     }
     return remember(launcher) {
@@ -128,6 +134,13 @@ fun rememberCallStarter(): (Profile, Boolean) -> Unit {
         }
     }
 }
+
+/** What the call can use once the system prompt has answered. */
+private fun decideAfterPrompt(context: android.content.Context, wantVideo: Boolean, result: Map<String, Boolean>): CallMedia = decideCallMedia(
+    wantVideo = wantVideo,
+    mic = CallPermissions.access(context, Manifest.permission.RECORD_AUDIO, result),
+    camera = if (wantVideo) CallPermissions.access(context, Manifest.permission.CAMERA, result) else Access.Granted,
+)
 
 private fun callPermissions(video: Boolean): List<String> = buildList {
     add(Manifest.permission.RECORD_AUDIO)
@@ -195,10 +208,13 @@ fun CallScreen(calls: CallManager, call: CallUi) {
 
     var acceptWithVideo by remember { mutableStateOf(false) }
     val acceptLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
-        if (result[Manifest.permission.RECORD_AUDIO] == false) {
-            container.toast("Hop needs the microphone to answer")
+        val media = decideAfterPrompt(context, acceptWithVideo, result)
+        if (!media.canCall) {
+            // Keep ringing: the note explains, and Accept asks again (or Settings, if blocked).
+            calls.answerRequested.value = false
+            calls.note.value = media.note
         } else {
-            calls.accept(acceptWithVideo && result[Manifest.permission.CAMERA] != false)
+            calls.accept(media.video, media.note)
         }
     }
     val accept: (Boolean) -> Unit = { video ->
@@ -208,6 +224,20 @@ fun CallScreen(calls: CallManager, call: CallUi) {
             acceptLauncher.launch(needed.toTypedArray())
         }
     }
+    // Turning the camera on mid-call asks first; a refusal leaves the call as it was.
+    val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) {
+            if (calls.state.value?.cameraOn == false) calls.toggleCamera()
+        } else {
+            val blocked = CallPermissions.access(context, Manifest.permission.CAMERA, emptyMap()) == Access.Blocked
+            calls.cameraRefused(CallNote(CallNote.Device.Camera, blocked))
+        }
+    }
+    val onCamera: () -> Unit = {
+        if (!call.cameraOn && !CallPermissions.camera(context)) cameraLauncher.launch(Manifest.permission.CAMERA) else calls.toggleCamera()
+    }
+    val note by calls.note.collectAsStateWithLifecycle()
+
     val answer by calls.answerRequested.collectAsStateWithLifecycle()
     LaunchedEffect(answer, call.state) {
         if (answer && call.state == CallState.Incoming) accept(call.video)
@@ -219,12 +249,12 @@ fun CallScreen(calls: CallManager, call: CallUi) {
 
     val showVideo = call.video && (call.cameraOn || call.remoteCameraOn) && call.state !is CallState.Ended
     Box(Modifier.fillMaxSize().testTag("call-screen")) {
-        if (showVideo) VideoCall(calls, call, accept) else VoiceCall(calls, call, accept)
+        if (showVideo) VideoCall(calls, call, accept, onCamera, note) else VoiceCall(calls, call, accept, onCamera, note)
     }
 }
 
 @Composable
-private fun VoiceCall(calls: CallManager, call: CallUi, accept: (Boolean) -> Unit) {
+private fun VoiceCall(calls: CallManager, call: CallUi, accept: (Boolean) -> Unit, onCamera: () -> Unit, note: CallNote?) {
     val c = HopTheme.colors
     val now = rememberNow(call.state == CallState.Active)
     Column(
@@ -276,10 +306,14 @@ private fun VoiceCall(calls: CallManager, call: CallUi, accept: (Boolean) -> Uni
             }
         }
         Spacer(Modifier.weight(1f))
+        if (note != null && !call.ended) {
+            PermissionNote(note, dark = false)
+            Spacer(Modifier.height(Space.l))
+        }
         if (call.state == CallState.Incoming) {
             IncomingControls(call, onDecline = calls::decline, onAccept = accept, dark = false)
         } else if (!call.ended) {
-            ActiveControls(calls, call, dark = false)
+            ActiveControls(calls, call, onCamera, dark = false)
         } else {
             Spacer(Modifier.height(132.dp))
         }
@@ -374,7 +408,7 @@ private fun RoundButton(
 }
 
 @Composable
-private fun ActiveControls(calls: CallManager, call: CallUi, dark: Boolean) {
+private fun ActiveControls(calls: CallManager, call: CallUi, onCamera: () -> Unit, dark: Boolean) {
     val c = HopTheme.colors
     Row(Modifier.fillMaxWidth().padding(horizontal = Space.l), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.Top) {
         RoundButton(if (call.muted) HopIcons.MicOff else HopIcons.Mic, if (call.muted) "Unmute" else "Mute", calls::toggleMute, "call-mute", on = call.muted, dark = dark)
@@ -393,7 +427,7 @@ private fun ActiveControls(calls: CallManager, call: CallUi, dark: Boolean) {
                 } else calls.toggleSpeaker()
             }, "call-speaker", on = call.route == AudioRoute.Speaker, dark = dark)
         }
-        RoundButton(if (call.cameraOn) HopIcons.Video else HopIcons.VideoOff, if (call.cameraOn) "Camera on" else "Camera", calls::toggleCamera, "call-camera", on = call.cameraOn, dark = dark)
+        RoundButton(if (call.cameraOn) HopIcons.Video else HopIcons.VideoOff, if (call.cameraOn) "Camera on" else "Camera", onCamera, "call-camera", on = call.cameraOn, dark = dark)
         RoundButton(HopIcons.PhoneDown, "End", calls::end, "call-end", dark = dark, fill = c.danger)
     }
 }
@@ -417,12 +451,43 @@ private fun IncomingControls(call: CallUi, onDecline: () -> Unit, onAccept: (Boo
     }
 }
 
+/** One quiet line about a refused permission, with a way to Settings when the system won't ask again. */
+@Composable
+private fun PermissionNote(note: CallNote, dark: Boolean) {
+    val c = HopTheme.colors
+    val context = LocalContext.current
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = Space.xl).testTag("call-permission-note"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            note.text,
+            style = HopTheme.type.callout,
+            color = if (dark) Color.White.copy(alpha = 0.85f) else c.secondary,
+            textAlign = TextAlign.Center,
+        )
+        if (note.blocked) {
+            Text(
+                "Open settings",
+                style = HopTheme.type.label,
+                color = if (dark) Color.White else c.accent,
+                modifier = Modifier
+                    .padding(top = 4.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { CallPermissions.openAppSettings(context) }
+                    .padding(horizontal = 10.dp, vertical = 8.dp)
+                    .testTag("call-open-settings"),
+            )
+        }
+    }
+}
+
 // ---- Video ---------------------------------------------------------------------------
 
 private val VideoInk = Color(0xFF101112)
 
 @Composable
-private fun VideoCall(calls: CallManager, call: CallUi, accept: (Boolean) -> Unit) {
+private fun VideoCall(calls: CallManager, call: CallUi, accept: (Boolean) -> Unit, onCamera: () -> Unit, note: CallNote?) {
     val now = rememberNow(call.state == CallState.Active)
     var controls by remember { mutableStateOf(true) }
     val remoteVisible = call.state == CallState.Active && call.remoteCameraOn
@@ -477,7 +542,11 @@ private fun VideoCall(calls: CallManager, call: CallUi, accept: (Boolean) -> Uni
                     .navigationBarsPadding()
                     .padding(top = Space.xxl, bottom = Space.xxl),
             ) {
-                if (call.state == CallState.Incoming) IncomingControls(call, calls::decline, accept, dark = true) else ActiveControls(calls, call, dark = true)
+                if (note != null && !call.ended) {
+                    PermissionNote(note, dark = true)
+                    Spacer(Modifier.height(Space.l))
+                }
+                if (call.state == CallState.Incoming) IncomingControls(call, calls::decline, accept, dark = true) else ActiveControls(calls, call, onCamera, dark = true)
             }
         }
     }

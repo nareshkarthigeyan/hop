@@ -81,6 +81,7 @@ import social.hop.ui.components.HopTopBar
 import social.hop.ui.components.LocalNow
 import social.hop.ui.components.PillButton
 import social.hop.ui.components.UnreadDot
+import social.hop.ui.components.linkify
 import social.hop.ui.theme.HopTheme
 import social.hop.ui.theme.Space
 import social.hop.util.Format
@@ -452,6 +453,7 @@ fun GroupChatScreen(id: String) {
                 canSend = state.canSend,
                 onDraft = vm::onDraft,
                 onSend = { haptics.send(); vm.send() },
+                members = state.group?.members.orEmpty(),
             )
         }
     }
@@ -521,6 +523,8 @@ private fun SystemLine(text: String) {
 @Composable
 private fun GroupBubble(m: GroupMessage, startsGroup: Boolean, endsGroup: Boolean, pending: Boolean) {
     val c = HopTheme.colors
+    val nav = LocalNavigator.current
+    val onMention: (String) -> Unit = { nav.search("@$it") }
     val big = 20.dp
     val small = 6.dp
     val shape = if (m.fromMe) {
@@ -531,7 +535,7 @@ private fun GroupBubble(m: GroupMessage, startsGroup: Boolean, endsGroup: Boolea
     if (m.fromMe) {
         Row(Modifier.fillMaxWidth().padding(top = if (startsGroup) 8.dp else 2.dp), horizontalArrangement = Arrangement.End) {
             Text(
-                m.text.orEmpty(),
+                remember(m.text, c) { linkify(m.text.orEmpty(), c.background, onMention) },
                 style = HopTheme.type.body,
                 color = c.background,
                 modifier = Modifier
@@ -551,7 +555,7 @@ private fun GroupBubble(m: GroupMessage, startsGroup: Boolean, endsGroup: Boolea
                 Text(m.author.name, style = HopTheme.type.caption.copy(fontWeight = FontWeight.Medium), color = c.secondary, modifier = Modifier.padding(start = 12.dp, bottom = 3.dp).testTag("sender-name"))
             }
             Text(
-                m.text.orEmpty(),
+                remember(m.text, c) { linkify(m.text.orEmpty(), c.text, onMention) },
                 style = HopTheme.type.body,
                 color = c.text,
                 modifier = Modifier

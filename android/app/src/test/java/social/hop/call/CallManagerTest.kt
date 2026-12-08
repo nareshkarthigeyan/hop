@@ -89,6 +89,41 @@ class CallManagerTest {
     }
 
     @Test
+    fun answeringWithoutCameraIsAudioOnlyWithANote() = runTest(dispatcher) {
+        val (b, m) = setup()
+        b.simulateIncomingCall("theo", video = true)
+        runCurrent()
+        val media = decideCallMedia(wantVideo = true, mic = Access.Granted, camera = Access.Blocked)
+        m.accept(media.video, media.note)
+        advanceTimeBy(FakeBackend.CALL_CONNECT_MS + 1)
+        runCurrent()
+        assertEquals(CallState.Active, m.state.value?.state)
+        assertFalse("the camera stays off", m.state.value!!.cameraOn)
+        assertEquals(CallNote(CallNote.Device.Camera, blocked = true), m.note.value)
+        // Turning the camera on later (permission granted) clears the note.
+        m.toggleCamera()
+        runCurrent()
+        assertTrue(m.state.value!!.cameraOn)
+        assertNull(m.note.value)
+        m.end()
+        runCurrent()
+    }
+
+    @Test
+    fun aNewCallStartsWithoutAnOldNote() = runTest(dispatcher) {
+        val (b, m) = setup()
+        m.place(b.profile(b.feedOf("maya")), video = false, note = CallNote(CallNote.Device.Camera, blocked = false))
+        runCurrent()
+        assertNotNull(m.note.value)
+        m.end()
+        advanceTimeBy(CallManager.ENDED_LINGER_MS + 1)
+        runCurrent()
+        b.simulateIncomingCall("theo")
+        runCurrent()
+        assertNull(m.note.value)
+    }
+
+    @Test
     fun declineEndsTheCall() = runTest(dispatcher) {
         val (b, m) = setup()
         b.simulateIncomingCall("maya")

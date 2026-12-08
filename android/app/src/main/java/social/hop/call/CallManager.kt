@@ -73,6 +73,9 @@ class CallManager(
     /** Set when the user tapped Answer in the notification; the call screen accepts. */
     val answerRequested = MutableStateFlow(false)
 
+    /** Shown quietly on the call screen when the camera or microphone was refused. */
+    val note = MutableStateFlow<CallNote?>(null)
+
     private val profiles = HashMap<String, Profile>()
     private var audio: AudioEngine? = null
     private var camera: CameraCapture? = null
@@ -143,6 +146,7 @@ class CallManager(
         _state.value = next
         when (u.state) {
             CallState.Incoming -> {
+                if (base !== current) note.value = null
                 clearJob?.cancel()
                 minimized.value = false
                 ringer?.start()
@@ -166,10 +170,14 @@ class CallManager(
 
     // ---- Actions ---------------------------------------------------------------------------
 
-    /** Places a call. Microphone (and camera for video) permission must already be granted. */
-    suspend fun place(peer: Profile, video: Boolean): Result<Unit> = runCatching {
+    /**
+     * Places a call. Microphone (and camera for video) permission must already be granted;
+     * [note] says why a video call became audio only.
+     */
+    suspend fun place(peer: Profile, video: Boolean, note: CallNote? = null): Result<Unit> = runCatching {
         if (_state.value?.let { !it.ended } == true) error("You're already in a call")
         clearJob?.cancel()
+        this.note.value = note
         profiles[peer.feed] = peer
         minimized.value = false
         val id = backend.callStart(peer.feed, video)
@@ -180,9 +188,10 @@ class CallManager(
         if (video) startCamera(previewOnly = true)
     }
 
-    fun accept(video: Boolean) {
+    fun accept(video: Boolean, note: CallNote? = null) {
         val s = _state.value ?: return
         answerRequested.value = false
+        this.note.value = note
         _state.value = s.copy(cameraOn = video, video = s.video || video, state = CallState.Connecting)
         ringer?.stop()
         notifications?.cancelIncoming()
@@ -230,9 +239,13 @@ class CallManager(
         setRoute(if (s.route == AudioRoute.Speaker) private else AudioRoute.Speaker)
     }
 
+    /** Turns the camera on or off. The call screen asks for camera permission before turning it on. */
     fun toggleCamera() {
         val s = _state.value ?: return
         val on = !s.cameraOn
+        // Never claim the camera is on without permission: the other side would see black.
+        if (on && !cameraGranted()) return
+        if (on) note.value = null
         _state.value = s.copy(cameraOn = on, video = s.video || on)
         if (on) {
             if (s.state == CallState.Active) startCamera() else startCamera(previewOnly = true)
@@ -291,8 +304,19 @@ class CallManager(
         updateProximity()
     }
 
+    /** Shows the note for a refused camera when the user tried to turn it on mid-call. */
+    fun cameraRefused(note: CallNote) {
+        this.note.value = note
+    }
+
+    private fun cameraGranted(): Boolean = context?.let { CallPermissions.camera(it) } ?: true
+
     private fun startCamera(previewOnly: Boolean = false) {
         val ctx = context ?: return
+        if (!CallPermissions.camera(ctx)) {
+            _state.update { it?.copy(cameraOn = false) }
+            return
+        }
         val s = _state.value ?: return
         if (!previewOnly && encoder == null) {
             encoder = runCatching {

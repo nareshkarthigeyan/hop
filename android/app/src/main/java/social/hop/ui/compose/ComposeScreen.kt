@@ -2,28 +2,13 @@ package social.hop.ui.compose
 
 import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.border
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Icon
-import androidx.compose.runtime.key
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import social.hop.data.model.ImageInput
-import social.hop.media.ImageCodec
-import social.hop.ui.common.rememberImagePickers
-import social.hop.ui.components.HopIcons
-import social.hop.ui.components.ImageShape
-import social.hop.ui.components.ThinSpinner
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -45,48 +30,67 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import social.hop.AppContainer
 import social.hop.data.hopLength
+import social.hop.data.model.ImageInput
 import social.hop.data.model.Limits
 import social.hop.data.model.Post
 import social.hop.data.model.Profile
 import social.hop.data.model.QuotedPost
+import social.hop.media.ImageCodec
 import social.hop.ui.LocalNavigator
 import social.hop.ui.avatar.Avatar
 import social.hop.ui.common.friendly
 import social.hop.ui.common.hopViewModel
+import social.hop.ui.common.rememberImagePickers
 import social.hop.ui.components.ButtonStyle
 import social.hop.ui.components.CharacterRing
 import social.hop.ui.components.Hairline
+import social.hop.ui.components.HopIcons
 import social.hop.ui.components.HopLoader
+import social.hop.ui.components.ImageShape
 import social.hop.ui.components.PillButton
 import social.hop.ui.components.QuoteCard
+import social.hop.ui.components.ThinSpinner
 import social.hop.ui.theme.HopTheme
 import social.hop.ui.theme.Space
 import social.hop.util.rememberHaptics
@@ -99,7 +103,15 @@ data class ComposeState(
     val sending: Boolean = false,
     val sent: Boolean = false,
     val images: List<Attachment> = emptyList(),
+    /** Caret position in [text]. */
+    val cursor: Int = text.length,
+    /** People who can be tagged: follows and followers. */
+    val people: List<Profile> = emptyList(),
 ) {
+    val mention: ActiveMention? get() = MentionSuggest.active(text, cursor)
+    val suggestions: List<Profile>
+        get() = mention?.let { MentionSuggest.rank(people, it.query, first = replyTo?.author?.feed) } ?: emptyList()
+
     val length: Int get() = text.trim().hopLength()
     val encoding: Boolean get() = images.any { it.input == null }
     val canSend: Boolean get() = !sending && !encoding && (text.isNotBlank() || images.isNotEmpty()) && text.trim().hopLength() <= Limits.POST_MAX_CHARS
@@ -123,10 +135,22 @@ class ComposeViewModel(
             val reply = replyToId?.let { id -> runCatching { container.backend.thread(id).post }.getOrNull() }
             val quote = quoteId?.let { id -> runCatching { container.backend.thread(id).post }.getOrNull() }
             _state.update { it.copy(me = me, replyTo = reply, quote = quote) }
+            // Tagging works on whoever is a follow or follower; the reply's author is always on offer.
+            val people = if (me == null) emptyList() else runCatching {
+                container.backend.following(me.feed) + container.backend.followers(me.feed)
+            }.getOrDefault(emptyList())
+            _state.update { s -> s.copy(people = (listOfNotNull(reply?.author) + people).distinctBy { it.feed }) }
         }
     }
 
-    fun onText(text: String) = _state.update { it.copy(text = text) }
+    fun onText(text: String, cursor: Int = text.length) = _state.update { it.copy(text = text, cursor = cursor.coerceIn(0, text.length)) }
+
+    /** Replaces the `@word` being typed with the chosen person's handle. */
+    fun tag(person: Profile) = _state.update { s ->
+        val m = s.mention ?: return@update s
+        val (text, cursor) = MentionSuggest.insert(s.text, m, s.cursor, person.handle)
+        s.copy(text = text, cursor = cursor)
+    }
 
     private var nextKey = 0L
 
@@ -178,6 +202,10 @@ class ComposeViewModel(
 fun ComposeScreen(replyTo: String?, quote: String?) {
     val vm = hopViewModel(key = "compose-$replyTo-$quote") { ComposeViewModel(it, replyTo, quote) }
     val state by vm.state.collectAsStateWithLifecycle()
+    // The field keeps its own selection and IME composition; it is reset only when the
+    // view model changes the text itself (a tag was picked, the draft was cleared).
+    var field by remember { mutableStateOf(TextFieldValue(state.text, TextRange(state.cursor))) }
+    if (field.text != state.text) field = TextFieldValue(state.text, TextRange(state.cursor))
     val nav = LocalNavigator.current
     val haptics = rememberHaptics()
     val focus = remember { FocusRequester() }
@@ -245,8 +273,8 @@ fun ComposeScreen(replyTo: String?, quote: String?) {
                             )
                         }
                         BasicTextField(
-                            value = state.text,
-                            onValueChange = vm::onText,
+                            value = field,
+                            onValueChange = { field = it; vm.onText(it.text, it.selection.end) },
                             textStyle = HopTheme.type.bodyLarge.copy(color = c.text),
                             cursorBrush = SolidColor(c.accent),
                             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
@@ -270,6 +298,11 @@ fun ComposeScreen(replyTo: String?, quote: String?) {
             }
         }
         Hairline()
+        val suggestions = state.suggestions
+        if (suggestions.isNotEmpty()) {
+            MentionSuggestions(suggestions, vm::tag)
+            Hairline()
+        }
         Row(
             Modifier.fillMaxWidth().padding(horizontal = Space.page, vertical = 8.dp).navigationBarsPadding(),
             verticalAlignment = Alignment.CenterVertically,
@@ -307,6 +340,29 @@ private fun audienceLine(me: Profile?, replyTo: Post?): String {
         0 -> "Signed on this phone. It travels when a friend's phone syncs with yours."
         1 -> "Goes to your 1 follower first, then to their friends."
         else -> "Goes to your $n followers first, then to their friends."
+    }
+}
+
+/** People matching the `@word` being typed, above the keyboard. Tap one to tag them. */
+@Composable
+internal fun MentionSuggestions(people: List<Profile>, onPick: (Profile) -> Unit) {
+    val c = HopTheme.colors
+    Column(Modifier.fillMaxWidth().testTag("mention-suggestions")) {
+        people.forEach { p ->
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable { onPick(p) }
+                    .padding(horizontal = Space.page, vertical = 8.dp)
+                    .testTag("mention-suggestion"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Avatar(p, 32.dp)
+                Spacer(Modifier.width(Space.m))
+                Text(p.name, style = HopTheme.type.headline, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, false))
+                Text(" @${p.handle}", style = HopTheme.type.callout, color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
     }
 }
 

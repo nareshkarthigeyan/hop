@@ -46,6 +46,8 @@ class CameraCapture(private val context: Context, private val onFrame: (y: ByteA
 
     fun start(front: Boolean = this.front) {
         this.front = front
+        // Binding without permission fails quietly and leaves a black picture; callers ask first.
+        if (!CallPermissions.camera(context)) return
         val future = ProcessCameraProvider.getInstance(context)
         future.addListener({
             val p = runCatching { future.get() }.getOrNull() ?: return@addListener

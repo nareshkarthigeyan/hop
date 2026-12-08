@@ -100,6 +100,22 @@ class ViewModelTest {
     }
 
     @Test
+    fun composeTagsSomeoneYouFollow() = runTest(dispatcher) {
+        val vm = ComposeViewModel(container, null, null)
+        advanceUntilIdle()
+        val friend = vm.state.value.people.first()
+        vm.onText("hello @")
+        assertTrue(vm.state.value.suggestions.isNotEmpty())
+        vm.onText("hello @${friend.name.take(2)}")
+        vm.tag(vm.state.value.suggestions.first { it.feed == friend.feed })
+        assertEquals("hello @${friend.handle} ", vm.state.value.text)
+        assertTrue(vm.state.value.suggestions.isEmpty())
+        vm.send()
+        advanceUntilIdle()
+        assertEquals("hello @${friend.handle} ".trim(), backend.homeTimeline(1).first().text)
+    }
+
+    @Test
     fun replyShowsInThread() = runTest(dispatcher) {
         val target = backend.homeTimeline(5).first { it.repostedBy == null }
         val compose = ComposeViewModel(container, target.id, null)

@@ -378,6 +378,17 @@ fun SettingsScreen() {
                 }
             }
 
+            Section("Support Hop")
+            Text(
+                "Hop runs on people, not servers. If you'd like to help, star the repo, send a fix, or host a pub so the network stays fast for everyone.",
+                style = HopTheme.type.callout,
+                color = c.secondary,
+                modifier = Modifier.padding(horizontal = Space.page),
+            )
+            Spacer(Modifier.height(Space.s))
+            NavRow("Hop on GitHub", "github.com/nareshkarthigeyan/hop", tag = "settings-github") { openLink(context, REPO_URL) }
+            NavRow("Host a pub", "One command on any always-on computer", tag = "settings-run-pub") { openLink(context, RUN_A_PUB_URL) }
+
             Section("About")
             social.hop.ui.update.UpdateSettings()
             NavRow("How Hop works", "Signed posts, two hops, and being good to each other", tag = "settings-guidelines") { nav.go(social.hop.ui.Routes.GUIDELINES) }
@@ -521,6 +532,13 @@ private fun AddPubField(onAdd: (String) -> Unit) {
         Spacer(Modifier.width(Space.s))
         PillButton("Add", { onAdd(text); text = "" }, small = true, enabled = text.isNotBlank(), modifier = Modifier.testTag("add-pub"))
     }
+}
+
+internal const val REPO_URL = "https://github.com/nareshkarthigeyan/hop"
+internal const val RUN_A_PUB_URL = "https://github.com/nareshkarthigeyan/hop/blob/main/docs/RUN_A_PUB.md"
+
+private fun openLink(context: Context, url: String) {
+    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
 }
 
 private fun fullScreenCallsAllowed(context: Context): Boolean =

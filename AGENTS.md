@@ -360,7 +360,7 @@ which must match the build's `-Phop.updateFeed`:
 
 ```sh
 cd android
-./gradlew :app:assembleUpdateTest -Phop.updateFeed=http://10.0.2.2:8765/latest.json
+./gradlew :app:assembleUpdateTest -Phop.updateFeed=http://10.0.2.2:8765/latest.json -Phop.versionName=0.2.0   # the "old" APK (versionCode 200)
 ./gradlew :app:assembleUpdateTest -Phop.versionName=0.2.1-test   # the "new" APK (versionCode 201 > 200)
 cd ..
 python3 -u scripts/e2e/v02.py --only update --update-dir <dir>
