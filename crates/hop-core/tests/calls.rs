@@ -138,18 +138,8 @@ fn connect(a: &Party, b: &Party, video: bool) -> String {
 
 const FRAME: usize = 960; // 20 ms at 48 kHz
 
-/// The tests in this file run real-time calls (paced audio, latency and jitter
-/// measurements). Run in parallel they compete for the same cores and the
-/// measurements become meaningless on small CI machines, so they take turns.
-static REALTIME: Mutex<()> = Mutex::new(());
-
-fn serial() -> std::sync::MutexGuard<'static, ()> {
-    REALTIME.lock().unwrap_or_else(|e| e.into_inner())
-}
-
 #[test]
 fn full_call_audio_video_mute_end() {
-    let _serial = serial();
     let mut net = Net::new();
     let (a, b) = (node(&mut net), node(&mut net));
     friends(&a, &b);
@@ -281,7 +271,6 @@ fn full_call_audio_video_mute_end() {
 
 #[test]
 fn decline_and_busy() {
-    let _serial = serial();
     let mut net = Net::new();
     let (a, b, c) = (node(&mut net), node(&mut net), node(&mut net));
     friends(&a, &b);
@@ -310,7 +299,6 @@ fn decline_and_busy() {
 
 #[test]
 fn ring_timeout() {
-    let _serial = serial();
     let mut net = Net::new();
     let mut opts = net.opts(false);
     opts.net.as_mut().unwrap().ring_timeout = Duration::from_secs(3);
@@ -337,7 +325,6 @@ fn ring_timeout() {
 
 #[test]
 fn default_ring_timeout_is_45s() {
-    let _serial = serial();
     assert_eq!(
         hop_core::hop_net::call::RING_TIMEOUT,
         Duration::from_secs(45)
@@ -350,7 +337,6 @@ fn default_ring_timeout_is_45s() {
 
 #[test]
 fn calls_outside_network_or_blocked_are_refused() {
-    let _serial = serial();
     let mut net = Net::new();
     let (a, b, d, e) = (
         node(&mut net),
