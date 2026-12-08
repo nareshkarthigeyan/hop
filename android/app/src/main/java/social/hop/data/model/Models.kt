@@ -111,6 +111,8 @@ data class Post(
     val parent: QuotedPost? = null,
     /** Thread root id, for replies. */
     val root: MsgId? = null,
+    /** 0.4: set when the post is a poll. */
+    val poll: Poll? = null, // feed
 ) {
     /** Pagination cursor: pass the smallest value of a page as `beforeTs`. */
     val cursorTs: Long get() = sortTs ?: repostTs ?: ts

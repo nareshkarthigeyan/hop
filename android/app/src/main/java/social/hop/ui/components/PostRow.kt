@@ -160,7 +160,8 @@ fun PostRow(
                     )
                 }
                 Spacer(Modifier.height(3.dp))
-                if (post.text != "" || post.images.isEmpty()) PostBody(post.text, actions.mention)
+                if (post.text != "" || post.images.isEmpty()) PostBody(post.poll?.question ?: post.text, actions.mention) // feed: a poll shows its question
+                post.poll?.let { social.hop.ui.feed.PollCard(post, it) } // feed
                 if (post.images.isNotEmpty() && post.text != null) {
                     Spacer(Modifier.height(Space.s))
                     PostImages(post.images, postId = post.id)
@@ -320,6 +321,7 @@ private fun ActionBar(post: Post, actions: PostActions) {
         }
         LikeAction(post, actions)
         CountAction(HopIcons.Share, 0, c.secondary, "Share") { actions.share(post) }
+        social.hop.ui.feed.BookmarkAction(post) // feed
     }
 }
 

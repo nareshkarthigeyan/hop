@@ -73,6 +73,10 @@ import social.hop.AppContainer
 import social.hop.data.hopLength
 import social.hop.data.model.ImageInput
 import social.hop.data.model.Limits
+import social.hop.data.model.PollLimits
+import social.hop.data.feed.Draft
+import social.hop.data.feed.PollDraft
+import androidx.activity.compose.BackHandler
 import social.hop.data.model.Post
 import social.hop.data.model.Profile
 import social.hop.data.model.QuotedPost
@@ -107,6 +111,12 @@ data class ComposeState(
     val cursor: Int = text.length,
     /** People who can be tagged: follows and followers. */
     val people: List<Profile> = emptyList(),
+    /** Set while writing a poll: [text] is its question. */
+    val poll: PollDraft? = null,
+    /** The draft this compose resumes or was saved as. */
+    val draftId: String? = null,
+    /** Saved drafts, offered from an empty composer. */
+    val draftCount: Int = 0,
 ) {
     val mention: ActiveMention? get() = MentionSuggest.active(text, cursor)
     val suggestions: List<Profile>
@@ -114,7 +124,15 @@ data class ComposeState(
 
     val length: Int get() = text.trim().hopLength()
     val encoding: Boolean get() = images.any { it.input == null }
-    val canSend: Boolean get() = !sending && !encoding && (text.isNotBlank() || images.isNotEmpty()) && text.trim().hopLength() <= Limits.POST_MAX_CHARS
+    val limit: Int get() = if (poll != null) PollLimits.QUESTION_MAX else Limits.POST_MAX_CHARS
+    val pollReady: Boolean
+        get() = poll != null && poll.options.size in PollLimits.MIN_OPTIONS..PollLimits.MAX_OPTIONS &&
+            poll.options.all { it.isNotBlank() && it.trim().hopLength() <= PollLimits.OPTION_MAX }
+    val canSend: Boolean
+        get() = !sending && !encoding && text.trim().hopLength() <= limit &&
+            if (poll != null) text.isNotBlank() && pollReady else (text.isNotBlank() || images.isNotEmpty())
+    /** Polls are for new posts, not replies or quotes. */
+    val canPoll: Boolean get() = replyTo == null && quote == null && images.isEmpty()
     val roomForImages: Int get() = Limits.IMAGES_PER_POST - images.size
 }
 
@@ -123,10 +141,21 @@ data class Attachment(val key: Long, val thumb: Bitmap, val input: ImageInput? =
 
 class ComposeViewModel(
     private val container: AppContainer,
-    private val replyToId: String?,
-    private val quoteId: String?,
+    replyTo: String?,
+    quote: String?,
+    draftId: String? = null,
 ) : ViewModel() {
-    private val _state = MutableStateFlow(ComposeState())
+    private val draft = draftId?.let { container.feedLocal.draft(it) }
+    private val replyToId: String? = draft?.replyTo ?: replyTo
+    private val quoteId: String? = draft?.quote ?: quote
+    private val _state = MutableStateFlow(
+        ComposeState(
+            text = draft?.text.orEmpty(),
+            poll = draft?.poll,
+            draftId = draft?.id,
+            draftCount = container.feedLocal.state.value.drafts.size,
+        ),
+    )
     val state = _state.asStateFlow()
 
     init {
@@ -177,6 +206,60 @@ class ComposeViewModel(
 
     fun toast(msg: String) = container.toast(msg)
 
+    // ---- Polls ---------------------------------------------------------------
+
+    fun togglePoll() = _state.update { s ->
+        when {
+            s.poll != null -> s.copy(poll = null)
+            s.canPoll -> s.copy(poll = PollDraft())
+            else -> s
+        }
+    }
+
+    fun setOption(i: Int, text: String) = _state.update { s ->
+        val p = s.poll ?: return@update s
+        s.copy(poll = p.copy(options = p.options.mapIndexed { j, o -> if (j == i) text else o }))
+    }
+
+    fun addOption() = _state.update { s ->
+        val p = s.poll ?: return@update s
+        if (p.options.size >= PollLimits.MAX_OPTIONS) s else s.copy(poll = p.copy(options = p.options + ""))
+    }
+
+    fun removeOption(i: Int) = _state.update { s ->
+        val p = s.poll ?: return@update s
+        if (p.options.size <= PollLimits.MIN_OPTIONS) s else s.copy(poll = p.copy(options = p.options.filterIndexed { j, _ -> j != i }))
+    }
+
+    fun setDuration(secs: Int) = _state.update { s -> s.poll?.let { s.copy(poll = it.copy(durationSecs = secs)) } ?: s }
+
+    // ---- Drafts --------------------------------------------------------------
+
+    /**
+     * Called when leaving without posting: keeps what was written as a draft
+     * (or drops a resumed draft that was emptied). Returns a line to confirm it.
+     */
+    fun keepDraft(): String? {
+        val s = _state.value
+        if (s.sent || s.sending) return null
+        val d = Draft(
+            id = s.draftId ?: "d${container.clock()}",
+            text = s.text,
+            replyTo = replyToId,
+            quote = quoteId,
+            poll = s.poll,
+            updatedAt = container.clock(),
+        )
+        if (d.isEmpty) {
+            s.draftId?.let(container.feedLocal::deleteDraft)
+            return if (s.draftId != null) "Draft deleted" else null
+        }
+        val unchanged = draft != null && draft.text == d.text && draft.poll == d.poll
+        if (unchanged) return null
+        container.feedLocal.saveDraft(d)
+        return if (s.images.isNotEmpty()) "Saved to drafts. Images aren't kept in drafts." else "Saved to drafts"
+    }
+
     fun send() {
         val s = _state.value
         if (!s.canSend) return
@@ -184,10 +267,14 @@ class ComposeViewModel(
         viewModelScope.launch {
             runCatching {
                 val inputs = s.images.mapNotNull { it.input }
-                if (inputs.isEmpty()) container.backend.post(s.text, replyToId, quoteId)
-                else container.backend.postWithImages(s.text.trim(), replyToId, quoteId, inputs)
+                when {
+                    s.poll != null -> container.backend.postPoll(s.text.trim(), s.poll.options.map { it.trim() }, s.poll.durationSecs)
+                    inputs.isEmpty() -> container.backend.post(s.text, replyToId, quoteId)
+                    else -> container.backend.postWithImages(s.text.trim(), replyToId, quoteId, inputs)
+                }
             }
                 .onSuccess { post ->
+                    s.draftId?.let(container.feedLocal::deleteDraft)
                     container.justPosted.value = post.id
                     if (replyToId != null) container.toast("Reply sent")
                     _state.update { it.copy(sending = false, sent = true) }
@@ -201,8 +288,8 @@ class ComposeViewModel(
 }
 
 @Composable
-fun ComposeScreen(replyTo: String?, quote: String?) {
-    val vm = hopViewModel(key = "compose-$replyTo-$quote") { ComposeViewModel(it, replyTo, quote) }
+fun ComposeScreen(replyTo: String?, quote: String?, draft: String? = null) {
+    val vm = hopViewModel(key = "compose-$replyTo-$quote-$draft") { ComposeViewModel(it, replyTo, quote, draft) }
     val state by vm.state.collectAsStateWithLifecycle()
     // The field keeps its own selection and IME composition; it is reset only when the
     // view model changes the text itself (a tag was picked, the draft was cleared).
@@ -226,6 +313,13 @@ fun ComposeScreen(replyTo: String?, quote: String?) {
             nav.back()
         }
     }
+    // Leaving without posting keeps a draft.
+    val exit = {
+        keyboard?.hide()
+        vm.keepDraft()?.let(vm::toast)
+        nav.back()
+    }
+    BackHandler(enabled = !state.sent) { exit() }
 
     Column(Modifier.fillMaxSize().background(c.background).windowInsetsPadding(WindowInsets.statusBars).imePadding()) {
         Row(
@@ -237,10 +331,22 @@ fun ComposeScreen(replyTo: String?, quote: String?) {
                 style = HopTheme.type.label,
                 color = c.text,
                 modifier = Modifier
-                    .clickable(remember { MutableInteractionSource() }, null) { keyboard?.hide(); nav.back() }
-                    .padding(vertical = 8.dp),
+                    .clickable(remember { MutableInteractionSource() }, null) { exit() }
+                    .padding(vertical = 8.dp)
+                    .testTag("compose-cancel"),
             )
             Spacer(Modifier.weight(1f))
+            if (state.draftCount > 0 && state.draftId == null && state.text.isEmpty() && state.replyTo == null && state.quote == null) {
+                Text(
+                    "Drafts",
+                    style = HopTheme.type.label,
+                    color = c.text,
+                    modifier = Modifier
+                        .clickable(remember { MutableInteractionSource() }, null) { keyboard?.hide(); nav.back(); nav.go(social.hop.ui.Routes.DRAFTS) }
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                        .testTag("open-drafts"),
+                )
+            }
             AnimatedVisibility(state.sending, enter = fadeIn(), exit = fadeOut()) {
                 HopLoader(Modifier.padding(end = 12.dp), width = 36.dp)
             }
@@ -266,6 +372,7 @@ fun ComposeScreen(replyTo: String?, quote: String?) {
                         if (state.text.isEmpty()) {
                             Text(
                                 when {
+                                    state.poll != null -> "Ask a question"
                                     state.replyTo != null -> "Write your reply"
                                     state.quote != null -> "Add your thoughts"
                                     else -> "What's on your mind?"
@@ -286,6 +393,9 @@ fun ComposeScreen(replyTo: String?, quote: String?) {
                                 .focusRequester(focus)
                                 .testTag("compose-field"),
                         )
+                    }
+                    state.poll?.let { poll ->
+                        PollEditor(poll, onOption = vm::setOption, onAdd = vm::addOption, onRemove = vm::removeOption, onDuration = vm::setDuration)
                     }
                     if (state.images.isNotEmpty()) {
                         Spacer(Modifier.height(Space.m))
@@ -315,11 +425,32 @@ fun ComposeScreen(replyTo: String?, quote: String?) {
                 Modifier
                     .size(36.dp)
                     .clip(CircleShape)
-                    .clickable(enabled = room > 0) { pickers.pick(room) }
+                    .clickable(enabled = room > 0 && state.poll == null) { pickers.pick(room) }
                     .testTag("add-images"),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(HopIcons.Photo, "Add images", Modifier.size(22.dp), tint = if (room > 0) c.text else c.tertiary)
+                Icon(HopIcons.Photo, "Add images", Modifier.size(22.dp), tint = if (room > 0 && state.poll == null) c.text else c.tertiary)
+            }
+            if (state.replyTo == null && state.quote == null) {
+                Box(
+                    Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .clickable(enabled = state.canPoll || state.poll != null) { haptics.select(); vm.togglePoll() }
+                        .testTag("add-poll"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        HopIcons.Poll,
+                        if (state.poll != null) "Remove poll" else "Add a poll",
+                        Modifier.size(22.dp),
+                        tint = when {
+                            state.poll != null -> c.accentText
+                            state.canPoll -> c.text
+                            else -> c.tertiary
+                        },
+                    )
+                }
             }
             Text(
                 audienceLine(state.me, state.replyTo),
@@ -329,7 +460,7 @@ fun ComposeScreen(replyTo: String?, quote: String?) {
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            CharacterRing(state.length, Limits.POST_MAX_CHARS)
+            CharacterRing(state.length, state.limit)
         }
     }
 }

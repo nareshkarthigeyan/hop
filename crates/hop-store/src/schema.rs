@@ -188,4 +188,27 @@ CREATE TABLE group_events (
 CREATE INDEX group_events_gid ON group_events (group_id, ts);
 "#,
     ),
+    // feed: 0.4 polls.
+    (
+        3,
+        r#"
+CREATE TABLE polls (
+    post      BLOB PRIMARY KEY,
+    author    BLOB NOT NULL,
+    question  TEXT NOT NULL,
+    options   TEXT NOT NULL,
+    closes_at INTEGER NOT NULL
+) WITHOUT ROWID;
+
+CREATE TABLE poll_votes (
+    id     BLOB PRIMARY KEY,
+    voter  BLOB NOT NULL,
+    poll   BLOB NOT NULL,
+    seq    INTEGER NOT NULL,
+    ts     INTEGER NOT NULL,
+    choice INTEGER NOT NULL
+) WITHOUT ROWID;
+CREATE INDEX poll_votes_poll ON poll_votes (poll);
+"#,
+    ),
 ];

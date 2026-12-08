@@ -62,7 +62,7 @@ pub(crate) fn add_notif(
     )? > 0)
 }
 
-fn post_author(conn: &Connection, id: &MsgId) -> Result<Option<PublicKey>> {
+pub(crate) fn post_author(conn: &Connection, id: &MsgId) -> Result<Option<PublicKey>> {
     Ok(conn
         .query_row("SELECT author FROM posts WHERE id = ?1", [&id.0[..]], |r| {
             col_pk(r, 0)
@@ -398,6 +398,8 @@ pub(crate) fn index_content(
         }
         // Read on demand (`Store::pub_directory`).
         Content::PubDirectory { .. } => {}
+        // feed: 0.4 polls.
+        Content::Poll { .. } | Content::PollVote { .. } => crate::polls::index(tx, msg)?,
         Content::GroupMsg { envelope } => {
             if let Some(plain) = group::open(me, &author, envelope) {
                 crate::groups::record_event(tx, my_pk, msg, sort_ts, &plain, out)?;

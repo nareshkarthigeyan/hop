@@ -280,6 +280,10 @@ class RustBackend(
             latestPostPubs = h.latestPostPubs.toInt(),
         )
     }
+    // ---- 0.4: polls (feed; mapped in RustFeed) ----
+    override suspend fun postPoll(question: String, options: List<String>, durationSecs: Int): Post =
+        call { RustFeed.postPoll(this, question, options, durationSecs) }
+    override suspend fun votePoll(postId: MsgId, choice: Int): Post = call { RustFeed.votePoll(this, postId, choice) }
 
     // ---- plumbing --------------------------------------------------------
 

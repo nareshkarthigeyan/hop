@@ -14,7 +14,7 @@ object Routes {
     const val ME = "me"
     const val THREAD = "thread/{id}?key={key}"
     const val PROFILE = "profile/{feed}?key={key}"
-    const val COMPOSE = "compose?replyTo={replyTo}&quote={quote}"
+    const val COMPOSE = "compose?replyTo={replyTo}&quote={quote}&draft={draft}" // feed: draft
     const val FOLLOWS = "follows/{feed}/{which}"
     const val CHAT = "chat/{feed}"
     const val SEARCH = "search?q={q}"
@@ -29,13 +29,22 @@ object Routes {
     const val GROUP_INFO = "groupInfo/{id}"
     const val GROUP_ADD = "groupAdd/{id}"
     const val CALL = "call"
+    // feed
+    const val BOOKMARKS = "bookmarks"
+    const val DRAFTS = "drafts"
+    const val MUTED_WORDS = "mutedWords"
+    const val BLOCKED = "blocked"
 
     val tabs = setOf(HOME, DISCOVER, NOTIFICATIONS, MESSAGES, ME)
 
     fun thread(id: String, key: String? = null) = "thread/${Uri.encode(id)}" + (key?.let { "?key=${Uri.encode(it)}" } ?: "")
     fun profile(feed: String, key: String? = null) = "profile/${Uri.encode(feed)}" + (key?.let { "?key=${Uri.encode(it)}" } ?: "")
-    fun compose(replyTo: String? = null, quote: String? = null): String {
-        val params = listOfNotNull(replyTo?.let { "replyTo=${Uri.encode(it)}" }, quote?.let { "quote=${Uri.encode(it)}" })
+    fun compose(replyTo: String? = null, quote: String? = null, draft: String? = null): String {
+        val params = listOfNotNull(
+            replyTo?.let { "replyTo=${Uri.encode(it)}" },
+            quote?.let { "quote=${Uri.encode(it)}" },
+            draft?.let { "draft=${Uri.encode(it)}" }, // feed
+        )
         return "compose" + if (params.isEmpty()) "" else "?" + params.joinToString("&")
     }
     fun follows(feed: String, which: String) = "follows/${Uri.encode(feed)}/$which"

@@ -150,7 +150,14 @@ fun HopRoot(
     /** Forces reduced motion; UI tests pass true so looping animations never block idling. */
     reducedMotion: Boolean? = null,
 ) {
-    HopTheme(reducedMotion = reducedMotion) {
+    // feed: Settings > Appearance, applied at once.
+    val look by container.feedLocal.state.collectAsStateWithLifecycle()
+    val dark = when (look.themeMode) {
+        social.hop.ui.theme.ThemeMode.System -> androidx.compose.foundation.isSystemInDarkTheme()
+        social.hop.ui.theme.ThemeMode.Light -> false
+        social.hop.ui.theme.ThemeMode.Dark -> true
+    }
+    HopTheme(darkTheme = dark, reducedMotion = reducedMotion, palette = look.palette) {
         CompositionLocalProvider(LocalAppContainer provides container) {
             val controller = rememberNavController()
             val navigator = remember(controller) { Navigator(controller) }
@@ -298,8 +305,9 @@ private fun NavGraphBuilder.graph() {
         listOf(
             navArgument("replyTo") { type = NavType.StringType; nullable = true; defaultValue = null },
             navArgument("quote") { type = NavType.StringType; nullable = true; defaultValue = null },
+            navArgument("draft") { type = NavType.StringType; nullable = true; defaultValue = null }, // feed
         ),
-    ) { ComposeScreen(it.arguments?.getString("replyTo"), it.arguments?.getString("quote")) }
+    ) { ComposeScreen(it.arguments?.getString("replyTo"), it.arguments?.getString("quote"), it.arguments?.getString("draft")) }
     screen(Routes.FOLLOWS, listOf(navArgument("feed") { type = NavType.StringType }, navArgument("which") { type = NavType.StringType })) {
         FollowsScreen(it.arguments!!.getString("feed")!!, it.arguments!!.getString("which")!!)
     }
@@ -319,6 +327,11 @@ private fun NavGraphBuilder.graph() {
     screen(Routes.GROUP_ADD, listOf(navArgument("id") { type = NavType.StringType })) { social.hop.ui.messages.GroupAddScreen(it.arguments!!.getString("id")!!) }
     screen(GrowthRoutes.SHARE) { social.hop.ui.share.ShareScreen() } // growth
     screen(GrowthRoutes.NETWORK) { social.hop.ui.network.NetworkScreen() } // growth
+    // feed
+    screen(Routes.BOOKMARKS) { social.hop.ui.feed.BookmarksScreen() }
+    screen(Routes.DRAFTS) { social.hop.ui.feed.DraftsScreen() }
+    screen(Routes.MUTED_WORDS) { social.hop.ui.feed.MutedWordsScreen() }
+    screen(Routes.BLOCKED) { social.hop.ui.feed.BlockedScreen() }
 }
 
 private fun NavGraphBuilder.screen(

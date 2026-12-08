@@ -144,6 +144,7 @@ class CallManager(
         profiles[feed] ?: backend.profile(feed).also { profiles[feed] = it }
 
     private suspend fun onUpdate(u: CallUpdate) {
+        if (social.hop.data.feed.BlockList.refuses(u.peer) && _state.value?.callId != u.callId) { if (u.state == CallState.Incoming) runCatching { backend.callDecline(u.callId) }; return } // feed: blocked callers never ring
         if (u.session != null) return onGroupUpdate(u)
         val current = _state.value
         // A call we already closed locally (hang up, decline) may still echo its end.

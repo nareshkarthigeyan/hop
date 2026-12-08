@@ -316,6 +316,20 @@ Implementation notes and deviations from the original 0.2 draft:
 - Pubs (`hop-pub`) fetch and serve every image of the feeds they replicate,
   with their own cache limit (`--image-cache-mb`, default 2048).
 
+### Polls (0.4)
+
+```
+fn post_poll(question: String, options: Vec<String>, duration_secs: u32) -> PostView  // 2..=4 options, 5 min..=7 days
+fn vote_poll(post_id: String, choice: u8) -> PostView                                // latest vote counts; refused once ended
+PostView.poll: Option<PollView { question, options: Vec<String>, counts: Vec<u32>, total_votes: u32,
+                                 closes_at: i64 /* unix ms */, ended: bool, my_vote: Option<u8> }>
+```
+
+A poll is a plain post (readable on every version) plus a `Poll` extension
+message; votes are `PollVote` extension messages. When `poll` is set, show
+`poll.question` instead of `text` (the plain-text version). See PROTOCOL.md
+"0.4 polls" for the wire format and why older apps and pubs keep replicating.
+
 ### Pubs (0.2)
 
 ```

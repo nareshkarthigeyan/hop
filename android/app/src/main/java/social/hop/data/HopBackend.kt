@@ -212,6 +212,15 @@ interface HopBackend {
             latestPostPubs = 0,
         )
     }
+    // ---- 0.4: polls (feed) ---------------------------------------------------
+
+    /** Posts a poll: 2 to 4 options, open for [durationSecs] (5 minutes to 7 days). Votes are public. */
+    suspend fun postPoll(question: String, options: List<String>, durationSecs: Int): Post =
+        throw social.hop.data.model.HopException.Invalid("Polls aren't supported here")
+
+    /** Votes for option [choice] (0-based); voting again changes the vote. Returns the updated post. */
+    suspend fun votePoll(postId: MsgId, choice: Int): Post =
+        throw social.hop.data.model.HopException.Invalid("Polls aren't supported here")
 }
 
 /** Number of user-perceived characters, as counted against the 500 limit. */
