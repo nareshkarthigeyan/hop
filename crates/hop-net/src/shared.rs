@@ -142,6 +142,11 @@ pub(crate) struct Shared {
     pub joins: Mutex<std::collections::VecDeque<Instant>>,
     /// Invalid messages (bad signature, malformed) received per peer.
     pub bad_data: Mutex<HashMap<PublicKey, u32>>,
+    /// When our last connection to each peer ended. The dialer gives waiting
+    /// peers their turn longest-disconnected first, so rotation cycles
+    /// through all candidates instead of handing every freed slot back to
+    /// the same few.
+    pub disconnected_at: Mutex<HashMap<PublicKey, Instant>>,
     /// Test hook run once, right after a set recomputation has read the store.
     #[cfg(test)]
     pub set_read_hook: Mutex<Option<Box<dyn FnOnce() + Send>>>,
@@ -190,6 +195,7 @@ impl Shared {
             deferred_accepts: Mutex::new(Vec::new()),
             joins: Mutex::new(Default::default()),
             bad_data: Mutex::new(HashMap::new()),
+            disconnected_at: Mutex::new(HashMap::new()),
             #[cfg(test)]
             set_read_hook: Mutex::new(None),
         });
@@ -339,6 +345,7 @@ impl Shared {
         if conns.get(remote).is_some_and(|p| p.id == id) {
             conns.remove(remote);
             drop(conns);
+            lock(&self.disconnected_at).insert(*remote, Instant::now());
             self.emit(NetEvent::PeersChanged);
         }
     }

@@ -158,9 +158,12 @@ addressed to it, author not blocked) and adds the author as a correspondent.
 - A feed in my set is **covered** if some connected peer listed it in its
   Hello (or is its author). Dial candidates, in priority order: explicitly
   requested (DM just sent, invites, follows), pubs, pending inviters, DM
-  recipients, hop 1 (uncovered first), my known followers when no connected
-  peer replicates *my* feed (otherwise my posts cannot leave my node), other
-  uncovered feeds, correspondents, hop 2 (shuffled).
+  recipients, then everything that cannot reach me through any connected
+  peer (uncovered hop 1, my known followers when no connected peer
+  replicates *my* feed, other uncovered feeds), then covered hop 1,
+  correspondents, hop 2 (shuffled). Within each of these last groups, peers
+  never connected come first, then those whose last connection ended
+  longest ago, so rotation gives every candidate a turn.
 - At most `max_outbound` live outbound connections (8; 4 in light mode), plus
   up to 2 extra for explicit requests; `max_inbound` inbound (32 clients, 512
   pubs; excess refused at handshake).

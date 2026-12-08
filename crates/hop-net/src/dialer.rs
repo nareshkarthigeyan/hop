@@ -90,11 +90,13 @@ impl Shared {
     }
 
     /// Dial candidates in priority order: explicit requests, pubs, pending
-    /// inviters, DM recipients, hop 1 (uncovered first), my followers when no
-    /// connected peer replicates my feed, other uncovered feeds, DM
-    /// correspondents, hop 2 (shuffled). "Uncovered" = no connected peer
-    /// listed the feed in its Hello. Also returns the explicit
-    /// requests and the uncovered feeds.
+    /// inviters, DM recipients, then feeds that cannot reach us through any
+    /// connected peer (uncovered hop 1, my followers when no connected peer
+    /// replicates my feed, other uncovered feeds), then covered hop 1, DM
+    /// correspondents, hop 2. "Uncovered" = no connected peer listed the feed
+    /// in its Hello. Within each of the latter groups, peers we have not
+    /// been connected to for longest come first (see `fair_order`). Also
+    /// returns the explicit requests and the uncovered feeds.
     fn candidates(
         &self,
         cov: &HashMap<PublicKey, usize>,
@@ -124,7 +126,7 @@ impl Shared {
         let hops = store.hops().unwrap_or_default();
         // Nobody connected replicates my feed, so my posts cannot leave this
         // node: reach out to followers I know of.
-        let my_followers = if cov.contains_key(&self.me) {
+        let mut my_followers = if cov.contains_key(&self.me) {
             Vec::new()
         } else {
             let mut f = store.followers_of(&self.me).unwrap_or_default();
@@ -141,26 +143,37 @@ impl Shared {
             .copied()
             .collect();
         uncovered.extend(my_followers.iter().copied());
+        let last = lock(&self.disconnected_at).clone();
         let hop1 = hops.at(1);
-        for pk in hop1.iter().filter(|f| uncovered.contains(f)) {
-            push(*pk, &mut out);
-        }
-        for pk in hop1 {
-            push(pk, &mut out);
-        }
-        for pk in my_followers {
-            push(pk, &mut out);
-        }
-        for pk in repl.iter().filter(|f| uncovered.contains(f)) {
-            push(*pk, &mut out);
-        }
+        let (mut hop1_uncovered, mut hop1_covered): (Vec<_>, Vec<_>) =
+            hop1.into_iter().partition(|f| uncovered.contains(f));
+        let mut other_uncovered: Vec<PublicKey> = repl
+            .iter()
+            .filter(|f| uncovered.contains(f))
+            .copied()
+            .collect();
+        let mut correspondents: Vec<PublicKey> = repl
+            .iter()
+            .filter(|p| hops.get(p).is_none())
+            .copied()
+            .collect();
         let mut hop2 = hops.at(2);
         shuffle(&mut hop2);
-        for pk in repl.into_iter().filter(|p| hops.get(p).is_none()) {
-            push(pk, &mut out);
-        }
-        for pk in hop2 {
-            push(pk, &mut out);
+        // Uncovered feeds come before covered hop 1: a covered feed already
+        // reaches us through some peer, an uncovered one never will until we
+        // dial for it. Rotation frees a slot precisely so that they get one.
+        for group in [
+            &mut hop1_uncovered,
+            &mut my_followers,
+            &mut other_uncovered,
+            &mut hop1_covered,
+            &mut correspondents,
+            &mut hop2,
+        ] {
+            fair_order(group, &last);
+            for pk in group.iter() {
+                push(*pk, &mut out);
+            }
         }
         (out, urgent, uncovered)
     }
@@ -259,6 +272,7 @@ impl Shared {
                     continue;
                 }
                 outbound += 1;
+                tracing::debug!(me = ?self.me, peer = ?pk, uncovered = uncovered.contains(&pk), "dialing");
                 lock(&self.dialing).insert(pk);
                 tokio::spawn(self.clone().dial(pk));
             }
@@ -291,7 +305,7 @@ impl Shared {
                         (unique, p.since)
                     });
                 if let Some(v) = victim {
-                    tracing::debug!(peer = ?v.remote, "rotating connection");
+                    tracing::debug!(me = ?self.me, peer = ?v.remote, waiting, waiting_uncovered, "rotating connection");
                     // Do not redial it immediately.
                     self.record_failure(v.remote);
                     v.cancel.cancel();
@@ -346,9 +360,89 @@ impl Shared {
     }
 }
 
+/// Never-connected peers first, then the ones whose last connection ended
+/// longest ago; ties keep their order. A peer rotated out goes to the back,
+/// so successive rotations give every waiting candidate a turn. (Ordering by
+/// key alone handed every freed slot back to the same few peers, starving the
+/// rest and any feed only they could provide.)
+fn fair_order(v: &mut [PublicKey], disconnected_at: &HashMap<PublicKey, Instant>) {
+    v.sort_by_key(|p| disconnected_at.get(p).copied());
+}
+
 fn shuffle<T>(v: &mut [T]) {
     for i in (1..v.len()).rev() {
         let j = rand::random_range(0..=i);
         v.swap(i, j);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+
+    use hop_proto::{Content, Identity, Message};
+    use hop_store::{BlobStore, Store};
+    use iroh::address_lookup::MemoryLookup;
+
+    use super::*;
+    use crate::NetConfig;
+
+    /// Candidate order for a node following h[0..4], where h[0] follows `far`
+    /// (hop 2). Connected peers list every hop-1 feed but not `far`.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn uncovered_feeds_and_long_waiting_peers_come_first() {
+        let id = Identity::generate();
+        let store = Arc::new(Mutex::new(Store::open_in_memory(id.clone()).unwrap()));
+        let dir = tempfile::tempdir().unwrap();
+        let blobs = Arc::new(Mutex::new(BlobStore::open(dir.path(), 1 << 20).unwrap()));
+        let cfg = NetConfig::local_test(MemoryLookup::new());
+        let net = crate::Net::start(store.clone(), blobs, &id, cfg)
+            .await
+            .unwrap();
+        let shared = net.shared.clone();
+
+        let h: Vec<Identity> = (0..4).map(|_| Identity::generate()).collect();
+        let far = Identity::generate().public();
+        {
+            let mut s = lock(&store);
+            for x in &h {
+                s.publish(Content::Follow { feed: x.public() }).unwrap();
+            }
+            let m = Message::create(&h[0], 1, None, 1, Content::Follow { feed: far }).unwrap();
+            s.ingest(&m.raw).unwrap();
+        }
+        shared.refresh_set();
+        assert!(shared.wants_feed(&far));
+
+        let cov: HashMap<PublicKey, usize> = h.iter().map(|x| (x.public(), 1)).collect();
+        let pos = |order: &[PublicKey], pk: PublicKey| order.iter().position(|p| *p == pk);
+
+        // `far` reaches us through nobody: it outranks every covered hop-1 peer.
+        let (order, _, uncovered) = shared.candidates(&cov);
+        assert!(uncovered.contains(&far));
+        let far_at = pos(&order, far).unwrap();
+        for x in &h {
+            assert!(far_at < pos(&order, x.public()).unwrap(), "{order:?}");
+        }
+
+        // Among covered hop-1 peers: never connected first, then the one
+        // disconnected longest ago; the peer just rotated out comes last.
+        let now = Instant::now();
+        {
+            let mut d = lock(&shared.disconnected_at);
+            d.insert(h[0].public(), now);
+            d.insert(h[1].public(), now - Duration::from_secs(10));
+            d.insert(h[2].public(), now - Duration::from_secs(5));
+        }
+        let (order, _, _) = shared.candidates(&cov);
+        let hop1: Vec<PublicKey> = order
+            .into_iter()
+            .filter(|p| h.iter().any(|x| x.public() == *p))
+            .collect();
+        assert_eq!(
+            hop1,
+            vec![h[3].public(), h[1].public(), h[2].public(), h[0].public()]
+        );
+        net.shutdown().await;
     }
 }

@@ -453,3 +453,39 @@ fn listener_receives_events_and_status() {
     assert!(s.online && s.peers >= 1 && s.feeds >= 2 && s.messages >= 3);
     assert_eq!(s.node_id, a.feed_id());
 }
+
+/// With fewer outbound slots than followed feeds, rotation must give every
+/// followed author a turn. Each author here is the only source of its feed,
+/// so a peer that never gets a slot again never delivers anything new (the
+/// dialer used to hand each freed slot back to the same peers, in key order).
+#[test]
+fn rotation_gives_every_followed_author_a_turn() {
+    let mut net = Net::new();
+    let dir = net.dir();
+    let mut opts = net.opts(false);
+    if let Some(cfg) = opts.net.as_mut() {
+        cfg.max_outbound = 1;
+    }
+    let a = HopNode::open_with(&dir, NodeConfig::default(), opts).unwrap();
+    a.start().unwrap();
+    let authors = [net.node(), net.node(), net.node()];
+    for x in &authors {
+        follow(&a, x);
+    }
+    // Follows dial at once (above the limit); wait until rotation has
+    // trimmed A back to its single slot, so everything after this has to
+    // come through rotation.
+    assert!(wait_until(T, || a.connected_peers().len() == 1).is_some());
+    std::thread::sleep(Duration::from_secs(2));
+    for x in &authors {
+        x.post(format!("news from {}", x.feed_id()), None, None)
+            .unwrap();
+    }
+    for x in &authors {
+        let text = format!("news from {}", x.feed_id());
+        assert!(
+            wait_until(T, || has_post(&a, &x.feed_id(), &text)).is_some(),
+            "a followed author never got a connection slot"
+        );
+    }
+}
