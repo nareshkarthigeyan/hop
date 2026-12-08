@@ -52,6 +52,14 @@ val keystoreProps: Properties? = run {
     Properties().apply { load(text.reader()) }
 }
 
+/** MAJOR*10000 + MINOR*100 + PATCH for "MAJOR.MINOR.PATCH[-suffix]"; minor and patch stay below 100. */
+fun hopVersionCode(name: String): Int {
+    val m = Regex("""^(\d+)\.(\d+)\.(\d+)""").find(name) ?: error("versionName '$name' is not MAJOR.MINOR.PATCH")
+    val (major, minor, patch) = m.destructured.toList().map { it.toInt() }
+    require(minor < 100 && patch < 100) { "versionName '$name': minor and patch must be below 100" }
+    return major * 10000 + minor * 100 + patch
+}
+
 android {
     namespace = "social.hop"
     compileSdk = 35
@@ -60,9 +68,13 @@ android {
         applicationId = "social.hop"
         minSdk = 26
         targetSdk = 35
-        // Overridable only to build throwaway update-test APKs (-Phop.versionCode=3 -Phop.versionName=0.2.1-test).
-        versionCode = providers.gradleProperty("hop.versionCode").orNull?.toInt() ?: 2
+        // Releases are versioned by git tag, not by this file: CI passes
+        // -Phop.versionName=X.Y.Z -Phop.versionCode=MAJOR*10000+MINOR*100+PATCH
+        // (see scripts/next-version.sh). Local builds use the fallback name, and
+        // the code always follows the name by the same formula unless
+        // -Phop.versionCode is given (update-test APKs, scripts/e2e/v02.py).
         versionName = providers.gradleProperty("hop.versionName").orNull ?: "0.2.0"
+        versionCode = providers.gradleProperty("hop.versionCode").orNull?.toInt() ?: hopVersionCode(versionName!!)
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         buildConfigField("boolean", "HOP_CORE", hopCorePresent.toString())

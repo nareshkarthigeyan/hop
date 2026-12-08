@@ -15,7 +15,11 @@ use hop_core::{
 };
 
 #[derive(Parser)]
-#[command(name = "hop", version, about = "Hop: a social network with no servers")]
+#[command(
+    name = "hop",
+    version = hop_core::VERSION,
+    about = "Hop: a social network with no servers"
+)]
 struct Cli {
     /// Data directory (identity + database).
     #[arg(long, env = "HOP_DIR", global = true)]

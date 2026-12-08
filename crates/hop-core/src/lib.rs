@@ -25,4 +25,12 @@ pub use hop_net::{self, NetConfig, RelayChoice, StatsSnapshot};
 pub use hop_proto;
 pub use hop_store;
 
+/// Hop's release version. CI sets `HOP_VERSION` from the release tag (the
+/// workspace version in Cargo.toml is not bumped for releases); local builds
+/// fall back to the crate version.
+pub const VERSION: &str = match option_env!("HOP_VERSION") {
+    Some(v) => v,
+    None => env!("CARGO_PKG_VERSION"),
+};
+
 uniffi::setup_scaffolding!("hop");

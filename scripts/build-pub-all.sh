@@ -28,10 +28,10 @@ cd "$ROOT"
 mkdir -p "$OUTDIR"
 OUTDIR="$(cd "$OUTDIR" && pwd)"
 
-CRATE_VERSION="$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)"
-if [[ "$CRATE_VERSION" != "$VERSION" ]]; then
-  echo "WARNING: packaging as $VERSION but the workspace version is $CRATE_VERSION" >&2
-  echo "         (hop-pub --version will say $CRATE_VERSION)." >&2
+# The binaries report this version (hop_core::VERSION reads HOP_VERSION at
+# build time) unless HOP_VERSION is already set.
+if [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  export HOP_VERSION="${HOP_VERSION:-$VERSION}"
 fi
 
 ALL=(linux-x86_64 linux-arm64 linux-armv7 macos-arm64 macos-x86_64 windows-x86_64)

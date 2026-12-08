@@ -9,6 +9,11 @@
 # (default: /Users/nareshkarthigeyan/hop-setup/keystore.properties). If it is
 # missing, the APK is built unsigned and this script says so.
 #
+# HOP_VERSION=X.Y.Z (set by the release workflow from the next tag) is built
+# into the core and passed to Gradle as -Phop.versionName=X.Y.Z
+# -Phop.versionCode=MAJOR*10000+MINOR*100+PATCH; without it the fallback in
+# android/app/build.gradle.kts applies.
+#
 # Environment: ANDROID_HOME (or ANDROID_SDK_ROOT), ANDROID_NDK_HOME, JAVA_HOME (JDK 17),
 # rustup targets aarch64-linux-android + x86_64-linux-android, cargo-ndk.
 # On the maintainer's Mac: source ~/hop-setup/env.sh first.
@@ -26,8 +31,16 @@ for abi in arm64-v8a x86_64; do
     echo "missing libhop_core.so for $abi; run scripts/build-android.sh" >&2; exit 1; }
 done
 
+VERSION_ARGS=()
+if [[ -n "${HOP_VERSION:-}" ]]; then
+  [[ "$HOP_VERSION" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]] || { echo "HOP_VERSION=$HOP_VERSION is not X.Y.Z" >&2; exit 1; }
+  CODE=$(( BASH_REMATCH[1] * 10000 + BASH_REMATCH[2] * 100 + BASH_REMATCH[3] ))
+  VERSION_ARGS=("-Phop.versionName=$HOP_VERSION" "-Phop.versionCode=$CODE")
+  echo "==> version $HOP_VERSION (code $CODE)"
+fi
+
 echo "==> assembling release APK"
-(cd "$ROOT/android" && ./gradlew --console=plain :app:assembleRelease)
+(cd "$ROOT/android" && ./gradlew --console=plain ${VERSION_ARGS[@]+"${VERSION_ARGS[@]}"} :app:assembleRelease)
 
 OUT="$ROOT/android/app/build/outputs/apk/release"
 shopt -s nullglob

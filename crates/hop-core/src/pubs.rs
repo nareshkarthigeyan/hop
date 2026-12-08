@@ -185,7 +185,7 @@ fn fetch_pubs_json(url: &str, etag: Option<&str>) -> Option<FetchResult> {
         let client = reqwest::Client::builder()
             .timeout(Duration::from_secs(10))
             .connect_timeout(Duration::from_secs(10))
-            .user_agent(concat!("hop/", env!("CARGO_PKG_VERSION")))
+            .user_agent(format!("hop/{}", crate::VERSION))
             .build()
             .ok()?;
         let mut req = client.get(url);

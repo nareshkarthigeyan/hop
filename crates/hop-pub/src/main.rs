@@ -20,7 +20,7 @@ use tracing::{error, info};
 #[derive(Parser, Debug)]
 #[command(
     name = "hop-pub",
-    version,
+    version = hop_core::VERSION,
     about = "Always-on Hop peer (store-and-forward cache)"
 )]
 struct Args {
