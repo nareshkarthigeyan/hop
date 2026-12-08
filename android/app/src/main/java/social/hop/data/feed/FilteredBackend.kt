@@ -1,0 +1,82 @@
+package social.hop.data.feed
+
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.flatMapConcat
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
+import social.hop.data.HopBackend
+import social.hop.data.model.ChatMessage
+import social.hop.data.model.Conversation
+import social.hop.data.model.FeedId
+import social.hop.data.model.HopEvent
+import social.hop.data.model.MsgId
+import social.hop.data.model.Notification
+import social.hop.data.model.NotificationGroup
+import social.hop.data.model.Post
+import social.hop.data.model.SearchResults
+import social.hop.data.model.Thread
+
+/**
+ * The backend the UI sees: [inner] with local moderation applied. Posts,
+ * replies, notifications and conversations involving accounts blocked on
+ * this phone, and posts containing muted words, never reach a screen or a
+ * system notification. Everything else passes straight through.
+ */
+class FilteredBackend(
+    /** The real backend (core or demo network). */
+    val inner: HopBackend,
+    private val local: FeedLocalStore,
+) : HopBackend by inner {
+
+    private val moderation: Moderation get() = Moderation(local.state.value)
+
+    /** A change to the block or mute lists refreshes every list on screen. */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    override val events: Flow<HopEvent> = merge(
+        inner.events,
+        local.state.map { it.blocked to it.mutedWords }.distinctUntilChanged().drop(1).flatMapConcat {
+            flowOf(HopEvent.TimelineChanged, HopEvent.NotificationsChanged, HopEvent.MessagesChanged(""))
+        },
+    )
+
+    /**
+     * A page of [limit] visible posts: pages that lost rows to filtering are
+     * topped up from older pages, so a short page still means the end.
+     */
+    private suspend fun page(limit: Int, before: Long?, load: suspend (Int, Long?) -> List<Post>): List<Post> {
+        val m = moderation
+        if (m.isEmpty) return load(limit, before)
+        val out = ArrayList<Post>()
+        var cursor = before
+        repeat(MAX_ROUNDS) {
+            val raw = load(limit, cursor)
+            out += m.posts(raw)
+            if (raw.size < limit || out.size >= limit) return out
+            cursor = raw.minOf { it.cursorTs }
+        }
+        return out
+    }
+
+    override suspend fun homeTimeline(limit: Int, beforeTs: Long?) = page(limit, beforeTs, inner::homeTimeline)
+    override suspend fun networkTimeline(limit: Int, beforeTs: Long?) = page(limit, beforeTs, inner::networkTimeline)
+    override suspend fun postsBy(feed: FeedId, limit: Int, beforeTs: Long?) = page(limit, beforeTs) { l, b -> inner.postsBy(feed, l, b) }
+    override suspend fun repliesBy(feed: FeedId, limit: Int, beforeTs: Long?) = page(limit, beforeTs) { l, b -> inner.repliesBy(feed, l, b) }
+    override suspend fun likesBy(feed: FeedId, limit: Int, beforeTs: Long?) = page(limit, beforeTs) { l, b -> inner.likesBy(feed, l, b) }
+
+    override suspend fun thread(id: MsgId): Thread = moderation.thread(inner.thread(id))
+    override suspend fun search(query: String): SearchResults = moderation.search(inner.search(query))
+    override suspend fun notifications(limit: Int): List<Notification> = moderation.notifications(inner.notifications(limit))
+    override suspend fun notificationsGrouped(limit: Int): List<NotificationGroup> =
+        moderation.notificationGroups(inner.notificationsGrouped(limit))
+
+    override suspend fun conversations(): List<Conversation> = moderation.conversations(inner.conversations())
+    override suspend fun messages(withFeed: FeedId, limit: Int): List<ChatMessage> =
+        moderation.messages(withFeed, inner.messages(withFeed, limit))
+
+    companion object {
+        const val MAX_ROUNDS = 5
+    }
+}

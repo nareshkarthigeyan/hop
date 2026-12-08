@@ -92,4 +92,11 @@ object HopIcons {
     val At = icon("at", "M15.5 12a3.5 3.5 0 1 1-7 0a3.5 3.5 0 1 1 7 0z", "M15.5 9v4.2a2.3 2.3 0 0 0 4.5.6A8.3 8.3 0 1 0 16.4 19")
     val Storage = icon("storage", "M5 6.5c0-1.4 3.1-2.5 7-2.5s7 1.1 7 2.5-3.1 2.5-7 2.5-7-1.1-7-2.5z", "M5 6.5v11c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-11", "M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5")
     val Minus = icon("minus", "M5.5 12h13", stroke = 2f)
+
+    // ---- 0.4 feed ----
+    private const val BOOKMARK = "M7 4.5h10a1 1 0 0 1 1 1v14l-6-4.2-6 4.2v-14a1 1 0 0 1 1-1z"
+    val Bookmark = icon("bookmark", BOOKMARK)
+    val BookmarkFilled = icon("bookmark.fill", BOOKMARK, filled = true)
+    val Poll = icon("poll", "M4.5 19.5h15", "M7.5 16v-5", "M12 16V6.5", "M16.5 16v-3")
+    val Palette = icon("palette", "M12 4a8 8 0 1 0 0 16c1.1 0 1.6-.8 1.3-1.7-.4-1.1.3-2.3 1.5-2.3H17a3 3 0 0 0 3-3c0-5-3.6-9-8-9z", "M8 11.5h.01", "M10.5 7.8h.01", "M15 8.3h.01", stroke = 1.6f)
 }

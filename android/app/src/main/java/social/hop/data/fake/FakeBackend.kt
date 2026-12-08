@@ -41,6 +41,8 @@ import social.hop.data.model.Profile
 import social.hop.data.model.QuotedPost
 import social.hop.data.model.SearchResults
 import social.hop.data.model.Thread
+import social.hop.data.model.Poll // feed
+import social.hop.data.model.PollLimits // feed
 
 /**
  * A complete in-memory Hop node. Used for previews, tests and the debug-only demo
@@ -155,8 +157,15 @@ class FakeBackend(
 
     private val baseTs: Long = clock()
 
+    // feed: poll state, declared before init so seedPolls can use it
+    private class PollRec(val question: String, val options: List<String>, val closesAt: Long)
+    private val pollRecs = HashMap<MsgId, PollRec>()
+    private val pollVotes = HashMap<MsgId, MutableList<social.hop.data.feed.PollVote>>()
+    private var voteSeq = 0L
+
     init {
         seedNetwork()
+        seedPolls() // feed
         if (startOnboarded) {
             synchronized(lock) { createIdentityLocked() }
         }
@@ -487,6 +496,7 @@ class FakeBackend(
             images = p.images.map { PostImage(it.hash, it.width, it.height, it.preview, imageAvailableLocked(it.hash)) },
             parent = p.replyTo?.let { postsById[it] }?.let { q -> QuotedPost(q.id, profileLocked(q.author), q.text, q.ts) },
             root = p.replyTo?.let { rootOf(p) },
+            poll = pollLocked(p), // feed
         )
     }
 
@@ -1204,6 +1214,75 @@ class FakeBackend(
     /** Test hook: the current call, if any. */
     fun currentCallId(): String? = synchronized(lock) { call?.id }
     fun currentCallMuted(): Boolean = synchronized(lock) { call?.muted == true }
+
+    // ---- 0.4: polls (feed) -------------------------------------------------------------
+
+    // Poll state lives above init (declared before seedPolls runs).
+
+    private fun seedPolls() {
+        val p = PostRec(FakeIds.msgId("seed:poll"), feed("maya"), "Next meetup?\n\n1. Saturday picnic\n2. Sunday hike\n3. Board games\n\nPoll: vote in Hop 0.4 or later", baseTs - 95 * MINUTE, null, null)
+        addPost(p)
+        pollRecs[p.id] = PollRec("Next meetup?", listOf("Saturday picnic", "Sunday hike", "Board games"), baseTs + DAY)
+        val votes = pollVotes.getOrPut(p.id) { mutableListOf() }
+        for ((i, slug) in listOf("kenji", "ines", "priya", "theo", "jonas").withIndex()) {
+            votes += social.hop.data.feed.PollVote(feed(slug), ++voteSeq, p.ts + (i + 1) * MINUTE, if (i % 3 == 2) 2 else i % 2)
+        }
+    }
+
+    private fun pollLocked(p: PostRec): Poll? {
+        if (p.text == null) return null
+        val rec = pollRecs[p.id] ?: return null
+        val votes = pollVotes[p.id].orEmpty().filter { it.voter !in blocked }
+        val counts = social.hop.data.feed.PollTally.counts(rec.options.size, rec.closesAt, votes)
+        return Poll(
+            question = rec.question,
+            options = rec.options,
+            counts = counts,
+            totalVotes = counts.sum(),
+            closesAt = rec.closesAt,
+            ended = clock() > rec.closesAt,
+            myVote = me?.let { social.hop.data.feed.PollTally.current(rec.options.size, rec.closesAt, votes)[it] },
+        )
+    }
+
+    override suspend fun postPoll(question: String, options: List<String>, durationSecs: Int): Post {
+        val q = question.trim()
+        val opts = options.map { it.trim() }
+        val created = io {
+            val author = requireMe()
+            if (q.isEmpty() || q.hopLength() > PollLimits.QUESTION_MAX) throw HopException.Invalid("Ask a question of up to ${PollLimits.QUESTION_MAX} characters")
+            if (opts.size !in PollLimits.MIN_OPTIONS..PollLimits.MAX_OPTIONS) throw HopException.Invalid("A poll has 2 to 4 options")
+            if (opts.any { it.isEmpty() || it.hopLength() > PollLimits.OPTION_MAX }) throw HopException.Invalid("Each option needs 1 to ${PollLimits.OPTION_MAX} characters")
+            if (durationSecs !in 300..7 * 24 * 3600) throw HopException.Invalid("A poll stays open from 5 minutes to 7 days")
+            val text = q + "\n\n" + opts.withIndex().joinToString("") { (i, o) -> "${i + 1}. $o\n" } + "\nPoll: vote in Hop 0.4 or later"
+            val rec = PostRec(nextId("p"), author, text, clock(), null, null)
+            addPost(rec)
+            pollRecs[rec.id] = PollRec(q, opts, clock() + durationSecs * 1000L)
+            postLocked(rec, null)
+        }
+        emit(HopEvent.TimelineChanged)
+        return created
+    }
+
+    override suspend fun votePoll(postId: MsgId, choice: Int): Post {
+        val updated = io {
+            val m = requireMe()
+            val p = postsById[postId] ?: throw HopException.NotFound()
+            val rec = pollRecs[postId] ?: throw HopException.NotFound("That post isn't a poll")
+            if (clock() > rec.closesAt) throw HopException.Invalid("This poll has ended")
+            if (choice !in rec.options.indices) throw HopException.Invalid("No such option")
+            pollVotes.getOrPut(postId) { mutableListOf() } += social.hop.data.feed.PollVote(m, ++voteSeq, clock(), choice)
+            postLocked(p, null)
+        }
+        emit(HopEvent.TimelineChanged)
+        return updated
+    }
+
+    /** Test hook: someone else votes. */
+    fun simulateVote(slug: String, postId: MsgId, choice: Int, at: Long = clock()) {
+        synchronized(lock) { pollVotes.getOrPut(postId) { mutableListOf() } += social.hop.data.feed.PollVote(feed(slug), ++voteSeq, at, choice) }
+        emit(HopEvent.TimelineChanged)
+    }
 
     // ---- Simulation -------------------------------------------------------------------
 

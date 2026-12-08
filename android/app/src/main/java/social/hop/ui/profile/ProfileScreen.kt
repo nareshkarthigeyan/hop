@@ -118,7 +118,8 @@ class ProfileViewModel(container: AppContainer, private val feedArg: String?) : 
                 val me = backend.me()
                 val f = feed ?: me.feed
                 feed = f
-                val p = if (f == me.feed) me else backend.profile(f)
+                val p = (if (f == me.feed) me else backend.profile(f))
+                    .let { it.copy(blocked = it.blocked || container.feedLocal.isBlocked(it.feed)) } // feed: local blocks
                 val status = runCatching { backend.status() }.getOrNull()
                 val network = status?.let { (it.feeds - me.followingCount - 1).coerceAtLeast(0) } ?: 0
                 ProfileState(profile = p, me = me, networkSize = network, loading = false)
@@ -144,12 +145,23 @@ class ProfileViewModel(container: AppContainer, private val feedArg: String?) : 
         }
     }
 
+    // feed: blocking is local (no public Block message): unfollow, then hide them
+    // everywhere and refuse their messages and calls. Unblocking also lifts a
+    // block published by an older version of Hop.
     fun toggleBlock() {
         val p = _state.value.profile ?: return
         viewModelScope.launch {
-            runCatching { if (p.blocked) backend.unblock(p.feed) else backend.block(p.feed) }
+            runCatching {
+                if (p.blocked) {
+                    container.feedLocal.unblock(p.feed)
+                    if (backend.profile(p.feed).blocked) backend.unblock(p.feed)
+                } else {
+                    container.feedLocal.block(p.feed)
+                    if (p.iFollow) backend.unfollow(p.feed)
+                }
+            }
                 .onSuccess {
-                    container.toast(if (p.blocked) "Unblocked ${p.name}" else "Blocked. Your phone stops carrying their posts.")
+                    container.toast(if (p.blocked) "Unblocked ${p.name}" else "Blocked. You won't see ${p.name} anywhere, and their messages and calls won't reach you.")
                     load(silent = true)
                 }
                 .onFailure { e -> container.toast(e.friendly()) }
@@ -252,7 +264,7 @@ fun ProfileScreen(feed: String?, sharedKey: String?, isTab: Boolean = false) {
             title = { Text("Block ${p?.name}?", style = HopTheme.type.title, color = c.text) },
             text = {
                 Text(
-                    "Your phone will stop carrying their posts and you won't see them anywhere. They aren't told.",
+                    "You'll unfollow them, and you won't see their posts, replies or notifications. Their messages and calls won't reach you. This stays on your phone; they aren't told.",
                     style = HopTheme.type.callout, color = c.secondary,
                 )
             },

@@ -182,7 +182,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     fun simulateCall() = viewModelScope.launch {
         container.toast("Maya will call in 5 seconds")
         kotlinx.coroutines.delay(5_000)
-        (container.backend as? social.hop.data.fake.FakeBackend)?.simulateIncomingCall("maya", video = true)
+        (container.rawBackend as? social.hop.data.fake.FakeBackend)?.simulateIncomingCall("maya", video = true)
     }
 
     fun setDemo(on: Boolean, context: Context) = viewModelScope.launch {
@@ -264,6 +264,8 @@ fun SettingsScreen() {
                     }, style = ButtonStyle.Outline, small = true)
                 }
             }
+
+            FeedSettings() // feed: Appearance, bookmarks, drafts, muted words, blocked accounts
 
             Section("Sync")
             SyncMode.entries.forEach { mode ->
