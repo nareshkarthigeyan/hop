@@ -393,6 +393,22 @@ impl Net {
         self.shared.stats.snapshot()
     }
 
+    /// The replication set the network is currently acting on (what our
+    /// Hellos list and what ingest accepts).
+    pub fn active_set(&self) -> Vec<PublicKey> {
+        self.shared.repl_list()
+    }
+
+    /// Connected peers whose last Hello listed `feed`, with the seq we
+    /// believe each holds (diagnostics: what makes the feed "covered").
+    pub fn peers_listing(&self, feed: &PublicKey) -> Vec<(PublicKey, u64)> {
+        self.shared
+            .peers()
+            .iter()
+            .filter_map(|p| p.wants().get(feed).map(|s| (p.remote, *s)))
+            .collect()
+    }
+
     /// Graceful shutdown: stop tasks, close connections, close the endpoint.
     pub async fn shutdown(mut self) {
         self.shared.end_all_calls();

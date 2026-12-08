@@ -200,6 +200,16 @@ impl Sim {
         let mut out = Vec::new();
         for (i, n) in self.nodes.iter().enumerate() {
             let conns = n.connected_peers();
+            let stored: BTreeSet<PublicKey> = n
+                .replication_set()
+                .unwrap_or_default()
+                .into_iter()
+                .collect();
+            let active: BTreeSet<PublicKey> = n
+                .active_replication_set()
+                .unwrap_or_default()
+                .into_iter()
+                .collect();
             for e in self.model.expected(i) {
                 let want = self.nodes[e].head_seq(&self.keys[e]);
                 let have = n.head_seq(&self.keys[e]);
@@ -209,9 +219,20 @@ impl Sim {
                         .filter_map(|c| self.index.get(c).copied())
                         .filter(|c| self.model.expected(*c).contains(&e))
                         .collect();
+                    // (peer, seq we think it has, seq it really has)
+                    let listing: Vec<(usize, u64, u64)> = n
+                        .peers_listing(&self.keys[e])
+                        .into_iter()
+                        .filter_map(|(pk, s)| {
+                            let c = *self.index.get(&pk)?;
+                            Some((c, s, self.nodes[c].head_seq(&self.keys[e])))
+                        })
+                        .collect();
                     out.push(format!(
-                        "node {i} feed {e}: have {have}/{want}, follows={}, direct={}, conns={}, connected holders={holders:?}",
+                        "node {i} feed {e}: have {have}/{want}, follows={}, in set (store/active)={}/{}, direct={}, conns={}, connected holders={holders:?}, listed by (peer, believed, actual)={listing:?}",
                         self.model.follows[i].contains(&e),
+                        stored.contains(&self.keys[e]),
+                        active.contains(&self.keys[e]),
                         conns.contains(&self.keys[e]),
                         conns.len()
                     ));
@@ -551,6 +572,11 @@ pub fn run(args: &SimArgs) -> Result<()> {
         _dirs: dirs,
     };
     eprintln!("nodes up in {:?}", t0.elapsed());
+    if std::env::var_os("HOP_SIM_DEBUG").is_some() {
+        for (i, k) in sim.keys.iter().enumerate() {
+            eprintln!("node {i} = {k:?}");
+        }
+    }
     let timeout = Duration::from_secs(args.timeout);
     let mut results = Vec::new();
 

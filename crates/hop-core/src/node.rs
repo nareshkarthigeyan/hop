@@ -414,6 +414,21 @@ impl HopNode {
         lock(&self.inner.net).as_ref().map(|n| n.stats())
     }
 
+    /// The replication set the running network acts on (None when offline).
+    /// It must always match `replication_set()`; the simulator checks it.
+    pub fn active_replication_set(&self) -> Option<Vec<PublicKey>> {
+        lock(&self.inner.net).as_ref().map(|n| n.active_set())
+    }
+
+    /// Connected peers that listed `feed` in their Hello, with the seq this
+    /// node believes they hold (diagnostics).
+    pub fn peers_listing(&self, feed: &PublicKey) -> Vec<(PublicKey, u64)> {
+        lock(&self.inner.net)
+            .as_ref()
+            .map(|n| n.peers_listing(feed))
+            .unwrap_or_default()
+    }
+
     pub fn connected_peers(&self) -> Vec<PublicKey> {
         lock(&self.inner.net)
             .as_ref()
