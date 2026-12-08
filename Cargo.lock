@@ -1304,7 +1304,7 @@ dependencies = [
 
 [[package]]
 name = "hop-cli"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -1316,7 +1316,7 @@ dependencies = [
 
 [[package]]
 name = "hop-core"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "blake3",
  "hop-net",
@@ -1336,7 +1336,7 @@ dependencies = [
 
 [[package]]
 name = "hop-media"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "proptest",
  "tracing",
@@ -1345,7 +1345,7 @@ dependencies = [
 
 [[package]]
 name = "hop-net"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "bytes",
  "hop-media",
@@ -1365,7 +1365,7 @@ dependencies = [
 
 [[package]]
 name = "hop-proto"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "bip39",
  "blake3",
@@ -1387,7 +1387,7 @@ dependencies = [
 
 [[package]]
 name = "hop-pub"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -1399,7 +1399,7 @@ dependencies = [
 
 [[package]]
 name = "hop-store"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "blake3",
  "hop-proto",
@@ -4001,7 +4001,7 @@ dependencies = [
 
 [[package]]
 name = "uniffi-bindgen"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "uniffi",
 ]

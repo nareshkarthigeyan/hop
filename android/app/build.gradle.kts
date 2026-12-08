@@ -61,8 +61,8 @@ android {
         minSdk = 26
         targetSdk = 35
         // Overridable only to build throwaway update-test APKs (-Phop.versionCode=3 -Phop.versionName=0.2.1-test).
-        versionCode = providers.gradleProperty("hop.versionCode").orNull?.toInt() ?: 2
-        versionName = providers.gradleProperty("hop.versionName").orNull ?: "0.2.0"
+        versionCode = providers.gradleProperty("hop.versionCode").orNull?.toInt() ?: 3
+        versionName = providers.gradleProperty("hop.versionName").orNull ?: "0.2.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         buildConfigField("boolean", "HOP_CORE", hopCorePresent.toString())
