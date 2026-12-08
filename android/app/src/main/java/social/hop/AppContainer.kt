@@ -58,6 +58,10 @@ class AppContainer(
 
     /** Decoded post images and the full-screen viewer. */
     val images = ImageStore(backend, scope).also { it.start() }
+    // links: link cards' metadata and pictures, and display names for @mentions.
+    val links = social.hop.links.LinkPreviews(context, prefs, scope)
+    val mentions = social.hop.links.MentionDirectory(this.backend, scope, clock).also { it.start() }
+
     val session = Session(backend, prefs) { applyMediaSettings(); syncDefaultPubs() }
 
     /** Default pubs (baked list, refreshed daily from GitHub). Not in demo mode. */

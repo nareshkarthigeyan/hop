@@ -68,6 +68,8 @@ class FilteredBackend(
 
     override suspend fun thread(id: MsgId): Thread = moderation.thread(inner.thread(id))
     override suspend fun search(query: String): SearchResults = moderation.search(inner.search(query))
+    override suspend fun profilesByHandle(handles: Collection<String>): Map<String, social.hop.data.model.Profile> = // links
+        inner.profilesByHandle(handles).filterValues { !moderation.isBlocked(it.feed) }
     override suspend fun notifications(limit: Int): List<Notification> = moderation.notifications(inner.notifications(limit))
     override suspend fun notificationsGrouped(limit: Int): List<NotificationGroup> =
         moderation.notificationGroups(inner.notificationsGrouped(limit))

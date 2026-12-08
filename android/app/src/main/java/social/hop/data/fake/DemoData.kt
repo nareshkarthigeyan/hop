@@ -116,6 +116,10 @@ internal object DemoData {
         SeedPost("d2", "dana", 2900, "Tea ranking for night shifts: genmaicha, then hojicha, then whatever is left in the staff room."),
         SeedPost("j4", "jonas", 3200, "Reminder that 'the cloud' is a building with a power bill. Your phone is a building too, a very small one."),
         SeedPost("m5", "maya", 3600, "Counted 34 bicycles parked outside the new library at 10am. Last year it was five."),
+        // links: a video, a page and mentions, to show link cards and display-name mentions. {@slug} becomes that person's handle.
+        SeedPost("n3", "noor", 18, "The first video ever uploaded to YouTube is 19 seconds long and still one of the best. https://youtu.be/jNQXAC9IVRw"),
+        SeedPost("o3", "otter", 40, "Good primer on how mesh networks route around damage (and pigeons): https://en.wikipedia.org/wiki/Mesh_networking"),
+        SeedPost("t5", "theo", 3700, "{@maya} the tram timings you asked for are in. Thanks {@jonas} for the scraper."),
     )
 
     val reposts = listOf(

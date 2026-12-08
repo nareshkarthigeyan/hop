@@ -274,6 +274,34 @@ interface HopBackend {
      * core is too old).
      */
     suspend fun callProbeGroup(groupId: String): social.hop.data.model.LiveGroupCall? = null
+
+    // ---- links ----------------------------------------------------------------
+
+    /**
+     * The profiles this phone knows for [handles] (without `@`), keyed by handle;
+     * unknown handles are left out. Used to show mentions as "@Display Name".
+     * The default looks among me, my follows and followers, then searches for up
+     * to [SEARCH_LOOKUPS] stragglers by exact handle. No core API needed.
+     */
+    suspend fun profilesByHandle(handles: Collection<String>): Map<String, Profile> {
+        val want = handles.toSet()
+        if (want.isEmpty()) return emptyMap()
+        val me = runCatching { me() }.getOrNull() ?: return emptyMap()
+        val out = HashMap<String, Profile>()
+        val known = listOf(me) +
+            runCatching { following(me.feed) }.getOrDefault(emptyList()) +
+            runCatching { followers(me.feed) }.getOrDefault(emptyList())
+        for (p in known) if (p.handle in want) out.putIfAbsent(p.handle, p)
+        for (h in want.filter { it !in out }.take(SEARCH_LOOKUPS)) {
+            runCatching { search(h).people.firstOrNull { it.handle == h } }.getOrNull()?.let { out[h] = it }
+        }
+        return out
+    }
+
+    companion object {
+        /** How many unknown handles one [profilesByHandle] call searches for. */
+        const val SEARCH_LOOKUPS = 8
+    }
 }
 
 /** Number of user-perceived characters, as counted against the 500 limit. */

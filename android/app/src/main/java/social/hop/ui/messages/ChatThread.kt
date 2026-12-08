@@ -635,8 +635,13 @@ private fun Bubble(
         m.sharedPost?.let { SharedPostCard(it, ink, onOpen = { nav.thread(it.id) }) }
         if (!m.text.isNullOrEmpty()) {
             val onMention: (String) -> Unit = { nav.search("@$it") }
-            val text = remember(m.text, query, ink) { highlightQuery(social.hop.ui.components.linkify(m.text, ink, onMention), query, c.accent) }
-            Text(text, style = HopTheme.type.body, color = ink, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+            // links: mentions by display name, links open the in-app browser, the first link gets a card.
+            val names = social.hop.ui.components.rememberMentionNames(m.text)
+            val cardUrl = remember(m.text) { if (m.media.isEmpty() && m.sharedPost == null) social.hop.links.LinkText.firstUrl(m.text) else null }
+            val shown = remember(m.text, cardUrl) { social.hop.links.LinkText.withoutTrailingUrl(m.text, cardUrl) }
+            val text = remember(shown, query, ink, names) { highlightQuery(social.hop.ui.components.linkify(shown, ink, onMention, names) { nav.browser(it) }, query, c.accent) }
+            if (shown.isNotEmpty()) Text(text, style = HopTheme.type.body, color = ink, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+            cardUrl?.let { social.hop.ui.components.LinkCard(it, Modifier.padding(2.dp)) }
         }
     }
 }

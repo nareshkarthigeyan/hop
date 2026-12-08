@@ -335,6 +335,10 @@ private fun NavGraphBuilder.graph() {
     screen(Routes.DRAFTS) { social.hop.ui.feed.DraftsScreen() }
     screen(Routes.MUTED_WORDS) { social.hop.ui.feed.MutedWordsScreen() }
     screen(Routes.BLOCKED) { social.hop.ui.feed.BlockedScreen() }
+    // links
+    screen(Routes.BROWSER, listOf(navArgument("url") { type = NavType.StringType; nullable = true; defaultValue = null })) {
+        social.hop.ui.browser.BrowserScreen(it.arguments?.getString("url").orEmpty())
+    }
 }
 
 private fun NavGraphBuilder.screen(

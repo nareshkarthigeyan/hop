@@ -57,6 +57,9 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withLink
+import androidx.compose.ui.text.style.TextDecoration
+import social.hop.links.LinkText
+import social.hop.links.TextToken
 import androidx.compose.ui.unit.dp
 import social.hop.data.model.Post
 import social.hop.data.model.Profile
@@ -163,7 +166,7 @@ fun PostRow(
                     )
                 }
                 Spacer(Modifier.height(3.dp))
-                if (post.text != "" || post.images.isEmpty()) PostBody(post.poll?.question ?: post.text, actions.mention) // feed: a poll shows its question
+                if (post.text != "" || post.images.isEmpty()) PostBody(post.poll?.question ?: post.text, actions.mention, linkCard = post.wantsLinkCard) // feed: a poll shows its question
                 post.poll?.let { social.hop.ui.feed.PollCard(post, it) } // feed
                 if (post.images.isNotEmpty() && post.text != null) {
                     Spacer(Modifier.height(Space.s))
@@ -230,9 +233,14 @@ private fun PostHeader(author: Profile, ts: Long, onMore: () -> Unit, post: Post
     }
 }
 
-/** Post text with @mentions emphasised and tappable. Deleted posts show a tombstone. */
+/**
+ * Post text with @mentions (shown by display name when known) and links
+ * emphasised and tappable. Deleted posts show a tombstone. With [linkCard], the
+ * first link gets a card under the text, and a link that ends the text is
+ * left out of it (links: the card stands for it).
+ */
 @Composable
-fun PostBody(text: String?, onMention: (String) -> Unit, large: Boolean = false) {
+fun PostBody(text: String?, onMention: (String) -> Unit, large: Boolean = false, linkCard: Boolean = false) {
     val c = HopTheme.colors
     if (text == null) {
         Box(
@@ -245,31 +253,60 @@ fun PostBody(text: String?, onMention: (String) -> Unit, large: Boolean = false)
         }
         return
     }
-    val annotated = remember(text, c) { linkify(text, c.text, onMention) }
-    Text(
-        annotated,
-        style = if (large) HopTheme.type.bodyLarge else HopTheme.type.body,
-        color = c.text,
-    )
+    val nav = social.hop.ui.LocalNavigator.current
+    val cardUrl = remember(text, linkCard) { if (linkCard) LinkText.firstUrl(text) else null }
+    val shown = remember(text, cardUrl) { LinkText.withoutTrailingUrl(text, cardUrl) }
+    val names = rememberMentionNames(text)
+    val annotated = remember(shown, c, names) { linkify(shown, c.text, onMention, names) { nav.browser(it) } }
+    if (shown.isNotEmpty() || cardUrl == null) {
+        Text(
+            annotated,
+            style = if (large) HopTheme.type.bodyLarge else HopTheme.type.body,
+            color = c.text,
+        )
+    }
+    if (cardUrl != null) {
+        if (shown.isNotEmpty()) Spacer(Modifier.height(Space.s))
+        LinkCard(cardUrl)
+    }
 }
 
-private val MENTION = Regex("@[a-z0-9]+\\.[a-z2-7]{4}|@[A-Za-z0-9_]{2,}")
+/** links: one card per post, and only when nothing else (pictures, a poll, a quote) fills that space. */
+val Post.wantsLinkCard: Boolean get() = images.isEmpty() && poll == null && quote == null
 
-internal fun linkify(text: String, mentionColor: Color, onMention: (String) -> Unit): AnnotatedString = buildAnnotatedString {
-    var last = 0
-    for (m in MENTION.findAll(text)) {
-        append(text.substring(last, m.range.first))
-        val handle = m.value.removePrefix("@")
-        withLink(
-            LinkAnnotation.Clickable(
-                tag = "mention:$handle",
-                styles = TextLinkStyles(SpanStyle(color = mentionColor, fontWeight = FontWeight.SemiBold)),
-                linkInteractionListener = { onMention(handle) },
-            ),
-        ) { append(m.value) }
-        last = m.range.last + 1
+/**
+ * Text with tappable @mentions and links. A mention of someone in [names]
+ * (handle to display name) reads "@Display Name"; the tap still goes to
+ * [onMention] with the handle. Links go to [onLink].
+ */
+internal fun linkify(
+    text: String,
+    mentionColor: Color,
+    onMention: (String) -> Unit,
+    names: Map<String, String> = emptyMap(),
+    onLink: ((String) -> Unit)? = null,
+): AnnotatedString = buildAnnotatedString {
+    for (t in LinkText.tokens(text, names)) {
+        when (t) {
+            is TextToken.Plain -> append(t.shown)
+            is TextToken.Mention -> withLink(
+                LinkAnnotation.Clickable(
+                    tag = "mention:${t.handle}",
+                    styles = TextLinkStyles(SpanStyle(color = mentionColor, fontWeight = FontWeight.SemiBold)),
+                    linkInteractionListener = { onMention(t.handle) },
+                ),
+            ) { append(t.shown) }
+            is TextToken.Link -> {
+                val style = TextLinkStyles(SpanStyle(color = mentionColor, textDecoration = TextDecoration.Underline))
+                val link = if (onLink != null) {
+                    LinkAnnotation.Clickable(tag = "link:${t.url}", styles = style, linkInteractionListener = { onLink(t.url) })
+                } else {
+                    LinkAnnotation.Url(t.url, style)
+                }
+                withLink(link) { append(t.shown) }
+            }
+        }
     }
-    append(text.substring(last))
 }
 
 @Composable
