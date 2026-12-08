@@ -13,7 +13,7 @@ enum class SettingsSection(val key: String, val title: String, val summary: Stri
     Notifications("notifications", "Notifications", "Permission, incoming calls, muted chats"),
     Appearance("appearance", "Appearance", "Theme and colours"),
     Network("network", "Network & data", "Sync, pubs, reach, storage"),
-    About("about", "About & support", "Version, updates, credits"),
+    About("about", "About & support", "Version, credits, licences"),
     Advanced("advanced", "Advanced", "Node id, connection details, developer tools"),
     ;
 
@@ -93,7 +93,6 @@ object SettingsIndex {
         SettingsEntry("bookmarks", "Bookmarks", SettingsSection.Privacy, listOf("saved", "posts"), route = social.hop.ui.Routes.BOOKMARKS),
         SettingsEntry("drafts", "Drafts", SettingsSection.Privacy, listOf("unsent", "posts"), route = social.hop.ui.Routes.DRAFTS),
         // About & support
-        SettingsEntry("updates", "Check for updates", SettingsSection.About, listOf("version", "update", "release", "upgrade")),
         SettingsEntry("guidelines", "How Hop works", SettingsSection.About, listOf("guidelines", "rules", "community", "help")),
         SettingsEntry("github", "Hop on GitHub", SettingsSection.About, listOf("source", "code", "repo", "support", "contribute")),
         SettingsEntry("host-pub", "Host a pub", SettingsSection.About, listOf("run", "server", "support", "pub")),

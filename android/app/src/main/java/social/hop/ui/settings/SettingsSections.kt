@@ -366,7 +366,7 @@ private fun AboutSettings() {
 
     SettingsPage("About & support", "settings-about") {
         SettingsHeader("Hop", first = true)
-        social.hop.ui.update.UpdateSettings()
+        SettingsValueRow("Version", BuildConfig.VERSION_NAME)
         if (vm.isDemo) SettingsValueRow("Mode", "Demo network")
         SettingsNavRow("How Hop works", "Signed posts, two hops, and being good to each other", tag = "settings-guidelines") { nav.go(Routes.GUIDELINES) }
 

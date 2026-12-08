@@ -169,8 +169,6 @@ class ScreenshotTest {
         rule.onNodeWithTag("tab-me").performClick()
         waitTag("open-settings")
         rule.onNodeWithTag("open-settings").performClick()
-        waitTag("settings-section-about")
-        rule.onNodeWithTag("settings-section-about").performClick()
         waitTag("settings-updates")
         rule.onNodeWithTag("settings-updates").performScrollTo()
         rule.mainClock.advanceTimeBy(600)

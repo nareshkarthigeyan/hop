@@ -1115,15 +1115,15 @@ class V02:
         return " ".join(out.split())
 
     def run_update(self, dev):
-        """Settings → About & support → Check for updates → Update; returns the update status/error texts seen."""
+        """Settings → Check for updates (top of Settings) → Update; returns the update status/error texts seen."""
         dev.launch()
         tab(dev, "home")  # the app may resume on another tab (e.g. Me, after Settings)
         dev.wait(tag="compose-fab", timeout=60)
-        self.open_settings(dev, "about")
+        self.open_settings(dev)
         try:
             self.scroll_to(dev, tag="check-updates")
             dev.tap(tag="check-updates")
-        except Exception:  # an update is already on offer: About shows Update instead
+        except Exception:  # an update is already on offer: Settings shows Update instead
             self.scroll_to(dev, tag="update-now")
         dev.wait(tag="update-now", timeout=30)
         shot(dev, "28-a-update-offered")

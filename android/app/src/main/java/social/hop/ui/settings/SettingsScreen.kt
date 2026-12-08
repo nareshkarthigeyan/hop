@@ -208,9 +208,15 @@ fun SettingsScreen() {
         HopTopBar("Settings", onBack = nav::back)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding()) {
             SettingsSearchField(query, { query = it })
+            // Updates first: the thing people most often come to Settings for.
+            // While searching it stays only for a query about updates.
+            if (query.isBlank() || aboutUpdates(query)) {
+                social.hop.ui.update.UpdateSettings()
+                SettingsGroupGap()
+            }
             if (query.isNotBlank()) {
                 val results = SettingsIndex.search(query, gates)
-                if (results.isEmpty()) {
+                if (results.isEmpty() && !aboutUpdates(query)) {
                     SettingsFootnote("No settings match \"${query.trim()}\".", Modifier.padding(vertical = Space.m).testTag("settings-no-results"))
                 }
                 results.forEach { e ->
@@ -247,7 +253,6 @@ fun SettingsScreen() {
                         section.summary,
                         tag = "settings-section-${section.key}",
                         icon = section.icon,
-                        dot = section == SettingsSection.About && update.available != null,
                     ) { nav.go(SettingsRoutes.section(section)) }
                 }
                 if (i == 1) {
@@ -265,6 +270,14 @@ fun SettingsScreen() {
             )
         }
     }
+}
+
+private val UPDATE_WORDS = listOf("update", "version", "upgrade", "release")
+
+/** True when a settings search is looking for the update row ("upd", "version"). */
+internal fun aboutUpdates(query: String): Boolean {
+    val q = query.trim().lowercase()
+    return q.isNotEmpty() && UPDATE_WORDS.any { it.startsWith(q) || q.startsWith(it) }
 }
 
 /** Which gated rows this phone shows (see [SettingsGate]). */
