@@ -155,9 +155,9 @@ cleanup() {
   done
 }
 trap cleanup EXIT
-worktree() { # DIR ARGS...: a worktree that shares ./target with this checkout
-  local dir="$1"; shift
-  git worktree add --quiet "$@" "$dir"
+worktree() { # DIR [OPTIONS...] COMMIT: a worktree that shares ./target with this checkout
+  local dir="$1" ref="${!#}"; shift
+  git worktree add --quiet "${@:1:$#-1}" "$dir" "$ref"
   WORKTREES+=("$dir")
   mkdir -p "$ROOT/target"
   ln -s "$ROOT/target" "$dir/target"
