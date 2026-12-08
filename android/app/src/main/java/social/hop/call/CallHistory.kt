@@ -57,7 +57,8 @@ data class CallLogEntry(
 /** Turns a finished call into its history entry. Pure, so the mapping is unit tested. */
 object CallLog {
     private val NO_ANSWER = setOf("no answer", "no_answer", "timeout", "missed", "hangup", "busy")
-    private val DECLINED = setOf("declined")
+    /** "not following": the callee takes calls only from people they follow (see [CallGate]). */
+    private val DECLINED = setOf("declined", CallGate.NOT_FOLLOWING)
 
     /** The outcome of a call that never connected, from its end reason. */
     fun unansweredOutcome(outgoing: Boolean, reason: String): CallOutcome = when {
@@ -66,7 +67,9 @@ object CallLog {
         outgoing -> CallOutcome.Failed
         // Incoming: I turned it down ("declined"; "hangup" when ended from the notification).
         reason == "declined" || reason == "hangup" -> CallOutcome.Declined
-        reason == "missed" || reason == "ended" || reason == "busy" || reason == "timeout" -> CallOutcome.Missed
+        // A call turned away because we don't follow each other rang nowhere: Missed, so I can
+        // see who tried and follow them back.
+        reason == "missed" || reason == "ended" || reason == "busy" || reason == "timeout" || reason == CallGate.NOT_FOLLOWING -> CallOutcome.Missed
         else -> CallOutcome.Failed
     }
 

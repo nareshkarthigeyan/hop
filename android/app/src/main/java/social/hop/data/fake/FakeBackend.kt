@@ -1107,10 +1107,14 @@ class FakeBackend(
             if (call != null) throw HopException.Invalid("You're already in a call")
             CallRec(nextId("call").removePrefix("%").take(20), feed, video, CallState.Outgoing, outgoing = true).also { it.session = session; call = it }
         }
+        // Like the core's callee: a 1:1 call between people who don't follow each other never
+        // rings (group-call legs are exempt).
+        val mutual = synchronized(lock) { me?.let { m -> feed in follows.getValue(m) && m in follows.getValue(feed) } == true }
         emitCall(c)
         scope.launch {
             delay(CALL_RING_MS)
             if (call !== c) return@launch
+            if (session == null && !mutual) return@launch setCallState(c, CallState.Ended(social.hop.call.CallGate.NOT_FOLLOWING))
             setCallState(c, CallState.Ringing)
             delay(CALL_ANSWER_MS)
             if (call !== c) return@launch
@@ -1122,8 +1126,20 @@ class FakeBackend(
         return c.id
     }
 
-    /** Test hook and demo: [slug] calls me. Returns the call id. */
-    fun simulateIncomingCall(slug: String, video: Boolean = false): String {
+    /**
+     * Test hook and demo: [slug] calls me. Returns the call id. [skipFollowCheck] rings even when
+     * we don't follow each other (an older core, or one whose view of follows differs from the
+     * app's), so the app's own check can be tested.
+     */
+    fun simulateIncomingCall(slug: String, video: Boolean = false, skipFollowCheck: Boolean = false): String {
+        val mutual = synchronized(lock) { me?.let { m -> feed(slug) in follows.getValue(m) && m in follows.getValue(feed(slug)) } == true }
+        if (!mutual && !skipFollowCheck) {
+            // Like the core: someone who isn't a mutual follow never rings; the app only hears
+            // that the call was turned away.
+            val id = synchronized(lock) { nextId("call").removePrefix("%").take(20) }
+            _events.tryEmit(HopEvent.CallChanged(CallUpdate(id, feed(slug), CallState.Ended(social.hop.call.CallGate.NOT_FOLLOWING), video, remoteMuted = false, remoteCameraOn = false)))
+            return id
+        }
         val c = synchronized(lock) {
             call?.let { return it.id }
             CallRec(nextId("call").removePrefix("%").take(20), feed(slug), video, CallState.Incoming, outgoing = false).also { call = it }
