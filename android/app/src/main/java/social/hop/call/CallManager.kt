@@ -190,6 +190,7 @@ class CallManager(
 
     private suspend fun onUpdate(u: CallUpdate) {
         if (social.hop.data.feed.BlockList.refuses(u.peer) && _state.value?.callId != u.callId) { if (u.state == CallState.Incoming) runCatching { backend.callDecline(u.callId) }; return } // feed: blocked callers never ring
+        if (refusesOneToOne(u)) return
         if (u.session != null) return onGroupUpdate(u)
         val current = _state.value
         // A call we already closed locally (hang up, decline) may still echo its end.
@@ -242,7 +243,65 @@ class CallManager(
         }
     }
 
+    /** When the last "tried to call you" note went up, by caller: one per [REFUSED_NOTE_GAP_MS]. */
+    private val refusedNotes = HashMap<String, Long>()
+    /** Calls the app turned away itself (see [refusesOneToOne]), so their end isn't shown. */
+    private val refusedCalls = HashSet<String>()
+
+    /**
+     * One-to-one calls need mutual follows ([CallGate]). The core already refuses such an offer
+     * before it rings and tells us with an Ended [CallGate.NOT_FOLLOWING] event for a call we
+     * never saw; an Incoming call that slipped through (the app's view of follows and the
+     * core's differ for a moment, or an older core) is declined here, quietly. Either way it is
+     * logged as Missed (it rang nowhere; the person can follow back and call) and a quiet
+     * notification says who tried. Group-call legs are not checked: members chose to be in
+     * the group, and membership is checked in [onGroupUpdate] and in the core.
+     */
+    private suspend fun refusesOneToOne(u: CallUpdate): Boolean {
+        // Our own decline of a call we turned away echoes back as Ended("declined"): drop it.
+        if (u.callId in refusedCalls) return true
+        if (u.session != null || _state.value?.callId == u.callId) return false
+        val refusedByCore = (u.state as? CallState.Ended)?.reason == CallGate.NOT_FOLLOWING
+        if (!refusedByCore && u.state != CallState.Incoming) return false
+        // Fresh, not the cache: follows may have changed since we last looked.
+        val caller = runCatching { backend.profile(u.peer) }.getOrNull()?.also { profiles[it.feed] = it }
+        if (!refusedByCore && CallGate.mayRing(caller, null)) return false
+        if (u.state == CallState.Incoming) {
+            if (refusedCalls.size >= 64) refusedCalls.clear()
+            refusedCalls += u.callId
+            runCatching { backend.callDecline(u.callId) }
+        }
+        history.record(CallLogEntry(u.callId, u.peer, null, CallDirection.Incoming, u.video, clock(), 0, CallOutcome.Missed))
+        val now = clock()
+        if (caller != null && now - (refusedNotes[u.peer] ?: Long.MIN_VALUE / 2) >= REFUSED_NOTE_GAP_MS) {
+            refusedNotes[u.peer] = now
+            notifications?.triedToCall(caller)
+        }
+        return true
+    }
+
     // ---- Actions ---------------------------------------------------------------------------
+
+    /** What a call button does for [peer] ([CallGate.outgoing]), from a fresh read of follows. */
+    suspend fun outgoingGate(peer: Profile): Pair<Profile, CallGate.Outgoing> {
+        val fresh = runCatching { backend.profile(peer.feed) }.getOrDefault(peer)
+        return fresh to CallGate.outgoing(fresh)
+    }
+
+    /** Follow [peer] from the "follow back to call" sheet; returns their fresh profile. */
+    suspend fun followForCalls(peer: Profile): Result<Profile> = runCatching {
+        backend.follow(peer.feed)
+        backend.profile(peer.feed)
+    }
+
+    /**
+     * "Ask to call": a plain DM ([CallGate.askText]) on the ordinary message path, so every
+     * version of Hop can read it.
+     */
+    suspend fun askToCall(peer: Profile): Result<Unit> = runCatching {
+        backend.sendMessage(peer.feed, CallGate.askText(backend.me()))
+        Unit
+    }
 
     /**
      * Places a call. Microphone (and camera for video) permission must already be granted;
@@ -852,5 +911,8 @@ class CallManager(
 
         /** How long "Call ended" stays on screen. */
         const val ENDED_LINGER_MS = 1_600L
+
+        /** At most one "tried to call you" notification per caller in this long. */
+        const val REFUSED_NOTE_GAP_MS = 10 * 60_000L
     }
 }

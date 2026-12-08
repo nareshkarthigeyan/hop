@@ -104,13 +104,19 @@ import kotlin.math.roundToInt
 
 // ---- Placing calls -------------------------------------------------------------------
 
-/** Starts a call after asking for the microphone (and camera for video). */
+/**
+ * Starts a one-to-one call after asking for the microphone (and camera for video). Every 1:1
+ * call button goes through here (profile, chat header, call history), so this is where the
+ * mutual-follow rule ([social.hop.call.CallGate]) is checked: when we don't follow each other
+ * the call isn't placed and [CallGateSheet] explains instead.
+ */
 @Composable
 fun rememberCallStarter(): (Profile, Boolean) -> Unit {
     val container = LocalAppContainer.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var pending by remember { mutableStateOf<Pair<Profile, Boolean>?>(null) }
+    var gated by remember { mutableStateOf<Pair<Profile, Boolean>?>(null) }
     fun place(p: Profile, video: Boolean, note: CallNote? = null) {
         scope.launch { container.calls.place(p, video, note).onFailure { e -> container.toast(e.message ?: "Couldn't start the call") } }
     }
@@ -124,12 +130,21 @@ fun rememberCallStarter(): (Profile, Boolean) -> Unit {
             place(p, media.video, media.note)
         }
     }
+    fun withPermissions(p: Profile, video: Boolean) {
+        val needed = callPermissions(video).filter { ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED }
+        if (needed.isEmpty()) place(p, video) else {
+            pending = p to video
+            launcher.launch(needed.toTypedArray())
+        }
+    }
+    gated?.let { (p, video) ->
+        CallGateSheet(p, video, onDismiss = { gated = null }, onCall = { fresh -> gated = null; withPermissions(fresh, video) })
+    }
     return remember(launcher) {
         { p: Profile, video: Boolean ->
-            val needed = callPermissions(video).filter { ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED }
-            if (needed.isEmpty()) place(p, video) else {
-                pending = p to video
-                launcher.launch(needed.toTypedArray())
+            scope.launch {
+                val (fresh, decision) = container.calls.outgoingGate(p)
+                if (decision is social.hop.call.CallGate.Outgoing.Explain) gated = fresh to video else withPermissions(fresh, video)
             }
         }
     }
@@ -161,6 +176,7 @@ fun callStatus(call: CallUi, now: Long): String = when (val s = call.state) {
         "busy" -> "Busy"
         "unreachable" -> if (call.isGroup) "Couldn't reach anyone" else "Couldn't reach ${call.peer.name.substringBefore(' ')}"
         "refused" -> "Calls are only for people within two hops"
+        social.hop.call.CallGate.NOT_FOLLOWING -> social.hop.call.CallGate.refusedStatus(call.peer)
         "connection lost" -> "Connection lost"
         else -> "Call ended"
     }

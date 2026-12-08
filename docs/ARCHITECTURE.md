@@ -288,7 +288,9 @@ HopEvent gains:
 CallState = Outgoing | Ringing | Incoming | Connecting | Active | Ended { reason: String }
   // Kotlin: sealed class CallState (Ended is a data class); the event is HopEvent.CallState with `state: uniffi.hop.CallState`
   // reasons: "hangup" (I ended), "ended" (peer ended), "declined", "busy", "no answer" (caller, 45 s),
-  //          "missed" (callee: caller gave up or 45 s), "unreachable", "refused", "connection lost"
+  //          "missed" (callee: caller gave up or 45 s), "unreachable", "refused", "connection lost",
+  //          "not following" (0.4, both sides: a 1:1 call between people who don't follow each other;
+  //          the callee gets only this Ended event, never Incoming)
 ```
 
 Calls: one live call per node (a second `call_start` fails; offers during a call
@@ -296,7 +298,10 @@ get Busy), except that the legs of one group call (same session) may be live
 together. A group-call leg, outgoing or incoming, is only allowed with someone
 who, like me, is a current member of the group the session names, in a group of
 at most 4; anything else fails with `Invalid` or is refused without ringing. `call_start` fails with `Invalid` for feeds outside my replication set
-or blocked; incoming calls from such feeds are refused without ringing. Media
+or blocked; incoming calls from such feeds are refused without ringing. An incoming
+one-to-one call (no session) also needs mutual follows (I follow the caller and the
+caller follows me); otherwise it is refused without ringing and ends "not following"
+on both sides (group-call legs are exempt: membership is the check). Media
 flows once the state is `Active`; audio/video sent before is dropped. The media
 listener is called from a dedicated thread per call.
 

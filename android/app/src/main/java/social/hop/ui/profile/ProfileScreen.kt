@@ -70,6 +70,7 @@ import social.hop.ui.components.HopIconButton
 import social.hop.ui.components.HopIcons
 import social.hop.ui.components.HopMenu
 import social.hop.ui.components.HopMenuItem
+import social.hop.ui.components.HopSheet
 import social.hop.ui.components.HopTabs
 import social.hop.ui.components.HopTopBar
 import social.hop.ui.components.PillButton
@@ -292,6 +293,9 @@ private fun ProfileHeader(
     onFollowers: () -> Unit,
 ) {
     val c = HopTheme.colors
+    val haptics = rememberHaptics()
+    var reachSheet by remember { mutableStateOf(false) }
+    if (reachSheet && me != null) ReachSheet(p, me, networkSize, onDismiss = { reachSheet = false })
     Column(Modifier.fillMaxWidth()) {
     Column(Modifier.fillMaxWidth().padding(horizontal = Space.page).padding(top = 8.dp, bottom = Space.l)) {
         Row(verticalAlignment = Alignment.Top) {
@@ -345,34 +349,20 @@ private fun ProfileHeader(
         Row(horizontalArrangement = Arrangement.spacedBy(Space.l), verticalAlignment = Alignment.CenterVertically) {
             Count(p.followingCount, "Following", onFollowing)
             Count(p.followersCount, if (p.followersCount == 1) "Follower" else "Followers", onFollowers)
-            if (!p.isMe) HopBadge(p.hop)
+            if (me != null && !p.blocked && (p.isMe || p.hop != null)) {
+                HopBadge(
+                    p.hop ?: 0,
+                    label = if (p.isMe) "Your reach" else null,
+                    onClick = { haptics.select(); reachSheet = true },
+                    modifier = Modifier.testTag("hops-chip"),
+                )
+            } else if (!p.isMe) {
+                HopBadge(p.hop)
+            }
         }
         if (p.blocked) {
             Spacer(Modifier.height(Space.m))
             Text("You blocked this person. Their posts aren't stored or shown.", style = HopTheme.type.callout, color = c.secondary)
-        }
-        if (me != null && !p.blocked && (p.isMe || p.hop != null)) {
-            Spacer(Modifier.height(Space.l))
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, c.hairline, RoundedCornerShape(16.dp))
-                    .padding(Space.l),
-            ) {
-                ReachDiagram(
-                    centerSeed = me.avatarSeed,
-                    hop1 = me.followingCount,
-                    hop2 = networkSize,
-                    highlightHop = if (p.isMe) null else p.hop,
-                    highlightSeed = if (p.isMe) null else p.avatarSeed,
-                    diagramSize = 96.dp,
-                    caption = when {
-                        p.isMe -> "Your posts travel this far, phone to phone."
-                        p.hop == 1 -> "${p.name.substringBefore(' ')}'s posts come straight from their phone to yours."
-                        else -> "A friend's phone carries ${p.name.substringBefore(' ')}'s posts to yours."
-                    },
-                )
-            }
         }
     }
     Hairline()
@@ -392,4 +382,36 @@ private fun Count(n: Int, label: String, onClick: () -> Unit) {
         color = HopTheme.colors.secondary,
         modifier = Modifier.clickable(remember { MutableInteractionSource() }, null, onClick = onClick).padding(vertical = 4.dp),
     )
+}
+
+/** What the hops chip opens: the reach diagram with where this person sits, and why. */
+@Composable
+private fun ReachSheet(p: Profile, me: Profile, networkSize: Int, onDismiss: () -> Unit) {
+    val c = HopTheme.colors
+    val first = p.name.substringBefore(' ')
+    HopSheet(onDismiss, tag = "hops-sheet") {
+        Text(
+            when {
+                p.isMe -> "Your reach"
+                p.hop == 1 -> "1 hop away"
+                else -> "${p.hop} hops away"
+            },
+            style = HopTheme.type.title,
+            color = c.text,
+        )
+        Spacer(Modifier.height(Space.l))
+        ReachDiagram(
+            centerSeed = me.avatarSeed,
+            hop1 = me.followingCount,
+            hop2 = networkSize,
+            highlightHop = if (p.isMe) null else p.hop,
+            highlightSeed = if (p.isMe) null else p.avatarSeed,
+            diagramSize = 112.dp,
+            caption = when {
+                p.isMe -> "Your posts travel this far, phone to phone."
+                p.hop == 1 -> "$first's posts come straight from their phone to yours."
+                else -> "A friend's phone carries $first's posts to yours."
+            },
+        )
+    }
 }

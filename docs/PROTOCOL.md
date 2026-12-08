@@ -375,6 +375,15 @@ caller is in its replication set and not blocked; the caller only calls feeds
 in its own replication set. One live call per node; an offer during a call
 gets `Busy`.
 
+Since 0.4 a one-to-one Offer (no session tag) also needs **mutual follows**:
+the callee follows the caller and the caller follows the callee, as the
+callee's store sees it. Otherwise the callee never rings and closes the
+connection with application code 6, reason `"not following"`; a 0.4 caller
+ends the call `"not following"`, older callers see a closed connection and
+end it `"refused"` as before. Group-call legs are exempt (group membership is
+their check). Nothing on the wire changes; code 6 is new (3 is `"refused"`,
+5 `"busy"`).
+
 ```
 signal stream (bi, caller opens): u32be len ‖ postcard(Signal), ≤ 4096 bytes
 Signal = 0 Offer { call_id: [u8;16], video, codecs: Vec<String> } | 1 Ringing

@@ -36,6 +36,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
@@ -262,6 +263,8 @@ fun HopTabs(
     selected: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    /** Optional test tag for each tab, in order. */
+    tags: List<String>? = null,
 ) {
     val c = HopTheme.colors
     Column(modifier.fillMaxWidth().background(c.background)) {
@@ -274,7 +277,8 @@ fun HopTabs(
                     Modifier
                         .weight(1f)
                         .height(46.dp)
-                        .clickable(remember { MutableInteractionSource() }, null, role = Role.Tab) { onSelect(i) },
+                        .clickable(remember { MutableInteractionSource() }, null, role = Role.Tab) { onSelect(i) }
+                        .then(tags?.getOrNull(i)?.let { Modifier.testTag(it) } ?: Modifier),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(

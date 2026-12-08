@@ -4,6 +4,7 @@
 //! caller                                    callee
 //!   connect(hop/call/1), open bi ──Offer──►  (refused unless caller is in
 //!                                ◄─Ringing─   the replication set, not blocked;
+//!                                             a 1:1 offer also needs mutual follows;
 //!                                             Busy if already in a call)
 //!                         (user accepts) ◄─Accept{video}─
 //!   Ping ─►  ◄─ Pong          both: Connecting → Active on first ping/pong
@@ -53,6 +54,12 @@ const KEYFRAME_REQUEST_GAP: Duration = Duration::from_millis(500);
 const MAX_CALLS_INBOUND_PENDING: usize = 8;
 /// Most people in one group call, counting yourself (the app's limit too).
 pub(crate) const MAX_GROUP_CALL: usize = 4;
+/// End reason (both sides) of a one-to-one call refused because the two people don't follow
+/// each other. The callee closes the connection with [`CLOSE_NOT_FOLLOWING`] and this reason;
+/// builds older than 0.4 don't look at the code and end the call "refused".
+pub const NOT_FOLLOWING: &str = "not following";
+/// Connection close code for [`NOT_FOLLOWING`] (3 is "refused", 5 "busy").
+const CLOSE_NOT_FOLLOWING: u32 = 6;
 
 /// Where call media goes (implemented by the app layer).
 pub trait MediaSink: Send + Sync {
@@ -503,6 +510,14 @@ impl Shared {
         *peer != self.me && self.wants_feed(peer) && !self.store().is_blocked(peer).unwrap_or(true)
     }
 
+    /// A one-to-one call needs both of us to follow the other. Group-call legs don't: members
+    /// chose to be in the group, and [`Shared::session_allows`] checks membership instead.
+    pub(crate) fn takes_calls_from(&self, peer: &PublicKey) -> bool {
+        let store = self.store();
+        store.follows(&self.me, peer).unwrap_or(false)
+            && store.follows(peer, &self.me).unwrap_or(false)
+    }
+
     fn update_call(&self, call: &Call, f: impl FnOnce(&mut CallInfo)) {
         let info = {
             let mut i = lock(&call.info);
@@ -889,10 +904,14 @@ impl Shared {
                 Ok(Some(Signal::End { .. })) => return self.end_call(&call, "ended", None),
                 Ok(Some(_)) => {}
                 Ok(None) | Err(_) => {
-                    let reason = if conn.close_reason().is_some() {
-                        "refused"
-                    } else {
-                        "connection lost"
+                    let reason = match conn.close_reason() {
+                        Some(iroh::endpoint::ConnectionError::ApplicationClosed(c))
+                            if c.error_code == CLOSE_NOT_FOLLOWING.into() =>
+                        {
+                            NOT_FOLLOWING
+                        }
+                        Some(_) => "refused",
+                        None => "connection lost",
                     };
                     return self.end_call(&call, reason, None);
                 }
@@ -941,6 +960,24 @@ impl Shared {
             // past the busy check that lets legs of one group call in together.
             tracing::info!(peer = ?remote, "group call offer from outside the group refused");
             conn.close(3u32.into(), b"refused");
+            return;
+        }
+        if session.is_none() && !self.takes_calls_from(&remote) {
+            // In my network but not a mutual follow: never ring. The app hears of it (an Ended
+            // event that was never Incoming) so it can note the missed call; the caller ends
+            // "not following" (0.4) or "refused" (older builds), never left hanging.
+            tracing::info!(peer = ?remote, "call from someone who is not a mutual follow refused");
+            self.emit(NetEvent::Call(CallInfo {
+                call_id: call_id_str(&id),
+                peer: remote,
+                phase: CallPhase::Ended(NOT_FOLLOWING.into()),
+                video,
+                remote_muted: false,
+                remote_camera_on: false,
+                outgoing: false,
+                session: None,
+            }));
+            conn.close(CLOSE_NOT_FOLLOWING.into(), NOT_FOLLOWING.as_bytes());
             return;
         }
         if self.busy_for(session.as_deref()) || self.call(&id).is_some() {

@@ -373,6 +373,43 @@ fn calls_outside_network_or_blocked_are_refused() {
     assert!(b.rec.incoming().is_none(), "B must never ring");
 }
 
+#[test]
+fn one_to_one_calls_need_mutual_follows() {
+    let mut net = Net::new();
+    let (a, b, c) = (node(&mut net), node(&mut net), node(&mut net));
+    // A follows B; B reaches A through C (hop 2) but does not follow A.
+    follow(&a, &b);
+    follow(&b, &c);
+    follow(&c, &a);
+    assert!(wait_until(T, || holds(&a, &b) && holds(&b, &a)).is_some());
+    let (a, b) = (party(a), party(b));
+
+    // In B's network, but not a mutual follow: B never rings, both sides end "not following".
+    let id = a.node.call_start(b.node.feed_id(), false).unwrap();
+    assert!(
+        wait_until(T, || a.rec.ended(&id).is_some()
+            && b.rec.ended(&id).is_some())
+        .is_some()
+    );
+    let r = a.rec.ended(&id).unwrap();
+    // A slow machine can time out the dial first (see calls_outside_network_or_blocked_are_refused).
+    assert!(r == "not following" || r == "unreachable", "{r}");
+    assert_eq!(b.rec.ended(&id).as_deref(), Some("not following"));
+    assert!(b.rec.incoming().is_none(), "B must never ring");
+
+    // B follows back: now it rings.
+    b.node.follow(a.node.feed_id()).unwrap();
+    assert!(
+        wait_until(T, || a
+            .node
+            .profile(b.node.feed_id())
+            .map(|p| p.follows_me)
+            .unwrap_or(false))
+        .is_some()
+    );
+    connect(&a, &b, false);
+}
+
 /// The session a call's events carry.
 fn session_of_call(r: &Recorder, call_id: &str) -> Option<String> {
     r.0.lock().unwrap().iter().find_map(|e| match e {
