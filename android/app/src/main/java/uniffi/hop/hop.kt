@@ -829,6 +829,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_set_call_media_listener(
     ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_network_health(
+    ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_accept_invite(
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_block(
@@ -1022,6 +1024,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_hop_core_fn_method_hopnode_set_call_media_listener(`ptr`: Long,`listener`: Long,uniffi_out_err: Pointer, 
     ): Unit
+    external fun uniffi_hop_core_fn_method_hopnode_network_health(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_hop_core_fn_method_hopnode_accept_invite(`ptr`: Long,`code`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_hop_core_fn_method_hopnode_block(`ptr`: Long,`feed`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -1324,6 +1328,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_set_call_media_listener() and 0xFFFF) != 6717) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_network_health() and 0xFFFF) != 21279) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_accept_invite() and 0xFFFF) != 49382) {
@@ -2119,6 +2126,11 @@ public interface HopNodeInterface {
     fun `setCallMediaListener`(`listener`: CallMediaListener)
     
     /**
+     * Kotlin: `networkHealth`. How reachable this phone and its posts are.
+     */
+    fun `networkHealth`(): NetworkHealth
+    
+    /**
      * Accepts an invite: follows the inviter (or adds it as a pub), dials
      * it and waits briefly for confirmation. Returns the inviter.
      */
@@ -2685,6 +2697,23 @@ open class HopNode: Disposable, AutoCloseable, HopNodeInterface
 }
     }
     
+    
+
+    
+    /**
+     * Kotlin: `networkHealth`. How reachable this phone and its posts are.
+     */
+    @Throws(HopException::class)override fun `networkHealth`(): NetworkHealth {
+            return FfiConverterTypeNetworkHealth.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_network_health(
+        it,
+        _status)
+}
+    }
+    )
+    }
     
 
     
@@ -4265,6 +4294,98 @@ public object FfiConverterTypeInviteInfo: FfiConverterRustBuffer<InviteInfo> {
 
 
 /**
+ * Snapshot for the "How reachable am I" screen.
+ */
+data class NetworkHealth (
+    /**
+     * Connected to a relay or any peer.
+     */
+    var `online`: kotlin.Boolean
+    , 
+    /**
+     * Live sync connections (friends, pubs, anyone).
+     */
+    var `peers`: kotlin.UInt
+    , 
+    /**
+     * Accounts I follow (hop 1).
+     */
+    var `following`: kotlin.UInt
+    , 
+    /**
+     * Friends of friends (hop 2): followed by someone I follow, not by me.
+     */
+    var `friendsOfFriends`: kotlin.UInt
+    , 
+    var `pubs`: List<PubHealth>
+    , 
+    /**
+     * Seq of my newest post or reply; None if I never posted.
+     */
+    var `latestPostSeq`: kotlin.ULong?
+    , 
+    /**
+     * Unix ms of that post.
+     */
+    var `latestPostTs`: kotlin.Long?
+    , 
+    /**
+     * Pubs known to hold that post (live connections and recorded syncs).
+     */
+    var `latestPostPubs`: kotlin.UInt
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeNetworkHealth: FfiConverterRustBuffer<NetworkHealth> {
+    override fun read(buf: ByteBuffer): NetworkHealth {
+        return NetworkHealth(
+            FfiConverterBoolean.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterSequenceTypePubHealth.read(buf),
+            FfiConverterOptionalULong.read(buf),
+            FfiConverterOptionalLong.read(buf),
+            FfiConverterUInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: NetworkHealth) = (
+            FfiConverterBoolean.allocationSize(value.`online`) +
+            FfiConverterUInt.allocationSize(value.`peers`) +
+            FfiConverterUInt.allocationSize(value.`following`) +
+            FfiConverterUInt.allocationSize(value.`friendsOfFriends`) +
+            FfiConverterSequenceTypePubHealth.allocationSize(value.`pubs`) +
+            FfiConverterOptionalULong.allocationSize(value.`latestPostSeq`) +
+            FfiConverterOptionalLong.allocationSize(value.`latestPostTs`) +
+            FfiConverterUInt.allocationSize(value.`latestPostPubs`)
+    )
+
+    override fun write(value: NetworkHealth, buf: ByteBuffer) {
+            FfiConverterBoolean.write(value.`online`, buf)
+            FfiConverterUInt.write(value.`peers`, buf)
+            FfiConverterUInt.write(value.`following`, buf)
+            FfiConverterUInt.write(value.`friendsOfFriends`, buf)
+            FfiConverterSequenceTypePubHealth.write(value.`pubs`, buf)
+            FfiConverterOptionalULong.write(value.`latestPostSeq`, buf)
+            FfiConverterOptionalLong.write(value.`latestPostTs`, buf)
+            FfiConverterUInt.write(value.`latestPostPubs`, buf)
+    }
+}
+
+
+
+/**
  * `pubs`: invite codes of pub servers to use as sync peers/caches.
  * `relay_mode`: "full relay" (charging + Wi-Fi): more connections, serves more.
  */
@@ -4759,6 +4880,82 @@ public object FfiConverterTypeProfileView: FfiConverterRustBuffer<ProfileView> {
             FfiConverterBoolean.write(value.`followsMe`, buf)
             FfiConverterBoolean.write(value.`blocked`, buf)
             FfiConverterOptionalByteArray.write(value.`avatarImage`, buf)
+    }
+}
+
+
+
+/**
+ * One pub, as seen from this phone.
+ */
+data class PubHealth (
+    var `feed`: kotlin.String
+    , 
+    /**
+     * Display name from the pub's profile, if known.
+     */
+    var `name`: kotlin.String?
+    , 
+    /**
+     * Chosen automatically from the directory (not configured).
+     */
+    var `auto`: kotlin.Boolean
+    , 
+    /**
+     * A sync connection to it is open right now.
+     */
+    var `connected`: kotlin.Boolean
+    , 
+    /**
+     * Unix ms of the last finished sync, if there ever was one.
+     */
+    var `lastSyncMs`: kotlin.Long?
+    , 
+    /**
+     * Highest seq of my feed the pub is known to hold (0 = none).
+     */
+    var `mySeq`: kotlin.ULong
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypePubHealth: FfiConverterRustBuffer<PubHealth> {
+    override fun read(buf: ByteBuffer): PubHealth {
+        return PubHealth(
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalLong.read(buf),
+            FfiConverterULong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: PubHealth) = (
+            FfiConverterString.allocationSize(value.`feed`) +
+            FfiConverterOptionalString.allocationSize(value.`name`) +
+            FfiConverterBoolean.allocationSize(value.`auto`) +
+            FfiConverterBoolean.allocationSize(value.`connected`) +
+            FfiConverterOptionalLong.allocationSize(value.`lastSyncMs`) +
+            FfiConverterULong.allocationSize(value.`mySeq`)
+    )
+
+    override fun write(value: PubHealth, buf: ByteBuffer) {
+            FfiConverterString.write(value.`feed`, buf)
+            FfiConverterOptionalString.write(value.`name`, buf)
+            FfiConverterBoolean.write(value.`auto`, buf)
+            FfiConverterBoolean.write(value.`connected`, buf)
+            FfiConverterOptionalLong.write(value.`lastSyncMs`, buf)
+            FfiConverterULong.write(value.`mySeq`, buf)
     }
 }
 
@@ -6452,6 +6649,34 @@ public object FfiConverterSequenceTypeProfileView: FfiConverterRustBuffer<List<P
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeProfileView.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypePubHealth: FfiConverterRustBuffer<List<PubHealth>> {
+    override fun read(buf: ByteBuffer): List<PubHealth> {
+        val len = buf.getInt()
+        return List<PubHealth>(len) {
+            FfiConverterTypePubHealth.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<PubHealth>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypePubHealth.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<PubHealth>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypePubHealth.write(it, buf)
         }
     }
 }
