@@ -48,11 +48,11 @@ object CallGate {
     }
 
     /** The plain DM sent by "Ask to call": readable by every version of Hop. */
-    fun askText(me: Profile): String = "📞 ${me.name} would like to call you. Follow them back to take calls."
+    fun askText(me: Profile): String = "📞 ${me.name} would like to call you. Add them as a friend to take calls."
 
     /** Shown on the caller's call screen when the callee turned the call away. */
-    fun refusedStatus(peer: Profile): String = "${peer.name} takes calls from people they follow"
+    fun refusedStatus(peer: Profile): String = "${peer.name} takes calls from friends"
 
     /** The quiet notification on the callee's phone. */
-    fun triedToCall(caller: Profile): String = "${caller.name} tried to call you — follow them back to take calls"
+    fun triedToCall(caller: Profile): String = "${caller.name} tried to call you — add them as a friend to take calls"
 }

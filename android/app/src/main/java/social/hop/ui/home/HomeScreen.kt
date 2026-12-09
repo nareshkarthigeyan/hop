@@ -75,7 +75,7 @@ class HomeViewModel(container: AppContainer) : PostListViewModel(container) {
     val filter = container.prefs.settings.map { it.feedFilter }.stateIn(viewModelScope, SharingStarted.Eagerly, social.hop.data.FeedFilter.Everything)
     val following = PostPager(viewModelScope) { limit, before ->
         val f = filter.value
-        social.hop.ui.common.loadFiltered(limit, before, { n, b -> backend.homeTimeline(n, b) }, f::keep)
+        social.hop.ui.common.loadFiltered(limit, before, { n, b -> backend.friendsTimeline(n, b) }, f::keep) // 0.6: friends (mutuals) and me
     }
     val network = PostPager(viewModelScope) { limit, before ->
         val f = filter.value
@@ -201,7 +201,7 @@ fun HomeScreen() {
             },
         )
         HopTabs(
-            tabs = listOf("Following", "Network"),
+            tabs = listOf("Friends", "Network"),
             selected = pager.currentPage,
             onSelect = {
                 haptics.select()
@@ -241,7 +241,7 @@ fun HomeScreen() {
                         empty = {
                             EmptyState(
                                 title = "Quiet in here",
-                                body = "Follow a few people and their posts will arrive here, carried phone to phone.",
+                                body = "Add a few friends and their posts will arrive here, carried phone to phone.",
                                 action = "Find people",
                                 onAction = { nav.tab(Routes.DISCOVER) },
                             )
@@ -260,7 +260,7 @@ fun HomeScreen() {
                         empty = {
                             EmptyState(
                                 title = "Your network is still small",
-                                body = "Network shows posts from friends of friends: people two hops away. It grows as the people you follow follow others.",
+                                body = "Network shows posts from friends of friends: people two hops away. It grows as your friends make friends.",
                             )
                         },
                     )

@@ -81,6 +81,8 @@ pub struct Ingested {
     /// chat: attachments of a new 0.4 chat message from someone else:
     /// (blake3 hash of the encrypted blob, size).
     pub chat_media: Vec<([u8; 32], u32)>,
+    /// 0.6: a new nudge from someone else to me arrived; its message `ts`.
+    pub nudged: Option<i64>,
 }
 
 /// Notification kinds (stored as integers).
@@ -333,6 +335,7 @@ impl Store {
                 group: None,
                 group_joined: false,
                 chat_media: Vec::new(),
+                nudged: None,
             };
             index_content(
                 &tx,
@@ -361,10 +364,15 @@ impl Store {
     }
 
     /// chat: 0.4 chat envelopes stored by 0.3 (which kept them as unreadable
-    /// DMs and group messages) are indexed once now.
+    /// DMs and group messages) are indexed once now. A second pass (0.6)
+    /// picks up nudges, which 0.4 and 0.5 could not decode and skipped.
     fn reindex_chat(&mut self) -> Result<()> {
-        const KEY: &str = "reindexed_chat_v4";
-        if self.meta_get(KEY)?.is_some() {
+        self.reindex_chat_once("reindexed_chat_v4")?;
+        self.reindex_chat_once("reindexed_chat_nudge")
+    }
+
+    fn reindex_chat_once(&mut self, key: &str) -> Result<()> {
+        if self.meta_get(key)?.is_some() {
             return Ok(());
         }
         let tx = self.conn.transaction()?;
@@ -401,6 +409,7 @@ impl Store {
                 group: None,
                 group_joined: false,
                 chat_media: Vec::new(),
+                nudged: None,
             };
             if ingest::index_chat(
                 &tx,
@@ -415,7 +424,7 @@ impl Store {
         }
         tx.execute(
             "INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)",
-            params![KEY, &b"1"[..]],
+            params![key, &b"1"[..]],
         )?;
         tx.commit()?;
         if n > 0 {

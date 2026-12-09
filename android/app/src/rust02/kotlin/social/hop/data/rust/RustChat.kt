@@ -103,5 +103,6 @@ internal object RustChat {
         reactions = reactions.map { ChatReaction(it.emoji, it.author.toApp()) },
         tick = tick?.toApp(),
         seenBy = seenBy.toInt(),
+        nudge = nudge,
     )
 }

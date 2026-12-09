@@ -72,6 +72,6 @@ class NotificationLogicTest {
         assertEquals("Kenji Sato liked your post", NotificationLogic.headline(group("a", NotificationKind.Like, 1, false, kenji)))
         assertEquals("Kenji and Inês liked your post", NotificationLogic.headline(group("a", NotificationKind.Like, 1, false, kenji, ines)))
         assertEquals("Kenji and 4 others liked your post", NotificationLogic.headline(group("a", NotificationKind.Like, 1, false, kenji, ines, maya, count = 5)))
-        assertEquals("Maya Okafor followed you", NotificationLogic.headline(group("a", NotificationKind.Follow, 1, false, maya)))
+        assertEquals("Maya Okafor sent you a friend request", NotificationLogic.headline(group("a", NotificationKind.Follow, 1, false, maya)))
     }
 }

@@ -307,7 +307,67 @@ fn bodies() -> Vec<ChatBody> {
             text: "edited".into(),
         },
         ChatBody::Unsend { target: h },
+        ChatBody::Nudge,
     ]
+}
+
+/// The chat body as 0.4 and 0.5 decode it (frozen, verbatim): no `Nudge`.
+mod v05 {
+    use hop_proto::chat::ChatMessage;
+    use hop_proto::{MsgId, PublicKey};
+    use serde::{Deserialize, Serialize};
+
+    #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+    pub enum ChatBody {
+        Message(ChatMessage),
+        Reaction { target: MsgId, emoji: String },
+        Edit { target: MsgId, text: String },
+        Unsend { target: MsgId },
+    }
+
+    /// The version-3 DM plaintext of 0.4/0.5.
+    #[derive(Serialize, Deserialize)]
+    pub struct ChatPlain {
+        pub from: PublicKey,
+        pub to: PublicKey,
+        pub body: ChatBody,
+    }
+}
+
+#[derive(serde::Serialize)]
+struct ChatPlainNow<'a> {
+    from: hop_proto::PublicKey,
+    to: hop_proto::PublicKey,
+    body: &'a ChatBody,
+}
+
+#[test]
+fn nudges_are_skipped_quietly_by_04_and_05() {
+    let a = Identity::generate().public();
+    let b = Identity::generate().public();
+    for body in bodies() {
+        let plain = postcard::to_allocvec(&ChatPlainNow {
+            from: a,
+            to: b,
+            body: &body,
+        })
+        .unwrap();
+        // What 0.4/0.5 `dm::open_any` does with the decrypted plaintext.
+        let old = postcard::take_from_bytes::<v05::ChatPlain>(&plain);
+        match body {
+            // Unknown variant: an error (the message is skipped), never a panic.
+            ChatBody::Nudge => assert!(old.is_err()),
+            // Everything else decodes to the same bytes.
+            _ => {
+                let (p, rest) = old.expect("0.5 reads every older body");
+                assert!(rest.is_empty());
+                assert_eq!(
+                    postcard::to_allocvec(&p.body).unwrap(),
+                    body.encode().unwrap()
+                );
+            }
+        }
+    }
 }
 
 #[test]
@@ -525,7 +585,7 @@ proptest! {
 
     /// Mutated 0.4 envelopes never panic either decoder, and 0.3 never reads them.
     #[test]
-    fn mutated_chat_envelopes(which in 0usize..8, flips in proptest::collection::vec((any::<usize>(), any::<u8>()), 0..4)) {
+    fn mutated_chat_envelopes(which in 0usize..9, flips in proptest::collection::vec((any::<usize>(), any::<u8>()), 0..4)) {
         let a = Identity::generate();
         let b = Identity::generate();
         let body = bodies().remove(which);

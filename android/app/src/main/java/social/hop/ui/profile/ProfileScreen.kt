@@ -104,6 +104,12 @@ data class ProfileState(
     val networkSize: Int = 0,
     val loading: Boolean = true,
     val error: String? = null,
+    /** 0.6: their friends (mutual follows); null when this phone can't know. */
+    val friendsCount: Int? = null,
+    /** 0.6: when I last nudged them. */
+    val lastNudge: Long? = null,
+    /** 0.6: I declined their friend request (kept on this phone). */
+    val declined: Boolean = false,
 )
 
 class ProfileViewModel(container: AppContainer, private val feedArg: String?) : PostListViewModel(container) {
@@ -189,7 +195,15 @@ class ProfileViewModel(container: AppContainer, private val feedArg: String?) : 
                     .let { it.copy(blocked = it.blocked || container.feedLocal.isBlocked(it.feed)) } // feed: local blocks
                 val status = runCatching { backend.status() }.getOrNull()
                 val network = status?.let { (it.feeds - me.followingCount - 1).coerceAtLeast(0) } ?: 0
-                ProfileState(profile = p, me = me, networkSize = network, loading = false)
+                ProfileState(
+                    profile = p,
+                    me = me,
+                    networkSize = network,
+                    loading = false,
+                    friendsCount = runCatching { backend.friendsCount(f) }.getOrNull(),
+                    lastNudge = if (p.isMe) null else runCatching { backend.lastNudgeSent(f) }.getOrNull(),
+                    declined = f in container.friendPrefs.declined.value,
+                )
             }.onSuccess { s ->
                 _state.value = s
                 // Albums and the grid layout first, so a visitor's grid opens on the owner's album and layout.
@@ -401,8 +415,32 @@ class ProfileViewModel(container: AppContainer, private val feedArg: String?) : 
         _state.update { it.copy(profile = p.copy(iFollow = now, followersCount = p.followersCount + if (now) 1 else -1, hop = if (now) 1 else p.hop)) }
         viewModelScope.launch {
             runCatching { if (now) backend.follow(p.feed) else backend.unfollow(p.feed) }
-                .onSuccess { load(silent = true) }
+                .onSuccess {
+                    if (now) container.toast(social.hop.ui.common.friendToast(p))
+                    load(silent = true)
+                }
                 .onFailure { e -> _state.update { it.copy(profile = p) }; container.toast(e.friendly()) }
+        }
+    }
+
+    /** 0.6: hides their friend request on this phone. */
+    fun declineRequest() {
+        val p = _state.value.profile ?: return
+        container.friendPrefs.decline(p.feed)
+        _state.update { it.copy(declined = true) }
+        container.toast("Request from ${p.name} declined. They aren't told.")
+    }
+
+    /** 0.6: nudges a friend (once an hour). */
+    fun nudge() {
+        val p = _state.value.profile ?: return
+        viewModelScope.launch {
+            runCatching { backend.nudge(p.feed) }
+                .onSuccess { ts ->
+                    _state.update { it.copy(lastNudge = ts) }
+                    container.toast("You nudged ${p.name}")
+                }
+                .onFailure { e -> container.toast(e.friendly()) }
         }
     }
 
@@ -571,8 +609,10 @@ fun ProfileScreen(feed: String?, sharedKey: String?, isTab: Boolean = false) {
                             onMessage = { nav.chat(p.feed) },
                             onCall = { startCall(p, false) },
                             onEdit = { nav.go(Routes.EDIT_PROFILE) },
-                            onFollowing = { nav.follows(p.feed, "following") },
-                            onFollowers = { nav.follows(p.feed, "followers") },
+                            friends = FriendsInfo(state.friendsCount, state.lastNudge, state.declined),
+                            onFriends = { nav.go(Routes.friends(p.feed)) },
+                            onDecline = { haptics.select(); vm.declineRequest() },
+                            onNudge = vm::nudge,
                         )
                     }
                     stickyHeader("tabs") {
@@ -772,9 +812,12 @@ private fun ProfileHeader(
     onMessage: () -> Unit,
     onCall: () -> Unit,
     onEdit: () -> Unit,
-    onFollowing: () -> Unit,
-    onFollowers: () -> Unit,
+    friends: FriendsInfo,
+    onFriends: () -> Unit,
+    onDecline: () -> Unit,
+    onNudge: () -> Unit,
 ) {
+    val friendState = social.hop.data.FriendRules.state(p, if (friends.declined) setOf(p.feed) else emptySet())
     val c = HopTheme.colors
     val haptics = rememberHaptics()
     var reachSheet by remember { mutableStateOf(false) }
@@ -802,7 +845,10 @@ private fun ProfileHeader(
                             ) { Icon(HopIcons.Phone, null, Modifier.size(18.dp), tint = c.text) }
                             PillButton("Message", onMessage, style = ButtonStyle.Outline, small = true, modifier = Modifier.testTag("message-button"))
                         }
-                        FollowButton(p.iFollow, onFollow, followsYou = p.followsMe, modifier = Modifier.testTag("follow-button"))
+                        if (friendState == social.hop.data.FriendState.Incoming) {
+                            PillButton("Decline", onDecline, style = ButtonStyle.Outline, small = true, modifier = Modifier.testTag("decline-button"))
+                        }
+                        FollowButton(p.iFollow, onFollow, followsYou = p.followsMe, name = p.name, declined = friends.declined, modifier = Modifier.testTag("follow-button"))
                     }
                 }
             }
@@ -811,10 +857,10 @@ private fun ProfileHeader(
         Text(p.name, style = HopTheme.type.title, color = c.text)
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
             Text("@${p.handle}", style = HopTheme.type.callout, color = c.secondary)
-            if (p.followsMe && !p.isMe) {
+            if (friendState == social.hop.data.FriendState.Incoming) {
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    "Follows you",
+                    "Wants to be friends",
                     style = HopTheme.type.caption.copy(fontWeight = FontWeight.Medium),
                     color = c.secondary,
                     modifier = Modifier.background(c.raised, RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
@@ -830,8 +876,11 @@ private fun ProfileHeader(
         }
         Spacer(Modifier.height(Space.m))
         Row(horizontalArrangement = Arrangement.spacedBy(Space.l), verticalAlignment = Alignment.CenterVertically) {
-            Count(p.followingCount, "Following", onFollowing)
-            Count(p.followersCount, if (p.followersCount == 1) "Follower" else "Followers", onFollowers)
+            // 0.6: friends (mutual follows) replace following and followers.
+            friends.count?.let { n -> Count(n, if (n == 1) "friend" else "friends", onFriends) }
+            if (friendState == social.hop.data.FriendState.Friends && !p.blocked) {
+                NudgeButton(p.name, friends.lastNudge, onNudge)
+            }
             if (me != null && !p.blocked && (p.isMe || p.hop != null)) {
                 HopBadge(
                     p.hop ?: 0,
@@ -851,6 +900,9 @@ private fun ProfileHeader(
     Hairline()
     }
 }
+
+/** 0.6: the friends line of a profile header. */
+data class FriendsInfo(val count: Int?, val lastNudge: Long?, val declined: Boolean)
 
 @Composable
 private fun Count(n: Int, label: String, onClick: () -> Unit) {

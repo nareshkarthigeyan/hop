@@ -148,7 +148,11 @@ data class SearchResults(
     val posts: List<Post>,
 )
 
-enum class NotificationKind { Like, Reply, Repost, Mention, Follow, Quote, InviteAccepted, GroupMessage }
+/**
+ * [Follow] reads as a friend request to me; [FriendAccepted] is a follow from someone I had
+ * already followed: they accepted my request (0.6).
+ */
+enum class NotificationKind { Like, Reply, Repost, Mention, Follow, Quote, InviteAccepted, GroupMessage, FriendAccepted }
 
 /** How loudly a notification is shown: High = full card, Medium = row, Low = grouped and quiet. */
 enum class NotificationPriority { High, Medium, Low }
@@ -156,7 +160,7 @@ enum class NotificationPriority { High, Medium, Low }
 val NotificationKind.priority: NotificationPriority
     get() = when (this) {
         NotificationKind.Reply, NotificationKind.Mention, NotificationKind.Quote, NotificationKind.GroupMessage -> NotificationPriority.High
-        NotificationKind.Follow, NotificationKind.InviteAccepted -> NotificationPriority.Medium
+        NotificationKind.Follow, NotificationKind.FriendAccepted, NotificationKind.InviteAccepted -> NotificationPriority.Medium
         NotificationKind.Like, NotificationKind.Repost -> NotificationPriority.Low
     }
 
@@ -378,6 +382,8 @@ sealed interface HopEvent {
     data class ImageReady(val hash: String) : HopEvent
     data class GroupsChanged(val groupId: String) : HopEvent
     data class CallChanged(val update: CallUpdate) : HopEvent
+    /** A friend nudged me; [ts] is when they sent it. Once per nudge, as it arrives (0.6). */
+    data class Nudged(val fromFeed: FeedId, val ts: Long) : HopEvent
 }
 
 /** Mirrors `HopError` from the core. */

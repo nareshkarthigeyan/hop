@@ -1681,3 +1681,124 @@ fn hot_reads_use_indexes() {
         assert!(!p.contains("TEMP B-TREE"), "{sql}\n  plan: {p}");
     }
 }
+
+// ---- friends and nudges (0.6) ---------------------------------------------------
+
+#[test]
+fn friends_are_mutual_follows() {
+    let (me, mut s) = store();
+    let mut a = Author::new();
+    let mut b = Author::new();
+    let mut c = Author::new();
+    // I follow A and B; A follows me back; C follows me (a request to me).
+    s.publish(Content::Follow { feed: a.pk() }).unwrap();
+    s.publish(Content::Follow { feed: b.pk() }).unwrap();
+    s.ingest(&a.next(Content::Follow { feed: me.public() }).raw)
+        .unwrap();
+    s.ingest(&c.next(Content::Follow { feed: me.public() }).raw)
+        .unwrap();
+    // A and B are friends with each other too.
+    s.ingest(&a.next(Content::Follow { feed: b.pk() }).raw)
+        .unwrap();
+    s.ingest(&b.next(Content::Follow { feed: a.pk() }).raw)
+        .unwrap();
+    assert_eq!(s.friends_of(&me.public()).unwrap(), vec![a.pk()]);
+    let mut of_a = s.friends_of(&a.pk()).unwrap();
+    of_a.sort();
+    let mut want = vec![me.public(), b.pk()];
+    want.sort();
+    assert_eq!(of_a, want);
+    // Follow times: mine of A (ts of my Follow), A's of me (1000 + seq).
+    assert!(s.follow_ts(&me.public(), &a.pk()).unwrap().is_some());
+    assert_eq!(s.follow_ts(&a.pk(), &me.public()).unwrap(), Some(1_001));
+    assert_eq!(s.follow_ts(&me.public(), &c.pk()).unwrap(), None);
+    // A unfollows me: no longer a friend, and its follow time is gone.
+    s.ingest(&a.next(Content::Unfollow { feed: me.public() }).raw)
+        .unwrap();
+    assert!(s.friends_of(&me.public()).unwrap().is_empty());
+    assert_eq!(s.follow_ts(&a.pk(), &me.public()).unwrap(), None);
+}
+
+#[test]
+fn nudges_are_rows_not_unread_and_found_by_last_nudge() {
+    use hop_proto::chat::ChatBody;
+    let (me, mut s) = store();
+    let mut a = Author::new();
+    let hi = a.next(Content::Dm {
+        envelope: dm::seal_chat(&a.id, &me.public(), &chat_msg("hi", None)).unwrap(),
+    });
+    let n1 = a.next(Content::Dm {
+        envelope: dm::seal_chat(&a.id, &me.public(), &ChatBody::Nudge).unwrap(),
+    });
+    let n2 = a.next(Content::Dm {
+        envelope: dm::seal_chat(&a.id, &me.public(), &ChatBody::Nudge).unwrap(),
+    });
+    assert_eq!(s.ingest(&hi.raw).unwrap().nudged, None);
+    assert_eq!(s.ingest(&n1.raw).unwrap().nudged, Some(n1.ts));
+    // A duplicate is not news.
+    assert_eq!(s.ingest(&n1.raw).unwrap().nudged, None);
+    assert_eq!(s.ingest(&n2.raw).unwrap().nudged, Some(n2.ts));
+    assert_eq!(s.last_nudge(&a.pk(), &a.pk()).unwrap(), Some(n2.ts));
+    assert_eq!(s.last_nudge(&a.pk(), &me.public()).unwrap(), None);
+    // Mine: not news for me, found as my last nudge.
+    let mine = s
+        .publish(Content::Dm {
+            envelope: dm::seal_chat(&me, &a.pk(), &ChatBody::Nudge).unwrap(),
+        })
+        .unwrap();
+    assert_eq!(s.last_nudge(&a.pk(), &me.public()).unwrap(), Some(mine.ts));
+    let key = ChatKey::Direct(a.pk());
+    let tl = s.chat_timeline(&key).unwrap();
+    assert_eq!(tl.len(), 4);
+    assert!(!tl[0].nudge && tl[0].text.as_deref() == Some("hi"));
+    assert!(tl[1..].iter().all(|i| i.nudge && i.text.is_none()));
+    // Only "hi" is unread.
+    let unread = s
+        .chat_entries(&key)
+        .unwrap()
+        .iter()
+        .filter(|e| !e.read)
+        .count();
+    assert_eq!(unread, 1);
+    // An edit cannot give a nudge text.
+    let edit = a.next(Content::Dm {
+        envelope: dm::seal_chat(
+            &a.id,
+            &me.public(),
+            &ChatBody::Edit {
+                target: n1.id,
+                text: "sneaky".into(),
+            },
+        )
+        .unwrap(),
+    });
+    s.ingest(&edit.raw).unwrap();
+    let tl = s.chat_timeline(&key).unwrap();
+    assert!(tl.iter().filter(|i| i.nudge).all(|i| i.text.is_none()));
+}
+
+#[test]
+fn reindexes_nudges_stored_by_05() {
+    use hop_proto::chat::ChatBody;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("db.sqlite");
+    let me = Identity::generate();
+    let mut a = Author::new();
+    let m = a.next(Content::Dm {
+        envelope: dm::seal_chat(&a.id, &me.public(), &ChatBody::Nudge).unwrap(),
+    });
+    {
+        let mut s = Store::open(&path, me.clone()).unwrap();
+        s.ingest(&m.raw).unwrap();
+        // 0.5 could not decode it: an opaque DM, nothing indexed.
+        s.conn
+            .execute_batch(
+                "DELETE FROM chat_items; DELETE FROM meta WHERE key = 'reindexed_chat_nudge';",
+            )
+            .unwrap();
+    }
+    let s = Store::open(&path, me).unwrap();
+    let tl = s.chat_timeline(&ChatKey::Direct(a.pk())).unwrap();
+    assert_eq!(tl.len(), 1);
+    assert!(tl[0].nudge);
+}

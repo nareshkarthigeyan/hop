@@ -127,7 +127,7 @@ def onboard(dev, accept_code=None, invite_instead=False):
 
 def open_profile_from_following(dev, name):
     tab(dev, "me")
-    dev.tap(contains="Following")
+    dev.tap(contains="friend")  # "1 friend" opens the friends list (0.6)
     dev.tap(contains=name, timeout=30)
     dev.wait(tag="message-button", timeout=30)
 
@@ -180,9 +180,9 @@ class Scenario:
             if me.find(tag="tab-me") is None:
                 me.back()  # leave the invite screen
             tab(me, "me")
-            wait_text(me, "1 Following", timeout=90, refresh=refresh)
-            wait_text(me, "1 Follower", timeout=90, refresh=refresh)
-            me.tap(contains="Following")
+            # 0.6: an invite makes you friends (mutual follows): "1 friend".
+            wait_text(me, "1 friend", timeout=90, refresh=refresh)
+            me.tap(contains="1 friend")
             wait_text(me, other, timeout=30)
             me.back()
         shot(self.a, "03-a-profile-follows")
@@ -259,8 +259,7 @@ class Scenario:
     @step("profile pages show the right counts")
     def counts(self):
         open_profile_from_following(self.a, self.name_b)
-        wait_text(self.a, "1 Following", timeout=30)
-        wait_text(self.a, "1 Follower", timeout=30)
+        wait_text(self.a, "1 friend", timeout=30)
         shot(self.a, "09-a-sees-b-profile")
         tab(self.a, "me")
         wait_text(self.a, self.post_text, timeout=30)

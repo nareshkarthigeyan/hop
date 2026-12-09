@@ -86,6 +86,8 @@ pub struct ResolvedItem {
     pub removed: bool,
     /// Latest non-empty reaction per person, oldest first.
     pub reactions: Vec<(PublicKey, String)>,
+    /// 0.6: a nudge from `author` (private chats): a system row, no text.
+    pub nudge: bool,
 }
 
 /// Applies annotations to base messages. Rules:
@@ -113,6 +115,7 @@ pub fn resolve(entries: Vec<ChatEntry>) -> Vec<ResolvedItem> {
             edited: false,
             removed: false,
             reactions: Vec::new(),
+            nudge: false,
         };
         match &e.kind {
             EntryKind::Text(t) => base.push(item(Some(t.clone()), None, None, vec![], None)),
@@ -124,6 +127,11 @@ pub fn resolve(entries: Vec<ChatEntry>) -> Vec<ResolvedItem> {
                 m.media.clone(),
                 m.shared_post.clone(),
             )),
+            EntryKind::Chat(ChatBody::Nudge) => {
+                let mut n = item(None, None, None, vec![], None);
+                n.nudge = true;
+                base.push(n);
+            }
             EntryKind::Chat(_) => notes.push(e),
         }
     }
@@ -140,7 +148,7 @@ pub fn resolve(entries: Vec<ChatEntry>) -> Vec<ResolvedItem> {
             ChatBody::Edit { target, text } => {
                 if let Some(&i) = index.get(&target) {
                     let b = &mut base[i];
-                    if b.author == n.author && b.event.is_none() && !b.removed {
+                    if b.author == n.author && b.event.is_none() && !b.removed && !b.nudge {
                         b.text = Some(text);
                         b.edited = true;
                     }
@@ -164,7 +172,7 @@ pub fn resolve(entries: Vec<ChatEntry>) -> Vec<ResolvedItem> {
                     }
                 }
             }
-            ChatBody::Message(_) => {}
+            ChatBody::Message(_) | ChatBody::Nudge => {}
         }
     }
     let mut per_item: HashMap<usize, Vec<(u64, PublicKey, String)>> = HashMap::new();
@@ -276,7 +284,12 @@ pub(crate) fn record(
     out: &mut Ingested,
 ) -> Result<()> {
     let from_me = msg.author == my_pk;
-    // Only messages from others are unread; annotations never are.
+    // 0.6: nudges belong in private chats only.
+    if matches!(body, ChatBody::Nudge) && !matches!(key, ChatKey::Direct(_)) {
+        return Ok(());
+    }
+    // Only messages from others are unread; annotations (and nudges, which
+    // notify on their own) never are.
     let read = from_me || !matches!(body, ChatBody::Message(_));
     let bytes = body
         .encode()
@@ -295,6 +308,9 @@ pub(crate) fn record(
             read as i64
         ],
     )? > 0;
+    if added && !from_me && matches!(body, ChatBody::Nudge) {
+        out.nudged = Some(msg.ts);
+    }
     if let ChatBody::Message(m) = body {
         for x in &m.media {
             tx.execute(
@@ -456,6 +472,20 @@ impl Store {
             [key.bytes()],
         )?;
         Ok(())
+    }
+
+    /// 0.6: time (the message's `ts`) of the latest nudge `author` sent in
+    /// the private chat with `peer` (my chat with them: `peer` is the other
+    /// person whoever the author is).
+    pub fn last_nudge(&self, peer: &PublicKey, author: &PublicKey) -> Result<Option<i64>> {
+        let nudge = ChatBody::Nudge
+            .encode()
+            .map_err(|e| crate::sql_err(&format!("chat body: {e}")))?;
+        Ok(self.conn.query_row(
+            "SELECT MAX(ts) FROM chat_items WHERE convo = ?1 AND author = ?2 AND body = ?3",
+            params![&peer.0[..], &author.0[..], nudge],
+            |r| r.get::<_, Option<i64>>(0),
+        )?)
     }
 
     /// Private chats with any message, 0.3 or 0.4.

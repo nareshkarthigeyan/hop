@@ -188,7 +188,7 @@ fun DiscoverScreen(initialQuery: String? = null, showBack: Boolean = false) {
                             Column(Modifier.padding(horizontal = Space.page, vertical = Space.l)) {
                                 Text("Your reach", style = HopTheme.type.title, color = c.text)
                                 Text(
-                                    "Hop carries posts two hops: to the people you follow, and on to the people they follow. Nothing goes further, and no server sees it.",
+                                    "Hop carries posts two hops: to your friends, and on to their friends. Nothing goes further, and no server sees it.",
                                     style = HopTheme.type.callout, color = c.secondary, modifier = Modifier.padding(top = 4.dp, bottom = Space.l),
                                 )
                                 Box(Modifier.fillMaxWidth().border(1.dp, c.hairline, RoundedCornerShape(16.dp)).padding(Space.l)) {
@@ -199,15 +199,15 @@ fun DiscoverScreen(initialQuery: String? = null, showBack: Boolean = false) {
                     }
                     item("people-header") {
                         Column(Modifier.padding(horizontal = Space.page).padding(top = Space.l, bottom = Space.xs)) {
-                            Text("Two hops away", style = HopTheme.type.title, color = c.text)
-                            Text("Friends of the people you follow, most connected first.", style = HopTheme.type.callout, color = c.secondary, modifier = Modifier.padding(top = 2.dp))
+                            Text("People you may know", style = HopTheme.type.title, color = c.text)
+                            Text("Friends of your friends, most connected first.", style = HopTheme.type.callout, color = c.secondary, modifier = Modifier.padding(top = 2.dp))
                         }
                     }
                     if (state.suggestions.isEmpty()) {
                         item("none") {
                             EmptyState(
                                 "No one new nearby",
-                                "When the people you follow follow others, they show up here.",
+                                "When your friends make friends, they show up here.",
                                 action = "Invite a friend",
                                 onAction = { nav.go(social.hop.ui.Routes.INVITE) },
                             )
@@ -232,9 +232,9 @@ fun DiscoverScreen(initialQuery: String? = null, showBack: Boolean = false) {
 
 private fun viaLine(via: List<Profile>): String? = when (via.size) {
     0 -> null
-    1 -> "Followed by ${via[0].name}"
-    2 -> "Followed by ${via[0].name} and ${via[1].name}"
-    else -> "Followed by ${via[0].name} and ${via.size - 1} others you follow"
+    1 -> "Friends with ${via[0].name}"
+    2 -> "Friends with ${via[0].name} and ${via[1].name}"
+    else -> "Friends with ${via[0].name} and ${via.size - 1} others you know"
 }
 
 @Composable

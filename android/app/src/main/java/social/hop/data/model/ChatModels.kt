@@ -97,6 +97,8 @@ data class ChatItem(
     val tick: ChatTick? = null,
     /** My group messages only: members who have read it (0 with read receipts off). */
     val seenBy: Int = 0,
+    /** A nudge (0.6): drawn as a centred system row, no text. */
+    val nudge: Boolean = false,
 )
 
 /** One recipient of my message in message info. Times are when this phone learnt them (ms), if recorded. */

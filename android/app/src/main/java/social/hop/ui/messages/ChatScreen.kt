@@ -141,6 +141,7 @@ fun ChatScreen(feed: String) {
                 enabled = state.peer?.reachable == true,
                 modifier = Modifier.weight(1f),
                 intro = { state.peer?.let { ChatIntro(it) } },
+                peerName = state.peer?.name,
             )
         }
     }

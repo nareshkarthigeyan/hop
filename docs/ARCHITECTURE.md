@@ -383,6 +383,31 @@ Ticks change without a new message: `MessagesChanged` / `GroupsChanged` fire
 when a peer's acknowledged position of my feed moves. See PROTOCOL.md
 "0.4 chat bodies". Records live in `hop-core/src/chat.rs` (not `types.rs`).
 
+### Friends and nudges (0.6)
+
+A friend is a mutual follow; see PROTOCOL.md "Friends and nudges".
+
+```
+fn friends(feed) -> Vec<Profile>             // mutual follows of feed (empty when unknown)
+fn friends_count(feed) -> Option<u32>        // None unless feed is me or within 1 hop
+fn friend_requests() -> Vec<Profile>         // follow me, I don't follow back (no pubs), newest first
+fn friend_requests_sent() -> Vec<Profile>    // I follow, they don't follow back
+fn friends_timeline(limit, before_ts) -> Vec<Post>   // Home "Friends": friends and me
+fn nudge(feed) -> i64                        // friends only, once an hour; returns ts
+fn last_nudge_sent(feed) -> Option<i64>      fn nudge_interval_ms() -> i64
+
+HopEvent::Nudged { from_feed, ts }           // a new nudge from a friend
+NotificationKind::FriendAccepted             // a Follow from someone I had already followed
+ChatItemView.nudge: bool                     // a nudge row (no text)
+```
+
+Android: `data/Friends.kt` holds `FriendRules` (state: None / Requested /
+Incoming / Friends; labels Add friend / Requested / Accept / Friends),
+`NudgeRules` and `FriendPrefs` (DataStore `hop_friends`: declined feeds, last
+nudge alert per friend). Lists: `ui/profile/FriendsScreen.kt` (route
+`follows/{feed}/{friends|requests|sent}`). Nudge alerts:
+`service/NudgeNotifications.kt`, "Nudge back" handled by `MessageActionReceiver`.
+
 ### Polls (0.4)
 
 ```

@@ -98,7 +98,7 @@ import social.hop.ui.messages.MessagesScreen
 import social.hop.ui.messages.NewMessageScreen
 import social.hop.ui.notifications.NotificationsScreen
 import social.hop.ui.onboarding.OnboardingScreen
-import social.hop.ui.profile.FollowsScreen
+import social.hop.ui.profile.FriendsScreen
 import social.hop.ui.profile.ProfileScreen
 import social.hop.ui.settings.EditProfileScreen
 import social.hop.ui.settings.SettingsScreen
@@ -333,7 +333,7 @@ private fun NavGraphBuilder.graph() {
         ),
     ) { ComposeScreen(it.arguments?.getString("replyTo"), it.arguments?.getString("quote"), it.arguments?.getString("draft")) }
     screen(Routes.FOLLOWS, listOf(navArgument("feed") { type = NavType.StringType }, navArgument("which") { type = NavType.StringType })) {
-        FollowsScreen(it.arguments!!.getString("feed")!!, it.arguments!!.getString("which")!!)
+        FriendsScreen(it.arguments!!.getString("feed")!!, it.arguments!!.getString("which")!!)
     }
     screen(Routes.CHAT, listOf(navArgument("feed") { type = NavType.StringType })) { ChatScreen(it.arguments!!.getString("feed")!!) }
     screen(Routes.SEARCH, listOf(navArgument("q") { type = NavType.StringType; nullable = true; defaultValue = null })) {

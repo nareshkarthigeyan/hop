@@ -380,7 +380,7 @@ private fun ChatPicker(state: ShareState, vm: ShareViewModel, modifier: Modifier
         when {
             state.loadingChats -> Box(Modifier.fillMaxWidth().padding(Space.xl), contentAlignment = Alignment.Center) { ThinSpinner(20.dp, c.secondary) }
             state.recent.isEmpty() && state.people.isEmpty() -> Text(
-                "No chats yet. Follow someone or invite a friend, then you can send them things.",
+                "No chats yet. Add or invite a friend, then you can send them things.",
                 style = HopTheme.type.callout,
                 color = c.secondary,
                 modifier = Modifier.padding(Space.page),
@@ -391,7 +391,7 @@ private fun ChatPicker(state: ShareState, vm: ShareViewModel, modifier: Modifier
                     items(state.recent, key = { it.key }) { TargetRow(it, state, vm) }
                 }
                 if (state.people.isNotEmpty()) {
-                    item { SectionLabel("People you follow") }
+                    item { SectionLabel("Friends and requests") }
                     items(state.people, key = { "p-" + it.key }) { TargetRow(it, state, vm) }
                 }
                 item { Spacer(Modifier.height(Space.xl)) }

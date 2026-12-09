@@ -285,6 +285,10 @@ class FakeBackend(
             follows.getValue(feed(slug)).add(myFeed)
             notifs += NotifRec(nextId("n"), NotificationKind.Follow, feed(slug), null, baseTs - (40 + i * 25) * MINUTE)
         }
+        for (slug in DemoData.wantMe) {
+            follows.getValue(feed(slug)).add(myFeed)
+            notifs += NotifRec(nextId("n"), NotificationKind.Follow, feed(slug), null, baseTs - 15 * MINUTE)
+        }
         val myHandle = users.getValue(myFeed).handle
         val welcome = PostRec(
             nextId("p"), feed("theo"),
@@ -438,7 +442,7 @@ class FakeBackend(
             if (feed == m) throw HopException.Invalid("You can't follow yourself")
             if (feed !in users) throw HopException.NotFound()
             blocked.remove(feed)
-            follows.getValue(m).add(feed)
+            if (follows.getValue(m).add(feed)) followTs[m to feed] = clock()
         }
         emit(HopEvent.TimelineChanged)
     }
@@ -642,6 +646,79 @@ class FakeBackend(
             .sortedWith(compareByDescending<Pair<FeedId, Int>> { it.second }.thenBy { users.getValue(it.first).handle })
             .take(limit)
             .map { profileLocked(it.first) }
+    }
+
+    // ---- 0.6: friends and nudges ----------------------------------------------------
+
+    private fun isFriendLocked(a: FeedId, b: FeedId) = b in follows.getValue(a) && a in follows.getValue(b)
+
+    /** When each follow started, for "newest first" and "accepted your request" (demo: follow order). */
+    private val followTs = HashMap<Pair<FeedId, FeedId>, Long>()
+    private val nudgesSent = HashMap<FeedId, Long>()
+
+    override suspend fun friends(feed: FeedId): List<Profile> = io {
+        val m = requireMe()
+        if (feed != m && hopOf(feed) != 1) return@io emptyList()
+        follows.getValue(feed).filter { it !in blocked && it != feed && isFriendLocked(feed, it) }.reversed().map(::profileLocked)
+    }
+
+    override suspend fun friendsCount(feed: FeedId): Int? = io {
+        val m = requireMe()
+        if (feed != m && hopOf(feed) != 1) null else follows.getValue(feed).count { it !in blocked && it != feed && isFriendLocked(feed, it) }
+    }
+
+    override suspend fun friendRequests(): List<Profile> = io {
+        val m = requireMe()
+        val mine = follows.getValue(m)
+        follows.filter { (f, set) -> m in set && f != m && f !in mine && f !in blocked }.keys
+            .sortedByDescending { followTs[it to m] ?: 0L }
+            .map(::profileLocked)
+    }
+
+    override suspend fun friendRequestsSent(): List<Profile> = io {
+        val m = requireMe()
+        follows.getValue(m).filter { m !in follows.getValue(it) }.reversed().map(::profileLocked)
+    }
+
+    override suspend fun friendsTimeline(limit: Int, beforeTs: Long?): List<Post> = io {
+        val m = requireMe()
+        timeline(limit, beforeTs) { it == m || (it !in blocked && isFriendLocked(m, it)) }
+    }
+
+    override suspend fun nudge(feed: FeedId): Long {
+        val ts = io {
+            val m = requireMe()
+            if (feed == m) throw HopException.Invalid("You can't nudge yourself")
+            if (!isFriendLocked(m, feed) || feed in blocked) throw HopException.Invalid("You can only nudge friends")
+            val now = clock()
+            val wait = social.hop.data.NudgeRules.waitMs(nudgesSent[feed], now)
+            if (wait > 0) throw HopException.Invalid("You can nudge them again in ${social.hop.data.NudgeRules.waitMinutes(wait)} min")
+            nudgesSent[feed] = now
+            addChatEntryLocked(feed, m, social.hop.data.ChatResolver.Body.Nudge)
+            now
+        }
+        emitChat(feed)
+        if (simulateActivity) {
+            scope.launch {
+                delay(2_000)
+                simulateNudgeFrom(feed)
+            }
+        }
+        return ts
+    }
+
+    override suspend fun lastNudgeSent(feed: FeedId): Long? = io { nudgesSent[feed] }
+
+    /** Test and demo hook: a friend nudges me. */
+    fun simulateNudgeFrom(feed: FeedId) {
+        val ts = synchronized(lock) {
+            val m = me ?: return
+            if (!isFriendLocked(m, feed)) return
+            addChatEntryLocked(feed, feed, social.hop.data.ChatResolver.Body.Nudge)
+            clock()
+        }
+        emitChat(feed)
+        emit(HopEvent.Nudged(feed, ts))
     }
 
     /** How many of the people I follow also follow [feed]. */
@@ -1745,6 +1822,7 @@ class FakeBackend(
                 reactions = r.reactions.filter { it.first !in blocked }.map { (who, e) -> social.hop.data.model.ChatReaction(e, profileLocked(who)) },
                 tick = chatTickLocked(chat, r),
                 seenBy = seenByLocked(chat, r),
+                nudge = r.nudge,
             )
         }
     }

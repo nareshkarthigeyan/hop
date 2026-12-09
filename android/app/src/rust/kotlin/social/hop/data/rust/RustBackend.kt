@@ -292,6 +292,23 @@ class RustBackend(
     override suspend fun setReadReceipts(on: Boolean) = call { RustChat.setReadReceipts(this, on) }
     override suspend fun readReceipts(): Boolean = call { RustChat.readReceipts(this) }
 
+    // ---- 0.6: friends and nudges (mapped in RustFriends; older bindings use the defaults) ----
+
+    override suspend fun friends(feed: FeedId): List<Profile> =
+        if (RustFriends.AVAILABLE) call { RustFriends.friends(this, feed) } else super.friends(feed)
+    override suspend fun friendsCount(feed: FeedId): Int? =
+        if (RustFriends.AVAILABLE) call { RustFriends.friendsCount(this, feed) } else super.friendsCount(feed)
+    override suspend fun friendRequests(): List<Profile> =
+        if (RustFriends.AVAILABLE) call { RustFriends.requests(this) } else super.friendRequests()
+    override suspend fun friendRequestsSent(): List<Profile> =
+        if (RustFriends.AVAILABLE) call { RustFriends.requestsSent(this) } else super.friendRequestsSent()
+    override suspend fun friendsTimeline(limit: Int, beforeTs: Long?): List<Post> =
+        if (RustFriends.AVAILABLE) call { RustFriends.timeline(this, limit, beforeTs) } else super.friendsTimeline(limit, beforeTs)
+    override suspend fun nudge(feed: FeedId): Long =
+        if (RustFriends.AVAILABLE) call { RustFriends.nudge(this, feed) } else super.nudge(feed)
+    override suspend fun lastNudgeSent(feed: FeedId): Long? =
+        if (RustFriends.AVAILABLE) call { RustFriends.lastNudgeSent(this, feed) } else super.lastNudgeSent(feed)
+
     // ---- growth: network health --------------------------------------------
 
     override suspend fun networkHealth(): social.hop.data.model.NetworkHealth = call { // growth

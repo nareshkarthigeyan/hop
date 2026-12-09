@@ -201,7 +201,7 @@ data class ChatThreadState(
 
     val rows: List<ChatRow> get() {
         val messages = (items + pending.filter { p -> items.none { it.id == p.id } }).map { item ->
-            if (item.event != null) ChatRow.System(item) else ChatRow.Message(item, pending = item.id.startsWith("pending-"))
+            if (item.event != null || item.nudge) ChatRow.System(item) else ChatRow.Message(item, pending = item.id.startsWith("pending-"))
         }
         if (calls.isEmpty()) return messages
         // Stable sort: messages keep their order, calls slot in at their time.
@@ -466,6 +466,8 @@ fun ChatThread(
     members: List<Profile> = emptyList(),
     intro: @Composable () -> Unit,
     footer: (@Composable () -> Unit)? = null,
+    /** Private chats: the other person's name, for "You nudged Aria". */
+    peerName: String? = null,
 ) {
     val list = rememberLazyListState()
     val rows = state.rows
@@ -500,7 +502,11 @@ fun ChatThread(
                     Column(Modifier.fillMaxWidth().animateItem()) {
                         if (showTime) TimeDivider(row.ts)
                         when (row) {
-                            is ChatRow.System -> SystemNote(row.item.event.orEmpty())
+                            is ChatRow.System -> if (row.item.nudge) {
+                                NudgeNote(row.item, peerName)
+                            } else {
+                                SystemNote(row.item.event.orEmpty())
+                            }
                             is ChatRow.Call -> social.hop.ui.call.CallLogRow(row.entry, callBack)
                             is ChatRow.Message -> {
                                 val m = row.item
@@ -586,6 +592,13 @@ internal fun SystemNote(text: String) {
         textAlign = TextAlign.Center,
         modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp).testTag("system-line"),
     )
+}
+
+/** 0.6: "Aria nudged you · 9:41" / "You nudged Aria · 9:41", centred like a system line. */
+@Composable
+internal fun NudgeNote(item: ChatItem, peerName: String?) {
+    val name = if (item.fromMe) peerName ?: "them" else item.author.name
+    SystemNote(social.hop.data.NudgeRules.rowText(item.fromMe, name) + " · " + Format.chat(item.ts, LocalNow.current))
 }
 
 @Composable

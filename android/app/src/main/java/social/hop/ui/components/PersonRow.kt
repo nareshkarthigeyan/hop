@@ -22,7 +22,7 @@ import social.hop.ui.avatar.Avatar
 import social.hop.ui.theme.HopTheme
 import social.hop.ui.theme.Space
 
-/** A person in a list: avatar, name, handle, optional context line and bio, follow button. */
+/** A person in a list: avatar, name, handle, optional context line and bio, friend button (Add friend / Requested / Accept / Friends). */
 @Composable
 fun PersonRow(
     person: Profile,
@@ -56,7 +56,7 @@ fun PersonRow(
             }
             if (onFollow != null && !person.isMe) {
                 Spacer(Modifier.width(Space.m))
-                FollowButton(person.iFollow, onFollow, followsYou = person.followsMe, modifier = Modifier.testTag("follow-${person.handle}"))
+                FollowButton(person.iFollow, onFollow, followsYou = person.followsMe, name = person.name, modifier = Modifier.testTag("follow-${person.handle}"))
             }
         }
         Hairline(Modifier.padding(start = Space.page + 44.dp + Space.m))

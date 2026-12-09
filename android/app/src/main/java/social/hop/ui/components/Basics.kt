@@ -33,6 +33,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -150,18 +152,66 @@ fun PillButton(
 }
 
 @Composable
-fun FollowButton(following: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, small: Boolean = true, followsYou: Boolean = false) {
+fun FollowButton(
+    following: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    small: Boolean = true,
+    followsYou: Boolean = false,
+    /** Their name, for the "Remove … as a friend?" confirm. */
+    name: String = "them",
+    declined: Boolean = false,
+) = FriendButton(social.hop.data.FriendRules.state(following, followsYou, declined), name, onClick, modifier, small)
+
+/**
+ * Add friend / Requested / Accept / Friends (0.6: a friend is a mutual follow). [onClick] follows or
+ * unfollows; removing a friend or cancelling a request asks first.
+ */
+@Composable
+fun FriendButton(
+    state: social.hop.data.FriendState,
+    name: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    small: Boolean = true,
+) {
+    var confirm by remember { mutableStateOf(false) }
+    val c = HopTheme.colors
     PillButton(
-        text = when {
-            following -> "Following"
-            followsYou -> "Follow back"
-            else -> "Follow"
-        },
-        onClick = onClick,
+        text = social.hop.data.FriendRules.label(state),
+        onClick = { if (social.hop.data.FriendRules.confirm(state, name) != null) confirm = true else onClick() },
         modifier = modifier,
-        style = if (following) ButtonStyle.Outline else ButtonStyle.Ink,
+        style = when (state) {
+            social.hop.data.FriendState.Friends, social.hop.data.FriendState.Requested -> ButtonStyle.Outline
+            else -> ButtonStyle.Ink
+        },
         small = small,
     )
+    val question = social.hop.data.FriendRules.confirm(state, name)
+    if (confirm && question != null) {
+        val removing = state == social.hop.data.FriendState.Friends
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirm = false },
+            containerColor = c.surface,
+            title = { Text(question, style = HopTheme.type.title, color = c.text) },
+            text = {
+                Text(
+                    if (removing) "You'll stop seeing their posts in Friends. They aren't told, but they'll see you as a friend request again."
+                    else "They won't see your request any more.",
+                    style = HopTheme.type.callout,
+                    color = c.secondary,
+                )
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = { confirm = false; onClick() }, modifier = Modifier.testTag("friend-confirm")) {
+                    Text(if (removing) "Remove" else "Cancel request", color = c.danger, style = HopTheme.type.label)
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { confirm = false }) { Text("Keep", color = c.text, style = HopTheme.type.label) }
+            },
+        )
+    }
 }
 
 /** Icon button with a generous 44dp target and a quiet circular ripple. */

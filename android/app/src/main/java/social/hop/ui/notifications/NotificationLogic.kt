@@ -43,7 +43,8 @@ object NotificationLogic {
         NotificationKind.Reply -> "replied"
         NotificationKind.Repost -> "reposted your post"
         NotificationKind.Mention -> "mentioned you"
-        NotificationKind.Follow -> "followed you"
+        NotificationKind.Follow -> "sent you a friend request"
+        NotificationKind.FriendAccepted -> "accepted your friend request"
         NotificationKind.Quote -> "quoted your post"
         NotificationKind.InviteAccepted -> "joined through your invite"
         NotificationKind.GroupMessage -> "added you to a group"
@@ -60,6 +61,9 @@ object NotificationLogic {
             else -> "${first(names[0])} and ${count - 1} others"
         }
     }
+
+    /** "Friend requests · 3" at the top of Notifications; null hides the row. */
+    fun requestsTitle(n: Int): String? = if (n <= 0) null else "Friend requests · $n"
 
     fun headline(g: NotificationGroup): String = "${actors(g)} ${verb(g.kind)}"
 

@@ -42,6 +42,7 @@ internal object RustV02 {
         is CoreEvent.ProfilesChanged -> HopEvent.ProfilesChanged(e.feeds)
         is CoreEvent.ImageReady -> HopEvent.ImageReady(e.hash)
         is CoreEvent.GroupsChanged -> HopEvent.GroupsChanged(e.groupId)
+        is CoreEvent.Nudged -> HopEvent.Nudged(e.fromFeed, e.ts)
         is CoreEvent.CallState -> HopEvent.CallChanged(
             CallUpdate(
                 callId = e.callId,
@@ -73,6 +74,7 @@ internal object RustV02 {
         CoreKind.QUOTE -> NotificationKind.Quote
         CoreKind.INVITE_ACCEPTED -> NotificationKind.InviteAccepted
         CoreKind.GROUP_MESSAGE -> NotificationKind.GroupMessage
+        CoreKind.FRIEND_ACCEPTED -> NotificationKind.FriendAccepted
     }
 
     private fun CorePriority.toApp(): NotificationPriority = when (this) {

@@ -173,6 +173,11 @@ class AppContainer(
         context?.let { social.hop.data.DataStoreChatPrefs(it, scope) } ?: social.hop.data.MemoryChatPrefs()
     }
 
+    /** 0.6: declined friend requests and nudge quiet periods, kept on this phone. */
+    val friendPrefs: social.hop.data.FriendPrefs by lazy {
+        context?.let { social.hop.data.DataStoreFriendPrefs(it, scope) } ?: social.hop.data.MemoryFriendPrefs()
+    }
+
     // ---- growth -------------------------------------------------------------
 
     /** Text or pictures shared into Hop, waiting on the share screen (held through onboarding). */

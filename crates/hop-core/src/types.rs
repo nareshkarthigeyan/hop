@@ -213,6 +213,9 @@ pub enum NotificationKind {
     InviteAccepted,
     /// Someone added me to a group chat.
     GroupMessage,
+    /// 0.6: a Follow from someone I already followed: they accepted my
+    /// friend request (a plain `Follow` reads as a friend request to me).
+    FriendAccepted,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -232,6 +235,7 @@ impl NotificationKind {
                 NotificationPriority::High
             }
             NotificationKind::Follow
+            | NotificationKind::FriendAccepted
             | NotificationKind::InviteAccepted
             | NotificationKind::GroupMessage => NotificationPriority::Medium,
             NotificationKind::Like | NotificationKind::Repost => NotificationPriority::Low,
@@ -436,6 +440,12 @@ pub enum HopEvent {
     },
     GroupsChanged {
         group_id: String,
+    },
+    /// 0.6: a friend nudged me (`ts`: when they sent it, Unix ms). Emitted
+    /// once per nudge as it arrives; the app applies its own quiet period.
+    Nudged {
+        from_feed: String,
+        ts: i64,
     },
     CallState {
         call_id: String,

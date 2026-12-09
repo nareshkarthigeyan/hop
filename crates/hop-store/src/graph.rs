@@ -68,6 +68,33 @@ impl Store {
         )
     }
 
+    /// 0.6 friends: feeds that `feed` follows and that follow `feed` back,
+    /// as far as this phone knows (it needs both feeds' follow messages).
+    pub fn friends_of(&self, feed: &PublicKey) -> Result<Vec<PublicKey>> {
+        self.pk_list(
+            "SELECT a.feed FROM follows a
+             JOIN follows b ON b.author = a.feed AND b.feed = a.author
+             WHERE a.author = ?1 AND a.state = 1 AND b.state = 1 AND a.feed != a.author
+             ORDER BY a.seq",
+            Some(&feed.0),
+        )
+    }
+
+    /// When `author` last started following `feed` (the `ts` of that Follow
+    /// message), if they follow it now and the message is here.
+    pub fn follow_ts(&self, author: &PublicKey, feed: &PublicKey) -> Result<Option<i64>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT m.ts FROM follows f
+                 JOIN messages m ON m.author = f.author AND m.seq = f.seq
+                 WHERE f.author = ?1 AND f.feed = ?2 AND f.state = 1",
+                params![&author.0[..], &feed.0[..]],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
     pub fn follows(&self, author: &PublicKey, feed: &PublicKey) -> Result<bool> {
         self.flag(
             "SELECT state FROM follows WHERE author = ?1 AND feed = ?2",

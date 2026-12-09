@@ -143,7 +143,7 @@ fun ShareToChatScreen(postId: String) {
         val targets = state.targets
         when {
             targets == null -> CenteredLoader()
-            targets.isEmpty() -> EmptyState("No chats yet", "Follow someone or start a group first.")
+            targets.isEmpty() -> EmptyState("No chats yet", "Add a friend or start a group first.")
             else -> LazyColumn(Modifier.fillMaxSize()) {
                 items(targets, key = { it.chat }) { t ->
                     Row(

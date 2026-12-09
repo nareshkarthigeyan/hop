@@ -138,6 +138,8 @@ pub struct ChatItemView {
     /// My group messages only: how many members have read it (0 with read
     /// receipts off, and in private chats).
     pub seen_by: u32,
+    /// 0.6: a nudge (no text): show "Aria nudged you" / "You nudged Aria".
+    pub nudge: bool,
 }
 
 /// One recipient of my message, for message info.
@@ -350,6 +352,14 @@ pub(crate) fn summary(ctx: &Ctx, item: &ResolvedItem) -> Result<String, HopError
     if let Some(e) = &item.event {
         return describe_event(ctx, &item.author, e);
     }
+    if item.nudge {
+        let who = ctx.profile(&item.author)?;
+        return Ok(if who.is_me {
+            "You sent a nudge".into()
+        } else {
+            format!("{} nudged you", short_name(&who))
+        });
+    }
     let text = item.text.clone().unwrap_or_default();
     if !text.trim().is_empty() {
         return Ok(text);
@@ -532,6 +542,7 @@ impl HopNode {
                     }
                     _ => 0,
                 },
+                nudge: item.nudge,
             });
         }
         Ok(out)
@@ -609,7 +620,7 @@ impl HopNode {
     }
 
     /// Seals and publishes a chat body to a private chat or a group.
-    fn send_chat_body(
+    pub(crate) fn send_chat_body(
         &self,
         key: &ChatKey,
         body: ChatBody,

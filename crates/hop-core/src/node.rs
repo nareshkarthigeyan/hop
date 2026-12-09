@@ -655,6 +655,15 @@ impl HopNode {
                                 },
                             );
                         }
+                        if let Some(ts) = i.nudged {
+                            push(
+                                &mut out,
+                                HopEvent::Nudged {
+                                    from_feed: i.author.to_feed_id(),
+                                    ts,
+                                },
+                            );
+                        }
                         if let Some(g) = i.group {
                             push(
                                 &mut out,
@@ -1278,7 +1287,10 @@ impl HopNode {
                 },
                 None => None,
             };
-            let kind: NotificationKind = n.kind.into();
+            let mut kind: NotificationKind = n.kind.into();
+            if kind == NotificationKind::Follow {
+                kind = crate::friends::follow_kind(&store, &n.actor, n.ts);
+            }
             out.push(NotificationView {
                 id: n.id.to_string(),
                 kind,

@@ -301,8 +301,7 @@ class V02:
             if me.find(tag="tab-me") is None:
                 me.back()
             tab(me, "me")
-            wait_text(me, "1 Following", timeout=120, refresh=refresh)
-            wait_text(me, "1 Follower", timeout=120, refresh=refresh)
+            wait_text(me, "1 friend", timeout=120, refresh=refresh)
         shot(self.b, "02-b-profile-follows")
         return f"{time.time() - t0:.1f}s"
 
@@ -417,7 +416,7 @@ class V02:
         _, t_full, _ = self.wait_images(self.b, text, 1, timeout=120)
         shot(self.b, "06b-b-image-loaded")
         tab(self.b, "home")
-        self.b.tap(contains="Following")
+        self.b.tap(contains="Friends")
         return f"C's post on B's Network {t_post:.1f}s; blurred preview + tap-to-load; full image {time.time() - t1:.1f}s after the tap"
 
     @step("3b image viewer opens and double-tap zooms")

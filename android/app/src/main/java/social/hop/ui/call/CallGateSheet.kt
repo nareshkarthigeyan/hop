@@ -58,14 +58,14 @@ fun CallGateSheet(peer: Profile, video: Boolean, onDismiss: () -> Unit, onCall: 
             }
         }
         Spacer(Modifier.height(Space.l))
-        Text("You can call people who follow you back.", style = HopTheme.type.title, color = c.text, modifier = Modifier.testTag("call-gate-text"))
+        Text("You can call your friends.", style = HopTheme.type.title, color = c.text, modifier = Modifier.testTag("call-gate-text"))
         Spacer(Modifier.height(Space.xs))
         Text(
             when {
-                decision == CallGate.Outgoing.Call -> "You follow each other now."
-                !p.iFollow && !p.followsMe -> "You and $first don't follow each other yet."
-                !p.iFollow -> "$first follows you. Follow them back to call."
-                else -> "$first doesn't follow you yet. Ask them to, and you can call each other."
+                decision == CallGate.Outgoing.Call -> "You're friends now."
+                !p.iFollow && !p.followsMe -> "You and $first aren't friends yet."
+                !p.iFollow -> "$first wants to be friends. Accept to call."
+                else -> "$first hasn't accepted your friend request yet. Once they do, you can call each other."
             },
             style = HopTheme.type.callout,
             color = c.secondary,
@@ -83,7 +83,7 @@ fun CallGateSheet(peer: Profile, video: Boolean, onDismiss: () -> Unit, onCall: 
                 is CallGate.Outgoing.Explain -> {
                     if (decision.follow) {
                         PillButton(
-                            if (p.followsMe) "Follow back" else "Follow",
+                            if (p.followsMe) "Accept" else "Add friend",
                             {
                                 haptics.tick()
                                 busy = true
@@ -107,7 +107,7 @@ fun CallGateSheet(peer: Profile, video: Boolean, onDismiss: () -> Unit, onCall: 
                                 busy = true
                                 scope.launch {
                                     container.calls.askToCall(p)
-                                        .onSuccess { container.toast("Asked $first to follow you back"); onDismiss() }
+                                        .onSuccess { container.toast("Asked $first to accept your friend request"); onDismiss() }
                                         .onFailure { e -> container.toast(e.friendly()) }
                                     busy = false
                                 }

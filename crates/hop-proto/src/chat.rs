@@ -13,6 +13,7 @@
 //!           | 1 Reaction { target: MsgId, emoji }       // "" removes my reaction
 //!           | 2 Edit { target: MsgId, text }
 //!           | 3 Unsend { target: MsgId }
+//!           | 4 Nudge                                    // 0.6, private chats only
 //! ChatMedia = { kind: u8 (0 image, 1 voice), hash: blake3(ciphertext), size: ciphertext
 //!               length, key: [u8;32], mime: u8, width, height, duration_ms, preview }
 //! media ciphertext = ChaCha20-Poly1305(key, nonce = 0, plain, aad = "hop/chat-media/1")
@@ -111,6 +112,11 @@ pub enum ChatBody {
     Unsend {
         target: MsgId,
     },
+    /// 0.6: "thinking of you", from a friend. Private chats only; shown as a
+    /// system row and a notification. Apps before 0.6 fail to decode this
+    /// body (unknown variant) and skip the message quietly, exactly like a
+    /// 0.3 app skips any chat body (see `tests/compat_chat.rs`).
+    Nudge,
 }
 
 fn text_ok(t: &str) -> bool {
@@ -178,7 +184,7 @@ impl ChatBody {
                     return bad("bad edit");
                 }
             }
-            ChatBody::Unsend { .. } => {}
+            ChatBody::Unsend { .. } | ChatBody::Nudge => {}
         }
         Ok(())
     }
@@ -328,6 +334,7 @@ mod tests {
                 text: "fixed".into(),
             },
             ChatBody::Unsend { target: h },
+            ChatBody::Nudge,
         ];
         for b in bodies {
             let enc = b.encode().unwrap();
@@ -417,6 +424,17 @@ mod tests {
         assert!(seal_media(&[]).is_err());
         assert!(seal_media(&vec![0; MAX_MEDIA_PLAIN_BYTES + 1]).is_err());
         assert!(seal_media(&vec![0; MAX_MEDIA_PLAIN_BYTES]).is_ok());
+    }
+
+    #[test]
+    fn nudge_is_one_byte_and_strict() {
+        // Variant 4, no payload: the store matches stored nudges by these bytes.
+        assert_eq!(ChatBody::Nudge.encode().unwrap(), vec![4]);
+        assert_eq!(ChatBody::decode(&[4]), Some(ChatBody::Nudge));
+        assert_eq!(ChatBody::decode(&[4, 0]), None);
+        // Variants after Nudge are unknown here: refused, never a panic.
+        assert_eq!(ChatBody::decode(&[5]), None);
+        assert_eq!(ChatBody::decode(&[0x80, 0x01]), None);
     }
 
     proptest! {

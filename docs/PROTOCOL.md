@@ -363,6 +363,7 @@ group envelope version 2 (VERSION_CHAT): same layout as version 1,
                body = postcard(GroupChatPlain { from, group_id, epoch, body: ChatBody })
 ChatBody   = 0 Message(ChatMessage) | 1 Reaction { target: MsgId, emoji: String }
            | 2 Edit { target: MsgId, text: String } | 3 Unsend { target: MsgId }
+           | 4 Nudge                                     (0.6; private chats only)
 ChatMessage = { text, reply_to: Option<MsgId>, media: Vec<ChatMedia> (≤ 4),
                 shared_post: Option<raw signed Post message> }
 ChatMedia  = { kind: u8 (0 image, 1 voice; others kept, shown as unsupported),
@@ -391,6 +392,33 @@ media blob = ChaCha20-Poly1305(key, nonce = 0^12, plain, aad = "hop/chat-media/1
   0.3 apps, and anything already seen, remain.
 - A shared post is the whole signed message, so the receiver verifies the
   author. It is "in network" when its author is me or within 2 hops.
+
+### Friends and nudges (0.6)
+
+Friends are not a new wire type: a friend is a mutual follow (both latest
+`Follow` states are `following = true`). "Add friend" publishes a `Follow`; a
+request is someone who follows me whom I don't follow back; "Accept" follows
+back; "Decline" only hides the request on that phone (kept in app prefs and
+dropped once they unfollow, so a later refollow asks again). Invites still
+follow both ways, so people who meet by invite are friends straight away.
+Pubs are never friends or requests.
+
+- **Strangers.** A `Follow` travels in the follower's feed, and a phone only
+  replicates feeds within two hops of it (plus correspondents). So a request
+  from someone with no friend in common is not seen until the recipient
+  replicates the sender's feed. A private message does that (`DmNotify` makes
+  the sender a correspondent), so the app suggests sending one.
+  `hop-core/tests/friends.rs` (`a_message_carries_a_request_to_a_stranger`)
+  pins this.
+- **Nudge** is `ChatBody::Nudge` (variant 4, a unit variant: the body is the
+  single byte `0x04`) in a version-3 DM envelope. It is indexed as a chat item
+  with no text, already read; edits/reactions on it are ignored and group
+  chats drop it. The UI allows one nudge per friend per hour, and the
+  receiver alerts at most once per friend per hour.
+- 0.4/0.5 apps fail to decode the unknown variant, so `open_any` returns
+  nothing and the message is skipped quietly (no "unsupported" row); 0.3 apps
+  ignore version 3 as before. `compat_chat.rs` pins both. A reindex pass
+  (`reindexed_chat_nudge`) indexes nudges that 0.5 stored before upgrading.
 
 ### Delivery ticks and read receipts
 

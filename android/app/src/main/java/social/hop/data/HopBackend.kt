@@ -355,6 +355,36 @@ interface HopBackend {
      */
     suspend fun callProbeGroup(groupId: String): social.hop.data.model.LiveGroupCall? = null
 
+    // ---- 0.6: friends and nudges ------------------------------------------------
+    // A friend is a mutual follow. Following someone who doesn't follow me is a pending
+    // request; someone who follows me and whom I don't follow has sent me one. The defaults
+    // derive all of it from older calls, so a backend without them still works.
+
+    /** [feed]'s friends. Empty when this phone can't know them (see [friendsCount]). */
+    suspend fun friends(feed: FeedId): List<Profile> {
+        if (feed != me().feed) return emptyList()
+        return following(feed).filter { it.followsMe && !it.blocked }
+    }
+
+    /** How many friends [feed] has: known for me and for people I follow; null otherwise. */
+    suspend fun friendsCount(feed: FeedId): Int? = if (feed == me().feed) friends(feed).size else null
+
+    /** Friend requests to me (they follow me, I don't follow them), newest first. */
+    suspend fun friendRequests(): List<Profile> = me().let { m -> followers(m.feed).filter { !it.iFollow && !it.blocked } }
+
+    /** My pending requests (I follow them, they don't follow me), newest first. */
+    suspend fun friendRequestsSent(): List<Profile> = me().let { m -> following(m.feed).filter { !it.followsMe } }
+
+    /** Home → Friends: posts and reposts by me and my friends, newest first. */
+    suspend fun friendsTimeline(limit: Int, beforeTs: Long? = null): List<Post> =
+        homeTimeline(limit, beforeTs).filter { p -> p.author.isMe || (p.author.iFollow && p.author.followsMe) || p.repostedBy?.let { it.isMe || (it.iFollow && it.followsMe) } == true }
+
+    /** Nudges a friend (a nudge in our chat). Friends only, once an hour each. Returns when it was sent. */
+    suspend fun nudge(feed: FeedId): Long = throw social.hop.data.model.HopException.Invalid("Nudges need a newer version.")
+
+    /** When I last nudged [feed], if ever. */
+    suspend fun lastNudgeSent(feed: FeedId): Long? = null
+
     // ---- links ----------------------------------------------------------------
 
     /**

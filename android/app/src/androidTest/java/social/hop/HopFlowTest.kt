@@ -146,7 +146,7 @@ class HopFlowTest {
         waitForTag("skip-invite")
         rule.onNodeWithTag("skip-invite").performClick()
         waitForTag("compose-fab")
-        rule.onNodeWithText("Following").assertExistsCompat()
+        rule.onNodeWithText("Friends").assertExistsCompat()
     }
 
     private fun androidx.compose.ui.test.SemanticsNodeInteraction.assertExistsCompat() = assertExists()

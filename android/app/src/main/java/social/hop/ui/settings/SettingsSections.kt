@@ -228,7 +228,7 @@ private fun PrivacySettings() {
         ) { v -> shotScope.launch { container.prefs.setBlockPhotoScreenshots(v) } }
 
         SettingsHeader("Calls")
-        SettingsActionRow("Who can call you", "People you follow who follow you back.", Modifier.testTag("settings-who-can-call")) {}
+        SettingsActionRow("Who can call you", "Your friends: people you added who added you back.", Modifier.testTag("settings-who-can-call")) {}
 
         SettingsHeader("Muting and blocking")
         SettingsNavRow("Muted words", count(local.mutedWords.size, "word", "Hide posts that mention them"), tag = "settings-muted") { nav.go(Routes.MUTED_WORDS) }

@@ -23,8 +23,21 @@ import social.hop.ui.common.friendly
 class MessageActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val container = (context.applicationContext as? HopApp)?.container ?: return
-        val thread = ChatThread.from(intent) ?: return
         val app = context.applicationContext
+        if (intent.action == NudgeNotifications.ACTION_NUDGE_BACK) {
+            val feed = NudgeNotifications.feedOf(intent) ?: return
+            val pending = goAsync()
+            container.scope.launch {
+                try {
+                    withTimeoutOrNull(BUDGET_MS) { nudgeBack(app, container, feed, NudgeNotifications.nameOf(intent)) }
+                        ?: NudgeNotifications.showResult(app, feed, NudgeNotifications.nameOf(intent), "Couldn't nudge back (timed out)", container.clock())
+                } finally {
+                    pending.finish()
+                }
+            }
+            return
+        }
+        val thread = ChatThread.from(intent) ?: return
         val pending = goAsync()
         container.scope.launch {
             try {
@@ -65,6 +78,21 @@ class MessageActionReceiver : BroadcastReceiver() {
         }.onFailure { e ->
             MessageNotifications.showReplyFailed(context, thread, text, e.friendly(), now)
         }
+    }
+
+    /** 0.6: "Nudge back" on a nudge notification. */
+    private suspend fun nudgeBack(context: Context, container: AppContainer, feed: String, name: String) {
+        val now = container.clock()
+        if (runCatching { container.session.ensureOpen() }.getOrNull() == null) {
+            NudgeNotifications.showResult(context, feed, name, "Open Hop to nudge back", now)
+            return
+        }
+        runCatching { container.backend.nudge(feed) }
+            .onSuccess {
+                NudgeNotifications.cancel(context, feed)
+                deliver(context, container)
+            }
+            .onFailure { e -> NudgeNotifications.showResult(context, feed, name, "Couldn't nudge back: ${e.friendly()}", now) }
     }
 
     private suspend fun markRead(context: Context, container: AppContainer, thread: ChatThread) {

@@ -49,6 +49,9 @@ internal object DemoData {
     /** Who follows me back right after joining. */
     val followMe = listOf("maya", "theo", "priya", "ines")
 
+    /** 0.6: follow me without my following them back: friend requests waiting for me. */
+    val wantMe = listOf("kenji")
+
     val outsiders = listOf("rowan", "mira")
 
     val follows: Map<String, List<String>> = mapOf(

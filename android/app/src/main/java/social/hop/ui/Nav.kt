@@ -15,6 +15,7 @@ object Routes {
     const val THREAD = "thread/{id}?key={key}"
     const val PROFILE = "profile/{feed}?key={key}"
     const val COMPOSE = "compose?replyTo={replyTo}&quote={quote}&draft={draft}" // feed: draft
+    /** 0.6: [which] is "friends" (of feed), "requests" (to me) or "sent" (my pending requests). */
     const val FOLLOWS = "follows/{feed}/{which}"
     const val CHAT = "chat/{feed}"
     const val SEARCH = "search?q={q}"
@@ -49,6 +50,9 @@ object Routes {
         return "compose" + if (params.isEmpty()) "" else "?" + params.joinToString("&")
     }
     fun follows(feed: String, which: String) = "follows/${Uri.encode(feed)}/$which"
+    fun friends(feed: String) = follows(feed, "friends")
+    val friendRequests: String get() = follows("me", "requests")
+    val requestsSent: String get() = follows("me", "sent")
     fun chat(feed: String) = "chat/${Uri.encode(feed)}"
     fun search(q: String) = "search?q=${Uri.encode(q)}"
     fun group(id: String) = "group/${Uri.encode(id)}"

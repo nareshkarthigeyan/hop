@@ -352,7 +352,7 @@ fun NewGroupScreen() {
             val people = state.people
             when {
                 people == null -> CenteredLoader()
-                people.isEmpty() -> EmptyState("No one to add yet", "Groups are for people within two hops. Follow a few friends first.")
+                people.isEmpty() -> EmptyState("No one to add yet", "Groups are for people within two hops. Add a few friends first.")
                 else -> LazyColumn(Modifier.weight(1f)) {
                     item("hint") {
                         Text(

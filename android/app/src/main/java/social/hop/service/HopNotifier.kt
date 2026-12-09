@@ -51,6 +51,10 @@ class HopNotifier(private val context: Context, private val container: AppContai
             container.backend.events.collect { event ->
                 // Clearing runs in the foreground too: replying in the app takes the notification away.
                 runCatching { clearAnswered(event) }
+                if (event is HopEvent.Nudged) {
+                    runCatching { onNudged(event) }
+                    return@collect
+                }
                 if (container.sync?.appInForeground == true) return@collect
                 runCatching {
                     when (event) {
@@ -110,6 +114,24 @@ class HopNotifier(private val context: Context, private val container: AppContai
         shownMessages[feed] = lastTs
         val title = convo?.peer?.name ?: container.backend.profile(feed).name
         MessageNotifications.showIncoming(context, ChatThread(group = false, target = feed, title = title), text, lastTs)
+    }
+
+    /**
+     * 0.6: a friend nudged me. At most one alert per friend per hour (the nudge still shows in
+     * the chat); muted chats stay silent. In the foreground it's a toast, not a notification.
+     */
+    private suspend fun onNudged(event: HopEvent.Nudged) {
+        if (!container.session.opened) return
+        if (container.chatPrefs.isMuted(event.fromFeed)) return
+        val prefs = container.friendPrefs
+        if (!social.hop.data.NudgeRules.shouldNotify(prefs.lastNudgeNotified(event.fromFeed), event.ts, container.clock())) return
+        prefs.setNudgeNotified(event.fromFeed, event.ts)
+        val name = runCatching { container.backend.profile(event.fromFeed).name }.getOrDefault("A friend")
+        if (container.sync?.appInForeground == true) {
+            container.toast("$name nudged you")
+        } else {
+            NudgeNotifications.show(context, event.fromFeed, name, event.ts)
+        }
     }
 
     private suspend fun notifyGroup(groupId: String) { // growth

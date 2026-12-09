@@ -130,13 +130,15 @@ fn likes_replies_threads_notifications() {
                 NotificationKind::Reply,
                 NotificationKind::Repost,
                 NotificationKind::Quote,
-                NotificationKind::Follow,
+                // A followed B first, so B's follow reads as accepting A's
+                // friend request (0.6).
+                NotificationKind::FriendAccepted,
             ]
             .iter()
             .all(|k| kinds.contains(k))
         })
         .is_some(),
-        "A gets like/reply/repost/quote/follow notifications"
+        "A gets like/reply/repost/quote/friend notifications"
     );
     a.mark_notifications_read().unwrap();
     assert!(a.notifications(50).unwrap().iter().all(|n| n.read));

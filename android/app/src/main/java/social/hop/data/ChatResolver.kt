@@ -26,6 +26,8 @@ object ChatResolver {
         data class Reaction(val target: String, val emoji: String) : Body
         data class Edit(val target: String, val text: String) : Body
         data class Unsend(val target: String) : Body
+        /** 0.6: a nudge, a row of its own with no text. */
+        data object Nudge : Body
     }
 
     /** [seq]: the author's feed seq (orders one person's annotations). */
@@ -45,6 +47,7 @@ object ChatResolver {
         val removed: Boolean,
         /** Latest non-empty reaction per person, oldest first. */
         val reactions: List<Pair<FeedId, String>>,
+        val nudge: Boolean = false,
     )
 
     fun resolve(entries: List<Entry>): List<Resolved> {
@@ -57,6 +60,7 @@ object ChatResolver {
                 is Body.Text -> base += item(b.text, null, null, emptyList(), null)
                 is Body.Event -> base += item(null, b.text, null, emptyList(), null)
                 is Body.Message -> base += item(b.text, null, b.replyTo, b.media, b.sharedPost)
+                is Body.Nudge -> base += item(null, null, null, emptyList(), null).copy(nudge = true)
                 else -> notes += e
             }
         }
@@ -69,7 +73,7 @@ object ChatResolver {
             when (val b = n.body) {
                 is Body.Edit -> index[b.target]?.let { i ->
                     val t = base[i]
-                    if (t.author == n.author && t.event == null && !t.removed) base[i] = t.copy(text = b.text, edited = true)
+                    if (t.author == n.author && t.event == null && !t.removed && !t.nudge) base[i] = t.copy(text = b.text, edited = true)
                 }
                 is Body.Unsend -> index[b.target]?.let { i ->
                     val t = base[i]
@@ -117,6 +121,7 @@ object ChatResolver {
     fun summary(r: Resolved): String = when {
         r.removed -> "Message removed"
         r.event != null -> r.event
+        r.nudge -> "Nudge"
         !r.text.isNullOrBlank() -> r.text
         r.media.isNotEmpty() -> when (r.media.first().kind) {
             0 -> if (r.media.size > 1) "${r.media.size} photos" else "Photo"

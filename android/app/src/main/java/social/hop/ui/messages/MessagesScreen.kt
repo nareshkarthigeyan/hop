@@ -388,7 +388,7 @@ fun NewMessageScreen() {
         val list = people
         when {
             list == null -> CenteredLoader()
-            list.isEmpty() -> EmptyState("No one to message yet", "Follow someone first. You can message anyone within two hops.")
+            list.isEmpty() -> EmptyState("No one to message yet", "Add a friend first. You can message anyone within two hops.")
             else -> LazyColumn(Modifier.fillMaxSize()) {
                 items(list, key = { it.feed }) { p ->
                     PersonRow(p, onClick = {

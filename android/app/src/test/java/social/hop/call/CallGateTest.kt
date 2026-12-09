@@ -48,7 +48,7 @@ class CallGateTest {
 
     @Test
     fun askTextIsAPlainMessage() {
-        assertEquals("📞 Maya Reed would like to call you. Follow them back to take calls.", CallGate.askText(person(true, true)))
+        assertEquals("📞 Maya Reed would like to call you. Add them as a friend to take calls.", CallGate.askText(person(true, true)))
     }
 
     // ---- Callee side -------------------------------------------------------------------------
@@ -129,7 +129,7 @@ class CallGateTest {
         runCurrent()
         val s = m.state.value!!
         assertEquals(CallState.Ended(CallGate.NOT_FOLLOWING), s.state)
-        assertEquals("${fern.name} takes calls from people they follow", callStatus(s, now))
+        assertEquals("${fern.name} takes calls from friends", callStatus(s, now))
     }
 
     @Test

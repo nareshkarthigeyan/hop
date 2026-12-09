@@ -658,6 +658,7 @@ fn every_v04_chat_message_is_accepted_by_v01_as_opaque_content() {
             text: "e".into(),
         },
         ChatBody::Unsend { target: h },
+        ChatBody::Nudge, // 0.6
     ];
     let mut prev = None;
     let mut seq = 0;

@@ -436,7 +436,10 @@ impl HopNode {
             if ctx.blocked.contains(&n.actor) {
                 continue;
             }
-            let kind: NotificationKind = n.kind.into();
+            let mut kind: NotificationKind = n.kind.into();
+            if kind == NotificationKind::Follow {
+                kind = crate::friends::follow_kind(&store, &n.actor, n.ts);
+            }
             if kind_groupable(kind) {
                 let key = (n.kind as u8, n.post);
                 if let Some(&gi) = open.get(&key) {

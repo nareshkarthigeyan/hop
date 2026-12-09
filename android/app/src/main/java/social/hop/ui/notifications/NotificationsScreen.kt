@@ -79,6 +79,8 @@ data class NotificationsState(
     val loading: Boolean = true,
     val refreshing: Boolean = false,
     val error: String? = null,
+    /** 0.6: friend requests waiting (declined ones left out). */
+    val requests: List<social.hop.data.model.Profile> = emptyList(),
 ) {
     val sections: List<NotificationSection> get() = NotificationLogic.sections(items, filter, fresh)
 }
@@ -118,6 +120,16 @@ class NotificationsViewModel(private val container: AppContainer) : ViewModel() 
                 }
                 .onFailure { e -> _state.update { it.copy(loading = false, refreshing = false, error = if (silent) it.error else e.friendly()) } }
         }
+        loadRequests()
+    }
+
+    /** 0.6: the "Friend requests · N" row. */
+    private fun loadRequests() {
+        viewModelScope.launch {
+            val incoming = runCatching { container.backend.friendRequests() }.getOrNull() ?: return@launch
+            container.friendPrefs.keepDeclined(incoming.map { it.feed })
+            _state.update { it.copy(requests = social.hop.data.FriendRules.visibleRequests(incoming, container.friendPrefs.declined.value)) }
+        }
     }
 }
 
@@ -149,14 +161,22 @@ fun NotificationsScreen() {
             state.error != null && state.items.isEmpty() -> ErrorState(state.error!!, { vm.load() })
             else -> HopRefreshBox(state.refreshing, { vm.load(refreshing = true) }) {
                 val sections = state.sections
-                if (sections.isEmpty()) {
+                val requestsTitle = NotificationLogic.requestsTitle(state.requests.size)?.takeIf { state.filter == NotificationFilter.All }
+                if (sections.isEmpty() && requestsTitle != null) {
+                    Column(Modifier.fillMaxSize()) { FriendRequestsRow(requestsTitle, state.requests) { nav.go(Routes.friendRequests) } }
+                } else if (sections.isEmpty()) {
                     if (state.filter == NotificationFilter.Mentions) {
                         EmptyState("No mentions yet", "Replies, mentions and quotes of your posts gather here.")
                     } else {
-                        EmptyState("Nothing yet", "Likes, replies and new followers arrive here as your friends' phones sync with yours.")
+                        EmptyState("Nothing yet", "Likes, replies and friend requests arrive here as your friends' phones sync with yours.")
                     }
                 } else {
                     LazyColumn(Modifier.fillMaxSize().testTag("notifications"), contentPadding = PaddingValues(bottom = 24.dp)) {
+                        if (requestsTitle != null) {
+                            item("friend-requests") {
+                                Box(Modifier.animateItem()) { FriendRequestsRow(requestsTitle, state.requests) { nav.go(Routes.friendRequests) } }
+                            }
+                        }
                         for (section in sections) {
                             item("header-${section.title}") {
                                 SectionHeader(section.title, Modifier.animateItem())
@@ -203,6 +223,7 @@ fun kindIcon(kind: NotificationKind): Pair<ImageVector, Color> {
         NotificationKind.Repost -> HopIcons.Repost to k.repost
         NotificationKind.Mention -> HopIcons.At to k.mention
         NotificationKind.Follow -> HopIcons.PersonAdd to k.follow
+        NotificationKind.FriendAccepted -> HopIcons.PersonAdd to k.follow
         NotificationKind.Quote -> HopIcons.Quote to k.quote
         NotificationKind.InviteAccepted -> HopIcons.Qr to k.follow
         NotificationKind.GroupMessage -> HopIcons.People to k.reply
@@ -289,6 +310,29 @@ private fun NotificationCard(n: NotificationGroup, isNew: Boolean, onClick: () -
                 }
             }
         }
+    }
+}
+
+/** 0.6: "Friend requests · N", the first row of Notifications; opens the requests list. */
+@Composable
+private fun FriendRequestsRow(title: String, people: List<social.hop.data.model.Profile>, onClick: () -> Unit) {
+    val c = HopTheme.colors
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable(remember { MutableInteractionSource() }, ripple(), onClick = onClick)
+                .padding(horizontal = Space.page, vertical = 14.dp)
+                .testTag("friend-requests-row"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            AvatarStack(people, 30.dp, max = 3)
+            Spacer(Modifier.width(Space.m))
+            Text(title, style = HopTheme.type.callout.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"), color = c.text, modifier = Modifier.weight(1f))
+            UnreadDot()
+            Icon(HopIcons.Chevron, null, Modifier.padding(start = 8.dp).size(16.dp), tint = c.tertiary)
+        }
+        Hairline()
     }
 }
 

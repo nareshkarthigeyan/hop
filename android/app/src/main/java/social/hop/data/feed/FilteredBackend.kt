@@ -62,6 +62,9 @@ class FilteredBackend(
 
     override suspend fun homeTimeline(limit: Int, beforeTs: Long?) = page(limit, beforeTs, inner::homeTimeline)
     override suspend fun networkTimeline(limit: Int, beforeTs: Long?) = page(limit, beforeTs, inner::networkTimeline)
+    override suspend fun friendsTimeline(limit: Int, beforeTs: Long?) = page(limit, beforeTs, inner::friendsTimeline)
+    override suspend fun friendRequests() = inner.friendRequests().filter { !local.isBlocked(it.feed) }
+    override suspend fun friends(feed: FeedId) = inner.friends(feed).filter { !local.isBlocked(it.feed) }
     override suspend fun postsBy(feed: FeedId, limit: Int, beforeTs: Long?) = page(limit, beforeTs) { l, b -> inner.postsBy(feed, l, b) }
     override suspend fun repliesBy(feed: FeedId, limit: Int, beforeTs: Long?) = page(limit, beforeTs) { l, b -> inner.repliesBy(feed, l, b) }
     override suspend fun likesBy(feed: FeedId, limit: Int, beforeTs: Long?) = page(limit, beforeTs) { l, b -> inner.likesBy(feed, l, b) }
