@@ -1204,6 +1204,7 @@ mod tests {
             edited: false,
             removed: false,
             reactions: vec![],
+            nudge: false,
         };
         let media = |kind| ChatMedia {
             kind,

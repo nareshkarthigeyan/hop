@@ -514,7 +514,7 @@ fn hello_flags_and_seen_frames() {
 }
 
 /// The 0.4/0.5 sync frame enum (0.3's plus `Seen`), frozen.
-mod v05 {
+mod v05_net {
     use hop_proto::PublicKey;
     use serde::{Deserialize, Serialize};
 
@@ -552,13 +552,13 @@ fn group_receipts_are_gated_for_05() {
         flags: HELLO_FLAG_RECEIPTS | HELLO_FLAG_GROUP_RECEIPTS,
     };
     let enc = hello.encode().unwrap();
-    let old: v05::Frame = postcard::from_bytes(&enc[4..]).unwrap();
-    assert!(matches!(old, v05::Frame::Hello { flags, .. } if flags & HELLO_FLAG_RECEIPTS != 0));
+    let old: v05_net::Frame = postcard::from_bytes(&enc[4..]).unwrap();
+    assert!(matches!(old, v05_net::Frame::Hello { flags, .. } if flags & HELLO_FLAG_RECEIPTS != 0));
     // ... and still reads `Seen` ...
     let seen = Frame::Seen { seq: 5 }.encode().unwrap();
     assert!(matches!(
-        postcard::from_bytes::<v05::Frame>(&seen[4..]).unwrap(),
-        v05::Frame::Seen { seq: 5 }
+        postcard::from_bytes::<v05_net::Frame>(&seen[4..]).unwrap(),
+        v05_net::Frame::Seen { seq: 5 }
     ));
     // ... but not `SeenGroup`: it only goes to peers whose Hello sets
     // HELLO_FLAG_GROUP_RECEIPTS.
@@ -568,7 +568,7 @@ fn group_receipts_are_gated_for_05() {
     }
     .encode()
     .unwrap();
-    assert!(postcard::from_bytes::<v05::Frame>(&g[4..]).is_err());
+    assert!(postcard::from_bytes::<v05_net::Frame>(&g[4..]).is_err());
 }
 
 #[test]
