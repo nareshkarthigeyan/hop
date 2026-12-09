@@ -9,6 +9,7 @@ mod chat;
 mod graph;
 mod groups;
 mod ingest;
+pub mod karma; // karma
 pub mod polls; // feed
 mod schema;
 mod views;
@@ -218,6 +219,7 @@ pub struct Store {
     me: Identity,
     pub(crate) my_pk: PublicKey,
     my_handle: String,
+    pub(crate) karma_cache: karma::SharedCache, // karma
 }
 
 impl std::fmt::Debug for Store {
@@ -248,10 +250,12 @@ impl Store {
             my_handle: names::handle(&me.public()),
             conn,
             me,
+            karma_cache: Default::default(), // karma
         };
         store.migrate()?;
         store.reindex_extensions()?;
         store.reindex_chat()?;
+        store.backfill_karma()?; // karma
         store.conn.execute_batch(
             "CREATE TEMP TABLE IF NOT EXISTS scope (feed BLOB PRIMARY KEY) WITHOUT ROWID;",
         )?;
@@ -629,8 +633,9 @@ impl Store {
             "DELETE FROM blocks WHERE author = ?1",
             "DELETE FROM profiles WHERE feed = ?1",
             "DELETE FROM feeds WHERE feed = ?1",
-            "DELETE FROM polls WHERE author = ?1",     // feed
-            "DELETE FROM poll_votes WHERE voter = ?1", // feed
+            "DELETE FROM polls WHERE author = ?1",      // feed
+            "DELETE FROM poll_votes WHERE voter = ?1",  // feed
+            "DELETE FROM karma_firsts WHERE feed = ?1", // karma
         ] {
             tx.execute(sql, [f])?;
         }

@@ -299,6 +299,14 @@ impl HopNode {
         });
         // chat: delivery-tick sampler.
         HopNode::spawn_ack_task(&node.inner);
+        // karma: remember my total off the caller's thread, so the first
+        // change after start is reported.
+        let weak = Arc::downgrade(&node.inner);
+        node.inner.handle.spawn_blocking(move || {
+            if let Some(inner) = weak.upgrade() {
+                let _ = lock(&inner.store).my_karma_change();
+            }
+        });
         if node.inner.opts.is_pub && !node.is_restoring() {
             node.ensure_pub_profile()?;
         }
@@ -372,6 +380,11 @@ impl HopNode {
     pub(crate) fn publish_raw(&self, content: Content) -> Result<Message, HopError> {
         let kind = content.kind();
         let msg = self.store().publish(content)?;
+        if crate::karma::affects_karma(kind)
+            && let Some(e) = self.karma_event()
+        {
+            self.emit(vec![e]); // karma
+        }
         let graph = matches!(
             kind,
             ContentKind::Follow
@@ -636,10 +649,12 @@ impl HopNode {
         let mut profiles: Vec<String> = Vec::new();
         let mut images: Vec<(PublicKey, [u8; 32], u32)> = Vec::new();
         let mut chat_media: Vec<(PublicKey, [u8; 32], u32)> = Vec::new(); // chat
+        let mut karma = false; // karma: something that may change my karma
         for e in batch {
             match e {
                 NetEvent::Ingested(list) => {
                     for i in list {
+                        karma |= i.new && crate::karma::affects_karma(i.kind);
                         match i.kind {
                             ContentKind::Dm | ContentKind::Invite | ContentKind::GroupMsg => {}
                             _ => push(&mut out, HopEvent::TimelineChanged),
@@ -737,6 +752,9 @@ impl HopNode {
         }
         if !profiles.is_empty() {
             push(&mut out, HopEvent::ProfilesChanged { feeds: profiles });
+        }
+        if karma && let Some(e) = self.karma_event() {
+            out.push(e);
         }
         if !images.is_empty() {
             self.auto_fetch(images);

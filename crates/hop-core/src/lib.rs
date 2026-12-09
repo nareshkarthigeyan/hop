@@ -10,6 +10,7 @@ mod calls;
 mod chat;
 mod friends; // 0.6 friends and nudges
 mod health; // growth
+mod karma;
 mod logging;
 mod node;
 mod polls; // feed
@@ -33,6 +34,7 @@ pub use pubs::{
 pub use types::*;
 
 pub use health::{NetworkHealth, PubHealth}; // growth
+pub use karma::{KarmaBrief, KarmaKind, KarmaLine, KarmaTier, KarmaView};
 
 pub use hop_net::{self, NetConfig, RelayChoice, StatsSnapshot};
 pub use hop_proto;
