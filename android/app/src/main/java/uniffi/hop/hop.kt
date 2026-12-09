@@ -8510,7 +8510,7 @@ public object FfiConverterTypeHopEvent : FfiConverterRustBuffer<HopEvent>{
                 FfiConverterBoolean.read(buf),
                 FfiConverterOptionalString.read(buf),
                 )
-            9 -> HopEvent.KarmaChanged(
+            10 -> HopEvent.KarmaChanged(
                 FfiConverterULong.read(buf),
                 FfiConverterULong.read(buf),
                 FfiConverterTypeKarmaTier.read(buf),
@@ -8652,7 +8652,7 @@ public object FfiConverterTypeHopEvent : FfiConverterRustBuffer<HopEvent>{
                 Unit
             }
             is HopEvent.KarmaChanged -> {
-                buf.putInt(9)
+                buf.putInt(10)
                 FfiConverterULong.write(value.`total`, buf)
                 FfiConverterULong.write(value.`previous`, buf)
                 FfiConverterTypeKarmaTier.write(value.`tier`, buf)
