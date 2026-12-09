@@ -21,7 +21,7 @@ data class SwipePage(val route: String, val inner: Int = 0)
 
 /**
  * Swiping sideways walks one line through the app, left to right the way the tabs read:
- * Following, Network, Explore, Notifications, then Messages (All, DMs, Groups), then Profile.
+ * Following, Network, Explore, Notifications (All, Mentions), then Messages (All, DMs, Groups), then Profile.
  * A swipe to the left moves to the next stop, a swipe to the right to the one before.
  */
 object SwipeOrder {
@@ -29,7 +29,8 @@ object SwipeOrder {
         SwipePage(Routes.HOME, 0), // Following
         SwipePage(Routes.HOME, 1), // Network
         SwipePage(Routes.DISCOVER), // Explore
-        SwipePage(Routes.NOTIFICATIONS),
+        SwipePage(Routes.NOTIFICATIONS, 0), // All
+        SwipePage(Routes.NOTIFICATIONS, 1), // Mentions
         SwipePage(Routes.MESSAGES, 0), // All
         SwipePage(Routes.MESSAGES, 1), // DMs
         SwipePage(Routes.MESSAGES, 2), // Groups
@@ -58,7 +59,7 @@ class TabSwipe {
     val homePage = MutableStateFlow<Int?>(null)
     val inboxTab = MutableStateFlow<Int?>(null)
 
-    /** Set to 0 to put Notifications back on All. */
+    /** Which Notifications filter to open on: 0 All, 1 Mentions. */
     val notificationFilter = MutableStateFlow<Int?>(null)
 
     /** Set to put Profile back on its first tab. */
@@ -68,8 +69,8 @@ class TabSwipe {
         when (page.route) {
             Routes.HOME -> homePage.value = page.inner
             Routes.MESSAGES -> inboxTab.value = page.inner
-            // These two have no pages in the swipe order, so arriving always means their first page.
-            Routes.NOTIFICATIONS -> notificationFilter.value = 0
+            Routes.NOTIFICATIONS -> notificationFilter.value = page.inner
+            // Profile has no pages in the swipe order, so arriving always means its first tab.
             Routes.ME -> profileReset.value = true
         }
     }

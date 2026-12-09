@@ -9,11 +9,11 @@ class SwipeOrderTest {
     private val order = SwipeOrder.pages
 
     @Test
-    fun theOrderIsFollowingNetworkExploreNotificationsMessagesThenProfile() {
+    fun theOrderIsFollowingNetworkExploreNotificationsAllMentionsMessagesThenProfile() {
         assertEquals(
             listOf(
                 SwipePage(Routes.HOME, 0), SwipePage(Routes.HOME, 1),
-                SwipePage(Routes.DISCOVER), SwipePage(Routes.NOTIFICATIONS),
+                SwipePage(Routes.DISCOVER), SwipePage(Routes.NOTIFICATIONS, 0), SwipePage(Routes.NOTIFICATIONS, 1),
                 SwipePage(Routes.MESSAGES, 0), SwipePage(Routes.MESSAGES, 1), SwipePage(Routes.MESSAGES, 2),
                 SwipePage(Routes.ME),
             ),
@@ -45,14 +45,19 @@ class SwipeOrderTest {
         assertNull(SwipeOrder.neighbour(0, forward = false))
         assertEquals(SwipePage(Routes.HOME, 1), SwipeOrder.neighbour(SwipeOrder.indexOf(Routes.DISCOVER), forward = false))
         assertEquals(SwipePage(Routes.MESSAGES, 2), SwipeOrder.neighbour(SwipeOrder.indexOf(Routes.ME), forward = false))
-        assertEquals(SwipePage(Routes.NOTIFICATIONS), SwipeOrder.neighbour(SwipeOrder.indexOf(Routes.MESSAGES, 0), forward = false))
+        // Back from Messages All lands on Mentions, then All, then Explore.
+        assertEquals(SwipePage(Routes.NOTIFICATIONS, 1), SwipeOrder.neighbour(SwipeOrder.indexOf(Routes.MESSAGES, 0), forward = false))
+        assertEquals(SwipePage(Routes.NOTIFICATIONS, 0), SwipeOrder.neighbour(SwipeOrder.indexOf(Routes.NOTIFICATIONS, 1), forward = false))
+        assertEquals(SwipePage(Routes.DISCOVER), SwipeOrder.neighbour(SwipeOrder.indexOf(Routes.NOTIFICATIONS, 0), forward = false))
     }
 
     @Test
     fun crossingBetweenTabsLandsOnTheRightInnerPage() {
         // Network to Explore, Notifications into Messages All, Groups into Profile.
         assertEquals(SwipePage(Routes.DISCOVER), SwipeOrder.neighbour(SwipeOrder.indexOf(Routes.HOME, 1), true))
-        assertEquals(SwipePage(Routes.MESSAGES, 0), SwipeOrder.neighbour(SwipeOrder.indexOf(Routes.NOTIFICATIONS), true))
+        assertEquals(SwipePage(Routes.NOTIFICATIONS, 0), SwipeOrder.neighbour(SwipeOrder.indexOf(Routes.DISCOVER), true))
+        assertEquals(SwipePage(Routes.NOTIFICATIONS, 1), SwipeOrder.neighbour(SwipeOrder.indexOf(Routes.NOTIFICATIONS, 0), true))
+        assertEquals(SwipePage(Routes.MESSAGES, 0), SwipeOrder.neighbour(SwipeOrder.indexOf(Routes.NOTIFICATIONS, 1), true))
         assertEquals(SwipePage(Routes.ME), SwipeOrder.neighbour(SwipeOrder.indexOf(Routes.MESSAGES, 2), true))
         // Inside Messages the stops stay on the same tab.
         assertEquals(SwipePage(Routes.MESSAGES, 1), SwipeOrder.neighbour(SwipeOrder.indexOf(Routes.MESSAGES, 0), true))
@@ -112,11 +117,13 @@ class SwipeOrderTest {
     }
 
     @Test
-    fun arrivingOnNotificationsOrProfileBySwipeAlsoStartsOnTheirFirstPage() {
+    fun arrivingOnNotificationsOpensAllOrMentionsAndProfileItsFirstTab() {
         val s = TabSwipe()
-        s.select(SwipePage(Routes.NOTIFICATIONS))
-        s.select(SwipePage(Routes.ME))
+        s.select(SwipePage(Routes.NOTIFICATIONS, 1)) // back from Messages
+        assertEquals(1, s.notificationFilter.value)
+        s.select(SwipePage(Routes.NOTIFICATIONS, 0)) // on from Explore
         assertEquals(0, s.notificationFilter.value)
+        s.select(SwipePage(Routes.ME))
         assertTrue(s.profileReset.value)
     }
 }

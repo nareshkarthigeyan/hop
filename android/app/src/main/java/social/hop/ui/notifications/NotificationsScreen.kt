@@ -126,7 +126,7 @@ fun NotificationsScreen() {
     val vm = hopViewModel { NotificationsViewModel(it) }
     val state by vm.state.collectAsStateWithLifecycle()
     val nav = LocalNavigator.current
-    // Opening this tab (from the bar, or by swiping) starts on All.
+    // Opening this tab starts on All from the bar; swiping into it opens All or Mentions, whichever comes next.
     val swipeState = social.hop.ui.common.LocalAppContainer.current.tabSwipe
     androidx.compose.runtime.LaunchedEffect(Unit) {
         swipeState.notificationFilter.collect { i ->
@@ -136,7 +136,7 @@ fun NotificationsScreen() {
             }
         }
     }
-    Column(Modifier.fillMaxSize().background(HopTheme.colors.background).tabSwipe(Routes.NOTIFICATIONS)) {
+    Column(Modifier.fillMaxSize().background(HopTheme.colors.background).tabSwipe(Routes.NOTIFICATIONS, state.filter.ordinal)) {
         HopTopBar("Notifications", showDivider = false)
         HopTabs(
             tabs = listOf("All", "Mentions"),
