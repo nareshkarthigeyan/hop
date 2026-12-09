@@ -457,6 +457,14 @@ pub enum HopEvent {
         /// The group call this call is one leg of (24 hex characters), if any.
         session: Option<String>,
     },
+    /// My karma total changed (new activity of mine, or someone acted on
+    /// my posts). `karma(me)` has the details.
+    KarmaChanged {
+        total: u64,
+        previous: u64,
+        tier: crate::karma::KarmaTier,
+        previous_tier: crate::karma::KarmaTier,
+    },
 }
 
 #[uniffi::export(callback_interface)]

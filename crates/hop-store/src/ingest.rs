@@ -204,6 +204,7 @@ pub(crate) fn index_content(
     let seq = msg.seq as i64;
     let now = now_ms();
     let from_other = author != my_pk;
+    crate::karma::record(tx, msg)?; // karma: first follows, name, photo
 
     match &msg.content {
         Content::Post {

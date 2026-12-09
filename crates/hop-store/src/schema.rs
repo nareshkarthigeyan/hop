@@ -346,4 +346,21 @@ CREATE TABLE receipt_log (
 CREATE INDEX receipt_log_peer ON receipt_log (peer, kind, grp, seq);
 "#,
     ),
+    // karma: the first follow of each feed, and the first name and photo,
+    // per author (kind 1 follow, target = followed feed; 2 name, 3 photo,
+    // target empty), so "once ever" rules survive unfollows and edits.
+    // Filled on ingest and once from history (`karma_backfill_v1`).
+    (
+        13,
+        r#"
+CREATE TABLE karma_firsts (
+    feed   BLOB NOT NULL,
+    kind   INTEGER NOT NULL,
+    target BLOB NOT NULL,
+    seq    INTEGER NOT NULL,
+    ts     INTEGER NOT NULL,
+    PRIMARY KEY (feed, kind, target)
+) WITHOUT ROWID;
+"#,
+    ),
 ];

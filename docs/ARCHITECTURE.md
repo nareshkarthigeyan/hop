@@ -447,6 +447,31 @@ still resolves one. Archiving is an `Archive` extension message, so it reaches
 other phones by replication and older versions simply keep showing the post.
 See PROTOCOL.md "Photo archive".
 
+### Karma
+
+```
+fn karma(feed: String) -> KarmaView { feed, total: u64, tier: KarmaTier, breakdown: Vec<KarmaLine { kind: KarmaKind, count: u32, points: u64 }>,
+                                      received_total: u64, today_points: u64, next_tier: Option<KarmaTier>, points_to_next: u64 }
+fn karma_many(feeds: Vec<String>) -> Vec<KarmaBrief { feed, total, tier }>   // lists; ≤ 500, in order, bad ids skipped; cached until the store changes
+KarmaTier = Bronze (0) | Silver (100) | Gold (500) | Platinum (2 000) | Diamond (10 000)
+KarmaKind = TextPost | MediaPost | Reply | Like | Share | ActiveDay | Friend | ProfilePhoto | Name
+          | LikeReceived | ReplyReceived | ShareReceived
+HopEvent gains KarmaChanged { total, previous, tier, previous_tier }   // my total moved (my action, or someone acted on my posts)
+```
+
+No wire format: every phone computes everyone's karma with the same rules from
+the public signed messages it holds (`hop_store::karma`, rules in its module
+docs), so my own number is exact and far feeds' are partial, like their like
+counts. Doing (capped per UTC day of the message's own `ts`): text post +3 (5),
+media post +4 (3), reply +2 (10), like +1 (20), repost or quote +1 (5; first
+share of a post only), active day +2; new friend +10 once per pair ever (both
+have followed each other at some point), name +5 and photo +5 once ever.
+Received on my live posts: like +2, reply +3, repost or quote +4, first of each
+kind per person per post, at most 60 per post. Nothing for actions on one's own
+posts; unlikes and deletes take points back. Migration 13 adds `karma_firsts`
+(first follow of each feed, first name and photo per author), filled on ingest
+and once from history, so pre-karma activity counts.
+
 ### Pubs (0.2)
 
 ```
