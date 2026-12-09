@@ -71,7 +71,7 @@ import social.hop.ui.invite.AcceptInviteForm
 import social.hop.ui.theme.HopTheme
 import social.hop.ui.theme.Space
 
-enum class OnboardingStep { Welcome, Restore, Reveal, Guidelines, Invite }
+enum class OnboardingStep { Welcome, Restore, Reveal, MakeItYours, Guidelines, Invite }
 
 data class OnboardingState(
     val step: OnboardingStep = OnboardingStep.Welcome,
@@ -209,7 +209,11 @@ fun OnboardingScreen() {
             when (step) {
                 OnboardingStep.Welcome -> Welcome(state, onCreate = vm::create, onRestore = { vm.go(OnboardingStep.Restore) })
                 OnboardingStep.Restore -> Restore(state, vm::onWords, vm::restore, onBack = { vm.go(OnboardingStep.Welcome) })
-                OnboardingStep.Reveal -> Reveal(state.me!!, restored = state.restored, onContinue = { vm.go(OnboardingStep.Guidelines) })
+                // A new account picks a photo and name next; a restored one already has them.
+                OnboardingStep.Reveal -> Reveal(state.me!!, restored = state.restored, onContinue = {
+                    vm.go(if (state.restored) OnboardingStep.Guidelines else OnboardingStep.MakeItYours)
+                })
+                OnboardingStep.MakeItYours -> MakeItYours(onDone = { vm.go(OnboardingStep.Guidelines) })
                 OnboardingStep.Guidelines -> Guidelines(
                     onDone = { if (state.restored) vm.finish() else vm.go(OnboardingStep.Invite) },
                     seed = state.me?.feed.orEmpty(),
@@ -481,4 +485,71 @@ private fun WelcomeFigure(modifier: Modifier = Modifier) {
             Avatar(seeds[i], av, Modifier.padding(start = x, top = top))
         }
     }
+}
+
+/**
+ * After the reveal, for a new account: a photo and a name, both optional. The generated name and the
+ * key-drawn avatar stay if they're skipped; either can be changed later in Edit profile.
+ */
+@Composable
+private fun MakeItYours(onDone: () -> Unit) {
+    val vm = hopViewModel { social.hop.ui.settings.EditProfileViewModel(it) }
+    val state by vm.state.collectAsStateWithLifecycle()
+    val c = HopTheme.colors
+    LaunchedEffect(state.saved) { if (state.saved) onDone() }
+    val pickers = social.hop.ui.common.rememberImagePickers(maxEdge = 1024, onImages = { it.firstOrNull()?.let(vm::cropPhoto) }, onError = vm::toast)
+    state.cropping?.let { bmp ->
+        androidx.activity.compose.BackHandler(onBack = vm::cancelCrop)
+        social.hop.ui.settings.AvatarCrop(bmp, working = state.encoding, onCancel = vm::cancelCrop, onUse = vm::usePhoto)
+        return
+    }
+    val me = state.me
+    Page(
+        content = {
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Spacer(Modifier.height(Space.xxl))
+                Text("Make it yours", style = HopTheme.type.display, color = c.text, modifier = Modifier.testTag("make-it-yours"))
+                Spacer(Modifier.height(Space.s))
+                Text(
+                    "Add a photo and the name friends know you by. Both are optional, and you can change them any time.",
+                    style = HopTheme.type.bodyLarge, color = c.secondary, textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(Space.xl))
+                if (me != null) {
+                    Avatar(me, 112.dp, modifier = Modifier.clickable { pickers.pick(1) }.testTag("onboard-avatar"))
+                    Spacer(Modifier.height(Space.m))
+                    androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(Space.s)) {
+                        PillButton("Choose photo", { pickers.pick(1) }, small = true, style = ButtonStyle.Outline, leading = social.hop.ui.components.HopIcons.Photo, modifier = Modifier.testTag("onboard-choose-photo"))
+                        PillButton("Take photo", pickers.takePhoto, small = true, style = ButtonStyle.Outline, leading = social.hop.ui.components.HopIcons.Camera)
+                    }
+                    Spacer(Modifier.height(Space.xl))
+                    Box(
+                        Modifier.fillMaxWidth().border(1.dp, c.hairline, RoundedCornerShape(14.dp)).padding(horizontal = 16.dp, vertical = 14.dp),
+                    ) {
+                        if (state.name.isEmpty()) Text(me.generatedName, style = HopTheme.type.bodyLarge, color = c.tertiary)
+                        BasicTextField(
+                            state.name, vm::onName,
+                            singleLine = true,
+                            textStyle = HopTheme.type.bodyLarge.copy(color = c.text),
+                            cursorBrush = SolidColor(c.accent),
+                            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
+                            modifier = Modifier.fillMaxWidth().testTag("onboard-name"),
+                        )
+                    }
+                    Spacer(Modifier.height(Space.s))
+                    Text("Your handle stays @${me.handle}: it comes from your key.", style = HopTheme.type.caption, color = c.tertiary)
+                }
+            }
+        },
+        bottom = {
+            val named = state.name.isNotBlank()
+            PillButton(
+                if (named) "Continue" else "Skip for now",
+                { if (named) vm.save(announce = false) else onDone() },
+                style = ButtonStyle.Ink,
+                enabled = !state.saving && !state.encoding,
+                modifier = Modifier.fillMaxWidth().testTag("onboard-profile-continue"),
+            )
+        },
+    )
 }

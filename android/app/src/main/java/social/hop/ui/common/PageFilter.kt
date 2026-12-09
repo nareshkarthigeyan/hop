@@ -3,13 +3,14 @@ package social.hop.ui.common
 import social.hop.data.model.Post
 
 private const val SCAN_SIZE = 40
-private const val MAX_SCANS = 20
+private const val MAX_SCANS = 250
 
 /**
  * One page of the posts [keep] accepts, newest first, taken from a timeline that
  * mixes kinds. Scans on until it has [limit] posts or the timeline ends, so a
  * result shorter than [limit] means the end, which is what [PostPager] assumes.
- * The scan is bounded so a timeline with nothing to keep can't loop for long.
+ * The scan is bounded (10,000 posts) only as a backstop: stopping earlier would look like the end
+ * of the list to the pager, hiding older photos behind a run of text posts.
  */
 suspend fun loadFiltered(
     limit: Int,

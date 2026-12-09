@@ -12,9 +12,21 @@ object GallerySaver {
     /** Below Android 10 saving needs a storage permission the app doesn't ask for, so it isn't offered. */
     val supported: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
 
-    /** [mime] is the image's own type (Hop stores WebP unless the sender chose JPEG or PNG). */
-    suspend fun save(context: Context, bytes: ByteArray, name: String, mime: String = "image/webp"): Boolean {
+    /** The image's type from its first bytes: Hop sends WebP, but a peer may send JPEG or PNG. */
+    fun sniff(bytes: ByteArray): Pair<String, String> {
+        fun at(i: Int) = if (i < bytes.size) bytes[i].toInt() and 0xff else -1
+        return when {
+            at(0) == 0xff && at(1) == 0xd8 -> "image/jpeg" to "jpg"
+            at(0) == 0x89 && at(1) == 0x50 && at(2) == 0x4e && at(3) == 0x47 -> "image/png" to "png"
+            else -> "image/webp" to "webp"
+        }
+    }
+
+    /** Saves [bytes] as `[baseName].<ext>`, the extension and type taken from the bytes themselves. */
+    suspend fun save(context: Context, bytes: ByteArray, baseName: String): Boolean {
         if (!supported) return false
+        val (mime, ext) = sniff(bytes)
+        val name = "$baseName.$ext"
         return withContext(Dispatchers.IO) {
             runCatching {
                 val resolver = context.contentResolver

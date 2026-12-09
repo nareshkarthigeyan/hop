@@ -115,13 +115,14 @@ class EditProfileViewModel(private val container: AppContainer) : ViewModel() {
     fun onName(v: String) = _state.update { it.copy(name = v.take(Limits.DISPLAY_NAME_MAX)) }
     fun onBio(v: String) = _state.update { it.copy(bio = v.take(Limits.BIO_MAX)) }
 
-    fun save() {
+    /** [announce] off (onboarding): no "Profile updated" toast, the next step says enough. */
+    fun save(announce: Boolean = true) {
         val s = _state.value
         _state.update { it.copy(saving = true) }
         viewModelScope.launch {
             runCatching { container.backend.setProfile(s.name.trim().ifEmpty { null }, s.bio.trim().ifEmpty { null }) }
                 .onSuccess {
-                    container.toast("Profile updated. Friends see it as they sync.")
+                    if (announce) container.toast("Profile updated. Friends see it as they sync.")
                     _state.update { it.copy(saving = false, saved = true) }
                 }
                 .onFailure { e -> _state.update { it.copy(saving = false) }; container.toast(e.friendly()) }
@@ -145,7 +146,7 @@ fun EditProfileScreen() {
 
     Column(Modifier.fillMaxSize().background(c.background).imePadding()) {
         HopTopBar("Edit profile", onBack = nav::back, actions = {
-            PillButton("Save", vm::save, small = true, style = ButtonStyle.Ink, enabled = !state.saving && state.me != null, modifier = Modifier.padding(end = 8.dp).testTag("save-profile"))
+            PillButton("Save", { vm.save() }, small = true, style = ButtonStyle.Ink, enabled = !state.saving && state.me != null, modifier = Modifier.padding(end = 8.dp).testTag("save-profile"))
         })
         val me = state.me ?: return@Column
         Column(Modifier.verticalScroll(rememberScrollState())) {
