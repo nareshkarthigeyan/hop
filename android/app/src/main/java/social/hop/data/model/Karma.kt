@@ -40,7 +40,7 @@ enum class KarmaKind(val points: Int, val dailyCap: Int?, val received: Boolean 
 
     val title: String get() = when (this) {
         TextPost -> "Text posts"
-        MediaPost -> "Photo posts"
+        MediaPost -> "Media posts"
         Reply -> "Replies"
         Like -> "Likes given"
         Share -> "Reposts and quotes"
@@ -145,7 +145,7 @@ object KarmaMath {
 object KarmaRules {
     val doing = listOf(
         "Text post" to "+3, first 5 a day",
-        "Photo post" to "+4, first 3 a day",
+        "Media post" to "+4, first 3 a day",
         "Reply" to "+2, first 10 a day",
         "Like" to "+1, first 20 a day",
         "Repost or quote" to "+1, first 5 a day",
