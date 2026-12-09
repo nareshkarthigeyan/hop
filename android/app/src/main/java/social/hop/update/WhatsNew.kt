@@ -21,6 +21,36 @@ object WhatsNew {
     }
 
     private val BUNDLED = mapOf(
+        "0.6" to """
+            ## Jam
+            - Listen and watch together. Start a Jam from any chat or group and everyone gets an invite.
+            - Paste YouTube, YouTube Music, Spotify or Apple Music links. Hop finds every song on YouTube.
+            - Play, pause, skip, reorder and remove together, with a live chat beside the player.
+            - Nothing is saved unless you choose to keep the chat when you leave.
+            ## Friends
+            - Follows are now friends: send a request, and once they accept you're friends.
+            - Nudge a friend from their profile. They can nudge you back from the notification.
+            - Home shows posts from your friends.
+            ## Karma
+            - Posting, liking, replying and making friends earns karma, shown as a pill next to your name.
+            - Tap any pill to see how it adds up. It counts your activity from before this update too.
+            ## Media
+            - Photos is now Media, with one composer: switch between Post and Media.
+            - Crop, zoom and reorder your pictures before you share. The camera takes full-size photos.
+            - Double-tap any post to like it.
+            ## Messages
+            - Links open with a tap and show a preview.
+            - Unread counts on the Messages tab, each chat and each tab.
+            - Long-press a message for reactions, or double-tap for a heart. See who read it in groups.
+            ## Groups
+            - People added to a group now always see it.
+            - Several admins, a group photo and description, and settings for who can add people, edit or send.
+            ## Sharing and getting started
+            - One share sheet: send a post to a chat, or share it with its pictures and an invite to other apps.
+            - Invite links open Hop, or show the download if your friend doesn't have it yet.
+            - A quicker start: name and photo, your first friend, then a short checklist on Home.
+            - The app is about half the size.
+        """.trimIndent(),
         "0.5" to """
             ## Photos on your profile
             - A Photos tab next to your posts, with albums you can swipe through and four grid styles.
