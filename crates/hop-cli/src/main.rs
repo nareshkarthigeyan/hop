@@ -259,6 +259,7 @@ fn control_command(node: &HopNode, line: &str) -> Result<bool> {
              inbox FEED | timeline | network | hops | status | groups | \
              gcreate NAME FEED[,FEED…] | gsend GROUP TEXT | gmsgs GROUP | gadd GROUP FEED | \
              gremove GROUP FEED | grename GROUP NAME | gleave GROUP | pubs | \
+             chat CHAT | receipts CHAT ID | unread | \
              call FEED [video] | answer CALL | hangup CALL | quit"
         ),
         "post" => println!("posted {}", node.post(rest.to_string(), None, None)?.id),
@@ -401,6 +402,40 @@ fn control_command(node: &HopNode, line: &str) -> Result<bool> {
             }
             println!("end gmsgs");
         }
+        // chat: opens a chat (marks it read and sends read receipts, like
+        // the app) and lists it: `item ID me|them TICK SEEN_BY TEXT`.
+        "chat" => {
+            for m in node.chat_messages(rest.to_string(), 200)? {
+                let tick = m.tick.map(|t| format!("{t:?}").to_lowercase());
+                println!(
+                    "item {} {} {} {} {}",
+                    m.id,
+                    if m.from_me { "me" } else { "them" },
+                    tick.as_deref().unwrap_or("-"),
+                    m.seen_by,
+                    m.text.or(m.event).unwrap_or_default()
+                );
+            }
+            println!("end chat");
+        }
+        "receipts" => {
+            let (chat, id) = arg2()?;
+            let r = node.chat_item_receipts(chat, id)?;
+            let list = |v: &[hop_core::ChatReceiptView]| {
+                v.iter()
+                    .map(|x| x.person.feed.clone())
+                    .collect::<Vec<_>>()
+                    .join(",")
+            };
+            println!(
+                "receipts {:?} seen={} delivered={} waiting={}",
+                r.tick,
+                list(&r.seen),
+                list(&r.delivered),
+                list(&r.waiting)
+            );
+        }
+        "unread" => println!("unread {}", node.chat_unread_total(vec![])?),
         "gadd" => {
             let (g, f) = arg2()?;
             node.group_add(g, vec![f])?;

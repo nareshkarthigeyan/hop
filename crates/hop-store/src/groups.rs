@@ -184,7 +184,7 @@ pub(crate) fn load_events(conn: &Connection, gid: &GroupId) -> Result<Vec<GroupE
     Ok(out)
 }
 
-fn state_of(conn: &Connection, gid: &GroupId) -> Result<Option<GroupState>> {
+pub(crate) fn state_of(conn: &Connection, gid: &GroupId) -> Result<Option<GroupState>> {
     Ok(replay(gid, &load_events(conn, gid)?).0)
 }
 

@@ -36,6 +36,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -63,7 +64,6 @@ import social.hop.ui.components.HopTabs
 import social.hop.ui.components.HopTopBar
 import social.hop.ui.components.LocalNow
 import social.hop.ui.components.PersonRow
-import social.hop.ui.components.UnreadDot
 import social.hop.ui.theme.HopTheme
 import social.hop.ui.theme.Space
 import social.hop.util.Format
@@ -74,12 +74,15 @@ sealed interface Inbox {
     /** The chat id (feed id or group id). */
     val chat: String
     val ts: Long
+    val unread: Int
     data class Direct(val convo: Conversation) : Inbox {
+        override val unread get() = convo.unread
         override val key get() = "dm-" + convo.peer.feed
         override val chat get() = convo.peer.feed
         override val ts get() = convo.lastTs
     }
     data class InGroup(val group: Group) : Inbox {
+        override val unread get() = group.unread
         override val key get() = "group-" + group.id
         override val chat get() = group.id
         override val ts get() = group.lastTs ?: 0L
@@ -112,7 +115,21 @@ data class MessagesState(
     val error: String? = null,
     /** Kept in the ViewModel, so it survives opening a chat and coming back. */
     val tab: InboxTab = InboxTab.All,
+    /** chat: the newest call per chat (peer feed or group id), from this phone's history. */
+    val calls: Map<String, social.hop.call.CallLogEntry> = emptyMap(),
 ) {
+    /** Unread messages per tab, muted chats left out (badges on the tabs). */
+    val tabCounts: List<Int> get() {
+        val rows = inbox.filter { it.chat !in muted }
+        return InboxTab.entries.map { t -> filterInbox(rows, t).sumOf { it.unread } }
+    }
+
+    /** chat: the line under a row's name ("You: …", "Aria: 🎤 Voice message 0:12", "Missed call"). */
+    fun previewLine(row: Inbox): PreviewLine = when (row) {
+        is Inbox.Direct -> InboxPreview.line(previews[row.chat], row.convo.lastText, group = false, call = calls[row.chat])
+        is Inbox.InGroup -> InboxPreview.line(previews[row.chat], row.group.lastText ?: "New group", group = true, call = calls[row.chat])
+    }
+
     /** The rows of the selected tab. */
     val shown: List<Inbox> get() = filterInbox(inbox, tab)
 
@@ -134,11 +151,33 @@ class MessagesViewModel(private val container: AppContainer) : ViewModel() {
     private val _state = MutableStateFlow(MessagesState())
     val state = _state.asStateFlow()
 
+    /** Reload requests: a burst of chat events (ticks, receipts) becomes one reload. */
+    private val reloads = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST)
+
+    @OptIn(kotlinx.coroutines.FlowPreview::class)
+    private fun watch() {
+        viewModelScope.launch { reloads.debounce(300).collect { load(silent = true) } }
+    }
+
     init {
         load()
+        watch()
         viewModelScope.launch {
-            container.backend.events.filter { it is HopEvent.MessagesChanged || it is HopEvent.GroupsChanged }.collect { load(silent = true) }
+            container.backend.events.filter { it is HopEvent.MessagesChanged || it is HopEvent.GroupsChanged }.collect { reloads.tryEmit(Unit) }
         }
+        // chat: calls show in the list like messages.
+        viewModelScope.launch {
+            container.calls.history.entries.collect { all ->
+                val latest = HashMap<String, social.hop.call.CallLogEntry>()
+                for (e in all) {
+                    val chat = e.groupId ?: e.peer ?: continue
+                    if ((latest[chat]?.startedAt ?: Long.MIN_VALUE) <= e.startedAt) latest[chat] = e
+                }
+                _state.update { it.copy(calls = latest) }
+            }
+        }
+        // chat: an opened chat is read now; its unread count goes.
+        viewModelScope.launch { container.chatsRead.collect { reloads.tryEmit(Unit) } }
         viewModelScope.launch { container.chatPrefs.pinned.collect { p -> _state.update { it.copy(pinned = p) } } }
         viewModelScope.launch { container.chatPrefs.muted.collect { m -> _state.update { it.copy(muted = m) } } }
     }
@@ -211,6 +250,7 @@ fun MessagesScreen() {
                             state.tab.ordinal,
                             onSelect = { haptics.select(); swipe.pick(Routes.MESSAGES, it); vm.selectTab(InboxTab.entries[it]) },
                             tags = InboxTab.entries.map { it.tag },
+                            counts = state.tabCounts,
                         )
                     }
                     item("privacy") { PrivacyNote() }
@@ -244,6 +284,7 @@ fun MessagesScreen() {
                             pinned = row.chat in state.pinned,
                             muted = row.chat in state.muted,
                             tick = state.previews[row.chat]?.lastTick,
+                            preview = state.previewLine(row),
                             onOpen = { if (row is Inbox.Direct) nav.chat(row.chat) else nav.group(row.chat) },
                             onPin = { vm.togglePin(row.chat) },
                             onMute = { vm.toggleMute(row.chat) },
@@ -272,7 +313,7 @@ private fun PrivacyNote() {
 
 /** A chat in the list; long-press to pin or mute it. */
 @Composable
-private fun InboxRow(row: Inbox, pinned: Boolean, muted: Boolean, tick: ChatTick?, onOpen: () -> Unit, onPin: () -> Unit, onMute: () -> Unit) {
+private fun InboxRow(row: Inbox, pinned: Boolean, muted: Boolean, tick: ChatTick?, preview: PreviewLine, onOpen: () -> Unit, onPin: () -> Unit, onMute: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     val haptics = social.hop.util.rememberHaptics()
     val c = HopTheme.colors
@@ -286,8 +327,8 @@ private fun InboxRow(row: Inbox, pinned: Boolean, muted: Boolean, tick: ChatTick
     }
     Box {
         when (row) {
-            is Inbox.Direct -> ConversationRow(row.convo, onOpen, onLong, marks)
-            is Inbox.InGroup -> GroupRow(row.group, onOpen, onLong, marks)
+            is Inbox.Direct -> ConversationRow(row.convo, onOpen, onLong, marks, muted = muted, preview = preview)
+            is Inbox.InGroup -> GroupRow(row.group, onOpen, onLong, marks, muted = muted, preview = preview)
         }
         social.hop.ui.components.HopMenu(menu, { menu = false }) {
             social.hop.ui.components.HopMenuItem(if (pinned) "Unpin" else "Pin to top", HopIcons.Pin) { menu = false; onPin() }
@@ -297,7 +338,7 @@ private fun InboxRow(row: Inbox, pinned: Boolean, muted: Boolean, tick: ChatTick
 }
 
 @Composable
-private fun ConversationRow(convo: Conversation, onClick: () -> Unit, onLongClick: (() -> Unit)? = null, trailing: @Composable () -> Unit = {}) {
+private fun ConversationRow(convo: Conversation, onClick: () -> Unit, onLongClick: (() -> Unit)? = null, trailing: @Composable () -> Unit = {}, muted: Boolean = false, preview: PreviewLine? = null) {
     val c = HopTheme.colors
     val now = LocalNow.current
     val unread = convo.unread > 0
@@ -311,20 +352,12 @@ private fun ConversationRow(convo: Conversation, onClick: () -> Unit, onLongClic
                     Text(" @${convo.peer.handle}", style = HopTheme.type.callout, color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, false))
                     Text(" · ${Format.relative(convo.lastTs, now)}", style = HopTheme.type.callout, color = c.secondary, maxLines = 1)
                 }
-                Text(
-                    convo.lastText,
-                    style = HopTheme.type.callout.copy(fontWeight = if (unread) FontWeight.Medium else FontWeight.Normal),
-                    color = if (unread) c.text else c.secondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 2.dp),
-                )
+                PreviewText(preview ?: PreviewLine(null, null, convo.lastText, false), unread, Modifier.padding(top = 2.dp))
             }
             trailing()
-            if (unread) {
-                Spacer(Modifier.width(Space.m))
-                UnreadDot()
-            }
+            // chat: how many are unread; neutral when the chat is muted.
+            if (unread) Spacer(Modifier.width(Space.m))
+            social.hop.ui.components.CountBadge(convo.unread, quiet = muted, tag = "unread-${convo.peer.handle}")
         }
         Hairline(Modifier.padding(start = Space.page + 48.dp + Space.m))
     }
@@ -365,5 +398,47 @@ fun NewMessageScreen() {
                 }
             }
         }
+    }
+}
+
+/**
+ * chat: an inbox line. A prefix ("You:", "Aria:") in medium weight, then either the
+ * words someone typed or, for things Hop describes (photo, voice note, shared post,
+ * call), a small icon and the label in a quieter tone. Unread lines are bolder.
+ */
+@Composable
+internal fun PreviewText(line: PreviewLine, unread: Boolean, modifier: Modifier = Modifier) {
+    val c = HopTheme.colors
+    val weight = if (unread) FontWeight.Medium else FontWeight.Normal
+    val base = HopTheme.type.callout.copy(fontWeight = weight)
+    val ink = if (unread) c.text else c.secondary
+    Row(modifier.testTag("preview-line"), verticalAlignment = Alignment.CenterVertically) {
+        line.prefix?.let {
+            Text("$it: ", style = base.copy(fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Medium), color = ink, maxLines = 1)
+        }
+        line.icon?.let { icon ->
+            val vector = when (icon) {
+                PreviewIcon.Photo -> HopIcons.Photo
+                PreviewIcon.Voice -> HopIcons.Mic
+                PreviewIcon.Post -> HopIcons.Post
+                PreviewIcon.Link -> HopIcons.Link
+                PreviewIcon.Video -> HopIcons.Play
+                PreviewIcon.Call -> HopIcons.Phone
+                PreviewIcon.VideoCall -> HopIcons.Video
+                PreviewIcon.MissedCall -> HopIcons.PhoneMissed
+                PreviewIcon.Attachment -> HopIcons.Paperclip
+                PreviewIcon.Removed -> HopIcons.Block
+            }
+            // A missed call is marked like unread things: the accent, on the glyph only.
+            val tint = if (icon == PreviewIcon.MissedCall) c.accent else if (unread) c.text else c.tertiary
+            Icon(vector, null, Modifier.padding(end = 4.dp).size(15.dp).testTag("preview-icon-${icon.name.lowercase()}"), tint = tint)
+        }
+        Text(
+            line.text,
+            style = if (line.label) base.copy(fontStyle = if (line.icon == PreviewIcon.Removed) androidx.compose.ui.text.font.FontStyle.Italic else null) else base,
+            color = if (line.label && !unread) c.tertiary else ink,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }

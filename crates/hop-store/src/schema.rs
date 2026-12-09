@@ -321,4 +321,29 @@ CREATE TABLE profile_grids (
 ) WITHOUT ROWID;
 "#,
     ),
+    // chat: group read receipts and receipt times (message info). Local
+    // only, like `feed_acks`. `group_seen`: how far each member has read my
+    // messages in a group (ephemeral `SeenGroup` frames). `receipt_log`: when
+    // each receipt first reached a seq of my feed (kind 0 delivered, 1 seen in
+    // a private chat, 2 seen in group `grp`; `grp` is empty for 0 and 1).
+    (
+        12,
+        r#"
+CREATE TABLE group_seen (
+    grp     BLOB NOT NULL,
+    peer    BLOB NOT NULL,
+    seq     INTEGER NOT NULL,
+    updated INTEGER NOT NULL,
+    PRIMARY KEY (grp, peer)
+) WITHOUT ROWID;
+CREATE TABLE receipt_log (
+    peer BLOB NOT NULL,
+    grp  BLOB NOT NULL,
+    kind INTEGER NOT NULL,
+    seq  INTEGER NOT NULL,
+    at   INTEGER NOT NULL
+);
+CREATE INDEX receipt_log_peer ON receipt_log (peer, kind, grp, seq);
+"#,
+    ),
 ];

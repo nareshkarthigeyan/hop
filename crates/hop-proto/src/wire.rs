@@ -22,6 +22,9 @@ pub const HELLO_FLAG_PUB: u32 = 1;
 /// whose Hello lacks it: older nodes fail to decode unknown frames and drop
 /// the connection.
 pub const HELLO_FLAG_RECEIPTS: u32 = 2;
+/// 0.6+: this node understands [`Frame::SeenGroup`]. Never send `SeenGroup`
+/// to a peer whose Hello lacks it (same reason as above).
+pub const HELLO_FLAG_GROUP_RECEIPTS: u32 = 4;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Frame {
@@ -48,6 +51,12 @@ pub enum Frame {
     /// `seq` of your feed". Only sent to peers that set [`HELLO_FLAG_RECEIPTS`],
     /// only when the sender turned read receipts on, and never stored in a feed.
     Seen { seq: u64 },
+    /// 0.6+, ephemeral group read receipt: "I have read your messages in
+    /// group `group` up to `seq` of your feed". Scoped to one group so a
+    /// group read never marks private messages (or another group) seen. Only
+    /// sent to peers that set [`HELLO_FLAG_GROUP_RECEIPTS`], under the same
+    /// read-receipts setting as `Seen`, and never stored in a feed.
+    SeenGroup { group: [u8; 16], seq: u64 },
 }
 
 impl Frame {
@@ -105,6 +114,11 @@ mod tests {
         assert_eq!(Frame::decode(&m.encode().unwrap()[4..]).unwrap(), m);
         let s = Frame::Seen { seq: 42 };
         assert_eq!(Frame::decode(&s.encode().unwrap()[4..]).unwrap(), s);
+        let g = Frame::SeenGroup {
+            group: [7; 16],
+            seq: 9,
+        };
+        assert_eq!(Frame::decode(&g.encode().unwrap()[4..]).unwrap(), g);
     }
 
     #[test]
@@ -122,6 +136,13 @@ mod tests {
         #[test]
         fn decode_never_panics(bytes in proptest::collection::vec(any::<u8>(), 0..1024)) {
             let _ = Frame::decode(&bytes);
+        }
+
+        #[test]
+        fn seen_group_round_trips(group in any::<[u8; 16]>(), seq in any::<u64>()) {
+            let f = Frame::SeenGroup { group, seq };
+            let enc = f.encode().unwrap();
+            prop_assert_eq!(Frame::decode(&enc[4..]).unwrap(), f);
         }
     }
 }

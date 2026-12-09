@@ -12,7 +12,7 @@ sealed interface TextToken {
     /** [handle] without the `@`; [shown] is "@Display Name" when the phone knows them, else "@handle". */
     data class Mention(val handle: String, override val shown: String) : TextToken
 
-    /** [url] is normalised (a bare `www.` link gains `https://`); [shown] is the text as written. */
+    /** [url] is normalised (a `www.` link or bare domain gains `https://`); [shown] is the text as written. */
     data class Link(val url: String, override val shown: String) : TextToken
 }
 
@@ -24,8 +24,15 @@ data class UrlMatch(val range: IntRange, val url: String)
  * live here so they can be unit tested.
  */
 object LinkText {
-    // A scheme or www., then anything up to whitespace or a character that can't be in a link.
-    private val URL = Regex("""(?i)(?<![\p{L}\p{N}@._/-])(?:https?://|www\.)[^\s<>"“”‘’«»\u0000-\u001f]+""")
+    // Common endings for a bare domain ("example.com/page"); anything else needs https:// or www.
+    private const val TLDS = "com|org|net|be|to|gl|sh|so|cc|ch|se|no|pl|nz|za|mx|kr|edu|gov|io|dev|app|co|me|ai|in|uk|us|ca|de|fr|es|it|nl|eu|au|jp|br|info|xyz|tv|ly|gg|fm|social|blog|news|site|online|page|link"
+
+    // A scheme or www., then anything up to whitespace or a character that can't be in a link;
+    // or a bare domain with a known ending, optionally followed by a path.
+    private val URL = Regex(
+        """(?i)(?<![\p{L}\p{N}@._/-])(?:(?:https?://|www\.)[^\s<>"“”‘’«»\u0000-\u001f]+""" +
+            """|(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:$TLDS)(?![\p{L}\p{N}_-])(?:[/?#][^\s<>"“”‘’«»\u0000-\u001f]*)?)""",
+    )
 
     // Same patterns as before 0.4 (a full handle, or a word), but never inside an email or a link path.
     private val MENTION = Regex("""(?<![\p{L}\p{N}_.@/])@(?:[a-z0-9]+\.[a-z2-7]{4}(?![\p{L}\p{N}_])|[A-Za-z0-9_]{2,})""")
@@ -57,9 +64,10 @@ object LinkText {
     /** The link a card is shown for: the first one. */
     fun firstUrl(text: String?): String? = text?.let { urls(it).firstOrNull()?.url }
 
-    /** A well-formed http(s) URL with a host, or null. `www.` links gain `https://`. */
+    /** A well-formed http(s) URL with a host, or null. `www.` links and bare domains gain `https://`. */
     fun normalise(raw: String): String? {
-        val withScheme = if (raw.startsWith("www.", ignoreCase = true)) "https://$raw" else raw
+        // www. and bare domains ("example.com/x") gain https://.
+        val withScheme = if (raw.contains("://")) raw else "https://$raw"
         val uri = runCatching { URI(withScheme) }.getOrNull() ?: return null
         val scheme = uri.scheme?.lowercase() ?: return null
         if (scheme != "http" && scheme != "https") return null

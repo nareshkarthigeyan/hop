@@ -231,6 +231,20 @@ interface HopBackend {
     /** Inbox lines (resolved last message, unread, tick) for every chat. Empty: use [conversations]/[groups]. */
     suspend fun chatPreviews(): List<social.hop.data.model.ChatPreview> = emptyList()
 
+    /**
+     * Unread messages across private chats and groups, leaving out [exclude] (muted chat ids).
+     * The default sums [chatPreviews], or the 0.3 inbox and groups for older cores.
+     */
+    suspend fun chatUnreadTotal(exclude: Set<String> = emptySet()): Int {
+        val previews = chatPreviews()
+        if (previews.isNotEmpty()) return previews.filter { it.chat !in exclude }.sumOf { it.unread }
+        return conversations().filter { it.peer.feed !in exclude }.sumOf { it.unread } +
+            groups().filter { it.id !in exclude }.sumOf { it.unread }
+    }
+
+    /** Message info for one of my messages; null when this core can't tell. */
+    suspend fun chatReceipts(chat: String, messageId: String): social.hop.data.model.ChatReceipts? = null
+
     /** "Seen" read receipts: on by default (0.4.1), mutual. */
     suspend fun setReadReceipts(on: Boolean) {}
     suspend fun readReceipts(): Boolean = false

@@ -279,6 +279,10 @@ class RustBackend(
     override suspend fun chatMedia(hash: String): ByteArray? = call { RustChat.media(this, hash) }
     override suspend fun fetchChatMedia(hash: String) = call { RustChat.fetchMedia(this, hash) }
     override suspend fun chatPreviews(): List<social.hop.data.model.ChatPreview> = call { RustChat.previews(this) }
+    override suspend fun chatUnreadTotal(exclude: Set<String>): Int =
+        if (RustChat.AVAILABLE) call { RustChat.unreadTotal(this, exclude) } ?: 0 else super.chatUnreadTotal(exclude)
+    override suspend fun chatReceipts(chat: String, messageId: String): social.hop.data.model.ChatReceipts? =
+        if (RustChat.AVAILABLE) call { RustChat.receipts(this, chat, messageId) } else null
     override suspend fun setReadReceipts(on: Boolean) = call { RustChat.setReadReceipts(this, on) }
     override suspend fun readReceipts(): Boolean = call { RustChat.readReceipts(this) }
 

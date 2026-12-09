@@ -337,15 +337,31 @@ fn chat_react(chat, message_id, emoji)    // "" removes; one per person
 fn chat_edit(chat, message_id, text)      fn chat_unsend(chat, message_id)
 fn chat_media(hash) -> Option<Vec<u8>>    // decrypted, if on this phone
 fn fetch_chat_media(hash)                 // ImageReady { hash } follows
-fn chat_previews() -> Vec<ChatPreview { chat, last_text, last_ts, unread, last_tick }>
-fn set_read_receipts(on: bool)  fn read_receipts() -> bool       // default off
+fn chat_previews() -> Vec<ChatPreview { chat, last_text, last_ts, unread, last_tick,
+                                       // 0.6, for the inbox line ("You: …", "Aria: 🎤 Voice message 0:12"):
+                                       last_kind /* PREVIEW_TEXT 0 | PHOTO 1 | VOICE 2 | POST 3 | EVENT 4 | REMOVED 5 | ATTACHMENT 6 */,
+                                       last_from_me, last_author /* short name, "You" */, last_media_count,
+                                       last_duration_ms, last_post_author }>
+fn chat_unread_total(exclude: Vec<String>) -> u32   // 0.6: sum of previews' unread, cheap (only chats
+                                                    // with unread rows are resolved); exclude: muted chat ids
+fn chat_item_receipts(chat: String, item_id: String) -> ChatReceipts   // 0.6, my messages only (message info)
+fn set_read_receipts(on: bool)  fn read_receipts() -> bool       // default on (0.4.1+), mutual
 fn voice_note_max_ms() -> u32   fn chat_media_max_bytes() -> u32
 
 ChatItemView { id, author, from_me, ts, text?, event?, reply: Option<ChatReplyView>,
                media: Vec<ChatMediaView>, shared_post: Option<SharedPostView { …, in_network, held }>,
                edited, removed, reactions: Vec<ChatReactionView { emoji, author }>,
-               tick: Option<ChatTick { Pending | Sent | Delivered | Seen }> }
+               tick: Option<ChatTick { Pending | Sent | Delivered | Seen }>,
+               seen_by: u32 /* 0.6: my group messages, members who read it */ }
+ChatReceipts { tick, sent_at: i64, seen, delivered, waiting: Vec<ChatReceiptView> }
+ChatReceiptView { person: ProfileView, delivered_at: Option<i64>, seen_at: Option<i64> }  // ms, if recorded
 ```
+
+Group ticks (0.6): `Seen` once every current member has read the message
+(`SeenGroup` receipts, PROTOCOL.md "Delivery ticks and read receipts");
+`seen_by` counts the members who have. A private `Seen` never counts for a
+group and a `SeenGroup` never for a private chat. `chat_messages` on a group
+sends `SeenGroup` to the authors of the unread messages.
 
 Ticks change without a new message: `MessagesChanged` / `GroupsChanged` fire
 when a peer's acknowledged position of my feed moves. See PROTOCOL.md

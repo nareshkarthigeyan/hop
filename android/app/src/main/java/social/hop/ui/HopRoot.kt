@@ -71,6 +71,9 @@ import androidx.navigation.navArgument
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
 import social.hop.AppContainer
@@ -109,9 +112,12 @@ data class RootState(
     val unreadMessages: Int = 0,
 )
 
+@OptIn(kotlinx.coroutines.FlowPreview::class)
 class RootViewModel(private val container: AppContainer) : ViewModel() {
     private val _state = MutableStateFlow(RootState())
     val state = _state.asStateFlow()
+    /** Badge refresh requests; bursts of events collapse into one load. */
+    private val refreshes = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST)
 
     init {
         viewModelScope.launch {
@@ -121,23 +127,35 @@ class RootViewModel(private val container: AppContainer) : ViewModel() {
                 runCatching { container.backend.start() }
             }
             _state.value = _state.value.copy(start = if (me != null) Routes.HOME else Routes.ONBOARDING, me = me)
-            refreshBadges()
+            loadBadges()
         }
+        viewModelScope.launch { refreshes.debounce(BADGE_DEBOUNCE_MS).collect { loadBadges() } }
         viewModelScope.launch {
             container.backend.events
                 .filter { it is HopEvent.NotificationsChanged || it is HopEvent.MessagesChanged || it is HopEvent.TimelineChanged || it is HopEvent.ProfilesChanged || it is HopEvent.GroupsChanged }
                 .collect { refreshBadges() }
         }
+        // chat: opening a chat marks it read; muting a chat takes it out of the count.
+        viewModelScope.launch { container.chatsRead.collect { refreshBadges() } }
+        viewModelScope.launch { container.chatPrefs.muted.drop(1).collect { refreshBadges() } }
     }
 
+    /** Asks for a badge refresh (debounced). */
     fun refreshBadges() {
-        viewModelScope.launch {
-            if (!container.session.opened) return@launch
-            val me = runCatching { container.backend.me() }.getOrNull()
-            val n = runCatching { container.backend.notifications(100).count { !it.read } }.getOrDefault(0)
-            val m = runCatching { container.backend.conversations().sumOf { it.unread } }.getOrDefault(0)
-            _state.value = _state.value.copy(me = me ?: _state.value.me, unreadNotifications = n, unreadMessages = m)
-        }
+        refreshes.tryEmit(Unit)
+    }
+
+    private suspend fun loadBadges() {
+        if (!container.session.opened) return
+        val me = runCatching { container.backend.me() }.getOrNull()
+        val n = runCatching { container.backend.notifications(100).count { !it.read } }.getOrDefault(0)
+        // chat: every unread message, private and group, 0.3 and 0.4, muted chats left out.
+        val m = runCatching { container.backend.chatUnreadTotal(container.chatPrefs.muted.value) }.getOrDefault(0)
+        _state.value = _state.value.copy(me = me ?: _state.value.me, unreadNotifications = n, unreadMessages = m)
+    }
+
+    private companion object {
+        const val BADGE_DEBOUNCE_MS = 350L
     }
 }
 
@@ -427,7 +445,7 @@ private fun BottomBar(route: String?, state: RootState, nav: Navigator) {
         Hairline()
         Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
             @Composable
-            fun item(r: String, icon: ImageVector, selectedIcon: ImageVector, label: String, badge: Boolean = false) {
+            fun item(r: String, icon: ImageVector, selectedIcon: ImageVector, label: String, badge: Boolean = false, count: Int = 0) {
                 val selected = route == r
                 Box(
                     Modifier
@@ -443,12 +461,19 @@ private fun BottomBar(route: String?, state: RootState, nav: Navigator) {
                 ) {
                     Icon(if (selected) selectedIcon else icon, null, Modifier.size(25.dp), tint = if (selected) c.text else c.secondary)
                     if (badge) UnreadDot(Modifier.offset(x = 12.dp, y = (-10).dp), size = 7.dp)
+                    // chat: the number of unread messages, 1–99 then 99+.
+                    social.hop.ui.components.CountBadge(
+                        count,
+                        Modifier.align(Alignment.Center).offset(x = 14.dp, y = (-10).dp),
+                        minSize = 17.dp,
+                        tag = "badge-$r",
+                    )
                 }
             }
             item(Routes.HOME, HopIcons.Home, HopIcons.HomeFilled, "Home")
             item(Routes.DISCOVER, HopIcons.Discover, HopIcons.DiscoverFilled, "Discover")
             item(Routes.NOTIFICATIONS, HopIcons.Bell, HopIcons.BellFilled, "Notifications", badge = state.unreadNotifications > 0)
-            item(Routes.MESSAGES, HopIcons.Messages, HopIcons.MessagesFilled, "Messages", badge = state.unreadMessages > 0)
+            item(Routes.MESSAGES, HopIcons.Messages, HopIcons.MessagesFilled, if (state.unreadMessages > 0) "Messages, ${social.hop.ui.components.BadgeCount.spoken(state.unreadMessages)}" else "Messages", count = state.unreadMessages)
             Box(
                 Modifier
                     .weight(1f)

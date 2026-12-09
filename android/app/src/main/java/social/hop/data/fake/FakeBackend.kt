@@ -1530,12 +1530,57 @@ class FakeBackend(
     private fun chatTickLocked(chat: String, r: social.hop.data.ChatResolver.Resolved): social.hop.data.model.ChatTick? {
         if (r.author != me || r.event != null) return null
         val age = clock() - r.ts
+        val others = chatRecipientsLocked(chat)
         return when {
             age < 800 -> social.hop.data.model.ChatTick.Pending
             age < 2_500 -> social.hop.data.model.ChatTick.Sent
-            readReceiptsOn && !social.hop.data.model.ChatIds.isGroup(chat) && age > 6_000 -> social.hop.data.model.ChatTick.Seen
+            readReceiptsOn && others.isNotEmpty() && others.indices.all { age > fakeSeenAfter(it) } -> social.hop.data.model.ChatTick.Seen
             else -> social.hop.data.model.ChatTick.Delivered
         }
+    }
+
+    /** Who my messages in [chat] are for. */
+    private fun chatRecipientsLocked(chat: String): List<FeedId> =
+        if (social.hop.data.model.ChatIds.isGroup(chat)) groupRecs[chat]?.members?.filter { it != me }.orEmpty() else listOf(chat)
+
+    /** Demo: the i-th recipient reads my message this long after I sent it (a private chat: 6 s). */
+    private fun fakeSeenAfter(i: Int): Long = 6_000L + 1_500L * i
+
+    private fun seenByLocked(chat: String, r: social.hop.data.ChatResolver.Resolved): Int {
+        if (r.author != me || r.event != null || !readReceiptsOn || !social.hop.data.model.ChatIds.isGroup(chat)) return 0
+        val age = clock() - r.ts
+        return chatRecipientsLocked(chat).indices.count { age > fakeSeenAfter(it) }
+    }
+
+    override suspend fun chatReceipts(chat: String, messageId: String): social.hop.data.model.ChatReceipts = io {
+        val r = social.hop.data.ChatResolver.resolve(chatEntriesLocked(chat)).firstOrNull { it.id == messageId }
+            ?: throw HopException.NotFound("That message isn't here any more")
+        if (r.author != me || r.event != null) throw HopException.Invalid("Message info is for your own messages")
+        val age = clock() - r.ts
+        val seen = ArrayList<social.hop.data.model.ChatReceipt>()
+        val delivered = ArrayList<social.hop.data.model.ChatReceipt>()
+        val waiting = ArrayList<social.hop.data.model.ChatReceipt>()
+        chatRecipientsLocked(chat).filter { it !in blocked }.forEachIndexed { i, p ->
+            val profile = profileLocked(p)
+            val deliveredAt = r.ts + 2_500
+            when {
+                readReceiptsOn && age > fakeSeenAfter(i) -> seen += social.hop.data.model.ChatReceipt(profile, deliveredAt, r.ts + fakeSeenAfter(i))
+                age >= 2_500 -> delivered += social.hop.data.model.ChatReceipt(profile, deliveredAt, null)
+                else -> waiting += social.hop.data.model.ChatReceipt(profile, null, null)
+            }
+        }
+        social.hop.data.model.ChatReceipts(
+            chatTickLocked(chat, r) ?: social.hop.data.model.ChatTick.Pending,
+            r.ts,
+            seen.sortedByDescending { it.seenAt ?: 0 },
+            delivered,
+            waiting,
+        )
+    }
+
+    override suspend fun chatUnreadTotal(exclude: Set<String>): Int = io {
+        unreadChats.filterKeys { it !in exclude && it !in blocked }.values.sum() +
+            groupRecs.values.filter { it.id !in exclude }.sumOf { it.unread }
     }
 
     private fun chatItemsLocked(chat: String): List<social.hop.data.model.ChatItem> {
@@ -1559,6 +1604,7 @@ class FakeBackend(
                 removed = r.removed,
                 reactions = r.reactions.filter { it.first !in blocked }.map { (who, e) -> social.hop.data.model.ChatReaction(e, profileLocked(who)) },
                 tick = chatTickLocked(chat, r),
+                seenBy = seenByLocked(chat, r),
             )
         }
     }
@@ -1693,7 +1739,25 @@ class FakeBackend(
                 last.sharedPost != null -> "Shared a post"
                 else -> ""
             }
-            social.hop.data.model.ChatPreview(chat, summary, last.ts, unread, last.tick)
+            val K = social.hop.data.model.ChatPreviewKind
+            val kind = when {
+                last.removed -> K.REMOVED
+                last.event != null -> K.EVENT
+                !last.text.isNullOrBlank() -> K.TEXT
+                last.media.any { it.kind == social.hop.data.model.ChatMediaKind.VOICE } -> K.VOICE
+                last.media.isNotEmpty() -> K.PHOTO
+                last.sharedPost != null -> K.POST
+                else -> K.TEXT
+            }
+            social.hop.data.model.ChatPreview(
+                chat, summary, last.ts, unread, last.tick,
+                lastKind = kind,
+                lastFromMe = last.fromMe,
+                lastAuthor = if (last.fromMe) "You" else last.author.name,
+                lastMediaCount = last.media.size,
+                lastDurationMs = last.media.firstOrNull { it.kind == social.hop.data.model.ChatMediaKind.VOICE }?.durationMs ?: 0,
+                lastPostAuthor = last.sharedPost?.author?.name,
+            )
         }.sortedByDescending { it.lastTs ?: 0 }
     }
 

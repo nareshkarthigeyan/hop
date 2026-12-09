@@ -265,6 +265,8 @@ fun HopTabs(
     modifier: Modifier = Modifier,
     /** Optional test tag for each tab, in order. */
     tags: List<String>? = null,
+    /** chat: an unread count per tab (a badge after the label; 0 shows none). */
+    counts: List<Int>? = null,
 ) {
     val c = HopTheme.colors
     Column(modifier.fillMaxWidth().background(c.background)) {
@@ -281,11 +283,17 @@ fun HopTabs(
                         .then(tags?.getOrNull(i)?.let { Modifier.testTag(it) } ?: Modifier),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        label,
-                        style = HopTheme.type.label.copy(fontWeight = if (active) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Medium),
-                        color = color,
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            label,
+                            style = HopTheme.type.label.copy(fontWeight = if (active) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Medium),
+                            color = color,
+                        )
+                        val n = counts?.getOrNull(i) ?: 0
+                        if (counts != null) {
+                            CountBadge(n, Modifier.padding(start = if (n > 0) 6.dp else 0.dp), minSize = 16.dp, tag = tags?.getOrNull(i)?.let { "$it-count" })
+                        }
+                    }
                     Box(
                         Modifier
                             .align(Alignment.BottomCenter)

@@ -16,7 +16,7 @@ enum class ChatTick {
     Sent,
     /** The recipient's phone has it (every member's in a group): two ticks. */
     Delivered,
-    /** The recipient opened the chat (private chats, read receipts on). */
+    /** The recipient opened the chat (every member, in a group; read receipts on). */
     Seen,
 }
 
@@ -95,6 +95,23 @@ data class ChatItem(
     val reactions: List<ChatReaction> = emptyList(),
     /** My messages only. */
     val tick: ChatTick? = null,
+    /** My group messages only: members who have read it (0 with read receipts off). */
+    val seenBy: Int = 0,
+)
+
+/** One recipient of my message in message info. Times are when this phone learnt them (ms), if recorded. */
+data class ChatReceipt(val person: Profile, val deliveredAt: Long?, val seenAt: Long?)
+
+/**
+ * Message info for one of my messages: [seen] read it, [delivered] have it but haven't
+ * read it (or keep read receipts off), [waiting] don't have it yet.
+ */
+data class ChatReceipts(
+    val tick: ChatTick,
+    val sentAt: Long,
+    val seen: List<ChatReceipt>,
+    val delivered: List<ChatReceipt>,
+    val waiting: List<ChatReceipt>,
 )
 
 data class ChatSend(
@@ -113,7 +130,27 @@ data class ChatPreview(
     val lastTs: Long?,
     val unread: Int,
     val lastTick: ChatTick?,
+    /** What the last message is ([ChatPreviewKind]); older cores say text. */
+    val lastKind: Int = ChatPreviewKind.TEXT,
+    val lastFromMe: Boolean = false,
+    /** Short name of the last message's author ("You" for me). */
+    val lastAuthor: String? = null,
+    val lastMediaCount: Int = 0,
+    val lastDurationMs: Long = 0,
+    /** Short name of the author of a shared post. */
+    val lastPostAuthor: String? = null,
 )
+
+/** [ChatPreview.lastKind] values (the core's `PREVIEW_*`). */
+object ChatPreviewKind {
+    const val TEXT = 0
+    const val PHOTO = 1
+    const val VOICE = 2
+    const val POST = 3
+    const val EVENT = 4
+    const val REMOVED = 5
+    const val ATTACHMENT = 6
+}
 
 object ChatLimits {
     const val VOICE_MAX_MS = 60_000L

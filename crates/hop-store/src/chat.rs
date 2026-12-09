@@ -6,7 +6,7 @@
 //! for a group) plus `chat_items` (0.4 bodies). Messages are the base rows;
 //! reactions, edits and unsends are annotations that point at one by id.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use hop_proto::chat::{ChatBody, ChatMedia};
 use hop_proto::group::{GroupBody, GroupId};
@@ -201,9 +201,24 @@ pub enum Tick {
     Sent,
     /// The recipient's phone holds it (every member's, in a group).
     Delivered,
-    /// The recipient opened the chat after it arrived (private chats, only
-    /// when they turned read receipts on).
+    /// The recipient opened the chat after it arrived (every member, in a
+    /// group; only when they turned read receipts on).
     Seen,
+}
+
+/// Kinds of `receipt_log` rows.
+const LOG_DELIVERED: i64 = 0;
+const LOG_SEEN: i64 = 1;
+const LOG_SEEN_GROUP: i64 = 2;
+
+/// Delivery and read state of one of my messages for one recipient.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Receipt {
+    pub delivered: bool,
+    pub seen: bool,
+    /// When it was first known (ms), if this phone recorded it.
+    pub delivered_at: Option<i64>,
+    pub seen_at: Option<i64>,
 }
 
 /// What a peer is known to hold (`seq`) and have seen (`seen`) of my feed.
@@ -214,16 +229,29 @@ pub struct Ack {
 }
 
 /// Infers the tick of my message at `seq` sent to `recipients` (one for a
-/// private chat, every other member for a group).
-pub fn tick(seq: u64, recipients: &[PublicKey], acks: &HashMap<PublicKey, Ack>) -> Tick {
+/// private chat, every other member for a group). `group_seen` is how far
+/// each member has read the group (`Store::group_seen`); `None` for a
+/// private chat, whose read state is `Ack::seen`. A private receipt never
+/// marks a group message read, nor the other way round.
+pub fn tick(
+    seq: u64,
+    recipients: &[PublicKey],
+    acks: &HashMap<PublicKey, Ack>,
+    group_seen: Option<&HashMap<PublicKey, u64>>,
+) -> Tick {
     let get = |p: &PublicKey| acks.get(p).copied().unwrap_or_default();
+    let seen = |p: &PublicKey| match group_seen {
+        Some(g) => g.get(p).copied().unwrap_or(0),
+        None => get(p).seen,
+    };
     if !recipients.is_empty() {
-        if recipients.len() == 1 && get(&recipients[0]).seen >= seq {
+        if recipients.iter().all(|r| seen(r) >= seq) {
             return Tick::Seen;
         }
+        // Any read receipt means their phone holds my feed up to it.
         if recipients
             .iter()
-            .all(|r| get(r).seq >= seq || get(r).seen >= seq)
+            .all(|r| get(r).seq >= seq || get(r).seen >= seq || seen(r) >= seq)
         {
             return Tick::Delivered;
         }
@@ -278,6 +306,41 @@ pub(crate) fn record(
             }
         }
     }
+    Ok(())
+}
+
+/// People whose receipt times are worth keeping: everyone I have a private
+/// chat with, and the members of my groups.
+fn chat_peers_tx(conn: &Connection, me: &PublicKey) -> Result<HashSet<PublicKey>> {
+    let mut out = HashSet::new();
+    let mut st = conn.prepare_cached(
+        "SELECT peer FROM dms UNION SELECT convo FROM chat_items WHERE length(convo) = 32",
+    )?;
+    for p in st.query_map([], |r| col_pk(r, 0))? {
+        out.insert(p?);
+    }
+    let mut st = conn.prepare_cached("SELECT DISTINCT group_id FROM group_events")?;
+    let gids: Vec<Vec<u8>> = st
+        .query_map([], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    for g in gids {
+        let Ok(gid) = <GroupId>::try_from(g.as_slice()) else {
+            continue;
+        };
+        if let Some(s) = crate::groups::state_of(conn, &gid)?
+            && s.members.contains(me)
+        {
+            out.extend(s.members.into_iter().filter(|m| m != me));
+        }
+    }
+    Ok(out)
+}
+
+fn log_receipt(conn: &Connection, peer: &PublicKey, grp: &[u8], kind: i64, seq: u64) -> Result<()> {
+    conn.execute(
+        "INSERT INTO receipt_log (peer, grp, kind, seq, at) VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![&peer.0[..], grp, kind, seq as i64, now_ms()],
+    )?;
     Ok(())
 }
 
@@ -465,6 +528,8 @@ impl Store {
         let my_head = crate::ingest::head_tx(&self.conn, &self.my_pk)?
             .map(|h| h.0)
             .unwrap_or(0);
+        // Receipt times are kept for the people I chat with only.
+        let mut chat_peers: Option<HashSet<PublicKey>> = None;
         let tx = self.conn.transaction()?;
         for (peer, seq) in held {
             let seq = (*seq).min(my_head);
@@ -485,6 +550,13 @@ impl Store {
                      ON CONFLICT(peer) DO UPDATE SET seq = excluded.seq, updated = excluded.updated",
                     params![&peer.0[..], seq as i64, now_ms()],
                 )?;
+                let peers = match &mut chat_peers {
+                    Some(p) => p,
+                    None => chat_peers.insert(chat_peers_tx(&tx, &self.my_pk)?),
+                };
+                if peers.contains(peer) {
+                    log_receipt(&tx, peer, &[], LOG_DELIVERED, seq)?;
+                }
                 changed.push((*peer, old, seq));
             }
         }
@@ -514,12 +586,140 @@ impl Store {
         if seq <= old {
             return Ok(None);
         }
-        self.conn.execute(
+        let tx = self.conn.transaction()?;
+        tx.execute(
             "INSERT INTO feed_acks (peer, seq, seen, updated) VALUES (?1, 0, ?2, ?3)
              ON CONFLICT(peer) DO UPDATE SET seen = excluded.seen, updated = excluded.updated",
             params![&peer.0[..], seq as i64, now_ms()],
         )?;
+        log_receipt(&tx, peer, &[], LOG_SEEN, seq)?;
+        tx.commit()?;
         Ok(Some(old))
+    }
+
+    /// Records a group read receipt from `peer`: they have read my messages
+    /// in `group` up to `seq`. Only from a current member of a group I am in;
+    /// claims beyond my head are capped. Returns true if it went up.
+    pub fn record_group_seen(
+        &mut self,
+        peer: &PublicKey,
+        group: &GroupId,
+        seq: u64,
+    ) -> Result<bool> {
+        let my_head = crate::ingest::head_tx(&self.conn, &self.my_pk)?
+            .map(|h| h.0)
+            .unwrap_or(0);
+        let seq = seq.min(my_head);
+        if seq == 0 || *peer == self.my_pk {
+            return Ok(false);
+        }
+        match self.group_state(group)? {
+            Some(s) if s.members.contains(peer) && s.members.contains(&self.my_pk) => {}
+            _ => return Ok(false),
+        }
+        let old: u64 = self
+            .conn
+            .query_row(
+                "SELECT seq FROM group_seen WHERE grp = ?1 AND peer = ?2",
+                params![&group[..], &peer.0[..]],
+                |r| r.get::<_, i64>(0),
+            )
+            .optional()?
+            .unwrap_or(0) as u64;
+        if seq <= old {
+            return Ok(false);
+        }
+        let tx = self.conn.transaction()?;
+        tx.execute(
+            "INSERT INTO group_seen (grp, peer, seq, updated) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(grp, peer) DO UPDATE SET seq = excluded.seq, updated = excluded.updated",
+            params![&group[..], &peer.0[..], seq as i64, now_ms()],
+        )?;
+        log_receipt(&tx, peer, &group[..], LOG_SEEN_GROUP, seq)?;
+        tx.commit()?;
+        Ok(true)
+    }
+
+    /// How far each member has read my messages in `group` (seq of my feed).
+    pub fn group_seen(&self, group: &GroupId) -> Result<HashMap<PublicKey, u64>> {
+        let mut st = self
+            .conn
+            .prepare_cached("SELECT peer, seq FROM group_seen WHERE grp = ?1")?;
+        let rows = st.query_map([&group[..]], |r| {
+            Ok((col_pk(r, 0)?, r.get::<_, i64>(1)? as u64))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Delivery and read state of my message at `seq` in `key` for `peer`,
+    /// with the times this phone first learnt them.
+    pub fn receipt(&self, key: &ChatKey, peer: &PublicKey, seq: u64) -> Result<Receipt> {
+        let ack = self.acks()?.get(peer).copied().unwrap_or_default();
+        let (seen, seen_kind, grp): (u64, i64, Vec<u8>) = match key {
+            ChatKey::Direct(_) => (ack.seen, LOG_SEEN, Vec::new()),
+            ChatKey::Group(g) => (
+                self.group_seen(g)?.get(peer).copied().unwrap_or(0),
+                LOG_SEEN_GROUP,
+                g.to_vec(),
+            ),
+        };
+        let first = |kind: i64, grp: &[u8]| -> Result<Option<i64>> {
+            Ok(self.conn.query_row(
+                "SELECT MIN(at) FROM receipt_log WHERE peer = ?1 AND kind = ?2 AND grp = ?3 AND seq >= ?4",
+                params![&peer.0[..], kind, grp, seq as i64],
+                |r| r.get(0),
+            )?)
+        };
+        let is_seen = seen >= seq;
+        let delivered = is_seen || ack.seq >= seq || ack.seen >= seq;
+        let seen_at = if is_seen {
+            first(seen_kind, &grp)?
+        } else {
+            None
+        };
+        let delivered_at = if delivered {
+            let d = first(LOG_DELIVERED, &[])?;
+            let s = first(LOG_SEEN, &[])?;
+            [d, s, seen_at].into_iter().flatten().min()
+        } else {
+            None
+        };
+        Ok(Receipt {
+            delivered,
+            seen: is_seen,
+            delivered_at,
+            seen_at,
+        })
+    }
+
+    /// Conversations with an unread row from someone else (a superset of
+    /// those with unread messages: group events and unsent messages count
+    /// here, not in the resolved unread count).
+    pub fn chats_with_unread(&self) -> Result<Vec<ChatKey>> {
+        let me = &self.my_pk.0[..];
+        let mut keys: Vec<Vec<u8>> = Vec::new();
+        for sql in [
+            "SELECT DISTINCT peer FROM dms WHERE read = 0 AND from_me = 0",
+            "SELECT DISTINCT convo FROM chat_items WHERE read = 0 AND author != ?1",
+            "SELECT DISTINCT group_id FROM group_events WHERE read = 0 AND author != ?1",
+        ] {
+            let mut st = self.conn.prepare_cached(sql)?;
+            let rows = if sql.contains("?1") {
+                st.query_map([me], |r| r.get(0))?
+                    .collect::<rusqlite::Result<Vec<Vec<u8>>>>()?
+            } else {
+                st.query_map([], |r| r.get(0))?
+                    .collect::<rusqlite::Result<Vec<Vec<u8>>>>()?
+            };
+            keys.extend(rows);
+        }
+        let mut out: Vec<ChatKey> = Vec::new();
+        for k in keys.iter().filter_map(|k| ChatKey::from_bytes(k)) {
+            if !out.contains(&k) {
+                out.push(k);
+            }
+        }
+        Ok(out)
     }
 
     pub fn acks(&self) -> Result<HashMap<PublicKey, Ack>> {
@@ -731,23 +931,35 @@ mod tests {
     fn tick_inference() {
         let (bob, carol, pub_) = (pk(2), pk(3), pk(9));
         let mut acks = HashMap::new();
-        assert_eq!(tick(5, &[bob], &acks), Tick::Pending);
+        assert_eq!(tick(5, &[bob], &acks, None), Tick::Pending);
         acks.insert(pub_, Ack { seq: 5, seen: 0 });
-        assert_eq!(tick(5, &[bob], &acks), Tick::Sent);
-        assert_eq!(tick(6, &[bob], &acks), Tick::Pending);
+        assert_eq!(tick(5, &[bob], &acks, None), Tick::Sent);
+        assert_eq!(tick(6, &[bob], &acks, None), Tick::Pending);
         acks.insert(bob, Ack { seq: 7, seen: 0 });
-        assert_eq!(tick(5, &[bob], &acks), Tick::Delivered);
-        assert_eq!(tick(6, &[bob], &acks), Tick::Delivered);
+        assert_eq!(tick(5, &[bob], &acks, None), Tick::Delivered);
+        assert_eq!(tick(6, &[bob], &acks, None), Tick::Delivered);
         acks.insert(bob, Ack { seq: 7, seen: 6 });
-        assert_eq!(tick(6, &[bob], &acks), Tick::Seen);
-        assert_eq!(tick(7, &[bob], &acks), Tick::Delivered);
-        // Groups: delivered when every member holds it; never "seen".
-        assert_eq!(tick(5, &[bob, carol], &acks), Tick::Sent);
+        assert_eq!(tick(6, &[bob], &acks, None), Tick::Seen);
+        assert_eq!(tick(7, &[bob], &acks, None), Tick::Delivered);
+        // Groups: delivered when every member holds it; private receipts
+        // never make a group message seen.
+        let mut gseen = HashMap::new();
+        assert_eq!(tick(5, &[bob, carol], &acks, Some(&gseen)), Tick::Sent);
         acks.insert(carol, Ack { seq: 5, seen: 5 });
-        assert_eq!(tick(5, &[bob, carol], &acks), Tick::Delivered);
+        assert_eq!(tick(5, &[bob, carol], &acks, Some(&gseen)), Tick::Delivered);
+        assert_eq!(tick(5, &[bob], &acks, Some(&gseen)), Tick::Delivered);
+        // Seen once every member has read the group that far.
+        gseen.insert(bob, 5);
+        assert_eq!(tick(5, &[bob, carol], &acks, Some(&gseen)), Tick::Delivered);
+        gseen.insert(carol, 6);
+        assert_eq!(tick(5, &[bob, carol], &acks, Some(&gseen)), Tick::Seen);
+        assert_eq!(tick(6, &[bob, carol], &acks, Some(&gseen)), Tick::Delivered);
         // A seen receipt implies delivery.
         let mut only_seen = HashMap::new();
         only_seen.insert(bob, Ack { seq: 0, seen: 4 });
-        assert_eq!(tick(4, &[bob], &only_seen), Tick::Seen);
+        assert_eq!(tick(4, &[bob], &only_seen, None), Tick::Seen);
+        let mut g = HashMap::new();
+        g.insert(bob, 4);
+        assert_eq!(tick(4, &[bob], &HashMap::new(), Some(&g)), Tick::Seen);
     }
 }

@@ -81,7 +81,6 @@ import social.hop.ui.components.HopIcons
 import social.hop.ui.components.HopTopBar
 import social.hop.ui.components.LocalNow
 import social.hop.ui.components.PillButton
-import social.hop.ui.components.UnreadDot
 import social.hop.ui.components.linkify
 import social.hop.ui.theme.HopTheme
 import social.hop.ui.theme.Space
@@ -110,7 +109,7 @@ fun GroupFace(group: Group, size: Dp, modifier: Modifier = Modifier) {
 }
 
 @Composable
-internal fun GroupRow(group: Group, onClick: () -> Unit, onLongClick: (() -> Unit)? = null, trailing: @Composable () -> Unit = {}) {
+internal fun GroupRow(group: Group, onClick: () -> Unit, onLongClick: (() -> Unit)? = null, trailing: @Composable () -> Unit = {}, muted: Boolean = false, preview: PreviewLine? = null) {
     val c = HopTheme.colors
     val now = LocalNow.current
     val unread = group.unread > 0
@@ -124,20 +123,12 @@ internal fun GroupRow(group: Group, onClick: () -> Unit, onLongClick: (() -> Uni
                     Text(" · ${group.members.size}", style = HopTheme.type.callout, color = c.secondary, maxLines = 1)
                     group.lastTs?.let { Text(" · ${Format.relative(it, now)}", style = HopTheme.type.callout, color = c.secondary, maxLines = 1) }
                 }
-                Text(
-                    group.lastText ?: "New group",
-                    style = HopTheme.type.callout.copy(fontWeight = if (unread) FontWeight.Medium else FontWeight.Normal),
-                    color = if (unread) c.text else c.secondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 2.dp),
-                )
+                PreviewText(preview ?: PreviewLine(null, null, group.lastText ?: "New group", false), unread, Modifier.padding(top = 2.dp))
             }
             trailing()
-            if (unread) {
-                Spacer(Modifier.width(Space.m))
-                UnreadDot()
-            }
+            // chat: how many are unread; neutral when the group is muted.
+            if (unread) Spacer(Modifier.width(Space.m))
+            social.hop.ui.components.CountBadge(group.unread, quiet = muted, tag = "unread-group-${group.name}")
         }
         Hairline(Modifier.padding(start = Space.page + 48.dp + Space.m))
     }

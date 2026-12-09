@@ -89,6 +89,9 @@ pub(crate) struct Peer {
     pub is_pub: AtomicBool,
     /// chat: the peer's Hello set `HELLO_FLAG_RECEIPTS` (it decodes `Seen`).
     pub receipts: AtomicBool,
+    /// chat: the peer's Hello set `HELLO_FLAG_GROUP_RECEIPTS` (it decodes
+    /// `SeenGroup`).
+    pub group_receipts: AtomicBool,
     /// Feeds with new data for this peer.
     pub dirty: mpsc::Sender<PublicKey>,
     /// Our replication set changed: send a new Hello.
@@ -152,10 +155,16 @@ pub(crate) struct Shared {
     /// chat: read receipts waiting for a connection to their author
     /// (ephemeral: kept in memory only, newest seq per peer).
     pub pending_seen: Mutex<HashMap<PublicKey, u64>>,
+    /// chat: group read receipts waiting for a connection to their author
+    /// (newest seq per author and group; at most `MAX_PENDING_SEEN_GROUP`).
+    pub pending_seen_group: Mutex<HashMap<(PublicKey, [u8; 16]), u64>>,
     /// Test hook run once, right after a set recomputation has read the store.
     #[cfg(test)]
     pub set_read_hook: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
+
+/// Group read receipts kept for peers we are not connected to.
+pub(crate) const MAX_PENDING_SEEN_GROUP: usize = 4096;
 
 /// New members a pub accepts per minute.
 pub(crate) const JOINS_PER_MINUTE: usize = 30;
@@ -202,6 +211,7 @@ impl Shared {
             bad_data: Mutex::new(HashMap::new()),
             disconnected_at: Mutex::new(HashMap::new()),
             pending_seen: Mutex::new(HashMap::new()),
+            pending_seen_group: Mutex::new(HashMap::new()),
             #[cfg(test)]
             set_read_hook: Mutex::new(None),
         });
@@ -746,6 +756,50 @@ impl Shared {
         let mut pending = lock(&self.pending_seen);
         let e = pending.entry(author).or_insert(0);
         *e = (*e).max(seq);
+    }
+
+    /// Tells `author` that I have read their messages in `group` up to `seq`
+    /// of their feed: now if connected to them and they understand it,
+    /// otherwise on the next connection. Never stored in any feed.
+    pub(crate) fn send_seen_group(&self, author: PublicKey, group: [u8; 16], seq: u64) {
+        if seq == 0 || author == self.me {
+            return;
+        }
+        let peer = lock(&self.conns).get(&author).cloned();
+        if let Some(p) = peer
+            && p.group_receipts.load(Ordering::Relaxed)
+            && p.control.try_send(Frame::SeenGroup { group, seq }).is_ok()
+        {
+            lock(&self.pending_seen_group).remove(&(author, group));
+            return;
+        }
+        let mut pending = lock(&self.pending_seen_group);
+        if pending.len() >= MAX_PENDING_SEEN_GROUP && !pending.contains_key(&(author, group)) {
+            return; // receipts are best effort
+        }
+        let e = pending.entry((author, group)).or_insert(0);
+        *e = (*e).max(seq);
+    }
+
+    /// Group receipts waiting for `peer` (taken).
+    pub(crate) fn take_pending_seen_group(&self, peer: &PublicKey) -> Vec<([u8; 16], u64)> {
+        let mut pending = lock(&self.pending_seen_group);
+        let keys: Vec<_> = pending.keys().filter(|(p, _)| p == peer).copied().collect();
+        keys.into_iter()
+            .filter_map(|k| pending.remove(&k).map(|seq| (k.1, seq)))
+            .collect()
+    }
+
+    /// `remote` says it has read my messages in `group` up to `seq`.
+    pub(crate) fn handle_seen_group(&self, remote: PublicKey, group: [u8; 16], seq: u64) {
+        if seq == 0 || self.store().is_blocked(&remote).unwrap_or(true) {
+            return;
+        }
+        self.emit(NetEvent::SeenGroup {
+            peer: remote,
+            group,
+            seq,
+        });
     }
 
     /// A receipt waiting for `peer`, if any (taken).

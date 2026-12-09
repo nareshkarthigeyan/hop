@@ -859,6 +859,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_chat_edit(
     ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_chat_item_receipts(
+    ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_chat_media(
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_chat_media_max_bytes(
@@ -870,6 +872,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_hop_core_checksum_method_hopnode_chat_react(
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_chat_send(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_chat_unread_total(
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_chat_unsend(
     ): Int
@@ -1110,6 +1114,8 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_hop_core_fn_method_hopnode_chat_edit(`ptr`: Long,`chat`: RustBuffer.ByValue,`messageId`: RustBuffer.ByValue,`text`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Unit
+    external fun uniffi_hop_core_fn_method_hopnode_chat_item_receipts(`ptr`: Long,`chat`: RustBuffer.ByValue,`itemId`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_hop_core_fn_method_hopnode_chat_media(`ptr`: Long,`hash`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_hop_core_fn_method_hopnode_chat_media_max_bytes(`ptr`: Long,uniffi_out_err: Pointer, 
@@ -1122,6 +1128,8 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_hop_core_fn_method_hopnode_chat_send(`ptr`: Long,`chat`: RustBuffer.ByValue,`input`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_hop_core_fn_method_hopnode_chat_unread_total(`ptr`: Long,`exclude`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Int
     external fun uniffi_hop_core_fn_method_hopnode_chat_unsend(`ptr`: Long,`chat`: RustBuffer.ByValue,`messageId`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Unit
     external fun uniffi_hop_core_fn_method_hopnode_fetch_chat_media(`ptr`: Long,`hash`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -1487,6 +1495,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_hop_core_checksum_method_hopnode_chat_edit() and 0xFFFF) != 19372) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_chat_item_receipts() and 0xFFFF) != 37171) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_chat_media() and 0xFFFF) != 6401) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1503,6 +1514,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_chat_send() and 0xFFFF) != 38093) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_chat_unread_total() and 0xFFFF) != 30543) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_chat_unsend() and 0xFFFF) != 12915) {
@@ -2407,6 +2421,12 @@ public interface HopNodeInterface {
     fun `chatEdit`(`chat`: kotlin.String, `messageId`: kotlin.String, `text`: kotlin.String)
     
     /**
+     * Message info for one of my messages: who has it and who read it,
+     * with times when this phone recorded them.
+     */
+    fun `chatItemReceipts`(`chat`: kotlin.String, `itemId`: kotlin.String): ChatReceipts
+    
+    /**
      * Decrypted attachment bytes if the blob is on this phone.
      */
     fun `chatMedia`(`hash`: kotlin.String): kotlin.ByteArray?
@@ -2440,6 +2460,14 @@ public interface HopNodeInterface {
      * use a 0.4 chat body (0.3 apps skip it).
      */
     fun `chatSend`(`chat`: kotlin.String, `input`: ChatSendInput): ChatItemView
+    
+    /**
+     * Unread messages across every private chat and group (0.3 and 0.4
+     * rows), the sum of `chat_previews` unread counts, without resolving
+     * chats that have nothing unread. `exclude`: chat ids to leave out
+     * (muted chats; muting lives in the app).
+     */
+    fun `chatUnreadTotal`(`exclude`: List<kotlin.String>): kotlin.UInt
     
     /**
      * Marks my message removed. Apps that understand it hide it; a copy
@@ -3335,6 +3363,26 @@ open class HopNode: Disposable, AutoCloseable, HopNodeInterface
 
     
     /**
+     * Message info for one of my messages: who has it and who read it,
+     * with times when this phone recorded them.
+     */
+    @Throws(HopException::class)override fun `chatItemReceipts`(`chat`: kotlin.String, `itemId`: kotlin.String): ChatReceipts {
+            return FfiConverterTypeChatReceipts.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_chat_item_receipts(
+        it,
+        
+        FfiConverterString.lower(`chat`),
+        FfiConverterString.lower(`itemId`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * Decrypted attachment bytes if the blob is on this phone.
      */override fun `chatMedia`(`hash`: kotlin.String): kotlin.ByteArray? {
             return FfiConverterOptionalByteArray.lift(
@@ -3439,6 +3487,27 @@ open class HopNode: Disposable, AutoCloseable, HopNodeInterface
         
         FfiConverterString.lower(`chat`),
         FfiConverterTypeChatSendInput.lower(`input`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Unread messages across every private chat and group (0.3 and 0.4
+     * rows), the sum of `chat_previews` unread counts, without resolving
+     * chats that have nothing unread. `exclude`: chat ids to leave out
+     * (muted chats; muting lives in the app).
+     */
+    @Throws(HopException::class)override fun `chatUnreadTotal`(`exclude`: List<kotlin.String>): kotlin.UInt {
+            return FfiConverterUInt.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_chat_unread_total(
+        it,
+        
+        FfiConverterSequenceString.lower(`exclude`),_status)
 }
     }
     )
@@ -4801,6 +4870,12 @@ data class ChatItemView (
      * My messages only.
      */
     var `tick`: ChatTick?
+    , 
+    /**
+     * My group messages only: how many members have read it (0 with read
+     * receipts off, and in private chats).
+     */
+    var `seenBy`: kotlin.UInt
     
 ){
     
@@ -4830,6 +4905,7 @@ public object FfiConverterTypeChatItemView: FfiConverterRustBuffer<ChatItemView>
             FfiConverterBoolean.read(buf),
             FfiConverterSequenceTypeChatReactionView.read(buf),
             FfiConverterOptionalTypeChatTick.read(buf),
+            FfiConverterUInt.read(buf),
         )
     }
 
@@ -4846,7 +4922,8 @@ public object FfiConverterTypeChatItemView: FfiConverterRustBuffer<ChatItemView>
             FfiConverterBoolean.allocationSize(value.`edited`) +
             FfiConverterBoolean.allocationSize(value.`removed`) +
             FfiConverterSequenceTypeChatReactionView.allocationSize(value.`reactions`) +
-            FfiConverterOptionalTypeChatTick.allocationSize(value.`tick`)
+            FfiConverterOptionalTypeChatTick.allocationSize(value.`tick`) +
+            FfiConverterUInt.allocationSize(value.`seenBy`)
     )
 
     override fun write(value: ChatItemView, buf: ByteBuffer) {
@@ -4863,6 +4940,7 @@ public object FfiConverterTypeChatItemView: FfiConverterRustBuffer<ChatItemView>
             FfiConverterBoolean.write(value.`removed`, buf)
             FfiConverterSequenceTypeChatReactionView.write(value.`reactions`, buf)
             FfiConverterOptionalTypeChatTick.write(value.`tick`, buf)
+            FfiConverterUInt.write(value.`seenBy`, buf)
     }
 }
 
@@ -5092,6 +5170,38 @@ data class ChatPreview (
      * Tick of the last message when it is mine.
      */
     var `lastTick`: ChatTick?
+    , 
+    /**
+     * 0.6: what the last message is, so the inbox can draw it (see
+     * `PREVIEW_*`): text, photo, voice note, shared post, group event,
+     * removed, or an attachment from a later version.
+     */
+    var `lastKind`: kotlin.UByte
+    , 
+    /**
+     * 0.6: the last message is mine.
+     */
+    var `lastFromMe`: kotlin.Boolean
+    , 
+    /**
+     * 0.6: short name of the last message's author ("You" for me).
+     */
+    var `lastAuthor`: kotlin.String?
+    , 
+    /**
+     * 0.6: photos in the last message.
+     */
+    var `lastMediaCount`: kotlin.UInt
+    , 
+    /**
+     * 0.6: length of a last voice note (ms).
+     */
+    var `lastDurationMs`: kotlin.UInt
+    , 
+    /**
+     * 0.6: short name of the author of a last shared post.
+     */
+    var `lastPostAuthor`: kotlin.String?
     
 ){
     
@@ -5113,6 +5223,12 @@ public object FfiConverterTypeChatPreview: FfiConverterRustBuffer<ChatPreview> {
             FfiConverterOptionalLong.read(buf),
             FfiConverterUInt.read(buf),
             FfiConverterOptionalTypeChatTick.read(buf),
+            FfiConverterUByte.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterOptionalString.read(buf),
         )
     }
 
@@ -5121,7 +5237,13 @@ public object FfiConverterTypeChatPreview: FfiConverterRustBuffer<ChatPreview> {
             FfiConverterOptionalString.allocationSize(value.`lastText`) +
             FfiConverterOptionalLong.allocationSize(value.`lastTs`) +
             FfiConverterUInt.allocationSize(value.`unread`) +
-            FfiConverterOptionalTypeChatTick.allocationSize(value.`lastTick`)
+            FfiConverterOptionalTypeChatTick.allocationSize(value.`lastTick`) +
+            FfiConverterUByte.allocationSize(value.`lastKind`) +
+            FfiConverterBoolean.allocationSize(value.`lastFromMe`) +
+            FfiConverterOptionalString.allocationSize(value.`lastAuthor`) +
+            FfiConverterUInt.allocationSize(value.`lastMediaCount`) +
+            FfiConverterUInt.allocationSize(value.`lastDurationMs`) +
+            FfiConverterOptionalString.allocationSize(value.`lastPostAuthor`)
     )
 
     override fun write(value: ChatPreview, buf: ByteBuffer) {
@@ -5130,6 +5252,12 @@ public object FfiConverterTypeChatPreview: FfiConverterRustBuffer<ChatPreview> {
             FfiConverterOptionalLong.write(value.`lastTs`, buf)
             FfiConverterUInt.write(value.`unread`, buf)
             FfiConverterOptionalTypeChatTick.write(value.`lastTick`, buf)
+            FfiConverterUByte.write(value.`lastKind`, buf)
+            FfiConverterBoolean.write(value.`lastFromMe`, buf)
+            FfiConverterOptionalString.write(value.`lastAuthor`, buf)
+            FfiConverterUInt.write(value.`lastMediaCount`, buf)
+            FfiConverterUInt.write(value.`lastDurationMs`, buf)
+            FfiConverterOptionalString.write(value.`lastPostAuthor`, buf)
     }
 }
 
@@ -5168,6 +5296,119 @@ public object FfiConverterTypeChatReactionView: FfiConverterRustBuffer<ChatReact
     override fun write(value: ChatReactionView, buf: ByteBuffer) {
             FfiConverterString.write(value.`emoji`, buf)
             FfiConverterTypeProfileView.write(value.`author`, buf)
+    }
+}
+
+
+
+/**
+ * One recipient of my message, for message info.
+ */
+data class ChatReceiptView (
+    var `person`: ProfileView
+    , 
+    /**
+     * When this phone learnt it reached their phone (ms), if recorded.
+     */
+    var `deliveredAt`: kotlin.Long?
+    , 
+    /**
+     * When this phone learnt they read it (ms), if recorded.
+     */
+    var `seenAt`: kotlin.Long?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeChatReceiptView: FfiConverterRustBuffer<ChatReceiptView> {
+    override fun read(buf: ByteBuffer): ChatReceiptView {
+        return ChatReceiptView(
+            FfiConverterTypeProfileView.read(buf),
+            FfiConverterOptionalLong.read(buf),
+            FfiConverterOptionalLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: ChatReceiptView) = (
+            FfiConverterTypeProfileView.allocationSize(value.`person`) +
+            FfiConverterOptionalLong.allocationSize(value.`deliveredAt`) +
+            FfiConverterOptionalLong.allocationSize(value.`seenAt`)
+    )
+
+    override fun write(value: ChatReceiptView, buf: ByteBuffer) {
+            FfiConverterTypeProfileView.write(value.`person`, buf)
+            FfiConverterOptionalLong.write(value.`deliveredAt`, buf)
+            FfiConverterOptionalLong.write(value.`seenAt`, buf)
+    }
+}
+
+
+
+/**
+ * Who has my message: `seen` read it, `delivered` hold it but have not read
+ * it (or turned read receipts off), `waiting` do not have it yet. With my
+ * read receipts off nobody is listed as `seen` (receipts are mutual).
+ */
+data class ChatReceipts (
+    var `tick`: ChatTick
+    , 
+    /**
+     * When I sent it (ms).
+     */
+    var `sentAt`: kotlin.Long
+    , 
+    var `seen`: List<ChatReceiptView>
+    , 
+    var `delivered`: List<ChatReceiptView>
+    , 
+    var `waiting`: List<ChatReceiptView>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeChatReceipts: FfiConverterRustBuffer<ChatReceipts> {
+    override fun read(buf: ByteBuffer): ChatReceipts {
+        return ChatReceipts(
+            FfiConverterTypeChatTick.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterSequenceTypeChatReceiptView.read(buf),
+            FfiConverterSequenceTypeChatReceiptView.read(buf),
+            FfiConverterSequenceTypeChatReceiptView.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: ChatReceipts) = (
+            FfiConverterTypeChatTick.allocationSize(value.`tick`) +
+            FfiConverterLong.allocationSize(value.`sentAt`) +
+            FfiConverterSequenceTypeChatReceiptView.allocationSize(value.`seen`) +
+            FfiConverterSequenceTypeChatReceiptView.allocationSize(value.`delivered`) +
+            FfiConverterSequenceTypeChatReceiptView.allocationSize(value.`waiting`)
+    )
+
+    override fun write(value: ChatReceipts, buf: ByteBuffer) {
+            FfiConverterTypeChatTick.write(value.`tick`, buf)
+            FfiConverterLong.write(value.`sentAt`, buf)
+            FfiConverterSequenceTypeChatReceiptView.write(value.`seen`, buf)
+            FfiConverterSequenceTypeChatReceiptView.write(value.`delivered`, buf)
+            FfiConverterSequenceTypeChatReceiptView.write(value.`waiting`, buf)
     }
 }
 
@@ -7051,7 +7292,8 @@ enum class ChatTick {
      */
     DELIVERED,
     /**
-     * The recipient opened the chat (private chats, read receipts on).
+     * The recipient opened the chat (every member, in a group; read
+     * receipts on).
      */
     SEEN;
 
@@ -8416,6 +8658,34 @@ public object FfiConverterSequenceTypeChatReactionView: FfiConverterRustBuffer<L
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeChatReactionView.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeChatReceiptView: FfiConverterRustBuffer<List<ChatReceiptView>> {
+    override fun read(buf: ByteBuffer): List<ChatReceiptView> {
+        val len = buf.getInt()
+        return List<ChatReceiptView>(len) {
+            FfiConverterTypeChatReceiptView.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<ChatReceiptView>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeChatReceiptView.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<ChatReceiptView>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeChatReceiptView.write(it, buf)
         }
     }
 }

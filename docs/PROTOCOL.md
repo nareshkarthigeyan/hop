@@ -120,6 +120,7 @@ Frame = 0 Hello { version: u16 (=1), heads: Vec<([u8;32], u64)>, flags: u32 }  /
       | 5 InviteAccepted { nonce }
       | 6 DmNotify(raw)
       | 7 Seen { seq }                // 0.4, only to peers with Hello flags & 2
+      | 8 SeenGroup { group: [u8;16], seq }  // 0.6, only to peers with Hello flags & 4
 ```
 
 Both sides run the same symmetric state machine with **independent reader and
@@ -338,7 +339,36 @@ Hello.flags & 2 = HELLO_FLAG_RECEIPTS  // "I understand Seen"
 unknown frame, so `Seen` is only sent to peers whose Hello set the flag, and
 waits in memory for the next connection otherwise. Receipts are on by default
 (from 0.4.1; 0.4.0 had them off) and mutual (off: none sent, none shown).
-Private chats only.
+`Seen` covers private chats only.
+
+Group read receipts (0.6) use their own frame, scoped to one group, so that
+reading a group never marks private messages read (0.4/0.5 apps read `Seen`
+as "private chat read up to seq") and the other way round:
+
+```
+Frame = … | 8 SeenGroup { group: [u8;16], seq: u64 }  // "I have read your messages in this group up to seq of your feed"
+Hello.flags & 4 = HELLO_FLAG_GROUP_RECEIPTS            // "I understand SeenGroup"
+```
+
+When I open a group with unread messages, I send one `SeenGroup` to each
+author of those messages, with the seq of their newest message in that group.
+Same rules as `Seen`: only to peers whose Hello set flag 4 (0.4/0.5 nodes
+would drop the connection on frame 8), held in memory until the next
+connection (newest seq per author and group, at most 4096 pending), never
+stored in a feed, and only with read receipts on. A receiver accepts it only
+from a current member of a group it is in, caps it at its own head and keeps
+the highest value per (group, member) (`group_seen`, local). My group message
+at seq `s` is *read by* M when M's `SeenGroup` for that group is ≥ `s`, and
+*seen* when every current member has read it. Delivery stays as above
+(`feed_acks`, any receipt implying delivery). Peers on 0.4/0.5 never send
+`SeenGroup`, so in a group with an older member the message stops at
+*delivered* (message info lists who has read it).
+
+Message info times: when a recipient's delivered position, private `Seen` or
+`SeenGroup` first rises, the app logs `(peer, kind, group, seq, time)`
+(`receipt_log`, local, kept for people I chat with only). The time a message
+at `s` reached M is the earliest logged time at a seq ≥ `s`; messages sent
+before 0.6 have no times.
 
 ## Blob transfer `hop/blob/1`
 

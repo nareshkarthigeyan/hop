@@ -18,8 +18,9 @@ mod v02;
 mod views;
 
 pub use chat::{
-    ChatItemView, ChatMediaInput, ChatMediaView, ChatPreview, ChatReactionView, ChatReplyView,
-    ChatSendInput, ChatTick, SharedPostView,
+    ChatItemView, ChatMediaInput, ChatMediaView, ChatPreview, ChatReactionView, ChatReceiptView,
+    ChatReceipts, ChatReplyView, ChatSendInput, ChatTick, PREVIEW_ATTACHMENT, PREVIEW_EVENT,
+    PREVIEW_PHOTO, PREVIEW_POST, PREVIEW_REMOVED, PREVIEW_TEXT, PREVIEW_VOICE, SharedPostView,
 };
 pub use node::{HopNode, InviteInfo, NodeOptions, has_identity, parse_invite};
 #[cfg(not(target_os = "android"))]

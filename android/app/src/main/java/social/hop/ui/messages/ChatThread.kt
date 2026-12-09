@@ -8,12 +8,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -39,9 +37,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -56,7 +51,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -66,6 +60,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.toSize
+import androidx.compose.ui.layout.positionOnScreen
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.focusRequester
@@ -191,7 +191,14 @@ data class ChatThreadState(
     val highlight: String? = null,
     /** Calls with this person or group, kept on this phone. */
     val calls: List<social.hop.call.CallLogEntry> = emptyList(),
+    /** My read receipts setting (mutual: off, I see nobody's). */
+    val receiptsOn: Boolean = true,
+    /** Message info open for one of my messages. */
+    val info: MessageInfoState? = null,
 ) {
+    /** My newest message, where a group shows "Seen by N". */
+    val lastMineId: String? get() = items.lastOrNull { it.fromMe && it.event == null && !it.removed }?.id
+
     val rows: List<ChatRow> get() {
         val messages = (items + pending.filter { p -> items.none { it.id == p.id } }).map { item ->
             if (item.event != null) ChatRow.System(item) else ChatRow.Message(item, pending = item.id.startsWith("pending-"))
@@ -213,6 +220,9 @@ data class ChatThreadState(
         return t.isNotEmpty() && t.hopLength() <= Limits.DM_MAX_CHARS
     }
 }
+
+/** The double-tap reaction. */
+internal const val HEART = "❤️"
 
 class ChatThreadViewModel(private val container: AppContainer, val chat: String) : ViewModel() {
     private val _state = MutableStateFlow(ChatThreadState())
@@ -239,16 +249,33 @@ class ChatThreadViewModel(private val container: AppContainer, val chat: String)
                     is HopEvent.ImageReady -> _state.value.items.any { i -> i.media.any { it.hash == e.hash } }
                     else -> false
                 }
-                if (mine) load()
+                if (mine) {
+                    load()
+                    _state.value.info?.let { loadInfo(it.item) }
+                }
             }
         }
+        viewModelScope.launch {
+            runCatching { container.backend.readReceipts() }.onSuccess { on -> _state.update { it.copy(receiptsOn = on) } }
+        }
     }
+
+    /** Count of messages from others last loaded: when it grows, the chat was just read. */
+    private var fromOthers = -1
 
     fun load() {
         viewModelScope.launch {
             if (me == null) me = runCatching { container.backend.me() }.getOrNull()
             runCatching { container.backend.chatMessages(chat, 500) }
-                .onSuccess { m -> _state.update { it.copy(items = m, loading = false, error = null) } }
+                .onSuccess { m ->
+                    _state.update { it.copy(items = m, loading = false, error = null) }
+                    // Opening the chat marked it read: unread badges refresh (debounced there).
+                    val others = m.count { !it.fromMe }
+                    if (others != fromOthers) {
+                        fromOthers = others
+                        container.chatsRead.tryEmit(chat)
+                    }
+                }
                 .onFailure { e -> _state.update { it.copy(loading = false, error = e.friendly()) } }
         }
     }
@@ -342,14 +369,50 @@ class ChatThreadViewModel(private val container: AppContainer, val chat: String)
         }
     }
 
-    /** Tapping the emoji I already reacted with removes it. */
+    /**
+     * Tapping the emoji I already reacted with removes it. Shown at once (the chip pops),
+     * then sent; a failure puts the chat back as it was.
+     */
     fun react(item: ChatItem, emoji: String) {
-        val mine = item.reactions.firstOrNull { it.author.isMe }?.emoji
-        val next = if (mine == emoji) "" else emoji
+        val current = _state.value.items.firstOrNull { it.id == item.id } ?: item
+        val mine = current.reactions.firstOrNull { it.author.isMe }?.emoji
+        val next = nextReaction(mine, emoji)
+        if (next.isNotEmpty()) container.emojiRecents.used(next)
+        val meNow = me
+        if (meNow != null) {
+            _state.update { s ->
+                s.copy(items = s.items.map { i ->
+                    if (i.id != item.id) i else i.copy(reactions = i.reactions.filterNot { it.author.isMe } + listOfNotNull(next.takeIf { it.isNotEmpty() }?.let { ChatReaction(it, meNow) }))
+                })
+            }
+        }
         viewModelScope.launch {
             runCatching { container.backend.chatReact(chat, item.id, next) }
                 .onSuccess { load() }
-                .onFailure { e -> container.toast(e.friendly()) }
+                .onFailure { e -> load(); container.toast(e.friendly()) }
+        }
+    }
+
+    /** Double tap: ❤️ on, or off if it's already my reaction. True when the heart was added. */
+    fun toggleHeart(item: ChatItem): Boolean {
+        val current = _state.value.items.firstOrNull { it.id == item.id } ?: item
+        val adding = current.reactions.firstOrNull { it.author.isMe }?.emoji != HEART
+        react(current, HEART)
+        return adding
+    }
+
+    fun openInfo(item: ChatItem) {
+        _state.update { it.copy(info = MessageInfoState(item)) }
+        loadInfo(item)
+    }
+
+    fun closeInfo() = _state.update { it.copy(info = null) }
+
+    private fun loadInfo(item: ChatItem) {
+        viewModelScope.launch {
+            runCatching { container.backend.chatReceipts(chat, item.id) }
+                .onSuccess { r -> _state.update { s -> if (s.info?.item?.id != item.id) s else s.copy(info = s.info.copy(receipts = r, loading = false, error = if (r == null) "Message info needs a newer Hop core." else null)) } }
+                .onFailure { e -> _state.update { s -> if (s.info?.item?.id != item.id) s else s.copy(info = s.info.copy(loading = false, error = e.friendly())) } }
         }
     }
 
@@ -408,9 +471,13 @@ fun ChatThread(
     val rows = state.rows
     val reversed = rows.asReversed()
     val haptics = rememberHaptics()
-    var actionsFor by remember { mutableStateOf<ChatItem?>(null) }
+    val clipboard = LocalClipboardManager.current
+    val container = LocalAppContainer.current
+    var overlay by remember { mutableStateOf<OverlayTarget?>(null) }
+    var pickerFor by remember { mutableStateOf<ChatItem?>(null) }
     var reactorsFor by remember { mutableStateOf<ChatItem?>(null) }
     val callBack = social.hop.ui.call.rememberCallLogCallBack()
+    val lastMine = state.lastMineId
     LaunchedEffect(rows.size) { if (rows.isNotEmpty() && state.highlight == null) list.animateScrollToItem(0) }
     LaunchedEffect(vm) {
         vm.scrollTo.collect { id ->
@@ -445,12 +512,19 @@ fun ChatThread(
                                     endsGroup = !same(newer),
                                     pending = row.pending,
                                     highlighted = state.highlight == m.id,
+                                    lifted = overlay?.item?.id == m.id,
                                     query = if (state.searchOpen) state.query.trim() else "",
+                                    seenBy = if (vm.isGroup && m.id == lastMine && state.receiptsOn) m.seenBy else 0,
                                     onReply = { if (enabled && !m.removed) { haptics.threshold(); vm.reply(m) } },
-                                    onLongPress = { if (!row.pending && !m.removed) { haptics.longPress(); actionsFor = m } },
+                                    onLongPress = { bounds -> if (!row.pending && !m.removed) { haptics.longPress(); overlay = OverlayTarget(m, bounds) } },
+                                    onDoubleTap = if (enabled && !row.pending && !m.removed) {
+                                        { vm.toggleHeart(m).also { added -> if (added) haptics.tick() } }
+                                    } else {
+                                        null
+                                    },
                                     onQuote = { vm.jumpTo(it) },
                                     onReactions = { reactorsFor = m },
-                                    onReact = { e -> vm.react(m, e) },
+                                    onReact = { e -> haptics.tick(); vm.react(m, e) },
                                 )
                             }
                         }
@@ -465,21 +539,42 @@ fun ChatThread(
             ChatComposer(vm, state, enabled, members)
         }
     }
-    actionsFor?.let { item ->
-        MessageActions(
-            item,
-            canReply = enabled,
-            onDismiss = { actionsFor = null },
-            onReact = { e -> haptics.tick(); vm.react(item, e); actionsFor = null },
-            onReply = { vm.reply(item); actionsFor = null },
-            onEdit = { vm.startEdit(item); actionsFor = null },
-            onUnsend = { vm.unsend(item); actionsFor = null },
+    overlay?.let { target ->
+        val item = state.items.firstOrNull { it.id == target.item.id } ?: target.item
+        val mine = item.fromMe
+        MessageOverlay(
+            target.copy(item = item),
+            OverlayActions(
+                onReact = { e -> haptics.tick(); vm.react(item, e) },
+                onMoreEmoji = { pickerFor = item },
+                onReply = if (enabled) ({ vm.reply(item) }) else null,
+                onCopy = if (!item.text.isNullOrEmpty()) ({ clipboard.setText(AnnotatedString(item.text)); container.toast("Copied") }) else null,
+                onInfo = if (mine) ({ vm.openInfo(item) }) else null,
+                onEdit = if (mine && (item.sharedPost == null || !item.text.isNullOrEmpty())) ({ vm.startEdit(item) }) else null,
+                onUnsend = if (mine) ({ vm.unsend(item) }) else null,
+            ),
+            onDismiss = { overlay = null },
+        ) {
+            Bubble(item, startsGroup = true, endsGroup = true, pending = false, query = "", onQuote = {}, interactive = false)
+        }
+    }
+    pickerFor?.let { item ->
+        val fresh = state.items.firstOrNull { it.id == item.id } ?: item
+        EmojiPickerSheet(
+            current = fresh.reactions.firstOrNull { it.author.isMe }?.emoji,
+            onPick = { e -> haptics.tick(); vm.react(fresh, e); pickerFor = null },
+            onDismiss = { pickerFor = null },
         )
     }
     reactorsFor?.let { item ->
         val fresh = state.items.firstOrNull { it.id == item.id } ?: item
-        ReactorsDialog(fresh.reactions, onDismiss = { reactorsFor = null })
+        ReactorsSheet(
+            fresh.reactions,
+            onDismiss = { reactorsFor = null },
+            onRemoveMine = { fresh.reactions.firstOrNull { it.author.isMe }?.let { vm.react(fresh, it.emoji) }; reactorsFor = null },
+        )
     }
+    state.info?.let { info -> MessageInfoSheet(info, vm.isGroup, state.receiptsOn, onDismiss = vm::closeInfo) }
 }
 
 @Composable
@@ -493,7 +588,6 @@ internal fun SystemNote(text: String) {
     )
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MessageRow(
     m: ChatItem,
@@ -502,13 +596,19 @@ private fun MessageRow(
     endsGroup: Boolean,
     pending: Boolean,
     highlighted: Boolean,
+    lifted: Boolean,
     query: String,
+    seenBy: Int,
     onReply: () -> Unit,
-    onLongPress: () -> Unit,
+    onLongPress: (Rect) -> Unit,
+    /** Toggles ❤️; true when it was added (the heart pops). */
+    onDoubleTap: (() -> Boolean)?,
     onQuote: (String) -> Unit,
     onReactions: () -> Unit,
     onReact: (String) -> Unit,
 ) {
+    val longPress by androidx.compose.runtime.rememberUpdatedState(onLongPress)
+    val doubleTap by androidx.compose.runtime.rememberUpdatedState(onDoubleTap)
     val c = HopTheme.colors
     val density = LocalDensity.current
     val threshold = with(density) { 64.dp.toPx() }
@@ -517,6 +617,8 @@ private fun MessageRow(
     val haptics = rememberHaptics()
     var armed by remember { mutableStateOf(false) }
     val flash = remember { Animatable(0f) }
+    var heart by remember { mutableIntStateOf(0) }
+    var bubbleBounds by remember { mutableStateOf(Rect.Zero) }
     LaunchedEffect(highlighted) {
         if (highlighted) {
             flash.snapTo(1f)
@@ -569,16 +671,29 @@ private fun MessageRow(
                 if (showAuthor && startsGroup) {
                     Text(m.author.name, style = HopTheme.type.caption.copy(fontWeight = FontWeight.Medium), color = c.secondary, modifier = Modifier.padding(start = 12.dp, bottom = 3.dp).testTag("sender-name"))
                 }
-                Bubble(m, startsGroup, endsGroup, pending, query, onLongPress, onQuote)
-                if (m.reactions.isNotEmpty()) ReactionChips(m.reactions, onOpen = onReactions, onToggle = onReact)
-                if (m.fromMe && endsGroup) MetaLine(m, pending)
+                Box(
+                    Modifier
+                        .onGloballyPositioned { bubbleBounds = Rect(it.positionOnScreen(), it.size.toSize()) }
+                        // Hidden while the overlay shows its lifted copy.
+                        .graphicsLayer { alpha = if (lifted) 0f else 1f }
+                        .bubbleGestures(
+                            m.id,
+                            onLongPress = { longPress(bubbleBounds) },
+                            onDoubleTap = if (onDoubleTap != null) ({ _ -> if (doubleTap?.invoke() == true) heart++ }) else null,
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Bubble(m, startsGroup, endsGroup, pending, query, onQuote)
+                    HeartPop(heart)
+                }
+                if (m.reactions.isNotEmpty()) ReactionChips(m.id, m.reactions, onToggle = onReact, onOpen = onReactions)
+                if (m.fromMe && endsGroup) MetaLine(m, pending, seenBy)
                 else if (m.edited && endsGroup) Text("edited", style = HopTheme.type.caption, color = c.tertiary, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
             }
         }
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Bubble(
     m: ChatItem,
@@ -586,8 +701,9 @@ private fun Bubble(
     endsGroup: Boolean,
     pending: Boolean,
     query: String,
-    onLongPress: () -> Unit,
     onQuote: (String) -> Unit,
+    /** False for the copy in the long-press overlay: nothing inside reacts to touch. */
+    interactive: Boolean = true,
 ) {
     val c = HopTheme.colors
     val nav = LocalNavigator.current
@@ -619,9 +735,9 @@ private fun Bubble(
             .widthIn(max = 290.dp)
             .clip(shape)
             .background(if (onlyMedia) Color.Transparent else fill)
-            .combinedClickable(remember { MutableInteractionSource() }, null, onClick = {}, onLongClick = onLongPress)
+            .then(if (interactive) Modifier else Modifier.pointerInput(Unit) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false).consume() } })
             .padding(if (onlyMedia) 0.dp else 4.dp)
-            .testTag(if (m.fromMe) "bubble-me" else "bubble-them"),
+            .testTag(if (!interactive) "bubble-lifted" else if (m.fromMe) "bubble-me" else "bubble-them"),
     ) {
         m.reply?.let { r ->
             ReplyQuote(r.author?.name, r.text, r.removed, ink, onClick = { onQuote(r.id) })
@@ -635,14 +751,23 @@ private fun Bubble(
         }
         m.sharedPost?.let { SharedPostCard(it, ink, onOpen = { nav.thread(it.id) }) }
         if (!m.text.isNullOrEmpty()) {
-            val onMention: (String) -> Unit = { nav.search("@$it") }
-            // links: mentions by display name, links open the in-app browser, the first link gets a card.
+            // links: mentions by display name, links open the in-app browser, the first link gets a card
+            // (a page preview, a YouTube video that plays in place, or the picture), in DMs and groups.
             val names = social.hop.ui.components.rememberMentionNames(m.text)
             val cardUrl = remember(m.text) { if (m.media.isEmpty() && m.sharedPost == null) social.hop.links.LinkText.firstUrl(m.text) else null }
             val shown = remember(m.text, cardUrl) { social.hop.links.LinkText.withoutTrailingUrl(m.text, cardUrl) }
-            val text = remember(shown, query, ink, names) { highlightQuery(social.hop.ui.components.linkify(shown, ink, onMention, names) { nav.browser(it) }, query, c.accent) }
-            if (shown.isNotEmpty()) Text(text, style = HopTheme.type.body, color = ink, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
-            cardUrl?.let { social.hop.ui.components.LinkCard(it, Modifier.padding(2.dp)) }
+            val text = remember(shown, query, ink, names) { highlightQuery(chatLinkify(shown, ink, names), query, c.accent) }
+            if (shown.isNotEmpty()) {
+                ChatText(
+                    text,
+                    style = HopTheme.type.body,
+                    color = ink,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp).testTag("bubble-text"),
+                    onLink = { nav.browser(it) },
+                    onMention = { nav.search("@$it") },
+                )
+            }
+            cardUrl?.let { social.hop.ui.components.LinkCard(it, Modifier.padding(2.dp).widthIn(min = 220.dp).testTag("chat-link-card")) }
         }
     }
 }
@@ -689,15 +814,20 @@ private fun ReplyQuote(author: String?, text: String?, removed: Boolean, ink: Co
 }
 
 @Composable
-private fun MetaLine(m: ChatItem, pending: Boolean) {
+private fun MetaLine(m: ChatItem, pending: Boolean, seenBy: Int) {
     val c = HopTheme.colors
     Row(Modifier.padding(horizontal = 6.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         if (m.edited) Text("edited · ", style = HopTheme.type.caption, color = c.tertiary)
-        Ticks(if (pending) ChatTick.Pending else m.tick ?: ChatTick.Pending)
+        val tick = if (pending) ChatTick.Pending else m.tick ?: ChatTick.Pending
+        Ticks(tick)
+        // Groups: who has read my newest message so far.
+        if (seenBy > 0 && tick != ChatTick.Seen) {
+            Text(" · Seen by $seenBy", style = HopTheme.type.caption.copy(fontFeatureSettings = "tnum"), color = c.tertiary, modifier = Modifier.testTag("seen-by"))
+        }
     }
 }
 
-/** One tick: a pub has it. Two: their phone has it. Two in accent: seen. */
+/** One tick: a pub has it. Two: their phone has it (every member's). Two in accent: seen (by everyone). */
 @Composable
 internal fun Ticks(tick: ChatTick, modifier: Modifier = Modifier) {
     val c = HopTheme.colors
@@ -722,157 +852,6 @@ internal fun Ticks(tick: ChatTick, modifier: Modifier = Modifier) {
             }
         }
         if (tick == ChatTick.Seen) Text(" Seen", style = HopTheme.type.caption, color = c.tertiary)
-    }
-}
-
-// ---- Reactions -------------------------------------------------------------------
-
-@Composable
-private fun ReactionChips(reactions: List<ChatReaction>, onOpen: () -> Unit, onToggle: (String) -> Unit) {
-    val c = HopTheme.colors
-    val grouped = reactions.groupBy { it.emoji }.entries.sortedByDescending { it.value.size }
-    Row(Modifier.padding(top = 3.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        for ((emoji, who) in grouped) {
-            val mine = who.any { it.author.isMe }
-            Row(
-                Modifier
-                    .clip(CircleShape)
-                    .background(if (mine) c.accentSoft else c.surface)
-                    .border(1.dp, if (mine) c.accent.copy(alpha = 0.5f) else c.hairline, CircleShape)
-                    .clickable(onClick = onOpen)
-                    .padding(horizontal = 8.dp, vertical = 3.dp)
-                    .testTag("reaction-chip"),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(emoji, style = HopTheme.type.callout)
-                if (who.size > 1) Text(" ${who.size}", style = HopTheme.type.caption, color = c.secondary)
-            }
-        }
-    }
-}
-
-@Composable
-private fun ReactorsDialog(reactions: List<ChatReaction>, onDismiss: () -> Unit) {
-    val c = HopTheme.colors
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .background(c.surface, RoundedCornerShape(20.dp))
-                .border(1.dp, c.hairline, RoundedCornerShape(20.dp))
-                .padding(vertical = 12.dp)
-                .testTag("reactors"),
-        ) {
-            Text("Reactions", style = HopTheme.type.headline, color = c.text, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
-            if (reactions.isEmpty()) Text("No reactions any more.", style = HopTheme.type.callout, color = c.secondary, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
-            for (r in reactions) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Avatar(r.author, 32.dp)
-                    Spacer(Modifier.width(12.dp))
-                    Text(if (r.author.isMe) "You" else r.author.name, style = HopTheme.type.callout, color = c.text, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(r.emoji, style = HopTheme.type.title)
-                }
-            }
-        }
-    }
-}
-
-/** A simple emoji grid for "+": common faces, hands, hearts and things. */
-internal val EmojiGrid: List<String> = (
-    "😀 😃 😄 😁 😆 😅 🤣 😂 🙂 😉 😊 😇 🥰 😍 🤩 😘 😋 😛 😜 🤪 🤗 🤭 🤔 🤐 😐 😑 😶 😏 😒 🙄 😬 😌 😔 😪 😴 😷 🤒 🤯 🥳 😎 🤓 😕 😟 🙁 😮 😯 😲 😳 🥺 😦 😧 😨 😰 😥 😢 😭 😱 😖 😣 😞 😓 😩 😫 🥱 😤 😡 😠 " +
-        "👍 👎 👏 🙌 👐 🙏 🤝 💪 👀 👋 🤞 ✌️ 🤘 👌 🤌 ☝️ " +
-        "❤️ 🧡 💛 💚 💙 💜 🖤 🤍 💔 ❣️ 💕 💯 ✨ 🔥 ⭐ 🎉 🎊 🎈 🎁 🏆 ⚡ 🌈 ☀️ 🌙 🍀 🌸 🍕 🍰 ☕ 🍻 🚀 ✅ ❌ ❓ ❗ 💤"
-    ).split(' ').filter { it.isNotBlank() }
-
-@Composable
-private fun MessageActions(
-    item: ChatItem,
-    canReply: Boolean,
-    onDismiss: () -> Unit,
-    onReact: (String) -> Unit,
-    onReply: () -> Unit,
-    onEdit: () -> Unit,
-    onUnsend: () -> Unit,
-) {
-    val c = HopTheme.colors
-    val clipboard = LocalClipboardManager.current
-    val container = LocalAppContainer.current
-    var grid by remember { mutableStateOf(false) }
-    var confirmUnsend by remember { mutableStateOf(false) }
-    val mine = item.reactions.firstOrNull { it.author.isMe }?.emoji
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .background(c.surface, RoundedCornerShape(20.dp))
-                .border(1.dp, c.hairline, RoundedCornerShape(20.dp))
-                .padding(vertical = 10.dp)
-                .testTag("message-actions"),
-        ) {
-            if (grid) {
-                LazyVerticalGrid(GridCells.Adaptive(44.dp), Modifier.heightIn(max = 320.dp).padding(horizontal = 8.dp).testTag("emoji-grid")) {
-                    items(EmojiGrid) { e ->
-                        Box(Modifier.size(44.dp).clip(CircleShape).clickable { onReact(e) }, contentAlignment = Alignment.Center) {
-                            Text(e, style = HopTheme.type.title)
-                        }
-                    }
-                }
-                return@Column
-            }
-            if (confirmUnsend) {
-                Text("Unsend this message?", style = HopTheme.type.headline, color = c.text, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
-                Text(
-                    "It's removed from this chat for everyone whose Hop is up to date. People may already have seen it, and older versions of Hop keep showing it.",
-                    style = HopTheme.type.callout,
-                    color = c.secondary,
-                    modifier = Modifier.padding(horizontal = 20.dp),
-                )
-                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.End) {
-                    Text("Cancel", style = HopTheme.type.label, color = c.text, modifier = Modifier.clip(CircleShape).clickable { confirmUnsend = false }.padding(12.dp))
-                    Text("Unsend", style = HopTheme.type.label, color = c.danger, modifier = Modifier.clip(CircleShape).clickable(onClick = onUnsend).padding(12.dp).testTag("confirm-unsend"))
-                }
-                return@Column
-            }
-            if (item.event == null) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    for (e in ChatLimits.QUICK_REACTIONS) {
-                        Box(
-                            Modifier.size(40.dp).clip(CircleShape).background(if (mine == e) c.accentSoft else Color.Transparent).clickable { onReact(e) }.testTag("react-$e"),
-                            contentAlignment = Alignment.Center,
-                        ) { Text(e, style = HopTheme.type.title) }
-                    }
-                    Box(
-                        Modifier.size(40.dp).clip(CircleShape).background(c.raised).clickable { grid = true }.testTag("react-more"),
-                        contentAlignment = Alignment.Center,
-                    ) { Icon(HopIcons.Plus, "More reactions", Modifier.size(18.dp), tint = c.text) }
-                }
-                Hairline(Modifier.padding(vertical = 6.dp))
-            }
-            if (canReply) ActionRow("Reply", HopIcons.Reply, onClick = onReply)
-            if (!item.text.isNullOrEmpty()) ActionRow("Copy", HopIcons.Copy) {
-                clipboard.setText(AnnotatedString(item.text))
-                container.toast("Copied")
-                onDismiss()
-            }
-            if (item.fromMe) {
-                if (item.sharedPost == null || !item.text.isNullOrEmpty()) ActionRow("Edit", HopIcons.Pen, onClick = onEdit)
-                ActionRow("Unsend", HopIcons.Trash, destructive = true) { confirmUnsend = true }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ActionRow(text: String, icon: androidx.compose.ui.graphics.vector.ImageVector, destructive: Boolean = false, onClick: () -> Unit) {
-    val c = HopTheme.colors
-    val color = if (destructive) c.danger else c.text
-    Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 12.dp).testTag("action-${text.lowercase()}"),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(icon, null, Modifier.size(18.dp), tint = color)
-        Spacer(Modifier.width(14.dp))
-        Text(text, style = HopTheme.type.label, color = color)
     }
 }
 

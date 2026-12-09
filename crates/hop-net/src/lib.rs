@@ -168,6 +168,13 @@ pub enum NetEvent {
     Call(CallInfo),
     /// chat: `peer` has seen my messages up to `seq` of my feed (ephemeral).
     Seen { peer: PublicKey, seq: u64 },
+    /// chat: `peer` has read my messages in `group` up to `seq` of my feed
+    /// (ephemeral).
+    SeenGroup {
+        peer: PublicKey,
+        group: [u8; 16],
+        seq: u64,
+    },
 }
 
 #[derive(Clone, Debug, Default)]
@@ -317,6 +324,13 @@ impl Net {
     /// to `seq` of their feed. Delivered now or on the next connection.
     pub fn send_seen(&self, author: PublicKey, seq: u64) {
         self.shared.send_seen(author, seq);
+    }
+
+    /// chat: tells `author` (ephemerally) that I have read their messages in
+    /// `group` up to `seq` of their feed. Delivered now or on the next
+    /// connection, and only to nodes that understand it.
+    pub fn send_seen_group(&self, author: PublicKey, group: [u8; 16], seq: u64) {
+        self.shared.send_seen_group(author, group, seq);
     }
 
     /// Download a blob from whoever has it (`hints`: likely holders).

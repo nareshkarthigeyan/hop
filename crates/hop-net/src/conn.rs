@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 
 use hop_proto::PublicKey;
 use hop_proto::wire::{
-    Frame, HELLO_FLAG_PUB, HELLO_FLAG_RECEIPTS, MAX_BATCH, MAX_BATCH_BYTES, MAX_FRAME,
-    PROTOCOL_VERSION,
+    Frame, HELLO_FLAG_GROUP_RECEIPTS, HELLO_FLAG_PUB, HELLO_FLAG_RECEIPTS, MAX_BATCH,
+    MAX_BATCH_BYTES, MAX_FRAME, PROTOCOL_VERSION,
 };
 use iroh::endpoint::{Connection, RecvStream, SendStream};
 use tokio::sync::{Notify, mpsc};
@@ -77,7 +77,8 @@ impl Writer {
             HELLO_FLAG_PUB
         } else {
             0
-        } | HELLO_FLAG_RECEIPTS; // chat
+        } | HELLO_FLAG_RECEIPTS
+            | HELLO_FLAG_GROUP_RECEIPTS; // chat
         self.hello_pending = false;
         self.last_hello = Instant::now();
         self.write(&Frame::Hello {
@@ -203,6 +204,11 @@ impl Writer {
         {
             self.write(&Frame::Seen { seq }).await?;
         }
+        if self.peer.group_receipts.load(Ordering::Relaxed) {
+            for (group, seq) in self.shared.take_pending_seen_group(&self.peer.remote) {
+                self.write(&Frame::SeenGroup { group, seq }).await?;
+            }
+        }
         Ok(())
     }
 
@@ -289,6 +295,8 @@ async fn reader(
                     .store(flags & HELLO_FLAG_PUB != 0, Ordering::Relaxed);
                 peer.receipts
                     .store(flags & HELLO_FLAG_RECEIPTS != 0, Ordering::Relaxed);
+                peer.group_receipts
+                    .store(flags & HELLO_FLAG_GROUP_RECEIPTS != 0, Ordering::Relaxed);
                 peer.got_hello.store(true, Ordering::Relaxed);
                 peer.answer.notify_one();
             }
@@ -318,6 +326,7 @@ async fn reader(
             Frame::InviteAccepted { nonce } => shared.handle_invite_accepted(peer.remote, nonce),
             Frame::DmNotify(raw) => shared.handle_dm_notify(peer.remote, &raw),
             Frame::Seen { seq } => shared.handle_seen(peer.remote, seq),
+            Frame::SeenGroup { group, seq } => shared.handle_seen_group(peer.remote, group, seq),
         }
     }
 }
@@ -345,6 +354,7 @@ pub(crate) async fn run(
         got_hello: false.into(),
         is_pub: false.into(),
         receipts: false.into(),
+        group_receipts: false.into(),
         dirty: dirty_tx,
         rehello: Notify::new(),
         answer: Notify::new(),

@@ -3,6 +3,7 @@ package social.hop.data
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -118,5 +119,30 @@ class ChatResolverTest {
         items = b.chatMessages(maya, 100)
         assertTrue(items.first { it.id == reply.id }.removed)
         assertEquals("Message removed", b.chatPreviews().first { it.chat == maya }.lastText)
+    }
+
+    @Test
+    fun fakeBackendUnreadTotalAndReceipts() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        var now = 1_765_190_000_000L
+        val b = FakeBackend({ now }, dispatcher = dispatcher, startOnboarded = true)
+        val previews = b.chatPreviews()
+        val total = b.chatUnreadTotal()
+        assertEquals(previews.sumOf { it.unread }, total)
+        val unreadChat = previews.firstOrNull { it.unread > 0 }
+        if (unreadChat != null) {
+            // Muted chats are left out of the badge.
+            assertEquals(total - unreadChat.unread, b.chatUnreadTotal(setOf(unreadChat.chat)))
+        }
+        val maya = b.feedOf("maya")
+        val sent = b.chatSend(maya, ChatSend("Info?"))
+        val fresh = b.chatReceipts(maya, sent.id)!!
+        assertEquals(sent.ts, fresh.sentAt)
+        assertTrue(fresh.seen.isEmpty())
+        now += 60_000
+        val later = b.chatReceipts(maya, sent.id)!!
+        assertEquals(ChatTick.Seen, later.tick)
+        assertEquals(1, later.seen.size)
+        assertNotNull(later.seen.first().seenAt)
     }
 }

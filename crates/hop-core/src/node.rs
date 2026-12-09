@@ -719,6 +719,11 @@ impl HopNode {
                         push(&mut out, e);
                     }
                 }
+                NetEvent::SeenGroup { peer, group, seq } => {
+                    if let Some(e) = self.chat_seen_group(peer, group, seq) {
+                        push(&mut out, e);
+                    }
+                }
             }
         }
         if !profiles.is_empty() {

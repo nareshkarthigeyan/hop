@@ -44,7 +44,8 @@ pub enum ChatTick {
     Sent,
     /// The recipient's phone has it (every member's, in a group).
     Delivered,
-    /// The recipient opened the chat (private chats, read receipts on).
+    /// The recipient opened the chat (every member, in a group; read
+    /// receipts on).
     Seen,
 }
 
@@ -134,6 +135,32 @@ pub struct ChatItemView {
     pub reactions: Vec<ChatReactionView>,
     /// My messages only.
     pub tick: Option<ChatTick>,
+    /// My group messages only: how many members have read it (0 with read
+    /// receipts off, and in private chats).
+    pub seen_by: u32,
+}
+
+/// One recipient of my message, for message info.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ChatReceiptView {
+    pub person: ProfileView,
+    /// When this phone learnt it reached their phone (ms), if recorded.
+    pub delivered_at: Option<i64>,
+    /// When this phone learnt they read it (ms), if recorded.
+    pub seen_at: Option<i64>,
+}
+
+/// Who has my message: `seen` read it, `delivered` hold it but have not read
+/// it (or turned read receipts off), `waiting` do not have it yet. With my
+/// read receipts off nobody is listed as `seen` (receipts are mutual).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ChatReceipts {
+    pub tick: ChatTick,
+    /// When I sent it (ms).
+    pub sent_at: i64,
+    pub seen: Vec<ChatReceiptView>,
+    pub delivered: Vec<ChatReceiptView>,
+    pub waiting: Vec<ChatReceiptView>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -154,6 +181,50 @@ pub struct ChatPreview {
     pub unread: u32,
     /// Tick of the last message when it is mine.
     pub last_tick: Option<ChatTick>,
+    /// 0.6: what the last message is, so the inbox can draw it (see
+    /// `PREVIEW_*`): text, photo, voice note, shared post, group event,
+    /// removed, or an attachment from a later version.
+    pub last_kind: u8,
+    /// 0.6: the last message is mine.
+    pub last_from_me: bool,
+    /// 0.6: short name of the last message's author ("You" for me).
+    pub last_author: Option<String>,
+    /// 0.6: photos in the last message.
+    pub last_media_count: u32,
+    /// 0.6: length of a last voice note (ms).
+    pub last_duration_ms: u32,
+    /// 0.6: short name of the author of a last shared post.
+    pub last_post_author: Option<String>,
+}
+
+/// `ChatPreview::last_kind` values.
+pub const PREVIEW_TEXT: u8 = 0;
+pub const PREVIEW_PHOTO: u8 = 1;
+pub const PREVIEW_VOICE: u8 = 2;
+pub const PREVIEW_POST: u8 = 3;
+pub const PREVIEW_EVENT: u8 = 4;
+pub const PREVIEW_REMOVED: u8 = 5;
+pub const PREVIEW_ATTACHMENT: u8 = 6;
+
+/// What a timeline item is, for the inbox line.
+fn preview_kind(item: &ResolvedItem) -> u8 {
+    if item.removed {
+        return PREVIEW_REMOVED;
+    }
+    if item.event.is_some() {
+        return PREVIEW_EVENT;
+    }
+    let has_text = item.text.as_deref().is_some_and(|t| !t.trim().is_empty());
+    if has_text {
+        return PREVIEW_TEXT;
+    }
+    match item.media.first() {
+        Some(m) if m.kind == MEDIA_IMAGE => PREVIEW_PHOTO,
+        Some(m) if m.kind == MEDIA_VOICE => PREVIEW_VOICE,
+        Some(_) => PREVIEW_ATTACHMENT,
+        None if item.shared_post.is_some() => PREVIEW_POST,
+        None => PREVIEW_TEXT,
+    }
 }
 
 // ------------------------------------------------------------------ helpers
@@ -272,6 +343,18 @@ fn receipts_on(store: &hop_store::Store) -> bool {
     store.meta_get(META_READ_RECEIPTS).ok().flatten().as_deref() != Some(b"0")
 }
 
+/// How far each member has read my messages in a group (`None` for a
+/// private chat).
+fn group_seen_of(
+    store: &hop_store::Store,
+    key: &ChatKey,
+) -> Result<Option<HashMap<PublicKey, u64>>, HopError> {
+    Ok(match key {
+        ChatKey::Direct(_) => None,
+        ChatKey::Group(g) => Some(store.group_seen(g)?),
+    })
+}
+
 /// Who my messages in `key` are for (ticks).
 fn chat_recipients(
     store: &hop_store::Store,
@@ -297,12 +380,13 @@ impl HopNode {
         item: &ResolvedItem,
         recipients: &[PublicKey],
         acks: &HashMap<PublicKey, Ack>,
+        group_seen: Option<&HashMap<PublicKey, u64>>,
         receipts: bool,
     ) -> Option<ChatTick> {
         if item.author != self.inner.me || item.event.is_some() {
             return None;
         }
-        let t = hop_store::tick(item.seq, recipients, acks);
+        let t = hop_store::tick(item.seq, recipients, acks, group_seen);
         // Read receipts are mutual: with mine off I do not see theirs.
         Some(to_tick(if t == Tick::Seen && !receipts {
             Tick::Delivered
@@ -340,6 +424,7 @@ impl HopNode {
         let recipients = chat_recipients(ctx.store, &self.inner.me, key)?;
         let acks = ctx.store.acks()?;
         let receipts = receipts_on(ctx.store);
+        let group_seen = group_seen_of(ctx.store, key)?;
         let by_id: HashMap<MsgId, &ResolvedItem> = items.iter().map(|i| (i.id, i)).collect();
         let mut out = Vec::with_capacity(items.len() - from);
         for item in &items[from..] {
@@ -406,10 +491,27 @@ impl HopNode {
                 edited: item.edited,
                 removed: item.removed,
                 reactions,
-                tick: self.tick_of(item, &recipients, &acks, receipts),
+                tick: self.tick_of(item, &recipients, &acks, group_seen.as_ref(), receipts),
+                seen_by: match &group_seen {
+                    Some(g) if receipts && item.author == self.inner.me && item.event.is_none() => {
+                        recipients
+                            .iter()
+                            .filter(|r| g.get(*r).is_some_and(|s| *s >= item.seq))
+                            .count() as u32
+                    }
+                    _ => 0,
+                },
             });
         }
         Ok(out)
+    }
+
+    /// Unread messages from others among a chat's visible items.
+    fn unread_in(&self, visible: &[&ResolvedItem]) -> u32 {
+        visible
+            .iter()
+            .filter(|i| !i.read && i.author != self.inner.me && i.event.is_none() && !i.removed)
+            .count() as u32
     }
 
     /// Inbox line for a chat, from its resolved timeline.
@@ -419,29 +521,60 @@ impl HopNode {
             .iter()
             .filter(|i| !ctx.blocked.contains(&i.author))
             .collect();
-        let unread = visible
-            .iter()
-            .filter(|i| !i.read && i.author != self.inner.me && i.event.is_none() && !i.removed)
-            .count() as u32;
+        let unread = self.unread_in(&visible);
+        let mut out = ChatPreview {
+            chat: chat_id(key),
+            last_text: None,
+            last_ts: None,
+            unread,
+            last_tick: None,
+            last_kind: PREVIEW_TEXT,
+            last_from_me: false,
+            last_author: None,
+            last_media_count: 0,
+            last_duration_ms: 0,
+            last_post_author: None,
+        };
+        if let Some(i) = visible.last() {
+            out.last_kind = preview_kind(i);
+            out.last_from_me = i.author == self.inner.me;
+            out.last_author = Some(short_name(&ctx.profile(&i.author)?));
+            out.last_media_count = i.media.len() as u32;
+            out.last_duration_ms = i
+                .media
+                .iter()
+                .find(|m| m.kind == MEDIA_VOICE)
+                .map_or(0, |m| m.duration_ms);
+            out.last_post_author = i
+                .shared_post
+                .as_deref()
+                .and_then(|raw| chat::shared_post(raw).ok())
+                .and_then(|m| ctx.profile(&m.author).ok())
+                .map(|p| short_name(&p));
+        }
         let (last_text, last_ts, last_tick) = match visible.last() {
             Some(i) => {
                 let recipients = chat_recipients(ctx.store, &self.inner.me, key)?;
                 let acks = ctx.store.acks()?;
+                let group_seen = group_seen_of(ctx.store, key)?;
                 (
                     Some(summary(ctx, i)?),
                     Some(i.sort_ts),
-                    self.tick_of(i, &recipients, &acks, receipts_on(ctx.store)),
+                    self.tick_of(
+                        i,
+                        &recipients,
+                        &acks,
+                        group_seen.as_ref(),
+                        receipts_on(ctx.store),
+                    ),
                 )
             }
             None => (None, None, None),
         };
-        Ok(ChatPreview {
-            chat: chat_id(key),
-            last_text,
-            last_ts,
-            unread,
-            last_tick,
-        })
+        out.last_text = last_text;
+        out.last_ts = last_ts;
+        out.last_tick = last_tick;
+        Ok(out)
     }
 
     /// Seals and publishes a chat body to a private chat or a group.
@@ -612,6 +745,21 @@ impl HopNode {
         }
     }
 
+    /// A group read receipt arrived.
+    pub(crate) fn chat_seen_group(
+        &self,
+        peer: PublicKey,
+        group: [u8; 16],
+        seq: u64,
+    ) -> Option<HopEvent> {
+        if !self.store().record_group_seen(&peer, &group, seq).ok()? {
+            return None;
+        }
+        Some(HopEvent::GroupsChanged {
+            group_id: hex(&group),
+        })
+    }
+
     /// A read receipt arrived.
     pub(crate) fn chat_seen(&self, peer: PublicKey, seq: u64) -> Option<HopEvent> {
         self.store().record_seen(&peer, seq).ok().flatten()?;
@@ -678,10 +826,26 @@ impl HopNode {
     pub fn chat_messages(&self, chat: String, limit: u32) -> Result<Vec<ChatItemView>, HopError> {
         let key = parse_chat(&chat)?;
         let limit = limit.clamp(1, 2000) as usize;
-        let (items, had_unread) = {
+        let (items, had_unread, group_receipts) = {
             let mut store = self.store();
             let items = store.chat_timeline(&key)?;
             let had_unread = items.iter().any(|i| !i.read && i.author != self.inner.me);
+            // Group read receipts: one per author whose messages were unread,
+            // up to the newest of theirs in this group.
+            let mut group_receipts: HashMap<PublicKey, u64> = HashMap::new();
+            if let ChatKey::Group(_) = &key {
+                let unread_authors: std::collections::HashSet<PublicKey> = items
+                    .iter()
+                    .filter(|i| !i.read && i.author != self.inner.me && i.event.is_none())
+                    .map(|i| i.author)
+                    .collect();
+                for i in &items {
+                    if unread_authors.contains(&i.author) {
+                        let e = group_receipts.entry(i.author).or_insert(0);
+                        *e = (*e).max(i.seq);
+                    }
+                }
+            }
             if had_unread {
                 match &key {
                     ChatKey::Direct(p) => store.mark_dms_read(p)?,
@@ -689,15 +853,23 @@ impl HopNode {
                 }
                 store.mark_chat_read(&key)?;
             }
-            (items, had_unread)
+            (items, had_unread, group_receipts)
         };
-        if had_unread
-            && let ChatKey::Direct(peer) = &key
-            && self.read_receipts_on()
-        {
-            let seq = self.store().latest_seq_from(peer)?;
-            if seq > 0 {
-                self.with_net(|net| net.send_seen(*peer, seq));
+        if had_unread && self.read_receipts_on() {
+            match &key {
+                ChatKey::Direct(peer) => {
+                    let seq = self.store().latest_seq_from(peer)?;
+                    if seq > 0 {
+                        self.with_net(|net| net.send_seen(*peer, seq));
+                    }
+                }
+                ChatKey::Group(g) => {
+                    self.with_net(|net| {
+                        for (author, seq) in &group_receipts {
+                            net.send_seen_group(*author, *g, *seq);
+                        }
+                    });
+                }
             }
         }
         let store = self.store();
@@ -857,6 +1029,91 @@ impl HopNode {
         Ok(out)
     }
 
+    /// Unread messages across every private chat and group (0.3 and 0.4
+    /// rows), the sum of `chat_previews` unread counts, without resolving
+    /// chats that have nothing unread. `exclude`: chat ids to leave out
+    /// (muted chats; muting lives in the app).
+    pub fn chat_unread_total(&self, exclude: Vec<String>) -> Result<u32, HopError> {
+        let skip: Vec<ChatKey> = exclude.iter().filter_map(|c| parse_chat(c).ok()).collect();
+        let store = self.store();
+        let blocked = store.blocked_by_me()?;
+        let mut total = 0u32;
+        for key in store.chats_with_unread()? {
+            if skip.contains(&key) {
+                continue;
+            }
+            if let ChatKey::Direct(p) = &key
+                && blocked.contains(p)
+            {
+                continue;
+            }
+            let items = store.chat_timeline(&key)?;
+            let visible: Vec<&ResolvedItem> = items
+                .iter()
+                .filter(|i| !blocked.contains(&i.author))
+                .collect();
+            total = total.saturating_add(self.unread_in(&visible));
+        }
+        Ok(total)
+    }
+
+    /// Message info for one of my messages: who has it and who read it,
+    /// with times when this phone recorded them.
+    pub fn chat_item_receipts(
+        &self,
+        chat: String,
+        item_id: String,
+    ) -> Result<ChatReceipts, HopError> {
+        let key = parse_chat(&chat)?;
+        let id = parse_msg(&item_id)?;
+        let item = self.chat_item(&key, &id)?;
+        if item.author != self.inner.me || item.event.is_some() {
+            return Err(HopError::invalid("message info is for your own messages"));
+        }
+        let store = self.store();
+        let blobs = self.blobs();
+        let ctx = Ctx::new(&store, &blobs)?;
+        let recipients = chat_recipients(&store, &self.inner.me, &key)?;
+        let acks = store.acks()?;
+        let group_seen = group_seen_of(&store, &key)?;
+        let receipts = receipts_on(&store);
+        let tick = self
+            .tick_of(&item, &recipients, &acks, group_seen.as_ref(), receipts)
+            .unwrap_or(ChatTick::Pending);
+        let mut out = ChatReceipts {
+            tick,
+            sent_at: item.ts,
+            seen: Vec::new(),
+            delivered: Vec::new(),
+            waiting: Vec::new(),
+        };
+        for p in &recipients {
+            if ctx.blocked.contains(p) {
+                continue;
+            }
+            let r = store.receipt(&key, p, item.seq)?;
+            let seen = r.seen && receipts;
+            let view = ChatReceiptView {
+                person: ctx.profile(p)?,
+                delivered_at: r.delivered_at,
+                seen_at: if seen { r.seen_at } else { None },
+            };
+            if seen {
+                out.seen.push(view);
+            } else if r.delivered {
+                out.delivered.push(view);
+            } else {
+                out.waiting.push(view);
+            }
+        }
+        // Most recent first within each list.
+        out.seen
+            .sort_by_key(|v| std::cmp::Reverse(v.seen_at.unwrap_or(0)));
+        out.delivered
+            .sort_by_key(|v| std::cmp::Reverse(v.delivered_at.unwrap_or(0)));
+        Ok(out)
+    }
+
     /// Read receipts ("Seen"): on by default. Mutual: with them off I send
     /// none and see none.
     pub fn set_read_receipts(&self, on: bool) -> Result<(), HopError> {
@@ -883,6 +1140,58 @@ impl HopNode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preview_kinds() {
+        let item = |text: Option<&str>, media: Vec<ChatMedia>, post: bool| ResolvedItem {
+            id: Hash([1; 32]),
+            author: hop_proto::Identity::generate().public(),
+            seq: 1,
+            ts: 0,
+            sort_ts: 0,
+            read: true,
+            text: text.map(str::to_string),
+            event: None,
+            reply_to: None,
+            media,
+            shared_post: post.then(Vec::new),
+            edited: false,
+            removed: false,
+            reactions: vec![],
+        };
+        let media = |kind| ChatMedia {
+            kind,
+            hash: [0; 32],
+            size: 1,
+            key: [0; 32],
+            mime: 0,
+            width: 0,
+            height: 0,
+            duration_ms: 1200,
+            preview: vec![],
+        };
+        assert_eq!(preview_kind(&item(Some("hi"), vec![], false)), PREVIEW_TEXT);
+        assert_eq!(
+            preview_kind(&item(Some(""), vec![media(MEDIA_IMAGE)], false)),
+            PREVIEW_PHOTO
+        );
+        assert_eq!(
+            preview_kind(&item(Some(" "), vec![media(MEDIA_VOICE)], false)),
+            PREVIEW_VOICE
+        );
+        assert_eq!(
+            preview_kind(&item(Some("caption"), vec![media(MEDIA_IMAGE)], false)),
+            PREVIEW_TEXT
+        );
+        assert_eq!(preview_kind(&item(Some(""), vec![], true)), PREVIEW_POST);
+        assert_eq!(
+            preview_kind(&item(Some(""), vec![media(9)], false)),
+            PREVIEW_ATTACHMENT
+        );
+        let mut gone = item(Some("x"), vec![], false);
+        gone.removed = true;
+        assert_eq!(preview_kind(&gone), PREVIEW_REMOVED);
+    }
 
     #[test]
     fn chat_ids_round_trip() {

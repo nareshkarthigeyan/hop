@@ -3,6 +3,8 @@ package social.hop.data.rust
 import social.hop.data.model.ChatItem
 import social.hop.data.model.ChatMedia
 import social.hop.data.model.ChatPreview
+import social.hop.data.model.ChatReceipt
+import social.hop.data.model.ChatReceipts
 import social.hop.data.model.ChatReaction
 import social.hop.data.model.ChatReply
 import social.hop.data.model.ChatSend
@@ -47,7 +49,20 @@ internal object RustChat {
     fun media(n: HopNode, hash: String): ByteArray? = n.chatMedia(hash)
     fun fetchMedia(n: HopNode, hash: String) = n.fetchChatMedia(hash)
     fun previews(n: HopNode): List<ChatPreview> = n.chatPreviews().map {
-        ChatPreview(it.chat, it.lastText, it.lastTs, it.unread.toInt(), it.lastTick?.toApp())
+        ChatPreview(
+            it.chat, it.lastText, it.lastTs, it.unread.toInt(), it.lastTick?.toApp(),
+            lastKind = it.lastKind.toInt(),
+            lastFromMe = it.lastFromMe,
+            lastAuthor = it.lastAuthor,
+            lastMediaCount = it.lastMediaCount.toInt(),
+            lastDurationMs = it.lastDurationMs.toLong(),
+            lastPostAuthor = it.lastPostAuthor,
+        )
+    }
+    fun unreadTotal(n: HopNode, exclude: Set<String>): Int? = n.chatUnreadTotal(exclude.toList()).toInt()
+    fun receipts(n: HopNode, chat: String, id: String): ChatReceipts = n.chatItemReceipts(chat, id).let { r ->
+        fun list(v: List<uniffi.hop.ChatReceiptView>) = v.map { ChatReceipt(it.person.toApp(), it.deliveredAt, it.seenAt) }
+        ChatReceipts(r.tick.toApp(), r.sentAt, list(r.seen), list(r.delivered), list(r.waiting))
     }
     fun setReadReceipts(n: HopNode, on: Boolean) = n.setReadReceipts(on)
     fun readReceipts(n: HopNode): Boolean = n.readReceipts()
@@ -87,5 +102,6 @@ internal object RustChat {
         removed = removed,
         reactions = reactions.map { ChatReaction(it.emoji, it.author.toApp()) },
         tick = tick?.toApp(),
+        seenBy = seenBy.toInt(),
     )
 }

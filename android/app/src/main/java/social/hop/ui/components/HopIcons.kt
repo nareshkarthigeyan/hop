@@ -104,6 +104,11 @@ object HopIcons {
     val Poll = icon("poll", "M4.5 19.5h15", "M7.5 16v-5", "M12 16V6.5", "M16.5 16v-3")
     val Palette = icon("palette", "M12 4a8 8 0 1 0 0 16c1.1 0 1.6-.8 1.3-1.7-.4-1.1.3-2.3 1.5-2.3H17a3 3 0 0 0 3-3c0-5-3.6-9-8-9z", "M8 11.5h.01", "M10.5 7.8h.01", "M15 8.3h.01", stroke = 1.6f)
     // ---- links ----
+    // chat: inbox previews of attachments, shared posts and missed calls.
+    val Paperclip = icon("paperclip", "M15.5 8.5l-6.2 6.2a1.8 1.8 0 0 0 2.5 2.5l6.6-6.6a3.4 3.4 0 0 0-4.8-4.8l-6.7 6.7a5 5 0 0 0 7.1 7.1l5.3-5.3")
+    val Post = icon("post", "M6 4.5h12a1.5 1.5 0 0 1 1.5 1.5v12a1.5 1.5 0 0 1-1.5 1.5H6A1.5 1.5 0 0 1 4.5 18V6A1.5 1.5 0 0 1 6 4.5z", "M8 9h8", "M8 12.5h8", "M8 16h5")
+    val PhoneMissed = icon("phone.missed", "M6.6 4.5h2.6l1.4 3.6-1.8 1.2a9.5 9.5 0 0 0 5.9 5.9l1.2-1.8 3.6 1.4v2.6a1.6 1.6 0 0 1-1.7 1.6C11.6 18.5 5.5 12.4 5 6.2a1.6 1.6 0 0 1 1.6-1.7z", "M14.5 4l5 5", "M19.5 4l-5 5")
+    val Smile = icon("smile", "M12 3.5a8.5 8.5 0 1 1 0 17a8.5 8.5 0 1 1 0-17z", "M8.5 14a4.2 4.2 0 0 0 7 0", "M9.2 9.6v.1", "M14.8 9.6v.1")
     val Link = icon("link", "M10.2 13.8a3.6 3.6 0 0 0 5.1 0l3-3a3.6 3.6 0 0 0-5.1-5.1l-1.1 1.1", "M13.8 10.2a3.6 3.6 0 0 0-5.1 0l-3 3a3.6 3.6 0 0 0 5.1 5.1l1.1-1.1")
     val Play = icon("play", "M8.5 5.8v12.4L18.5 12z", filled = true, stroke = 1.2f)
     val Warning = icon("warning", "M12 4.5 20.2 19H3.8z", "M12 10v4.2", "M12 16.6v.01", stroke = 1.7f)

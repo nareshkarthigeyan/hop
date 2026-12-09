@@ -43,6 +43,18 @@ class LinkTextTest {
     }
 
     @Test
+    fun bareDomainsWithKnownEndingsAreLinks() {
+        // The usual way people type a link in a chat.
+        assertEquals(listOf("https://example.com"), urls("go to example.com"))
+        assertEquals(listOf("https://youtu.be/dQw4w9WgXcQ"), urls("youtu.be/dQw4w9WgXcQ"))
+        assertEquals(listOf("https://news.ycombinator.com/item?id=1"), urls("see news.ycombinator.com/item?id=1."))
+        assertEquals(listOf("example.com/a"), raw("(example.com/a)"))
+        // Not links: emails, handles, file names, abbreviations, unknown endings.
+        assertEquals(emptyList<String>(), urls("me@example.com @maya.blog notes.txt e.g. i.e. version 1.2.3 hello.world"))
+        assertEquals(emptyList<String>(), urls("ftp://example.com"))
+    }
+
+    @Test
     fun ignoresNonWebAndBrokenLinks() {
         assertEquals(emptyList<String>(), urls("ftp://example.com mailto:me@example.com javascript:alert(1)"))
         assertEquals(emptyList<String>(), urls("https:// nothing"))

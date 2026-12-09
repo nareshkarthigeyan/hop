@@ -275,3 +275,90 @@ fn shared_posts_and_groups() {
     assert!(previews.iter().any(|p| p.chat == g.id));
     assert!(previews.iter().any(|p| p.chat == b.feed_id()));
 }
+
+#[test]
+fn group_read_receipts_and_unread_total() {
+    let mut net = Net::new();
+    let (a, b) = pair(&mut net);
+    let c = node(&mut net);
+    c.follow(a.feed_id()).unwrap();
+    a.follow(c.feed_id()).unwrap();
+    assert!(wait_until(T, || holds(&a, &c) && holds(&c, &a)).is_some());
+    let g = a
+        .create_group("Read".into(), vec![b.feed_id(), c.feed_id()])
+        .unwrap();
+    let m = a
+        .chat_send(g.id.clone(), text("did you read this?"))
+        .unwrap();
+
+    // B's unread total counts the group until B opens it; muting leaves it out.
+    assert!(
+        wait_until(T, || b.chat_unread_total(vec![]).unwrap() >= 1).is_some(),
+        "the group message counts as unread"
+    );
+    let all = b.chat_unread_total(vec![]).unwrap();
+    assert_eq!(b.chat_unread_total(vec![g.id.clone()]).unwrap(), all - 1);
+    let preview_sum: u32 = b.chat_previews().unwrap().iter().map(|p| p.unread).sum();
+    assert_eq!(all, preview_sum);
+    // Inbox lines say who wrote the last message.
+    let pb = b
+        .chat_previews()
+        .unwrap()
+        .into_iter()
+        .find(|p| p.chat == g.id)
+        .unwrap();
+    assert!(!pb.last_from_me && pb.last_kind == hop_core::PREVIEW_TEXT);
+    assert!(pb.last_author.is_some_and(|n| n != "You"));
+    let pa = a
+        .chat_previews()
+        .unwrap()
+        .into_iter()
+        .find(|p| p.chat == g.id)
+        .unwrap();
+    assert!(pa.last_from_me && pa.last_author.as_deref() == Some("You"));
+
+    // Nobody has read it yet.
+    let info = a.chat_item_receipts(g.id.clone(), m.id.clone()).unwrap();
+    assert!(info.seen.is_empty());
+    assert_eq!(
+        info.seen.len() + info.delivered.len() + info.waiting.len(),
+        2
+    );
+
+    // B opens the group: A sees "read by B", not yet Seen.
+    assert!(find(&items(&b, &g.id), &m.id).is_some());
+    assert_eq!(b.chat_unread_total(vec![]).unwrap(), all - 1);
+    assert!(
+        wait_until(T, || a
+            .chat_item_receipts(g.id.clone(), m.id.clone())
+            .unwrap()
+            .seen
+            .iter()
+            .any(|r| r.person.feed == b.feed_id() && r.seen_at.is_some()))
+        .is_some(),
+        "A learns that B read it"
+    );
+    let mine = find(&items(&a, &g.id), &m.id).cloned().unwrap();
+    assert_eq!(mine.seen_by, 1);
+    assert_ne!(mine.tick, Some(ChatTick::Seen));
+    // B's group read says nothing about A's private chat with B.
+    let dm = a.chat_send(b.feed_id(), text("private")).unwrap();
+    assert!(wait_until(T, || b.chat_unread_total(vec![]).unwrap() >= 1).is_some());
+    std::thread::sleep(std::time::Duration::from_secs(1));
+    assert_ne!(
+        find(&items(&a, &b.feed_id()), &dm.id).unwrap().tick,
+        Some(ChatTick::Seen)
+    );
+
+    // C opens it too: Seen by everyone.
+    assert!(wait_until(T, || find(&items(&c, &g.id), &m.id).is_some()).is_some());
+    assert!(
+        wait_until(T, || find(&items(&a, &g.id), &m.id)
+            .is_some_and(|i| i.tick == Some(ChatTick::Seen) && i.seen_by == 2))
+        .is_some(),
+        "seen once every member read it"
+    );
+    let info = a.chat_item_receipts(g.id.clone(), m.id.clone()).unwrap();
+    assert_eq!(info.seen.len(), 2);
+    assert!(info.waiting.is_empty());
+}

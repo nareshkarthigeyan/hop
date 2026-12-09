@@ -20,6 +20,8 @@ internal object RustChat {
     fun media(n: HopNode, hash: String): ByteArray? = null
     fun fetchMedia(n: HopNode, hash: String) {}
     fun previews(n: HopNode): List<ChatPreview> = emptyList()
+    fun unreadTotal(n: HopNode, exclude: Set<String>): Int? = null
+    fun receipts(n: HopNode, chat: String, id: String): social.hop.data.model.ChatReceipts? = null
     fun setReadReceipts(n: HopNode, on: Boolean) {}
     fun readReceipts(n: HopNode): Boolean = false
 }

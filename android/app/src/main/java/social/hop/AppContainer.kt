@@ -160,6 +160,14 @@ class AppContainer(
      */
     val pendingInvite = MutableStateFlow<String?>(null)
 
+    /** chat: a chat was opened (and so marked read): unread badges refresh. */
+    val chatsRead = MutableSharedFlow<String>(extraBufferCapacity = 8)
+
+    /** chat: emoji I reacted with lately (the picker's Recent row), kept on this phone. */
+    val emojiRecents: social.hop.data.EmojiRecents by lazy {
+        context?.let { social.hop.data.SharedPrefsEmojiRecents(it) } ?: social.hop.data.MemoryEmojiRecents()
+    }
+
     // chat: per-chat mute and pin, kept on this phone.
     val chatPrefs: social.hop.data.ChatPrefs by lazy {
         context?.let { social.hop.data.DataStoreChatPrefs(it, scope) } ?: social.hop.data.MemoryChatPrefs()

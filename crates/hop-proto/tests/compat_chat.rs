@@ -14,7 +14,7 @@
 //! - never send a 0.3 node a sync frame it cannot decode.
 
 use hop_proto::chat::{ChatBody, ChatMedia, ChatMessage, MEDIA_IMAGE, MEDIA_VOICE};
-use hop_proto::wire::{Frame, HELLO_FLAG_PUB, HELLO_FLAG_RECEIPTS};
+use hop_proto::wire::{Frame, HELLO_FLAG_GROUP_RECEIPTS, HELLO_FLAG_PUB, HELLO_FLAG_RECEIPTS};
 use hop_proto::{Content, Hash, Identity, Message, dm, group};
 use proptest::prelude::*;
 
@@ -451,6 +451,64 @@ fn hello_flags_and_seen_frames() {
         let new = Frame::decode(&bytes).unwrap();
         assert_eq!(postcard::to_allocvec(&new).unwrap(), bytes);
     }
+}
+
+/// The 0.4/0.5 sync frame enum (0.3's plus `Seen`), frozen.
+mod v05 {
+    use hop_proto::PublicKey;
+    use serde::{Deserialize, Serialize};
+
+    #[derive(Debug, Serialize, Deserialize)]
+    pub enum Frame {
+        Hello {
+            version: u16,
+            heads: Vec<(PublicKey, u64)>,
+            flags: u32,
+        },
+        Messages(Vec<Vec<u8>>),
+        Done {
+            round: u32,
+        },
+        Push(Vec<u8>),
+        AcceptInvite {
+            nonce: [u8; 16],
+        },
+        InviteAccepted {
+            nonce: [u8; 16],
+        },
+        DmNotify(Vec<u8>),
+        Seen {
+            seq: u64,
+        },
+    }
+}
+
+#[test]
+fn group_receipts_are_gated_for_05() {
+    // 0.5 decodes a 0.6 Hello and keeps the bits it knows ...
+    let hello = Frame::Hello {
+        version: 1,
+        heads: vec![],
+        flags: HELLO_FLAG_RECEIPTS | HELLO_FLAG_GROUP_RECEIPTS,
+    };
+    let enc = hello.encode().unwrap();
+    let old: v05::Frame = postcard::from_bytes(&enc[4..]).unwrap();
+    assert!(matches!(old, v05::Frame::Hello { flags, .. } if flags & HELLO_FLAG_RECEIPTS != 0));
+    // ... and still reads `Seen` ...
+    let seen = Frame::Seen { seq: 5 }.encode().unwrap();
+    assert!(matches!(
+        postcard::from_bytes::<v05::Frame>(&seen[4..]).unwrap(),
+        v05::Frame::Seen { seq: 5 }
+    ));
+    // ... but not `SeenGroup`: it only goes to peers whose Hello sets
+    // HELLO_FLAG_GROUP_RECEIPTS.
+    let g = Frame::SeenGroup {
+        group: [1; 16],
+        seq: 5,
+    }
+    .encode()
+    .unwrap();
+    assert!(postcard::from_bytes::<v05::Frame>(&g[4..]).is_err());
 }
 
 #[test]

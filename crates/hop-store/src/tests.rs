@@ -38,6 +38,11 @@ impl Author {
     }
 }
 
+/// Migration numbers are not contiguous on every branch; the newest wins.
+fn last_migration() -> i64 {
+    schema::MIGRATIONS.iter().map(|m| m.0).max().unwrap()
+}
+
 #[test]
 fn migrations_idempotent_and_persistent() {
     let dir = tempfile::tempdir().unwrap();
@@ -45,11 +50,11 @@ fn migrations_idempotent_and_persistent() {
     let id = Identity::generate();
     {
         let mut s = Store::open(&path, id.clone()).unwrap();
-        assert_eq!(s.schema_version().unwrap(), schema::MIGRATIONS.len() as i64);
+        assert_eq!(s.schema_version().unwrap(), last_migration());
         s.publish(post("persist me")).unwrap();
     }
     let s = Store::open(&path, id.clone()).unwrap();
-    assert_eq!(s.schema_version().unwrap(), schema::MIGRATIONS.len() as i64);
+    assert_eq!(s.schema_version().unwrap(), last_migration());
     assert_eq!(s.head(&id.public()).unwrap().unwrap().0, 1);
     assert_eq!(s.posts_by(&id.public(), false, 10, None).unwrap().len(), 1);
 }
@@ -1145,16 +1150,121 @@ fn acks_and_receipts() {
     assert_eq!(ch, vec![(pub_, 0, 2), (bob, 0, 1)]);
     assert!(s.record_acks(&[(pub_, 1)]).unwrap().is_empty());
     let acks = s.acks().unwrap();
-    assert_eq!(tick(2, &[bob], &acks), Tick::Sent);
-    assert_eq!(tick(1, &[bob], &acks), Tick::Delivered);
+    assert_eq!(tick(2, &[bob], &acks, None), Tick::Sent);
+    assert_eq!(tick(1, &[bob], &acks, None), Tick::Delivered);
     assert_eq!(s.record_seen(&bob, 2).unwrap(), Some(0));
     assert_eq!(s.record_seen(&bob, 1).unwrap(), None);
-    assert_eq!(tick(2, &[bob], &s.acks().unwrap()), Tick::Seen);
+    assert_eq!(tick(2, &[bob], &s.acks().unwrap(), None), Tick::Seen);
+    // Bob is a correspondent: the times are kept.
+    let key = ChatKey::Direct(bob);
+    let r = s.receipt(&key, &bob, 1).unwrap();
+    assert!(r.delivered && r.seen && r.delivered_at.is_some() && r.seen_at.is_some());
+    assert!(r.delivered_at <= r.seen_at);
     assert_eq!(
         s.my_chats_between(0, 2).unwrap(),
         vec![ChatKey::Direct(bob)]
     );
     assert!(s.my_chats_between(2, 5).unwrap().is_empty());
+}
+
+#[test]
+fn group_read_receipts() {
+    use hop_proto::group::{self, GroupBody, GroupChatPlain, GroupPlain};
+    let (me, mut s) = store();
+    let bob = Identity::generate().public();
+    let carol = Identity::generate().public();
+    let dave = Identity::generate().public();
+    let salt = [5u8; 16];
+    let gid = group::group_id(&me.public(), &salt);
+    let all = [me.public(), bob, carol];
+    s.publish(Content::GroupMsg {
+        envelope: group::seal(
+            &me,
+            &all,
+            &GroupPlain {
+                from: me.public(),
+                group_id: gid,
+                epoch: 0,
+                body: GroupBody::Create {
+                    name: "G".into(),
+                    salt,
+                    members: vec![bob, carol],
+                },
+            },
+        )
+        .unwrap(),
+    })
+    .unwrap();
+    let hi = s
+        .publish(Content::GroupMsg {
+            envelope: group::seal_chat(
+                &me,
+                &all,
+                &GroupChatPlain {
+                    from: me.public(),
+                    group_id: gid,
+                    epoch: 0,
+                    body: chat_msg("hi all", None),
+                },
+            )
+            .unwrap(),
+        })
+        .unwrap();
+    assert_eq!(hi.seq, 2);
+    let key = ChatKey::Group(gid);
+    let members = [bob, carol];
+    s.record_acks(&[(bob, 2), (carol, 2)]).unwrap();
+    let seen = s.group_seen(&gid).unwrap();
+    assert_eq!(
+        tick(2, &members, &s.acks().unwrap(), Some(&seen)),
+        Tick::Delivered
+    );
+    // A private receipt from Bob says nothing about the group.
+    s.record_seen(&bob, 2).unwrap();
+    let seen = s.group_seen(&gid).unwrap();
+    assert!(seen.is_empty());
+    assert_eq!(
+        tick(2, &members, &s.acks().unwrap(), Some(&seen)),
+        Tick::Delivered
+    );
+    // Group receipts: only from members, only increases, capped at my head.
+    assert!(!s.record_group_seen(&dave, &gid, 2).unwrap());
+    assert!(s.record_group_seen(&bob, &gid, 9).unwrap());
+    assert!(!s.record_group_seen(&bob, &gid, 1).unwrap());
+    let seen = s.group_seen(&gid).unwrap();
+    assert_eq!(seen.get(&bob), Some(&2));
+    assert_eq!(
+        tick(2, &members, &s.acks().unwrap(), Some(&seen)),
+        Tick::Delivered
+    );
+    let rb = s.receipt(&key, &bob, 2).unwrap();
+    assert!(rb.seen && rb.seen_at.is_some() && rb.delivered_at.is_some());
+    let rc = s.receipt(&key, &carol, 2).unwrap();
+    assert!(rc.delivered && !rc.seen && rc.delivered_at.is_some());
+    assert!(!s.receipt(&key, &dave, 2).unwrap().delivered);
+    assert!(s.record_group_seen(&carol, &gid, 2).unwrap());
+    let seen = s.group_seen(&gid).unwrap();
+    assert_eq!(
+        tick(2, &members, &s.acks().unwrap(), Some(&seen)),
+        Tick::Seen
+    );
+}
+
+#[test]
+fn chats_with_unread_lists_only_unread() {
+    let (me, mut s) = store();
+    let mut a = Author::new();
+    assert!(s.chats_with_unread().unwrap().is_empty());
+    let m = a.next(Content::Dm {
+        envelope: dm::seal(&a.id, &me.public(), "hey").unwrap(),
+    });
+    s.ingest(&m.raw).unwrap();
+    assert_eq!(
+        s.chats_with_unread().unwrap(),
+        vec![ChatKey::Direct(a.pk())]
+    );
+    s.mark_dms_read(&a.pk()).unwrap();
+    assert!(s.chats_with_unread().unwrap().is_empty());
 }
 
 // feed: photo archive.
