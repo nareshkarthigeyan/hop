@@ -1,0 +1,245 @@
+//! jam: 0.4/0.5 ↔ Jam chat bodies.
+//!
+//! `v05` is a frozen, verbatim copy of the chat plaintexts and `ChatBody` as
+//! 0.4 and 0.5 decode them (four variants). A Jam invite or "Jam ended" must
+//! fail that decode quietly — `dm::open_chat` / `group::open_chat` then return
+//! `None`, so an older app stores the feed message as valid but unreadable
+//! content and the chain continues — and must never decode as some other body.
+//! `v06` is the same with 0.6's `Nudge` (variant 4): Jam is appended after it.
+
+use hop_proto::chat::ChatBody;
+use hop_proto::jam::JamInvite;
+use hop_proto::{Content, Identity, Message, PublicKey, dm, group};
+use proptest::prelude::*;
+
+mod v05 {
+    use hop_proto::{MsgId, PublicKey};
+    pub type MsgIdAlias = MsgId;
+    use serde::{Deserialize, Serialize};
+
+    #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+    pub struct ChatMedia {
+        pub kind: u8,
+        pub hash: [u8; 32],
+        pub size: u32,
+        pub key: [u8; 32],
+        pub mime: u8,
+        pub width: u16,
+        pub height: u16,
+        pub duration_ms: u32,
+        pub preview: Vec<u8>,
+    }
+
+    #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+    pub struct ChatMessage {
+        pub text: String,
+        pub reply_to: Option<MsgId>,
+        pub media: Vec<ChatMedia>,
+        pub shared_post: Option<Vec<u8>>,
+    }
+
+    #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+    pub enum ChatBody {
+        Message(ChatMessage),
+        Reaction { target: MsgId, emoji: String },
+        Edit { target: MsgId, text: String },
+        Unsend { target: MsgId },
+    }
+
+    /// `dm::ChatPlain` (crate-private in hop-proto).
+    #[derive(Serialize, Deserialize)]
+    pub struct ChatPlain {
+        pub from: PublicKey,
+        pub to: PublicKey,
+        pub body: ChatBody,
+    }
+
+    /// `group::GroupChatPlain`.
+    #[derive(Serialize, Deserialize)]
+    pub struct GroupChatPlain {
+        pub from: PublicKey,
+        pub group_id: [u8; 16],
+        pub epoch: u32,
+        pub body: ChatBody,
+    }
+
+    /// What 0.5's `open_chat` does with a decrypted plaintext.
+    pub fn decode_dm(plain: &[u8]) -> Option<ChatPlain> {
+        let (p, rest): (ChatPlain, &[u8]) = postcard::take_from_bytes(plain).ok()?;
+        rest.is_empty().then_some(p)
+    }
+
+    pub fn decode_group(plain: &[u8]) -> Option<GroupChatPlain> {
+        let (p, rest): (GroupChatPlain, &[u8]) = postcard::take_from_bytes(plain).ok()?;
+        rest.is_empty().then_some(p)
+    }
+}
+
+/// 0.6 (friends): the 0.5 bodies plus `Nudge`, frozen.
+mod v06 {
+    use super::v05::{ChatMessage, MsgIdAlias};
+    use hop_proto::PublicKey;
+    use serde::{Deserialize, Serialize};
+
+    #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+    pub enum ChatBody {
+        Message(ChatMessage),
+        Reaction { target: MsgIdAlias, emoji: String },
+        Edit { target: MsgIdAlias, text: String },
+        Unsend { target: MsgIdAlias },
+        Nudge,
+    }
+
+    #[derive(Serialize, Deserialize)]
+    pub struct ChatPlain {
+        pub from: PublicKey,
+        pub to: PublicKey,
+        pub body: ChatBody,
+    }
+
+    pub fn decode_dm(plain: &[u8]) -> Option<ChatPlain> {
+        let (p, rest): (ChatPlain, &[u8]) = postcard::take_from_bytes(plain).ok()?;
+        rest.is_empty().then_some(p)
+    }
+}
+
+/// The current plaintext layouts (same field order as hop-proto's private types).
+#[derive(serde::Serialize)]
+struct ChatPlain<'a> {
+    from: PublicKey,
+    to: PublicKey,
+    body: &'a ChatBody,
+}
+
+fn jam_bodies() -> Vec<ChatBody> {
+    vec![
+        ChatBody::JamInvite(JamInvite {
+            room: [1; 16],
+            host: [2; 32],
+            title: "\u{1F3B6}".repeat(hop_proto::jam::MAX_ROOM_TITLE_CHARS),
+            token: [3; 16],
+        }),
+        ChatBody::JamInvite(JamInvite {
+            room: [0; 16],
+            host: [0; 32],
+            title: "x".into(),
+            token: [0; 16],
+        }),
+        ChatBody::JamEnded { room: [9; 16] },
+    ]
+}
+
+#[test]
+fn jam_bodies_are_skipped_quietly_by_0_5() {
+    let a = Identity::generate();
+    let b = Identity::generate();
+    for body in jam_bodies() {
+        let plain = postcard::to_allocvec(&ChatPlain {
+            from: a.public(),
+            to: b.public(),
+            body: &body,
+        })
+        .unwrap();
+        assert!(
+            v05::decode_dm(&plain).is_none(),
+            "0.5 must not read {body:?}"
+        );
+        assert!(
+            v06::decode_dm(&plain).is_none(),
+            "0.6 must not read {body:?}"
+        );
+        let gplain = postcard::to_allocvec(&group::GroupChatPlain {
+            from: a.public(),
+            group_id: [4; 16],
+            epoch: 1,
+            body: body.clone(),
+        })
+        .unwrap();
+        assert!(v05::decode_group(&gplain).is_none());
+
+        // This version seals and opens them like any chat body ...
+        let env = dm::seal_chat(&a, &b.public(), &body).unwrap();
+        assert_eq!(dm::open_chat(&b, &a.public(), &env).unwrap().body, body);
+        let members = [a.public(), b.public()];
+        let gp = group::GroupChatPlain {
+            from: a.public(),
+            group_id: [4; 16],
+            epoch: 1,
+            body: body.clone(),
+        };
+        let genv = group::seal_chat(&a, &members, &gp).unwrap();
+        assert_eq!(group::open_chat(&b, &a.public(), &genv).unwrap(), gp);
+        // ... inside ordinary feed messages that every version accepts.
+        for c in [
+            Content::Dm { envelope: env },
+            Content::GroupMsg { envelope: genv },
+        ] {
+            let m = Message::create(&a, 1, None, 5, c.clone()).unwrap();
+            assert_eq!(Message::decode(&m.raw).unwrap().content, c);
+        }
+    }
+}
+
+#[test]
+fn jam_variants_have_their_wire_numbers() {
+    // 4 is Nudge (friends); the Jam bodies are 5 and 6.
+    let b = jam_bodies();
+    assert_eq!(postcard::to_allocvec(&b[0]).unwrap()[0], 5);
+    assert_eq!(postcard::to_allocvec(&b[2]).unwrap()[0], 6);
+    assert_eq!(ChatBody::decode(&[4]), Some(ChatBody::Nudge));
+    // ... and 0.6 reads its nudge the same way.
+    let a = Identity::generate();
+    let plain = postcard::to_allocvec(&ChatPlain {
+        from: a.public(),
+        to: a.public(),
+        body: &ChatBody::Nudge,
+    })
+    .unwrap();
+    assert_eq!(v06::decode_dm(&plain).unwrap().body, v06::ChatBody::Nudge);
+}
+
+#[test]
+fn old_bodies_still_decode_the_same() {
+    // Appending variants leaves the encoding of the old ones untouched.
+    let h = hop_proto::Hash::of(b"t");
+    let old = v05::ChatBody::Unsend { target: h };
+    let new = ChatBody::Unsend { target: h };
+    assert_eq!(
+        postcard::to_allocvec(&old).unwrap(),
+        postcard::to_allocvec(&new).unwrap()
+    );
+    let old = v05::ChatBody::Edit {
+        target: h,
+        text: "fixed".into(),
+    };
+    let bytes = postcard::to_allocvec(&old).unwrap();
+    assert_eq!(
+        ChatBody::decode(&bytes),
+        Some(ChatBody::Edit {
+            target: h,
+            text: "fixed".into()
+        })
+    );
+}
+
+proptest! {
+    /// Mutated Jam plaintexts never panic the 0.5 decoder, and never turn into a
+    /// 0.5 body that the current decoder would read as something else.
+    #[test]
+    fn mutated_jam_plaintexts(which in 0usize..3, flips in proptest::collection::vec((any::<usize>(), any::<u8>()), 0..4)) {
+        let a = Identity::generate();
+        let body = jam_bodies().remove(which);
+        let mut plain = postcard::to_allocvec(&ChatPlain { from: a.public(), to: a.public(), body: &body }).unwrap();
+        for (p, v) in flips {
+            let i = p % plain.len();
+            plain[i] = v;
+        }
+        if let Some(old) = v05::decode_dm(&plain) {
+            let again = postcard::to_allocvec(&old.body).unwrap();
+            if let Some(now) = ChatBody::decode(&again) {
+                let jam = matches!(now, ChatBody::JamInvite(_) | ChatBody::JamEnded { .. });
+                prop_assert!(!jam);
+            }
+        }
+    }
+}

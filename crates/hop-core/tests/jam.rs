@@ -1,0 +1,342 @@
+//! jam: listening and watching together over real iroh endpoints on localhost.
+//! Joining from an invite, command ordering and state sync, the room's chat,
+//! token checks, host hand-off and the end of a room, with two and three people.
+
+mod common;
+
+use std::sync::{Arc, Mutex};
+
+use common::*;
+use hop_core::{ChatItemView, HopEvent, HopListener, HopNode, JamCommand, JamTrackInput, JamView};
+
+struct Events(Arc<Mutex<Vec<HopEvent>>>);
+
+impl HopListener for Events {
+    fn on_event(&self, event: HopEvent) {
+        self.0.lock().unwrap().push(event);
+    }
+}
+
+fn listen(n: &HopNode) -> Arc<Mutex<Vec<HopEvent>>> {
+    let log = Arc::new(Mutex::new(Vec::new()));
+    n.set_listener(Box::new(Events(log.clone())));
+    log
+}
+
+fn node(net: &mut Net) -> Arc<HopNode> {
+    let n = net.node();
+    n.post("hello".into(), None, None).unwrap();
+    n
+}
+
+fn friends(a: &HopNode, b: &HopNode) {
+    a.follow(b.feed_id()).unwrap();
+    b.follow(a.feed_id()).unwrap();
+    assert!(wait_until(T, || holds(a, b) && holds(b, a)).is_some());
+}
+
+fn items(n: &HopNode, chat: &str) -> Vec<ChatItemView> {
+    n.chat_messages(chat.to_string(), 200).unwrap_or_default()
+}
+
+/// The newest Jam invite `n` holds in `chat`.
+fn invite(n: &HopNode, chat: &str) -> Option<ChatItemView> {
+    items(n, chat).into_iter().rev().find(|i| i.jam.is_some())
+}
+
+fn track(v: &str, title: &str) -> JamTrackInput {
+    JamTrackInput {
+        video_id: v.into(),
+        title: title.into(),
+        artist: "Artist".into(),
+        duration_ms: 240_000,
+    }
+}
+
+fn jam(n: &HopNode) -> Option<JamView> {
+    n.jam_current().unwrap()
+}
+
+fn videos(v: &JamView) -> Vec<String> {
+    v.queue.iter().map(|t| t.video_id.clone()).collect()
+}
+
+/// Both see the same queue, current track and play state at the same revision.
+fn in_sync(a: &HopNode, b: &HopNode) -> bool {
+    match (jam(a), jam(b)) {
+        (Some(x), Some(y)) => {
+            x.rev == y.rev
+                && videos(&x) == videos(&y)
+                && x.current == y.current
+                && x.playing == y.playing
+                && x.position_ms == y.position_ms
+        }
+        _ => false,
+    }
+}
+
+#[test]
+fn two_people_jam_from_a_private_chat() {
+    let mut net = Net::new();
+    let (a, b) = (node(&mut net), node(&mut net));
+    friends(&a, &b);
+    let b_events = listen(&b);
+
+    let started = a.jam_start(b.feed_id(), "Friday night".into()).unwrap();
+    assert!(started.am_host);
+    assert_eq!(started.members.len(), 1);
+    assert_eq!(started.chat, b.feed_id());
+    // My own invite shows as joined.
+    let mine = invite(&a, &b.feed_id()).expect("my invite is in the chat");
+    assert!(mine.jam.as_ref().unwrap().joined);
+
+    // B gets the invite card and an event to ring with.
+    assert!(wait_until(T, || invite(&b, &a.feed_id()).is_some()).is_some());
+    let card = invite(&b, &a.feed_id()).unwrap();
+    let j = card.jam.clone().unwrap();
+    assert_eq!(j.title, "Friday night");
+    assert_eq!(j.host.feed, a.feed_id());
+    assert!(!j.ended && !j.joined);
+    assert!(
+        wait_until(T, || b_events.lock().unwrap().iter().any(
+            |e| matches!(e, HopEvent::JamInvited { title, .. } if title == "Friday night")
+        ))
+        .is_some()
+    );
+    // The inbox line says what it is.
+    let preview = b.chat_previews().unwrap();
+    assert!(
+        preview
+            .iter()
+            .any(|p| p.last_text.as_deref() == Some("Started a Jam: Friday night"))
+    );
+
+    // B joins.
+    let joined = b.jam_join(a.feed_id(), card.id.clone()).unwrap();
+    assert!(!joined.am_host);
+    assert_eq!(joined.host.feed, a.feed_id());
+    assert_eq!(joined.chat, a.feed_id());
+    assert!(wait_until(T, || jam(&a).is_some_and(|v| v.members.len() == 2)).is_some());
+    assert!(invite(&b, &a.feed_id()).unwrap().jam.unwrap().joined);
+
+    // B adds tracks: the idle room starts playing for both.
+    b.jam_command(JamCommand::Add {
+        tracks: vec![
+            track("aaaaaaaaaaa", "One"),
+            track("bbbbbbbbbbb", "Two"),
+            track("ccccccccccc", "Three"),
+        ],
+        play_next: false,
+    })
+    .unwrap();
+    assert!(wait_until(T, || in_sync(&a, &b) && jam(&a).unwrap().queue.len() == 3).is_some());
+    let v = jam(&a).unwrap();
+    assert!(v.playing);
+    assert_eq!(v.current, Some(v.queue[0].id));
+    assert_eq!(v.queue[0].added_by.feed, b.feed_id());
+
+    // Pause, seek, reorder and remove from either side converge.
+    a.jam_command(JamCommand::Pause).unwrap();
+    assert!(wait_until(T, || in_sync(&a, &b) && !jam(&b).unwrap().playing).is_some());
+    b.jam_command(JamCommand::Seek {
+        position_ms: 61_000,
+    })
+    .unwrap();
+    assert!(
+        wait_until(T, || in_sync(&a, &b)
+            && jam(&a).unwrap().position_ms == 61_000)
+        .is_some()
+    );
+    let third = v.queue[2].id;
+    a.jam_command(JamCommand::Move { item: third, to: 0 })
+        .unwrap();
+    assert!(
+        wait_until(T, || in_sync(&a, &b)
+            && videos(&jam(&b).unwrap())
+                == ["ccccccccccc", "aaaaaaaaaaa", "bbbbbbbbbbb"])
+        .is_some()
+    );
+    b.jam_command(JamCommand::Remove {
+        item: v.queue[1].id,
+    })
+    .unwrap();
+    a.jam_command(JamCommand::Play).unwrap();
+    assert!(
+        wait_until(T, || in_sync(&a, &b)
+            && videos(&jam(&a).unwrap()) == ["ccccccccccc", "aaaaaaaaaaa"]
+            && jam(&a).unwrap().playing)
+        .is_some()
+    );
+
+    // A burst of commands from both sides: the host applies them in arrival
+    // order and both end on the same state.
+    for i in 0..10u32 {
+        let c = if i % 2 == 0 {
+            JamCommand::Next
+        } else {
+            JamCommand::Prev
+        };
+        if i % 3 == 0 { &a } else { &b }.jam_command(c).unwrap();
+        a.jam_command(JamCommand::Add {
+            tracks: vec![track("ddddddddddd", &format!("Extra {i}"))],
+            play_next: i % 2 == 0,
+        })
+        .unwrap();
+    }
+    assert!(
+        wait_until(T, || in_sync(&a, &b) && jam(&b).unwrap().queue.len() == 12).is_some(),
+        "both converge after a burst"
+    );
+    // Ended counts once, however many players report it.
+    let v = jam(&a).unwrap();
+    let cur = v.current.unwrap();
+    a.jam_command(JamCommand::Ended { item: cur }).unwrap();
+    b.jam_command(JamCommand::Ended { item: cur }).unwrap();
+    assert!(wait_until(T, || in_sync(&a, &b) && jam(&a).unwrap().rev > v.rev).is_some());
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    assert_eq!(
+        jam(&a).unwrap().rev,
+        v.rev + 1,
+        "a second Ended for the same track changes nothing"
+    );
+
+    // The room's chat.
+    b.jam_chat("this one!".into()).unwrap();
+    a.jam_chat("turn it up".into()).unwrap();
+    assert!(
+        wait_until(T, || {
+            let la = a.jam_chat_log().unwrap();
+            let lb = b.jam_chat_log().unwrap();
+            la.len() == 2 && lb.len() == 2
+        })
+        .is_some()
+    );
+    let log = a.jam_chat_log().unwrap();
+    assert!(
+        log.iter()
+            .any(|l| l.text == "this one!" && l.author.feed == b.feed_id() && !l.from_me)
+    );
+    assert!(log.iter().any(|l| l.text == "turn it up" && l.from_me));
+    assert!(b.jam_chat(" ".into()).is_err());
+
+    // B leaves; A ends it; the card on B says Ended and the chat holds the end.
+    b.jam_leave(false);
+    assert!(jam(&b).is_none());
+    assert!(wait_until(T, || jam(&a).is_some_and(|v| v.members.len() == 1)).is_some());
+    a.jam_leave(false);
+    assert!(jam(&a).is_none());
+    assert!(
+        wait_until(T, || invite(&b, &a.feed_id())
+            .is_some_and(|i| i.jam.unwrap().ended))
+        .is_some(),
+        "the host's end reaches the chat"
+    );
+    assert!(
+        b.jam_join(a.feed_id(), card.id).is_err(),
+        "an ended Jam can't be joined"
+    );
+}
+
+#[test]
+fn a_wrong_token_is_refused() {
+    let mut net = Net::new();
+    let (a, b) = (node(&mut net), node(&mut net));
+    friends(&a, &b);
+    a.jam_start(b.feed_id(), "Secret".into()).unwrap();
+    assert!(wait_until(T, || invite(&b, &a.feed_id()).is_some()).is_some());
+    let card = invite(&b, &a.feed_id()).unwrap();
+    let err = b
+        .jam_join_with_token(a.feed_id(), card.id.clone(), [0; 16])
+        .unwrap_err();
+    assert!(err.to_string().contains("not valid"), "{err}");
+    assert!(jam(&b).is_none());
+    assert_eq!(jam(&a).unwrap().members.len(), 1);
+    // The real token still works.
+    b.jam_join(a.feed_id(), card.id).unwrap();
+    assert!(wait_until(T, || jam(&a).is_some_and(|v| v.members.len() == 2)).is_some());
+}
+
+#[test]
+fn three_people_in_a_group_and_the_host_hands_over() {
+    let mut net = Net::new();
+    let (a, b, c) = (node(&mut net), node(&mut net), node(&mut net));
+    friends(&a, &b);
+    friends(&a, &c);
+    friends(&b, &c);
+    let g = a
+        .create_group("Trio".into(), vec![b.feed_id(), c.feed_id()])
+        .unwrap();
+    a.jam_start(g.id.clone(), "Trio jam".into()).unwrap();
+    for n in [&b, &c] {
+        assert!(wait_until(T, || invite(n, &g.id).is_some()).is_some());
+    }
+    let card = invite(&b, &g.id).unwrap();
+    b.jam_join(g.id.clone(), card.id.clone()).unwrap();
+    assert!(wait_until(T, || jam(&a).is_some_and(|v| v.members.len() == 2)).is_some());
+    c.jam_join(g.id.clone(), invite(&c, &g.id).unwrap().id)
+        .unwrap();
+    assert!(
+        wait_until(T, || [&a, &b, &c]
+            .iter()
+            .all(|n| jam(n).is_some_and(|v| v.members.len() == 3)))
+        .is_some()
+    );
+    c.jam_command(JamCommand::Add {
+        tracks: vec![track("aaaaaaaaaaa", "One"), track("bbbbbbbbbbb", "Two")],
+        play_next: false,
+    })
+    .unwrap();
+    c.jam_chat("hi all".into()).unwrap();
+    assert!(
+        wait_until(T, || in_sync(&a, &b)
+            && in_sync(&b, &c)
+            && jam(&a).unwrap().queue.len() == 2)
+        .is_some()
+    );
+    assert!(wait_until(T, || b.jam_chat_log().unwrap().len() == 1).is_some());
+
+    // The host leaves: B joined first, so B hosts now; C follows B; nothing is lost.
+    a.jam_leave(false);
+    assert!(
+        wait_until(T, || jam(&b).is_some_and(|v| v.am_host)
+            && jam(&c)
+                .is_some_and(|v| v.connected && v.host.feed == b.feed_id())
+            && jam(&b).unwrap().members.len() == 2)
+        .is_some(),
+        "hand-off to the earliest joiner"
+    );
+    let v = jam(&c).unwrap();
+    assert_eq!(videos(&v), ["aaaaaaaaaaa", "bbbbbbbbbbb"]);
+    assert_eq!(
+        c.jam_chat_log().unwrap().len(),
+        1,
+        "the chat survives the hand-off"
+    );
+    // The room is not over: A's card still offers to join.
+    assert!(!invite(&a, &g.id).unwrap().jam.unwrap().ended);
+    c.jam_command(JamCommand::Next).unwrap();
+    assert!(
+        wait_until(T, || in_sync(&b, &c)
+            && jam(&b).unwrap().current == Some(v.queue[1].id))
+        .is_some()
+    );
+
+    // A comes back through the old invite: the original host is gone, a member redirects.
+    a.jam_join(g.id.clone(), invite(&a, &g.id).unwrap().id)
+        .unwrap();
+    assert!(
+        wait_until(T, || jam(&a).is_some_and(|v| v.host.feed == b.feed_id())
+            && in_sync(&a, &b))
+        .is_some()
+    );
+
+    // The new host ends it for everyone: the chat says so.
+    b.jam_leave(true);
+    assert!(wait_until(T, || jam(&a).is_none() && jam(&c).is_none()).is_some());
+    for n in [&a, &b, &c] {
+        assert!(
+            wait_until(T, || invite(n, &g.id).is_some_and(|i| i.jam.unwrap().ended)).is_some(),
+            "the end reaches every member"
+        );
+    }
+}

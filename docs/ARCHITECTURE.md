@@ -422,6 +422,34 @@ message; votes are `PollVote` extension messages. When `poll` is set, show
 `poll.question` instead of `text` (the plain-text version). See PROTOCOL.md
 "0.4 polls" for the wire format and why older apps and pubs keep replicating.
 
+### Jam (listen and watch together)
+
+```
+fn jam_start(chat: String, title: String) -> JamView        // hosts a room here, posts the invite to the chat
+fn jam_join(chat: String, message_id: String) -> JamView    // from an invite in that chat; blocks ≤ ~30 s
+fn jam_invite(chat: String)                                  // posts my room's invite to another chat
+fn jam_command(command: JamCommand)                          // Add { tracks, play_next } | Remove { item } | Move { item, to }
+                                                             // | Select { item } | Play | Pause | Seek { position_ms }
+                                                             // | Next | Prev | Ended { item }
+fn jam_chat(text: String)                                    // ≤ 300 chars, never stored
+fn jam_leave(end_for_everyone: bool)                         // a host hands over unless ending
+fn jam_current() -> Option<JamView>    fn jam_chat_log() -> Vec<JamChatLine>
+
+JamView { room, chat, title, host: ProfileView, am_host, members: Vec<ProfileView>,
+          queue: Vec<JamTrackView { id, video_id, title, artist, duration_ms, added_by }>,
+          current: Option<u32>, playing, position_ms, at_ms /* this phone's clock */, rev, connected }
+JamChatLine { id, author: ProfileView, from_me, text, ts }
+ChatItemView.jam: Option<JamInviteView { room, title, host: ProfileView, ended, joined }>
+HopEvent::JamChanged { jam } | JamChat { line } | JamEnded { room, chat, reason: "left"|"ended"|"lost" }
+        | JamInvited { chat, message_id, from, title }       // ring like a call
+```
+
+One room per phone. Nothing about a room is stored: the core keeps the room
+(`hop_net::jam`) and its chat in memory, and the app may save the chat
+transcript locally when the person asks. The expected position at time `now`
+is `position_ms + (now − at_ms)` while `playing`. Wire format: PROTOCOL.md
+"Jam". Rust-only for tests: `jam_join_with_token`.
+
 ### Photo posts and the photo archive
 
 ```

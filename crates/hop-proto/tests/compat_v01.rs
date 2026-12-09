@@ -659,6 +659,14 @@ fn every_v04_chat_message_is_accepted_by_v01_as_opaque_content() {
         },
         ChatBody::Unsend { target: h },
         ChatBody::Nudge, // 0.6
+        // jam: invites and "ended" are chat bodies too.
+        ChatBody::JamInvite(hop_proto::jam::JamInvite {
+            room: [1; 16],
+            host: [2; 32],
+            title: "Jam".into(),
+            token: [3; 16],
+        }),
+        ChatBody::JamEnded { room: [1; 16] },
     ];
     let mut prev = None;
     let mut seq = 0;

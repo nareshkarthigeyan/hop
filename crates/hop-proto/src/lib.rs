@@ -7,6 +7,7 @@ pub mod chat;
 pub mod dm;
 pub mod group;
 pub mod invite;
+pub mod jam;
 pub mod keys;
 pub mod message;
 pub mod mnemonic;

@@ -775,3 +775,82 @@ not shown by every earlier version (0.1 as an opaque `Dm`, 0.2 to 0.4 as an
 `Ext` they cannot decode), so feeds keep replicating; the post simply stays
 visible there. When such a phone upgrades, the store indexes the archive
 messages it kept (`reindexed_ext_v5`). `compat_v01.rs` covers both messages.
+
+## Jam `hop/jam/1`
+
+Listening to music and watching YouTube together, with a chat. A Jam is
+fleeting: only its invite (and, at the end, an "ended" marker) is written to a
+feed; the room, its queue, player state and chat live in memory on the phones
+in it.
+
+**Chat bodies** (appended to `ChatBody` after 0.6's `Nudge` = 4):
+
+```
+ChatBody = … | 5 JamInvite { room: [u8;16], host: [u8;32], title: String (1..=64 chars, one line),
+                             token: [u8;16] }
+             | 6 JamEnded { room: [u8;16] }
+```
+
+- The invite goes to a private chat or a group like any chat body (every
+  member of a group gets it). The token is the capability to join; it only
+  travels inside end-to-end encrypted chat messages.
+- `JamEnded` is posted to the invite's chat by whoever hosts the room when it
+  ends; any participant's counts (the host may have changed). Cards for that
+  room then say "Ended".
+- 0.4 to 0.6 apps fail to decode the unknown variant, so `open_chat` returns
+  nothing and the message is stored as valid, unreadable content; the chain
+  continues. `crates/hop-proto/tests/compat_jam.rs` pins this against frozen
+  0.5 and 0.6 `ChatBody`s, and `compat_v01.rs` covers the outer message.
+
+**Transport.** Star topology: one host, every member keeps one QUIC
+connection to it on ALPN `hop/jam/1` with one bi-stream of frames
+`u32be len ‖ postcard(Frame)`, each ≤ 256 KiB, canonical (re-encodes to the
+same bytes) and validated:
+
+```
+Frame = 0 Join { room, token }            // member → host, first frame
+      | 1 Welcome { room, title, host, members: Vec<[u8;32]>, state: JamState, chat: Vec<ChatLine> (≤ 40) }
+      | 2 Redirect { host }               // "I am in that room but not its host"
+      | 3 Refused { reason: 0 NoRoom | 1 BadToken | 2 Full }
+      | 4 State(JamState)                 // host → all, after every change
+      | 5 Command(Command)                // member → host
+      | 6 Chat(ChatLine)                  // member → host (id, from, ts ignored); host → all
+      | 7 Presence { members }            // host → all, join order, host first
+      | 8 Leave                           // member: leaving. host: leaving, hand over
+      | 9 End                             // host: over for everyone
+      | 10 Ping { t_ms } | 11 Pong { t_ms, host_ms }
+JamState = { queue: Vec<Track> (≤ 200), current: Option<u32>, playing: bool,
+             position_ms: u64, at_ms: i64 /* host clock */, rev: u64, next_id: u32 }
+Track    = { id: u32, video: 11 chars [A-Za-z0-9_-], title (≤ 100 chars), artist (≤ 60),
+             duration_ms: u32 (0 unknown), added_by: [u8;32] }
+Command  = 0 Add { tracks: Vec<NewTrack> (1..=200), next: bool } | 1 Remove { item }
+         | 2 Move { item, to } | 3 Select { item } | 4 Play | 5 Pause | 6 Seek { position_ms }
+         | 7 Next | 8 Prev | 9 Ended { item }
+ChatLine = { id: u64, from: [u8;32], text (1..=300 chars), ts: i64 }
+```
+
+- The host is authoritative: it applies commands in arrival order to its
+  `JamState` (`hop_proto::jam::JamState::apply`, pure and property-tested) and
+  sends the new state, `rev + 1`, to everyone including the sender. Members
+  ignore states that are not newer. Tracks are named by id, so a command still
+  means the same thing after someone else reordered the queue. `Ended { item }`
+  counts only while `item` is current, so every player reporting the same end
+  advances once. Adding to an idle room starts it; `Prev` within 3 s of a
+  track's start goes back a track, later it restarts the track.
+- Timeline, not a stream: the position is `position_ms` at `at_ms` on the
+  host's clock, advancing in real time while playing. Members ping every 2 s;
+  offset = `host_ms − (t_ms + rtt/2)` from the sample with the shortest RTT of
+  the last 8. Players seek when they drift more than 1.5 s from the timeline.
+- Joining: only holders of the token, at most 16 people (host included),
+  blocked peers refused at the handshake. A joiner dials the invite's host
+  first, then the chat's other members at once (≤ 12): a member who is in the
+  room but not hosting answers `Redirect`; up to 2 redirects are followed.
+- Liveness: no frame from the host for 10 s (members ping every 2 s), or from
+  a member for 15 s, drops the link. Each link queues ≤ 64 frames; one that
+  falls behind is dropped. Every read, write and handshake has a timeout.
+- Hand-off: when the host sends `Leave` (or, after 3 retries 1.5 s apart,
+  can't be reached), the first remaining member in join order hosts from then
+  on with the state everyone holds; the others reconnect to it (up to 15 s per
+  candidate, skipping one that does not answer). A host that leaves with
+  nobody else in the room, or chooses "End for everyone", sends `End`.
+- Older builds don't serve the ALPN; joining one simply fails.

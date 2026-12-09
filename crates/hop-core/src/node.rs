@@ -70,6 +70,8 @@ pub(crate) struct Inner {
     pub(crate) media: Mutex<Option<Arc<dyn hop_net::MediaSink>>>,
     pub(crate) pub_health: Mutex<crate::pubs::HealthMap>,
     pub(crate) pub_task: Mutex<Option<JoinHandle<()>>>,
+    /// jam: the room I am in (memory only).
+    pub(crate) jam: Mutex<crate::jam::JamCtx>,
 }
 
 impl Drop for Inner {
@@ -295,6 +297,7 @@ impl HopNode {
                 media: Mutex::new(None),
                 pub_health: crate::pubs::new_health(),
                 pub_task: Mutex::new(None),
+                jam: Mutex::default(),
             }),
         });
         // chat: delivery-tick sampler.
@@ -587,7 +590,9 @@ impl HopNode {
                 let mut batch = first;
                 let lagged = batch.is_empty();
                 // Coalesce bursts (call-state changes go out at once).
-                let urgent = batch.iter().any(|e| matches!(e, NetEvent::Call(_)));
+                let urgent = batch
+                    .iter()
+                    .any(|e| matches!(e, NetEvent::Call(_) | NetEvent::Jam(_)));
                 if !urgent {
                     let deadline = tokio::time::sleep(Duration::from_millis(150));
                     tokio::pin!(deadline);
@@ -596,7 +601,7 @@ impl HopNode {
                             _ = &mut deadline => break,
                             r = rx.recv() => match r {
                                 Ok(e) => {
-                                    let call = matches!(e, NetEvent::Call(_));
+                                    let call = matches!(e, NetEvent::Call(_) | NetEvent::Jam(_));
                                     batch.push(e);
                                     if call {
                                         break;
@@ -698,6 +703,17 @@ impl HopNode {
                         }
                         // chat: attachments of new chat messages.
                         chat_media.extend(i.chat_media.iter().map(|(h, s)| (i.author, *h, *s)));
+                        // jam: someone invited me to a Jam.
+                        if i.jam_invite {
+                            let key = match (i.dm_with, i.group) {
+                                (_, Some(g)) => Some(hop_store::ChatKey::Group(g)),
+                                (Some(p), None) => Some(hop_store::ChatKey::Direct(p)),
+                                _ => None,
+                            };
+                            if let Some(e) = key.and_then(|k| self.jam_invited(i.author, i.id, k)) {
+                                out.push(e);
+                            }
+                        }
                     }
                 }
                 NetEvent::PeersChanged => {
@@ -737,6 +753,7 @@ impl HopNode {
                     );
                 }
                 NetEvent::Call(info) => out.push(crate::calls::call_event(info)),
+                NetEvent::Jam(e) => out.extend(self.jam_event(e)), // jam
                 // chat: a read receipt.
                 NetEvent::Seen { peer, seq } => {
                     if let Some(e) = self.chat_seen(peer, seq) {

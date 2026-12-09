@@ -10,6 +10,7 @@ use std::collections::{HashMap, HashSet};
 
 use hop_proto::chat::{ChatBody, ChatMedia};
 use hop_proto::group::{GroupBody, GroupId};
+use hop_proto::jam::JamInvite;
 use hop_proto::{Message, MsgId, PublicKey, now_ms};
 use rusqlite::{Connection, OptionalExtension, params};
 
@@ -88,6 +89,10 @@ pub struct ResolvedItem {
     pub reactions: Vec<(PublicKey, String)>,
     /// 0.6: a nudge from `author` (private chats): a system row, no text.
     pub nudge: bool,
+    /// jam: an invitation to a Jam room.
+    pub jam: Option<JamInvite>,
+    /// jam: a "Jam ended" for that room is in this conversation.
+    pub jam_ended: bool,
 }
 
 /// Applies annotations to base messages. Rules:
@@ -116,6 +121,8 @@ pub fn resolve(entries: Vec<ChatEntry>) -> Vec<ResolvedItem> {
             removed: false,
             reactions: Vec::new(),
             nudge: false,
+            jam: None,
+            jam_ended: false,
         };
         match &e.kind {
             EntryKind::Text(t) => base.push(item(Some(t.clone()), None, None, vec![], None)),
@@ -131,6 +138,11 @@ pub fn resolve(entries: Vec<ChatEntry>) -> Vec<ResolvedItem> {
                 let mut n = item(None, None, None, vec![], None);
                 n.nudge = true;
                 base.push(n);
+            }
+            EntryKind::Chat(ChatBody::JamInvite(j)) => {
+                let mut it = item(None, None, None, vec![], None);
+                it.jam = Some(j.clone());
+                base.push(it);
             }
             EntryKind::Chat(_) => notes.push(e),
         }
@@ -172,7 +184,15 @@ pub fn resolve(entries: Vec<ChatEntry>) -> Vec<ResolvedItem> {
                     }
                 }
             }
-            ChatBody::Message(_) | ChatBody::Nudge => {}
+            // Whoever hosted last ends the room, so any participant's "ended" counts.
+            ChatBody::JamEnded { room } => {
+                for b in base.iter_mut() {
+                    if b.jam.as_ref().is_some_and(|j| j.room == room) {
+                        b.jam_ended = true;
+                    }
+                }
+            }
+            ChatBody::Message(_) | ChatBody::Nudge | ChatBody::JamInvite(_) => {}
         }
     }
     let mut per_item: HashMap<usize, Vec<(u64, PublicKey, String)>> = HashMap::new();
@@ -193,6 +213,7 @@ pub fn resolve(entries: Vec<ChatEntry>) -> Vec<ResolvedItem> {
             b.media.clear();
             b.shared_post = None;
             b.reactions.clear();
+            b.jam = None;
         }
     }
     base
@@ -288,9 +309,9 @@ pub(crate) fn record(
     if matches!(body, ChatBody::Nudge) && !matches!(key, ChatKey::Direct(_)) {
         return Ok(());
     }
-    // Only messages from others are unread; annotations (and nudges, which
+    // Only messages (and Jam invites) from others are unread; annotations (and nudges, which
     // notify on their own) never are.
-    let read = from_me || !matches!(body, ChatBody::Message(_));
+    let read = from_me || !matches!(body, ChatBody::Message(_) | ChatBody::JamInvite(_));
     let bytes = body
         .encode()
         .map_err(|e| crate::sql_err(&format!("chat body: {e}")))?;
@@ -310,6 +331,9 @@ pub(crate) fn record(
     )? > 0;
     if added && !from_me && matches!(body, ChatBody::Nudge) {
         out.nudged = Some(msg.ts);
+    }
+    if added && !from_me && matches!(body, ChatBody::JamInvite(_)) {
+        out.jam_invite = true;
     }
     if let ChatBody::Message(m) = body {
         for x in &m.media {
@@ -862,6 +886,44 @@ mod tests {
             target: id(target),
             emoji: emoji.into(),
         })
+    }
+
+    #[test]
+    fn jam_invites_are_items_and_end() {
+        let invite = |room: u8| {
+            EntryKind::Chat(ChatBody::JamInvite(JamInvite {
+                room: [room; 16],
+                host: [1; 32],
+                title: "Jam".into(),
+                token: [9; 16],
+            }))
+        };
+        let entries = vec![
+            entry(1, 1, 1, invite(7)),
+            entry(2, 2, 1, msg("joining")),
+            entry(3, 1, 2, invite(8)),
+            // Anyone who hosted last may end it.
+            entry(
+                4,
+                2,
+                2,
+                EntryKind::Chat(ChatBody::JamEnded { room: [7; 16] }),
+            ),
+            entry(
+                5,
+                2,
+                3,
+                EntryKind::Chat(ChatBody::JamEnded { room: [99; 16] }),
+            ),
+        ];
+        let out = resolve(entries);
+        assert_eq!(out.len(), 3, "ended markers are not rows");
+        assert_eq!(out[0].jam.as_ref().unwrap().room, [7; 16]);
+        assert!(out[0].jam_ended);
+        assert!(out[0].text.is_none());
+        assert!(out[1].jam.is_none());
+        assert_eq!(out[2].jam.as_ref().unwrap().room, [8; 16]);
+        assert!(!out[2].jam_ended);
     }
 
     #[test]
