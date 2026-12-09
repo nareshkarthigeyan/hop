@@ -58,8 +58,24 @@ fun UpdateCard(modifier: Modifier = Modifier) {
     val updates = LocalAppContainer.current.updates
     val state by updates.state.collectAsStateWithLifecycle()
     val r = state.available ?: return
-    if (!state.showCard && state.phase == UpdateState.Phase.Idle) return
     val c = HopTheme.colors
+    if (!state.showCard && state.phase == UpdateState.Phase.Idle) {
+        // After "Later" the update stays on Home as one quiet line, until it's installed.
+        Row(
+            modifier
+                .fillMaxWidth()
+                .clickable { updates.reopen() }
+                .padding(horizontal = Space.page, vertical = 10.dp)
+                .testTag("update-slim"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(7.dp).background(c.accent, CircleShape))
+            Spacer(Modifier.width(Space.s))
+            Text("Hop ${r.version} is ready", style = HopTheme.type.label, color = c.text, modifier = Modifier.weight(1f))
+            Text("Update", style = HopTheme.type.label, color = c.accentText)
+        }
+        return
+    }
     var expanded by remember { mutableStateOf(false) }
     Column(
         modifier
@@ -202,6 +218,44 @@ fun UpdateSettings() {
         if (state.available != null) {
             Spacer(Modifier.height(Space.m))
             UpdateActions(state, onLater = null)
+        }
+    }
+}
+
+/** Once, on the first launch after an update: what changed in this version. */
+@Composable
+fun WhatsNewDialog() {
+    val updates = LocalAppContainer.current.updates
+    val context = LocalContext.current
+    var notes by remember {
+        mutableStateOf(
+            runCatching {
+                val info = context.packageManager.getPackageInfo(context.packageName, 0)
+                updates.whatsNew(upgraded = info.lastUpdateTime > info.firstInstallTime)
+            }.getOrNull(),
+        )
+    }
+    val n = notes ?: return
+    val c = HopTheme.colors
+    val done = {
+        updates.whatsNewSeen()
+        notes = null
+    }
+    androidx.compose.ui.window.Dialog(onDismissRequest = done) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .background(c.background, RoundedCornerShape(24.dp))
+                .padding(Space.l)
+                .testTag("whats-new"),
+        ) {
+            Text("What's new", style = HopTheme.type.display, color = c.text)
+            Text("Hop ${n.version}", style = HopTheme.type.callout, color = c.secondary, modifier = Modifier.padding(top = 2.dp))
+            Spacer(Modifier.height(Space.m))
+            val blocks = remember(n.markdown) { ReleaseNotes.parse(n.markdown, maxBlocks = 40) }
+            Notes(blocks, Int.MAX_VALUE, Modifier.heightIn(max = 420.dp))
+            Spacer(Modifier.height(Space.l))
+            PillButton("Got it", done, style = ButtonStyle.Ink, modifier = Modifier.fillMaxWidth().testTag("whats-new-done"))
         }
     }
 }

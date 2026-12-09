@@ -37,6 +37,8 @@ data class UpdateState(
 interface UpdateStore : ReleaseCache {
     var lastCheck: Long
     var dismissedTag: String?
+    /** The version whose "What's new" was last shown (or that was installed fresh). */
+    var seenVersion: String?
 }
 
 class MemoryUpdateStore : UpdateStore {
@@ -45,6 +47,7 @@ class MemoryUpdateStore : UpdateStore {
     override var retryAfter: Long = 0
     override var lastCheck: Long = 0
     override var dismissedTag: String? = null
+    override var seenVersion: String? = null
 }
 
 class PrefsUpdateStore(context: Context) : UpdateStore {
@@ -54,6 +57,7 @@ class PrefsUpdateStore(context: Context) : UpdateStore {
     override var retryAfter: Long get() = p.getLong("retryAfter", 0); set(v) = p.edit().putLong("retryAfter", v).apply()
     override var lastCheck: Long get() = p.getLong("lastCheck", 0); set(v) = p.edit().putLong("lastCheck", v).apply()
     override var dismissedTag: String? get() = p.getString("dismissed", null); set(v) = p.edit().putString("dismissed", v).apply()
+    override var seenVersion: String? get() = p.getString("seenVersion", null); set(v) = p.edit().putString("seenVersion", v).apply()
 }
 
 /**
@@ -98,6 +102,33 @@ class UpdateManager(
     private fun offer(r: Release) {
         val newer = Version.isNewer(r.tag, _state.value.current)
         _state.update { it.copy(available = r.takeIf { newer }, dismissed = newer && store.dismissedTag == r.tag) }
+    }
+
+    /** The slim "update ready" row on Home was tapped: show the full card again. */
+    fun reopen() {
+        store.dismissedTag = null
+        _state.update { it.copy(dismissed = false) }
+    }
+
+    /**
+     * "What's new" to show once on the first launch after an update, or null. [upgraded] says
+     * this install replaced an older one (a fresh install records its version and shows nothing).
+     */
+    fun whatsNew(upgraded: Boolean): WhatsNew.Notes? {
+        val current = _state.value.current
+        val seen = store.seenVersion
+        if (seen == null && !upgraded) {
+            store.seenVersion = current
+            return null
+        }
+        if (!WhatsNew.isNewerRelease(current, seen)) return null
+        return WhatsNew.notesFor(current)
+            ?: store.body?.let { GitHubReleaseSource.parse(it) }?.takeIf { it.version == current }?.let { WhatsNew.Notes(current, it.notes) }
+            ?: run { store.seenVersion = current; null }
+    }
+
+    fun whatsNewSeen() {
+        store.seenVersion = _state.value.current
     }
 
     fun later() {
