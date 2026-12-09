@@ -193,8 +193,8 @@ fun HomeScreen() {
     Column(Modifier.fillMaxSize().background(HopTheme.colors.background)) {
         HopTopBar(
             showDivider = false,
-            centered = true,
-            titleContent = { HopMark(size = 26.dp) },
+            // The mark sits at the start, lined up with the page's content below it.
+            titleContent = { HopMark(size = 26.dp, modifier = Modifier.padding(start = Space.page - 4.dp)) },
             actions = {
                 FeedFilterMenu(vm)
                 HopIconButton(HopIcons.PersonAdd, "Invite a friend", { nav.go(Routes.INVITE) })
