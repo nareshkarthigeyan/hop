@@ -44,8 +44,9 @@ data class AppSettings(
     /** links: fetch previews (title, picture) for links in posts and chats. Reveals this phone's IP to the site. */
     val linkPreviews: Boolean = true,
     /** Photos can't be screenshotted or screen-recorded while they are on screen (Android's secure-window flag). */
-    val blockPhotoScreenshots: Boolean = true,
+    val blockPhotoScreenshots: Boolean = false,
     val photoGrid: PhotoGridStyle = PhotoGridStyle.Portrait,
+    val feedFilter: FeedFilter = FeedFilter.Everything,
 ) {
     companion object {
         const val DEFAULT_IMAGE_CACHE = 200L * 1024 * 1024
@@ -67,6 +68,7 @@ interface Prefs {
     suspend fun setLinkPreviews(on: Boolean) // links
     suspend fun setBlockPhotoScreenshots(on: Boolean)
     suspend fun setPhotoGrid(style: PhotoGridStyle)
+    suspend fun setFeedFilter(filter: FeedFilter)
 }
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "hop_settings")
@@ -82,6 +84,7 @@ class DataStorePrefs(private val context: Context, private val demoDefault: Bool
         val linkPreviews = booleanPreferencesKey("link_previews") // links
         val blockShots = booleanPreferencesKey("block_photo_screenshots")
         val photoGrid = stringPreferencesKey("photo_grid")
+        val feedFilter = stringPreferencesKey("feed_filter")
     }
 
     override val settings: Flow<AppSettings> = context.dataStore.data.map { p ->
@@ -93,8 +96,9 @@ class DataStorePrefs(private val context: Context, private val demoDefault: Bool
             imageCacheBytes = p[Keys.imageCache] ?: AppSettings.DEFAULT_IMAGE_CACHE,
             autoDownloadNetwork = p[Keys.autoNet] ?: false,
             linkPreviews = p[Keys.linkPreviews] ?: true,
-            blockPhotoScreenshots = p[Keys.blockShots] ?: true,
+            blockPhotoScreenshots = p[Keys.blockShots] ?: false,
             photoGrid = p[Keys.photoGrid]?.let { runCatching { PhotoGridStyle.valueOf(it) }.getOrNull() } ?: PhotoGridStyle.Portrait,
+            feedFilter = p[Keys.feedFilter]?.let { runCatching { FeedFilter.valueOf(it) }.getOrNull() } ?: FeedFilter.Everything,
         )
     }
 
@@ -133,6 +137,10 @@ class DataStorePrefs(private val context: Context, private val demoDefault: Bool
     override suspend fun setPhotoGrid(style: PhotoGridStyle) {
         context.dataStore.edit { it[Keys.photoGrid] = style.name }
     }
+
+    override suspend fun setFeedFilter(filter: FeedFilter) {
+        context.dataStore.edit { it[Keys.feedFilter] = filter.name }
+    }
 }
 
 class MemoryPrefs(initial: AppSettings = AppSettings()) : Prefs {
@@ -147,4 +155,5 @@ class MemoryPrefs(initial: AppSettings = AppSettings()) : Prefs {
     override suspend fun setLinkPreviews(on: Boolean) = state.update { it.copy(linkPreviews = on) }
     override suspend fun setBlockPhotoScreenshots(on: Boolean) = state.update { it.copy(blockPhotoScreenshots = on) }
     override suspend fun setPhotoGrid(style: PhotoGridStyle) = state.update { it.copy(photoGrid = style) }
+    override suspend fun setFeedFilter(filter: FeedFilter) = state.update { it.copy(feedFilter = filter) }
 }

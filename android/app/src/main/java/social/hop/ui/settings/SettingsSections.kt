@@ -3,7 +3,6 @@ package social.hop.ui.settings
 import android.Manifest
 import android.app.Activity
 import android.os.Build
-import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -96,8 +95,12 @@ private fun AccountSettings() {
     val showingWords = state.words != null
     DisposableEffect(showingWords) {
         val window = (context as? Activity)?.window
-        if (showingWords) window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        onDispose { window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
+        if (showingWords && window != null) {
+            social.hop.ui.common.PhotoShield.acquire(window)
+            onDispose { social.hop.ui.common.PhotoShield.release(window) }
+        } else {
+            onDispose { }
+        }
     }
 
     SettingsPage("Account", "settings-account") {
@@ -219,7 +222,7 @@ private fun PrivacySettings() {
         val blockShots by container.blockPhotoScreenshots.collectAsStateWithLifecycle()
         SettingsSwitchRow(
             "Block screenshots of photos",
-            "While a photo is on screen, screenshots and screen recording are blocked, and Hop's preview in the app switcher is blank. It can't stop someone photographing your screen.",
+            "While a photo is on screen, screenshots and screen recording are blocked, and Hop's preview in the app switcher is blank. Pictures in posts and chats aren't affected. It can't stop someone photographing your screen.",
             checked = blockShots,
             tag = "block-screenshots",
         ) { v -> shotScope.launch { container.prefs.setBlockPhotoScreenshots(v) } }
@@ -230,6 +233,13 @@ private fun PrivacySettings() {
         SettingsHeader("Muting and blocking")
         SettingsNavRow("Muted words", count(local.mutedWords.size, "word", "Hide posts that mention them"), tag = "settings-muted") { nav.go(Routes.MUTED_WORDS) }
         SettingsNavRow("Blocked accounts", count(local.blocked.size, "account", "Nobody blocked"), tag = "settings-blocked") { nav.go(Routes.BLOCKED) }
+        val feedLocal = LocalAppContainer.current.feedLocal
+        SettingsSwitchRow(
+            "Show deleted posts",
+            "Off: posts their authors deleted are left out, with no \u201cdeleted\u201d placeholder.",
+            checked = local.showDeleted,
+            tag = "show-deleted",
+        ) { v -> feedLocal.setShowDeleted(v) }
         SettingsFootnote("These lists are kept on this phone.")
     }
 }

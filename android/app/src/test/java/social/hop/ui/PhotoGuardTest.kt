@@ -54,4 +54,18 @@ class PhotoGuardTest {
         guard.acquire("w")
         assertEquals(listOf(true, false, true), calls)
     }
+
+    @Test
+    fun eachWindowIsCountedApartAndTheBackupWordsShareTheCount() {
+        val calls = mutableListOf<Pair<String, Boolean>>()
+        val guard = ScreenshotGuard<String> { w, on -> calls += w to on }
+        guard.acquire("app")     // a photo on screen
+        guard.acquire("dialog")  // a second window: secured too
+        guard.acquire("app")     // the backup words screen opens
+        guard.release("app")     // ...and closes: the photo still holds the app window
+        assertEquals(listOf("app" to true, "dialog" to true), calls)
+        guard.release("dialog")
+        guard.release("app")
+        assertEquals(listOf("app" to true, "dialog" to true, "dialog" to false, "app" to false), calls)
+    }
 }

@@ -12,18 +12,27 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /**
- * Keeps a window secure while anything needs it, however many photos are on screen:
- * the first [acquire] turns it on, the last [release] turns it off.
+ * Keeps a window secure while anything needs it (photos on screen, the backup words), counted per
+ * window: the first [acquire] on a window turns it on, the last [release] on it turns it off. Everything
+ * that sets the secure flag goes through this, so one screen leaving never unblocks another's.
  */
 class ScreenshotGuard<W>(private val setSecure: (W, Boolean) -> Unit) {
-    private var holders = 0
+    private val holders = HashMap<W, Int>()
 
     fun acquire(window: W) {
-        if (holders++ == 0) setSecure(window, true)
+        val n = holders[window] ?: 0
+        holders[window] = n + 1
+        if (n == 0) setSecure(window, true)
     }
 
     fun release(window: W) {
-        if (holders > 0 && --holders == 0) setSecure(window, false)
+        val n = holders[window] ?: return
+        if (n <= 1) {
+            holders.remove(window)
+            setSecure(window, false)
+        } else {
+            holders[window] = n - 1
+        }
     }
 }
 
@@ -34,7 +43,7 @@ val PhotoShield = ScreenshotGuard<Window> { window, on ->
 
 /**
  * While this is in the composition, screenshots of the window are blocked, if
- * Settings → Privacy → "Block screenshots of photos" is on (it is by default).
+ * Settings → Privacy → "Block screenshots of photos" is on (it is off by default).
  * Put it wherever a photo is drawn.
  */
 @Composable
@@ -51,7 +60,7 @@ fun ScreenshotProtected() {
     }
 }
 
-private tailrec fun Context.findWindow(): Window? = when (this) {
+internal tailrec fun Context.findWindow(): Window? = when (this) {
     is Activity -> window
     is ContextWrapper -> baseContext.findWindow()
     else -> null

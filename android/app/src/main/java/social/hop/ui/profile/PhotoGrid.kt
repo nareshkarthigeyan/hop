@@ -68,7 +68,7 @@ fun PhotoGridRow(posts: List<Post>, style: PhotoGridStyle, onOpen: (Post) -> Uni
 private fun PhotoTile(post: Post, modifier: Modifier, ratio: Float, onOpen: (Post) -> Unit, onManage: ((Post) -> Unit)?) {
     val first = post.images.firstOrNull() ?: return
     Box(modifier.aspectRatio(ratio)) {
-        ImageTile(first, Modifier.matchParentSize(), 0) { onOpen(post) }
+        ImageTile(first, Modifier.matchParentSize(), 0, protect = true) { onOpen(post) }
         // Sits above the tile so the whole square is one target, whether or not the photo has arrived.
         Box(
             Modifier

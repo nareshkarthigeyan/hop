@@ -90,7 +90,7 @@ fun ImageViewer(request: ViewerRequest, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val nav = LocalNavigator.current
     BackHandler(onBack = onDismiss)
-    social.hop.ui.common.ScreenshotProtected()
+    if (request.post?.isPhoto == true) social.hop.ui.common.ScreenshotProtected()
     val fade = (1f - abs(dismiss.value) / (threshold * 3f)).coerceIn(0f, 1f)
     var chrome by remember { mutableStateOf(true) }
     val chromeAlpha by animateFloatAsState(if (chrome) 1f else 0f, tween(if (reduced) 0 else 180), label = "viewer-chrome")
@@ -148,7 +148,7 @@ fun ImageViewer(request: ViewerRequest, onDismiss: () -> Unit) {
                             val image = request.images[pager.currentPage]
                             scope.launch {
                                 val bytes = container.images.bytes(image.hash)
-                                val ok = bytes != null && GallerySaver.save(context, bytes, "hop-${image.hash.take(12)}.webp")
+                                val ok = bytes != null && GallerySaver.save(context, bytes, "hop-${image.hash.take(12)}")
                                 container.toast(if (ok) "Saved to Pictures/Hop" else "Couldn't save. The photo may not be on this phone yet.")
                             }
                         },

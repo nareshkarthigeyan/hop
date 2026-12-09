@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+
 package social.hop.ui.components
 
 import android.os.Build
@@ -8,6 +10,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -69,6 +72,7 @@ fun PostImages(images: List<PostImage>, modifier: Modifier = Modifier, postId: S
     if (images.isEmpty()) return
     val container = LocalAppContainer.current
     val open: (Int) -> Unit = { i -> container.images.viewer.value = ViewerRequest(images, i, post) }
+    val protect = post?.isPhoto == true
     val c = HopTheme.colors
     // A plain Box, not BoxWithConstraints: rows with thread connectors measure
     // their content with IntrinsicSize.Min, and SubcomposeLayout (BoxWithConstraints)
@@ -85,24 +89,24 @@ fun PostImages(images: List<PostImage>, modifier: Modifier = Modifier, postId: S
             1 -> {
                 val img = images[0]
                 val aspect = (img.width.toFloat() / img.height.coerceAtLeast(1)).coerceIn(0.8f, 1.9f)
-                ImageTile(img, Modifier.fillMaxWidth().heightFromWidth { w -> minOf(w / aspect, 420.dp) }, 0, open)
+                ImageTile(img, Modifier.fillMaxWidth().heightFromWidth { w -> minOf(w / aspect, 420.dp) }, 0, protect, onOpen = open)
             }
             2 -> Row(Modifier.fillMaxWidth().heightFromWidth { it * 0.6f }, horizontalArrangement = Arrangement.spacedBy(Gap)) {
-                ImageTile(images[0], Modifier.weight(1f).fillMaxHeight(), 0, open)
-                ImageTile(images[1], Modifier.weight(1f).fillMaxHeight(), 1, open)
+                ImageTile(images[0], Modifier.weight(1f).fillMaxHeight(), 0, protect, onOpen = open)
+                ImageTile(images[1], Modifier.weight(1f).fillMaxHeight(), 1, protect, onOpen = open)
             }
             3 -> Row(Modifier.fillMaxWidth().heightFromWidth { it * 0.62f }, horizontalArrangement = Arrangement.spacedBy(Gap)) {
-                ImageTile(images[0], Modifier.weight(1f).fillMaxHeight(), 0, open)
+                ImageTile(images[0], Modifier.weight(1f).fillMaxHeight(), 0, protect, onOpen = open)
                 Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(Gap)) {
-                    ImageTile(images[1], Modifier.weight(1f).fillMaxWidth(), 1, open)
-                    ImageTile(images[2], Modifier.weight(1f).fillMaxWidth(), 2, open)
+                    ImageTile(images[1], Modifier.weight(1f).fillMaxWidth(), 1, protect, onOpen = open)
+                    ImageTile(images[2], Modifier.weight(1f).fillMaxWidth(), 2, protect, onOpen = open)
                 }
             }
             else -> Column(Modifier.fillMaxWidth().heightFromWidth { it * 0.66f }, verticalArrangement = Arrangement.spacedBy(Gap)) {
                 for (r in 0 until 2) {
                     Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(Gap)) {
-                        ImageTile(images[r * 2], Modifier.weight(1f).fillMaxHeight(), r * 2, open)
-                        ImageTile(images[r * 2 + 1], Modifier.weight(1f).fillMaxHeight(), r * 2 + 1, open)
+                        ImageTile(images[r * 2], Modifier.weight(1f).fillMaxHeight(), r * 2, protect, onOpen = open)
+                        ImageTile(images[r * 2 + 1], Modifier.weight(1f).fillMaxHeight(), r * 2 + 1, protect, onOpen = open)
                     }
                 }
             }
@@ -128,11 +132,12 @@ internal fun Modifier.heightFromWidth(height: (androidx.compose.ui.unit.Dp) -> a
  * "Tap to load"; tapping fetches it from friends' phones.
  */
 @Composable
-fun ImageTile(image: PostImage, modifier: Modifier, index: Int, onOpen: (Int) -> Unit) {
+fun ImageTile(image: PostImage, modifier: Modifier, index: Int, protect: Boolean = false, onDoubleTap: (() -> Unit)? = null, onOpen: (Int) -> Unit) {
     val container = LocalAppContainer.current
     val store = container.images
     val c = HopTheme.colors
-    social.hop.ui.common.ScreenshotProtected() // a photo is on screen
+    // Only photos from the photo flow can block screenshots, not pictures attached to posts.
+    if (protect) social.hop.ui.common.ScreenshotProtected()
     val fetching by store.fetching.collectAsStateWithLifecycle()
     val arrived by store.arrived.collectAsStateWithLifecycle()
     val available = image.available || image.hash in arrived
@@ -160,7 +165,11 @@ fun ImageTile(image: PostImage, modifier: Modifier, index: Int, onOpen: (Int) ->
     Box(
         modifier
             .background(c.raised)
-            .clickable(remember { MutableInteractionSource() }, ripple(color = Color.White)) {
+            .combinedClickable(
+                remember { MutableInteractionSource() }, ripple(color = Color.White),
+                // With a double tap (like, on photos), a single tap waits a moment to be sure it is one.
+                onDoubleClick = onDoubleTap,
+            ) {
                 if (available || full != null) onOpen(index)
                 else store.fetch(image.hash) { e -> container.toast(e.friendly()) }
             }
