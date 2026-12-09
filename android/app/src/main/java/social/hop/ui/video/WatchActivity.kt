@@ -37,7 +37,7 @@ class WatchActivity : ComponentActivity() {
     private lateinit var fullscreen: VideoFullscreen
     private var web: WebView? = null
 
-    /** The video has been in the mini player at some point. */
+    /** The video is in the mini player, or was when the screen stopped. */
     private var wasMini = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -110,6 +110,9 @@ class WatchActivity : ComponentActivity() {
         } else if (wasMini && lifecycle.currentState == Lifecycle.State.CREATED) {
             // Not brought back to full screen, so the mini player's X was tapped: the video is done.
             finish() // just this screen: Hop itself stays where it was
+        } else {
+            // Brought back to full screen: from here, locking the phone or leaving pauses as usual.
+            wasMini = false
         }
     }
 

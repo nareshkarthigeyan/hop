@@ -192,7 +192,6 @@ private fun YouTubeCard(kind: LinkKind.YouTubeVideo, modifier: Modifier) {
     val c = HopTheme.colors
     val container = LocalAppContainer.current
     val context = androidx.compose.ui.platform.LocalContext.current
-    val nav = LocalNavigator.current
     val haptics = rememberHaptics()
     val meta by produceState<PageMeta?>(container.links.cachedMeta(kind.url), kind.url) { value = container.links.meta(kind) }
 
@@ -245,7 +244,7 @@ private fun YouTubeCard(kind: LinkKind.YouTubeVideo, modifier: Modifier) {
                         runCatching { context.startActivity(intent) }
                     }
                     .padding(horizontal = 8.dp)
-                    .testTag("open-in-youtube-card"),
+                    .testTag("open-in-youtube"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(HopIcons.External, null, Modifier.size(15.dp), tint = c.secondary)

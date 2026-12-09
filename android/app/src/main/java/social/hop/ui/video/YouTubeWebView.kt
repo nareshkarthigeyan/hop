@@ -13,20 +13,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import androidx.webkit.WebViewCompat
-import androidx.webkit.WebViewFeature
 import social.hop.links.LinkKind
-
-/**
- * Makes YouTube pick H.264 instead of VP9 or AV1, which every phone decodes. Run in YouTube's own
- * frame before its scripts do, it tells the page those codecs are unsupported.
- */
-internal const val PREFER_H264_SCRIPT = """(function(){
-  var bad=/vp0?9|av01|av1/i;
-  try{var ms=window.MediaSource;if(ms&&ms.isTypeSupported){var a=ms.isTypeSupported.bind(ms);ms.isTypeSupported=function(t){return bad.test(String(t))?false:a(t)}}}catch(e){}
-  try{var p=HTMLMediaElement.prototype.canPlayType;HTMLMediaElement.prototype.canPlayType=function(t){return bad.test(String(t))?'':p.call(this,t)}}catch(e){}
-  try{var mc=navigator.mediaCapabilities;if(mc&&mc.decodingInfo){var d=mc.decodingInfo.bind(mc);mc.decodingInfo=function(c){var t=(c&&c.video&&c.video.contentType)||'';return bad.test(String(t))?Promise.resolve({supported:false,smooth:false,powerEfficient:false}):d(c)}}}catch(e){}
-})();"""
 
 /**
  * The privacy-enhanced YouTube player in a plain WebView, with all of YouTube's own controls: play and
@@ -46,9 +33,6 @@ object YouTubeWebView {
     fun create(context: Context, kind: LinkKind.YouTubeVideo, fullscreen: VideoFullscreen, onBrowse: (String) -> Unit): WebView =
         WebView(context).apply {
             setBackgroundColor(AndroidColor.BLACK)
-            if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-                WebViewCompat.addDocumentStartJavaScript(this, PREFER_H264_SCRIPT, setOf("https://www.youtube-nocookie.com", "https://social.hop"))
-            }
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.mediaPlaybackRequiresUserGesture = false
