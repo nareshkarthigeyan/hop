@@ -365,13 +365,16 @@ private fun isTab(e: NavBackStackEntry) = e.destination.route in Routes.tabs
 private fun isCompose(e: NavBackStackEntry) = e.destination.route == Routes.COMPOSE
 
 private fun enter(s: AnimatedContentTransitionScope<NavBackStackEntry>): EnterTransition = when {
-    isTab(s.targetState) && (isTab(s.initialState) || s.initialState.destination.route == Routes.SPLASH || s.initialState.destination.route == Routes.ONBOARDING) -> fadeIn(tween(200))
+    // Between tabs (a tap on the bar, or a sideways swipe) nothing animates: a cross-fade builds and draws both
+    // screens at once under a changing transparency, which a mid-range phone cannot do at 60 frames a second.
+    isTab(s.targetState) && isTab(s.initialState) -> EnterTransition.None
+    isTab(s.targetState) && (s.initialState.destination.route == Routes.SPLASH || s.initialState.destination.route == Routes.ONBOARDING) -> fadeIn(tween(200))
     isCompose(s.targetState) -> slideInVertically(tween(DURATION)) { it / 3 } + fadeIn(tween(DURATION))
     else -> slideInHorizontally(tween(DURATION)) { it } + fadeIn(tween(120))
 }
 
 private fun exit(s: AnimatedContentTransitionScope<NavBackStackEntry>): ExitTransition = when {
-    isTab(s.targetState) && isTab(s.initialState) -> fadeOut(tween(150))
+    isTab(s.targetState) && isTab(s.initialState) -> ExitTransition.None
     isCompose(s.targetState) -> fadeOut(tween(DURATION))
     else -> slideOutHorizontally(tween(DURATION)) { -it / 4 } + fadeOut(tween(DURATION))
 }
