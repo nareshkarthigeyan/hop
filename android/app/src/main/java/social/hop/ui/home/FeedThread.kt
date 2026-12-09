@@ -196,7 +196,7 @@ private fun SummaryRow(item: FeedItem.Thread, summary: ReplySummary?, expanded: 
     LaunchedEffect(item.folded.size) {
         if (reduced) spread.snapTo(0f) else spread.animateTo(0f, spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessLow))
     }
-    val chevron by animateFloatAsState(if (expanded) 90f else 0f, label = "chevron")
+    val chevron by animateFloatAsState(if (expanded) -90f else 0f, label = "chevron")
     val total = maxOf(summary?.count ?: 0, item.replies.size)
     val text = FeedFolding.summaryText(people)
     Row(
@@ -222,6 +222,13 @@ private fun SummaryRow(item: FeedItem.Thread, summary: ReplySummary?, expanded: 
             )
         }
         Spacer(Modifier.width(6.dp))
+        if (expanded) {
+            // Open: the replies are right above, so the row only offers to fold them again.
+            Text("Hide replies", style = HopTheme.type.label, color = c.secondary, modifier = Modifier.padding(top = 4.dp).testTag("fold-text"))
+            Spacer(Modifier.width(6.dp))
+            Icon(HopIcons.Chevron, null, Modifier.padding(top = 4.dp).size(14.dp).rotate(chevron), tint = c.tertiary)
+            return@Row
+        }
         AvatarStack(stackPeople, 22.dp, spread = spread.value, ring = 1.dp, modifier = Modifier.padding(top = 4.dp))
         Spacer(Modifier.width(10.dp))
         Text(

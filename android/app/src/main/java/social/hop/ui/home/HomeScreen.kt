@@ -84,11 +84,7 @@ class HomeViewModel(container: AppContainer) : PostListViewModel(container) {
 
     fun setFilter(f: social.hop.data.FeedFilter) {
         if (f == filter.value) return
-        viewModelScope.launch {
-            container.prefs.setFeedFilter(f)
-            following.retry()
-            network.retry()
-        }
+        viewModelScope.launch { container.prefs.setFeedFilter(f) }
     }
     val justPosted = container.justPosted
     private val _reach = MutableStateFlow<Reach?>(null)
@@ -98,6 +94,18 @@ class HomeViewModel(container: AppContainer) : PostListViewModel(container) {
     override fun pagers() = listOf(following, network)
 
     init {
+        // Reload whenever the filter changes, including when the saved one arrives after the
+        // first page was fetched with the default.
+        viewModelScope.launch {
+            var last = filter.value
+            filter.collect { f ->
+                if (f != last) {
+                    last = f
+                    following.retry()
+                    network.retry()
+                }
+            }
+        }
         following.start()
         network.start()
         viewModelScope.launch {
@@ -206,6 +214,13 @@ fun HomeScreen() {
             },
         )
         social.hop.ui.update.UpdateCard()
+        social.hop.ui.update.WhatsNewDialog()
+        // A phone can keep Hop alive for days: look for updates again when Home comes back.
+        val updates = social.hop.ui.common.LocalAppContainer.current.updates
+        androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+            if (social.hop.BuildConfig.UPDATER) updates.checkIfDue()
+            onPauseOrDispose { }
+        }
         AnimatedVisibility(visible = reach != null) {
             reach?.let { ReachBanner(it, onInvite = { nav.go(Routes.INVITE) }) }
         }

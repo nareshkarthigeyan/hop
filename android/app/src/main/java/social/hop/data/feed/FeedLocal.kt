@@ -39,8 +39,10 @@ data class Draft(
     val quote: MsgId? = null,
     val poll: PollDraft? = null,
     val updatedAt: Long,
+    /** The rest of an auto-thread: posts 2, 3, … each a reply to the one before. */
+    val more: List<String> = emptyList(),
 ) {
-    val isEmpty: Boolean get() = text.isBlank() && (poll == null || poll.options.all { it.isBlank() })
+    val isEmpty: Boolean get() = text.isBlank() && more.all { it.isBlank() } && (poll == null || poll.options.all { it.isBlank() })
 }
 
 object PollDurations {
@@ -196,6 +198,7 @@ internal object FeedLocalCodec {
                     d.replyTo?.let { put("replyTo", it) }
                     d.quote?.let { put("quote", it) }
                     put("updatedAt", d.updatedAt)
+                    if (d.more.isNotEmpty()) put("more", JSONArray(d.more))
                     d.poll?.let { poll ->
                         put("poll", JSONObject().put("options", JSONArray(poll.options)).put("durationSecs", poll.durationSecs))
                     }
@@ -221,6 +224,7 @@ internal object FeedLocalCodec {
                     quote = o.optString("quote").takeIf { it.isNotEmpty() },
                     poll = poll,
                     updatedAt = o.optLong("updatedAt", 0L),
+                    more = o.optJSONArray("more")?.let { m -> List(m.length()) { m.getString(it) } }.orEmpty(),
                 )
             }.getOrNull()
         }

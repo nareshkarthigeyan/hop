@@ -49,6 +49,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
@@ -117,7 +120,16 @@ data class ComposeState(
     val draftId: String? = null,
     /** Saved drafts, offered from an empty composer. */
     val draftCount: Int = 0,
+    /** Auto-thread: posts after the first, each sent as a reply to the one before. */
+    val more: List<String> = emptyList(),
+    /** Which post of the thread has the caret (0 = the first), and where; [focusTick] re-asks for focus. */
+    val focusPart: Int = 0,
+    val partCursor: Int = 0,
+    val focusTick: Int = 0,
 ) {
+    val parts: List<String> get() = listOf(text) + more
+    /** Threads are for plain posts and replies; a poll stays one post. */
+    val canThread: Boolean get() = poll == null
     val mention: ActiveMention? get() = MentionSuggest.active(text, cursor)
     val suggestions: List<Profile>
         get() = mention?.let { MentionSuggest.rank(people, it.query, first = replyTo?.author?.feed) } ?: emptyList()
@@ -129,7 +141,7 @@ data class ComposeState(
         get() = poll != null && poll.options.size in PollLimits.MIN_OPTIONS..PollLimits.MAX_OPTIONS &&
             poll.options.all { it.isNotBlank() && it.trim().hopLength() <= PollLimits.OPTION_MAX }
     val canSend: Boolean
-        get() = !sending && !encoding && text.trim().hopLength() <= limit &&
+        get() = !sending && !encoding && text.trim().hopLength() <= limit && more.all { it.trim().hopLength() <= limit } &&
             if (poll != null) text.isNotBlank() && pollReady else (text.isNotBlank() || images.isNotEmpty())
     /** Polls are for new posts, not replies or quotes. */
     val canPoll: Boolean get() = replyTo == null && quote == null && images.isEmpty()
@@ -152,6 +164,7 @@ class ComposeViewModel(
         ComposeState(
             text = draft?.text.orEmpty(),
             poll = draft?.poll,
+            more = draft?.more.orEmpty(),
             draftId = draft?.id,
             draftCount = container.feedLocal.state.value.drafts.size,
         ),
@@ -174,7 +187,49 @@ class ComposeViewModel(
         }
     }
 
-    fun onText(text: String, cursor: Int = text.length) = _state.update { it.copy(text = text, cursor = cursor.coerceIn(0, text.length)) }
+    fun onText(text: String, cursor: Int = text.length, composing: Boolean = false) = onPart(0, text, cursor, composing)
+
+    /**
+     * Typing in post [i] of the thread. Past the limit, the overflow flows into the next post
+     * (a new one at the end if needed) and the caret follows it, so writing never stops.
+     */
+    fun onPart(i: Int, text: String, cursor: Int = text.length, composing: Boolean = false) = _state.update { s ->
+        val parts = s.parts.toMutableList().also { it[i] = text }
+        // Only once the keyboard has finished the word: moving text it is still composing
+        // makes it re-type the word in the wrong post.
+        val flowing = s.canThread && !composing && cursor >= text.length - 1
+        val (out, moved) = if (flowing) AutoThread.flow(parts, s.limit, i) else parts to null
+        val next = if (moved != null) {
+            val before = s.parts.getOrNull(moved).orEmpty()
+            val after = out[moved]
+            (if (before.isBlank()) after.length else after.length - before.length - 1).coerceIn(0, after.length)
+        } else 0
+        val first = out[0]
+        s.copy(
+            text = first,
+            cursor = if (i == 0 && moved == null) cursor.coerceIn(0, first.length) else s.cursor.coerceIn(0, first.length),
+            more = out.drop(1),
+            focusPart = moved ?: i,
+            partCursor = if (moved != null) next else cursor,
+            focusTick = if (moved != null) s.focusTick + 1 else s.focusTick,
+        )
+    }
+
+    fun focusPart(i: Int) = _state.update { if (it.focusPart == i) it else it.copy(focusPart = i) }
+
+    /** "+": a new empty post at the end of the thread, focused. */
+    fun addPart() = _state.update { s ->
+        if (!s.canThread || s.parts.last().isBlank()) s
+        else s.copy(more = s.more + "", focusPart = s.more.size + 1, partCursor = 0, focusTick = s.focusTick + 1)
+    }
+
+    /** Removes post [i] (not the first); the caret goes to the end of the one before. */
+    fun removePart(i: Int) = _state.update { s ->
+        if (i <= 0 || i > s.more.size) return@update s
+        val more = s.more.toMutableList().also { it.removeAt(i - 1) }
+        val prev = (listOf(s.text) + more)[i - 1]
+        s.copy(more = more, focusPart = i - 1, partCursor = prev.length, focusTick = s.focusTick + 1)
+    }
 
     /** Replaces the `@word` being typed with the chosen person's handle. */
     fun tag(person: Profile) = _state.update { s ->
@@ -249,12 +304,13 @@ class ComposeViewModel(
             quote = quoteId,
             poll = s.poll,
             updatedAt = container.clock(),
+            more = s.more.filter { it.isNotBlank() },
         )
         if (d.isEmpty) {
             s.draftId?.let(container.feedLocal::deleteDraft)
             return if (s.draftId != null) "Draft deleted" else null
         }
-        val unchanged = draft != null && draft.text == d.text && draft.poll == d.poll
+        val unchanged = draft != null && draft.text == d.text && draft.poll == d.poll && draft.more == d.more
         if (unchanged) return null
         container.feedLocal.saveDraft(d)
         return if (s.images.isNotEmpty()) "Saved to drafts. Images aren't kept in drafts." else "Saved to drafts"
@@ -271,12 +327,20 @@ class ComposeViewModel(
                     s.poll != null -> container.backend.postPoll(s.text.trim(), s.poll.options.map { it.trim() }, s.poll.durationSecs)
                     inputs.isEmpty() -> container.backend.post(s.text, replyToId, quoteId)
                     else -> container.backend.postWithImages(s.text.trim(), replyToId, quoteId, inputs)
+                }.also { first ->
+                    // The rest of the thread: each post replies to the one before it.
+                    var prev = first
+                    for (t in s.more.map { it.trim() }.filter { it.isNotEmpty() }) {
+                        prev = container.backend.post(t, prev.id, null)
+                    }
                 }
             }
                 .onSuccess { post ->
                     s.draftId?.let(container.feedLocal::deleteDraft)
                     container.justPosted.value = post.id
-                    if (replyToId != null) container.toast("Reply sent")
+                    val extra = s.more.count { it.isNotBlank() }
+                    if (extra > 0) container.toast("Thread of ${extra + 1} posted")
+                    else if (replyToId != null) container.toast("Reply sent")
                     _state.update { it.copy(sending = false, sent = true) }
                 }
                 .onFailure { e ->
@@ -305,6 +369,12 @@ fun ComposeScreen(replyTo: String?, quote: String?, draft: String? = null) {
     LaunchedEffect(Unit) {
         focus.requestFocus()
         keyboard?.show()
+    }
+    LaunchedEffect(state.focusTick) {
+        if (state.focusTick > 0 && state.focusPart == 0) {
+            field = TextFieldValue(state.text, TextRange(state.partCursor.coerceIn(0, state.text.length)))
+            runCatching { focus.requestFocus() }
+        }
     }
     LaunchedEffect(state.sent) {
         if (state.sent) {
@@ -383,7 +453,7 @@ fun ComposeScreen(replyTo: String?, quote: String?, draft: String? = null) {
                         }
                         BasicTextField(
                             value = field,
-                            onValueChange = { field = it; vm.onText(it.text, it.selection.end) },
+                            onValueChange = { field = it; vm.onText(it.text, it.selection.end, it.composition != null) },
                             textStyle = HopTheme.type.bodyLarge.copy(color = c.text),
                             cursorBrush = SolidColor(c.accent),
                             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
@@ -391,8 +461,9 @@ fun ComposeScreen(replyTo: String?, quote: String?, draft: String? = null) {
                                 .fillMaxWidth()
                                 // A tall empty field only when nothing hangs below it; with a quote,
                                 // pictures or a poll it hugs the text so they sit right under it.
-                                .heightIn(min = if (state.quote != null || state.images.isNotEmpty() || state.poll != null) 0.dp else 120.dp)
+                                .heightIn(min = if (state.quote != null || state.images.isNotEmpty() || state.poll != null || state.more.isNotEmpty()) 0.dp else 120.dp)
                                 .focusRequester(focus)
+                                .onFocusChanged { if (it.isFocused) vm.focusPart(0) }
                                 .testTag("compose-field"),
                         )
                     }
@@ -407,9 +478,24 @@ fun ComposeScreen(replyTo: String?, quote: String?, draft: String? = null) {
                         Spacer(Modifier.height(Space.m))
                         QuoteCard(QuotedPost(q.id, q.author, q.text, q.ts, q.images), onClick = {})
                     }
-                    Spacer(Modifier.height(Space.xl))
+                    if (state.more.isEmpty()) Spacer(Modifier.height(Space.xl))
                 }
             }
+            state.more.forEachIndexed { j, part ->
+                ThreadPart(
+                    index = j + 1,
+                    text = part,
+                    me = state.me,
+                    limit = state.limit,
+                    focused = state.focusPart == j + 1,
+                    cursor = state.partCursor,
+                    focusTick = state.focusTick,
+                    onText = { t, cur, comp -> vm.onPart(j + 1, t, cur, comp) },
+                    onRemove = { vm.removePart(j + 1) },
+                    onFocus = { vm.focusPart(j + 1) },
+                )
+            }
+            if (state.more.isNotEmpty()) Spacer(Modifier.height(Space.xl))
         }
         Hairline()
         val suggestions = state.suggestions
@@ -452,6 +538,19 @@ fun ComposeScreen(replyTo: String?, quote: String?, draft: String? = null) {
                             else -> c.tertiary
                         },
                     )
+                }
+            }
+            if (state.canThread) {
+                Box(
+                    Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .clickable(enabled = state.parts.last().isNotBlank()) { haptics.select(); vm.addPart() }
+                        .semantics { contentDescription = "Add to thread" }
+                        .testTag("add-thread"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("+", style = HopTheme.type.headline, color = if (state.parts.last().isNotBlank()) c.text else c.tertiary)
                 }
             }
             Text(
@@ -558,6 +657,66 @@ private fun Attachments(images: List<Attachment>, onRemove: (Long) -> Unit) {
                         Icon(HopIcons.Close, "Remove image", Modifier.size(14.dp), tint = Color.White)
                     }
                 }
+            }
+        }
+    }
+}
+
+/** Post [index] + 1 of an auto-thread: its own field, counter and remove button, joined to the one above. */
+@Composable
+private fun ThreadPart(
+    index: Int,
+    text: String,
+    me: Profile?,
+    limit: Int,
+    focused: Boolean,
+    cursor: Int,
+    focusTick: Int,
+    onText: (String, Int, Boolean) -> Unit,
+    onRemove: () -> Unit,
+    onFocus: () -> Unit,
+) {
+    val c = HopTheme.colors
+    val focus = remember { FocusRequester() }
+    var field by remember { mutableStateOf(TextFieldValue(text, TextRange(text.length))) }
+    if (field.text != text) field = TextFieldValue(text, TextRange(cursor.coerceIn(0, text.length)))
+    LaunchedEffect(focusTick, focused) {
+        if (focused) {
+            field = field.copy(selection = TextRange(cursor.coerceIn(0, field.text.length)))
+            runCatching { focus.requestFocus() }
+        }
+    }
+    Row(Modifier.padding(horizontal = Space.page).padding(top = Space.s).testTag("thread-part-$index")) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.width(2.dp).height(10.dp).background(c.hairline))
+            me?.let { Avatar(it, 32.dp) } ?: Spacer(Modifier.size(32.dp))
+        }
+        Spacer(Modifier.width(Space.m + 8.dp))
+        Column(Modifier.weight(1f).padding(top = 14.dp)) {
+            Box {
+                if (text.isEmpty()) Text("Add another post", style = HopTheme.type.bodyLarge, color = c.tertiary)
+                BasicTextField(
+                    value = field,
+                    onValueChange = { field = it; onText(it.text, it.selection.end, it.composition != null) },
+                    textStyle = HopTheme.type.bodyLarge.copy(color = c.text),
+                    cursorBrush = SolidColor(c.accent),
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(focus)
+                        .onFocusChanged { if (it.isFocused) onFocus() }
+                        .testTag("thread-field-$index"),
+                )
+            }
+            Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Remove",
+                    style = HopTheme.type.caption,
+                    color = c.secondary,
+                    modifier = Modifier.clickable(onClick = onRemove).padding(vertical = 4.dp).testTag("thread-remove-$index"),
+                )
+                Spacer(Modifier.weight(1f))
+                CharacterRing(text.trim().hopLength(), limit)
             }
         }
     }

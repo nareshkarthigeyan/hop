@@ -48,6 +48,8 @@ class PostPager(
     }
 
     fun retry() {
+        // A load still running (say, with an old filter) must not land after this one.
+        job?.cancel()
         started = false
         _state.value = PagedState()
         start()
