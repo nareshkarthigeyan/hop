@@ -55,6 +55,7 @@ internal object RustV02 {
                 session = e.session,
             ),
         )
+        is CoreEvent.JamChanged, is CoreEvent.JamChat, is CoreEvent.JamEnded, is CoreEvent.JamInvited -> RustJam.event(e)
     }
 
     private fun CoreCallState.toApp(): CallState = when (this) {

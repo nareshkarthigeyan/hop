@@ -30,6 +30,7 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) deepLink = routeFrom(intent)
         val container = (application as HopApp).container
         handleCall(intent)
+        social.hop.jam.JamNotifications.handle(intent, container) // jam
         // An incoming call shows over the lock screen and wakes the display.
         lifecycleScope.launch {
             container.calls.state.map { it != null && !it.ended }.distinctUntilChanged().collect { inCall ->
@@ -64,6 +65,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleCall(intent)
+        social.hop.jam.JamNotifications.handle(intent, (application as HopApp).container) // jam
         routeFrom(intent)?.let { deepLink = it }
     }
 

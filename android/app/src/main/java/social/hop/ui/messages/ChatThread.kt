@@ -170,6 +170,12 @@ sealed interface ChatRow {
         override val key get() = "call-" + entry.id
         override val ts get() = entry.startedAt
     }
+
+    /** jam: a Jam's chat, saved on this phone when it ended. */
+    data class Jam(val log: social.hop.jam.JamLog) : ChatRow {
+        override val key get() = "jam-" + log.id
+        override val ts get() = log.endedAt
+    }
 }
 
 // ---- State -----------------------------------------------------------------------
@@ -195,6 +201,8 @@ data class ChatThreadState(
     val receiptsOn: Boolean = true,
     /** Message info open for one of my messages. */
     val info: MessageInfoState? = null,
+    /** jam: saved Jam chats in this conversation. */
+    val jamLogs: List<social.hop.jam.JamLog> = emptyList(),
 ) {
     /** My newest message, where a group shows "Seen by N". */
     val lastMineId: String? get() = items.lastOrNull { it.fromMe && it.event == null && !it.removed }?.id
@@ -203,9 +211,9 @@ data class ChatThreadState(
         val messages = (items + pending.filter { p -> items.none { it.id == p.id } }).map { item ->
             if (item.event != null || item.nudge) ChatRow.System(item) else ChatRow.Message(item, pending = item.id.startsWith("pending-"))
         }
-        if (calls.isEmpty()) return messages
-        // Stable sort: messages keep their order, calls slot in at their time.
-        return (messages + calls.map { ChatRow.Call(it) }).sortedBy { it.ts }
+        if (calls.isEmpty() && jamLogs.isEmpty()) return messages
+        // Stable sort: messages keep their order, calls and saved Jams slot in at their time.
+        return (messages + calls.map { ChatRow.Call(it) } + jamLogs.map { ChatRow.Jam(it) }).sortedBy { it.ts }
     }
 
     /** Ids of messages whose text contains [query], newest first. */
@@ -240,6 +248,7 @@ class ChatThreadViewModel(private val container: AppContainer, val chat: String)
                 _state.update { it.copy(calls = calls) }
             }
         }
+        viewModelScope.launch { container.jam.logs.forChat(chat).collect { l -> _state.update { it.copy(jamLogs = l) } } }
         viewModelScope.launch {
             container.backend.events.collect { e ->
                 val mine = when (e) {
@@ -508,6 +517,7 @@ fun ChatThread(
                                 SystemNote(row.item.event.orEmpty())
                             }
                             is ChatRow.Call -> social.hop.ui.call.CallLogRow(row.entry, callBack)
+                            is ChatRow.Jam -> social.hop.ui.jam.JamLogRow(row.log)
                             is ChatRow.Message -> {
                                 val m = row.item
                                 fun same(o: ChatRow?) = o is ChatRow.Message && o.item.author.feed == m.author.feed && abs(o.ts - m.ts) <= 10 * 60_000
@@ -742,6 +752,7 @@ private fun Bubble(
         )
         return
     }
+    m.jam?.let { social.hop.ui.jam.JamInviteCard(m, it, interactive); return }
     val onlyMedia = m.text.isNullOrEmpty() && m.reply == null && m.sharedPost == null && m.media.any { it.kind == ChatMediaKind.IMAGE }
     Column(
         Modifier
@@ -1118,6 +1129,7 @@ private fun ChatComposer(vm: ChatThreadViewModel, state: ChatThreadState, enable
             } else {
                 if (state.editing == null) {
                     HopIconButton(HopIcons.Photo, "Send a photo", { pickers.pick(ChatLimits.MEDIA_PER_MESSAGE) }, enabled = enabled && state.sendingMedia == 0, modifier = Modifier.testTag("chat-photo-pick"))
+                    social.hop.ui.jam.JamStartButton(vm.chat, enabled, Modifier.testTag("chat-jam"))
                 }
                 Box(
                     Modifier
@@ -1220,6 +1232,7 @@ private fun ChatComposer(vm: ChatThreadViewModel, state: ChatThreadState, enable
 
 internal fun previewText(item: ChatItem): String = when {
     item.removed -> "Message removed"
+    item.jam != null -> "Jam: ${item.jam.title}"
     !item.text.isNullOrBlank() -> item.text
     item.media.any { it.kind == ChatMediaKind.VOICE } -> "Voice message"
     item.media.isNotEmpty() -> if (item.media.size > 1) "${item.media.size} photos" else "Photo"

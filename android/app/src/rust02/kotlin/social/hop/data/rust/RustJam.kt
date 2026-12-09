@@ -1,0 +1,73 @@
+package social.hop.data.rust
+
+import social.hop.data.model.HopEvent
+import social.hop.data.model.Jam
+import social.hop.data.model.JamChatLine
+import social.hop.data.model.JamCommand
+import social.hop.data.model.JamInvite
+import social.hop.data.model.JamTrack
+import uniffi.hop.HopNode
+import uniffi.hop.HopEvent as CoreEvent
+import uniffi.hop.JamChatLine as CoreLine
+import uniffi.hop.JamCommand as CoreCommand
+import uniffi.hop.JamInviteView as CoreInvite
+import uniffi.hop.JamTrackInput as CoreTrackInput
+import uniffi.hop.JamView as CoreJam
+
+/** jam: the Jam API over the uniffi `HopNode` (docs/ARCHITECTURE.md "Jam"). */
+internal object RustJam {
+    const val AVAILABLE = true
+
+    fun start(n: HopNode, chat: String, title: String): Jam = n.jamStart(chat, title).toApp()
+    fun join(n: HopNode, chat: String, messageId: String): Jam = n.jamJoin(chat, messageId).toApp()
+    fun invite(n: HopNode, chat: String) = n.jamInvite(chat)
+    fun command(n: HopNode, c: JamCommand) = n.jamCommand(c.toCore())
+    fun chat(n: HopNode, text: String) = n.jamChat(text)
+    fun leave(n: HopNode, end: Boolean) = n.jamLeave(end)
+    fun current(n: HopNode): Jam? = n.jamCurrent()?.toApp()
+    fun chatLog(n: HopNode): List<JamChatLine> = n.jamChatLog().map { it.toApp() }
+
+    fun event(e: CoreEvent): HopEvent? = when (e) {
+        is CoreEvent.JamChanged -> HopEvent.JamChanged(e.jam.toApp())
+        is CoreEvent.JamChat -> HopEvent.JamChat(e.line.toApp())
+        is CoreEvent.JamEnded -> HopEvent.JamEnded(e.room, e.chat, e.reason)
+        is CoreEvent.JamInvited -> HopEvent.JamInvited(e.chat, e.messageId, e.from.toApp(), e.title)
+        else -> null
+    }
+
+    fun invite(v: CoreInvite?, chat: String): JamInvite? = v?.let { JamInvite(chat, it.room, it.title, it.host.toApp(), it.ended, it.joined) }
+
+    private fun CoreJam.toApp() = Jam(
+        room = room,
+        chat = chat,
+        title = title,
+        host = host.toApp(),
+        amHost = amHost,
+        members = members.map { it.toApp() },
+        queue = queue.map { JamTrack(it.id.toInt(), it.videoId, it.title, it.artist, it.durationMs.toLong(), it.addedBy.toApp()) },
+        current = current?.toInt(),
+        playing = playing,
+        positionMs = positionMs.toLong(),
+        atMs = atMs,
+        rev = rev.toLong(),
+        connected = connected,
+    )
+
+    private fun CoreLine.toApp() = JamChatLine(id.toLong(), author.toApp(), fromMe, text, ts)
+
+    private fun JamCommand.toCore(): CoreCommand = when (this) {
+        is JamCommand.Add -> CoreCommand.Add(
+            tracks.map { CoreTrackInput(it.videoId, it.title, it.artist, it.durationMs.coerceIn(0, UInt.MAX_VALUE.toLong()).toUInt()) },
+            playNext,
+        )
+        is JamCommand.Remove -> CoreCommand.Remove(item.toUInt())
+        is JamCommand.Move -> CoreCommand.Move(item.toUInt(), to.coerceAtLeast(0).toUInt())
+        is JamCommand.Select -> CoreCommand.Select(item.toUInt())
+        JamCommand.Play -> CoreCommand.Play
+        JamCommand.Pause -> CoreCommand.Pause
+        is JamCommand.Seek -> CoreCommand.Seek(positionMs.coerceAtLeast(0).toULong())
+        JamCommand.Next -> CoreCommand.Next
+        JamCommand.Prev -> CoreCommand.Prev
+        is JamCommand.Ended -> CoreCommand.Ended(item.toUInt())
+    }
+}

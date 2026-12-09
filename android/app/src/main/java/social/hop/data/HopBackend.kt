@@ -393,6 +393,34 @@ interface HopBackend {
     /** Totals and tiers for lists, in order; cheap (cached by the core). At most 500 feeds. */
     suspend fun karmaMany(feeds: List<FeedId>): List<social.hop.data.model.KarmaBrief> = emptyList()
 
+    // ---- jam: listen and watch together (docs/ARCHITECTURE.md "Jam") ----------------------
+
+    /** Starts a Jam hosted on this phone and posts its invite to [chat]. */
+    suspend fun jamStart(chat: String, title: String): social.hop.data.model.Jam =
+        throw social.hop.data.model.HopException.Invalid("Jam needs a newer version of Hop")
+
+    /** Joins the Jam of the invite [messageId] in [chat] (finds the host; can take a while). */
+    suspend fun jamJoin(chat: String, messageId: String): social.hop.data.model.Jam =
+        throw social.hop.data.model.HopException.Invalid("Jam needs a newer version of Hop")
+
+    /** Posts my Jam's invite to another chat. */
+    suspend fun jamInvite(chat: String): Unit =
+        throw social.hop.data.model.HopException.Invalid("Jam needs a newer version of Hop")
+
+    suspend fun jamCommand(command: social.hop.data.model.JamCommand): Unit =
+        throw social.hop.data.model.HopException.Invalid("Jam needs a newer version of Hop")
+
+    /** Says something in the Jam's chat (never stored). */
+    suspend fun jamChat(text: String): Unit =
+        throw social.hop.data.model.HopException.Invalid("Jam needs a newer version of Hop")
+
+    /** Leaves; a host hands over unless [endForEveryone]. */
+    suspend fun jamLeave(endForEveryone: Boolean) {}
+
+    suspend fun jamCurrent(): social.hop.data.model.Jam? = null
+
+    suspend fun jamChatLog(): List<social.hop.data.model.JamChatLine> = emptyList()
+
     // ---- links ----------------------------------------------------------------
 
     /**

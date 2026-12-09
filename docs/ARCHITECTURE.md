@@ -450,6 +450,18 @@ transcript locally when the person asks. The expected position at time `now`
 is `position_ms + (now − at_ms)` while `playing`. Wire format: PROTOCOL.md
 "Jam". Rust-only for tests: `jam_join_with_token`.
 
+On Android, `social.hop.jam` holds the app side: `JamManager` (one per app, in
+`AppContainer`: the room, its chat, the open/minimized state, ringing and
+"Save chat?"), `JamLinks`/`JamParsers`/`JamResolver` (pasted links to YouTube
+videos, on the phone, through `SafeFetcher`; Spotify and Apple Music tracks
+are matched with a YouTube search), `JamQueue` (the host's rules in Kotlin,
+for demo mode and tests) and `JamLog` (saved chats, a JSON file in app
+storage). `ui/jam` has the screen, the mini-player, the cards and the player:
+one YouTube IFrame web view laid over the activity like the inline player,
+parked (sound only) while the screen is closed, which seeks when it drifts
+more than 1.5 s from the shared timeline. Jam needs no store migration and no
+Hello flag.
+
 ### Photo posts and the photo archive
 
 ```

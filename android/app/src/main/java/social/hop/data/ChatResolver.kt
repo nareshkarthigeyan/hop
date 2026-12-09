@@ -28,7 +28,14 @@ object ChatResolver {
         data class Unsend(val target: String) : Body
         /** 0.6: a nudge, a row of its own with no text. */
         data object Nudge : Body
+        /** jam: an invitation to a Jam room. */
+        data class JamInvite(val room: String, val title: String, val host: FeedId) : Body
+        /** jam: that room is over (from whoever hosted it last). */
+        data class JamEnded(val room: String) : Body
     }
+
+    /** jam: the invite an item carries. */
+    data class JamCard(val room: String, val title: String, val host: FeedId, val ended: Boolean = false)
 
     /** [seq]: the author's feed seq (orders one person's annotations). */
     data class Entry(val id: String, val author: FeedId, val seq: Long, val ts: Long, val body: Body)
@@ -48,6 +55,8 @@ object ChatResolver {
         /** Latest non-empty reaction per person, oldest first. */
         val reactions: List<Pair<FeedId, String>>,
         val nudge: Boolean = false,
+        /** jam: a Jam invite. */
+        val jam: JamCard? = null,
     )
 
     fun resolve(entries: List<Entry>): List<Resolved> {
@@ -61,6 +70,7 @@ object ChatResolver {
                 is Body.Event -> base += item(null, b.text, null, emptyList(), null)
                 is Body.Message -> base += item(b.text, null, b.replyTo, b.media, b.sharedPost)
                 is Body.Nudge -> base += item(null, null, null, emptyList(), null).copy(nudge = true)
+                is Body.JamInvite -> base += item(null, null, null, emptyList(), null).copy(jam = JamCard(b.room, b.title, b.host))
                 else -> notes += e
             }
         }
@@ -86,6 +96,10 @@ object ChatResolver {
                         if (old == null || n.seq >= old.first) reactions[key] = n.seq to b.emoji
                     }
                 }
+                // Whoever hosted last ends the room, so anyone's "ended" counts.
+                is Body.JamEnded -> base.forEachIndexed { i, t ->
+                    if (t.jam?.room == b.room) base[i] = t.copy(jam = t.jam.copy(ended = true))
+                }
                 else -> {}
             }
         }
@@ -97,7 +111,7 @@ object ChatResolver {
             base[i] = base[i].copy(reactions = list.sortedWith(compareBy({ it.first }, { it.second })).map { it.second to it.third })
         }
         return base.map { r ->
-            if (r.removed) r.copy(text = null, edited = false, replyTo = null, media = emptyList(), sharedPost = null, reactions = emptyList()) else r
+            if (r.removed) r.copy(text = null, edited = false, replyTo = null, media = emptyList(), sharedPost = null, reactions = emptyList(), jam = null) else r
         }
     }
 
@@ -122,6 +136,7 @@ object ChatResolver {
         r.removed -> "Message removed"
         r.event != null -> r.event
         r.nudge -> "Nudge"
+        r.jam != null -> "Started a Jam: ${r.jam.title}"
         !r.text.isNullOrBlank() -> r.text
         r.media.isNotEmpty() -> when (r.media.first().kind) {
             0 -> if (r.media.size > 1) "${r.media.size} photos" else "Photo"

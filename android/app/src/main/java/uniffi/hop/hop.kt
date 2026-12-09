@@ -903,6 +903,22 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_network_health(
     ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_jam_chat(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_jam_chat_log(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_jam_command(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_jam_current(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_jam_invite(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_jam_join(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_jam_leave(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_jam_start(
+    ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_karma(
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_karma_many(
@@ -1189,6 +1205,22 @@ internal object UniffiLib {
     external fun uniffi_hop_core_fn_method_hopnode_nudge_interval_ms(`ptr`: Long,uniffi_out_err: Pointer, 
     ): Long
     external fun uniffi_hop_core_fn_method_hopnode_network_health(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_hop_core_fn_method_hopnode_jam_chat(`ptr`: Long,`text`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_hop_core_fn_method_hopnode_jam_chat_log(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_hop_core_fn_method_hopnode_jam_command(`ptr`: Long,`command`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_hop_core_fn_method_hopnode_jam_current(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_hop_core_fn_method_hopnode_jam_invite(`ptr`: Long,`chat`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_hop_core_fn_method_hopnode_jam_join(`ptr`: Long,`chat`: RustBuffer.ByValue,`messageId`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_hop_core_fn_method_hopnode_jam_leave(`ptr`: Long,`endForEveryone`: Byte,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_hop_core_fn_method_hopnode_jam_start(`ptr`: Long,`chat`: RustBuffer.ByValue,`title`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_hop_core_fn_method_hopnode_karma(`ptr`: Long,`feed`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
@@ -1623,6 +1655,30 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_network_health() and 0xFFFF) != 21279) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_jam_chat() and 0xFFFF) != 14008) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_jam_chat_log() and 0xFFFF) != 576) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_jam_command() and 0xFFFF) != 13340) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_jam_current() and 0xFFFF) != 42658) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_jam_invite() and 0xFFFF) != 1255) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_jam_join() and 0xFFFF) != 49450) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_jam_leave() and 0xFFFF) != 47483) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_jam_start() and 0xFFFF) != 23128) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_karma() and 0xFFFF) != 28436) {
@@ -2654,6 +2710,45 @@ public interface HopNodeInterface {
      * Kotlin: `networkHealth`. How reachable this phone and its posts are.
      */
     fun `networkHealth`(): NetworkHealth
+    
+    /**
+     * Says something in the Jam's chat (≤ 300 characters; never stored).
+     */
+    fun `jamChat`(`text`: kotlin.String)
+    
+    /**
+     * The Jam's chat as this phone saw it, oldest first.
+     */
+    fun `jamChatLog`(): List<JamChatLine>
+    
+    fun `jamCommand`(`command`: JamCommand)
+    
+    /**
+     * The Jam I am in, if any.
+     */
+    fun `jamCurrent`(): JamView?
+    
+    /**
+     * Posts the invite of the Jam I am in to another chat.
+     */
+    fun `jamInvite`(`chat`: kotlin.String)
+    
+    /**
+     * Joins the Jam of the invite `message_id` in `chat`. Blocks while the
+     * host (or, if it is gone, another member) is found: up to ~30 s.
+     */
+    fun `jamJoin`(`chat`: kotlin.String, `messageId`: kotlin.String): JamView
+    
+    /**
+     * Leaves the Jam. A host hands it to the next person, or with
+     * `end_for_everyone` (or when alone) ends it.
+     */
+    fun `jamLeave`(`endForEveryone`: kotlin.Boolean)
+    
+    /**
+     * Starts a Jam hosted on this phone and invites `chat` (a private chat or a group).
+     */
+    fun `jamStart`(`chat`: kotlin.String, `title`: kotlin.String): JamView
     
     /**
      * Kotlin: `karma`. Someone's karma as computed from what this phone
@@ -3957,6 +4052,144 @@ open class HopNode: Disposable, AutoCloseable, HopNodeInterface
     UniffiLib.uniffi_hop_core_fn_method_hopnode_network_health(
         it,
         _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Says something in the Jam's chat (≤ 300 characters; never stored).
+     */
+    @Throws(HopException::class)override fun `jamChat`(`text`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_jam_chat(
+        it,
+        
+        FfiConverterString.lower(`text`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * The Jam's chat as this phone saw it, oldest first.
+     */
+    @Throws(HopException::class)override fun `jamChatLog`(): List<JamChatLine> {
+            return FfiConverterSequenceTypeJamChatLine.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_jam_chat_log(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    @Throws(HopException::class)override fun `jamCommand`(`command`: JamCommand)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_jam_command(
+        it,
+        
+        FfiConverterTypeJamCommand.lower(`command`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * The Jam I am in, if any.
+     */
+    @Throws(HopException::class)override fun `jamCurrent`(): JamView? {
+            return FfiConverterOptionalTypeJamView.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_jam_current(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Posts the invite of the Jam I am in to another chat.
+     */
+    @Throws(HopException::class)override fun `jamInvite`(`chat`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_jam_invite(
+        it,
+        
+        FfiConverterString.lower(`chat`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Joins the Jam of the invite `message_id` in `chat`. Blocks while the
+     * host (or, if it is gone, another member) is found: up to ~30 s.
+     */
+    @Throws(HopException::class)override fun `jamJoin`(`chat`: kotlin.String, `messageId`: kotlin.String): JamView {
+            return FfiConverterTypeJamView.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_jam_join(
+        it,
+        
+        FfiConverterString.lower(`chat`),
+        FfiConverterString.lower(`messageId`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Leaves the Jam. A host hands it to the next person, or with
+     * `end_for_everyone` (or when alone) ends it.
+     */override fun `jamLeave`(`endForEveryone`: kotlin.Boolean)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_jam_leave(
+        it,
+        
+        FfiConverterBoolean.lower(`endForEveryone`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Starts a Jam hosted on this phone and invites `chat` (a private chat or a group).
+     */
+    @Throws(HopException::class)override fun `jamStart`(`chat`: kotlin.String, `title`: kotlin.String): JamView {
+            return FfiConverterTypeJamView.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_jam_start(
+        it,
+        
+        FfiConverterString.lower(`chat`),
+        FfiConverterString.lower(`title`),_status)
 }
     }
     )
@@ -5380,6 +5613,11 @@ data class ChatItemView (
      * 0.6: a nudge (no text): show "Aria nudged you" / "You nudged Aria".
      */
     var `nudge`: kotlin.Boolean
+    , 
+    /**
+     * jam: an invitation to listen or watch together.
+     */
+    var `jam`: JamInviteView?
     
 ){
     
@@ -5411,6 +5649,7 @@ public object FfiConverterTypeChatItemView: FfiConverterRustBuffer<ChatItemView>
             FfiConverterOptionalTypeChatTick.read(buf),
             FfiConverterUInt.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterOptionalTypeJamInviteView.read(buf),
         )
     }
 
@@ -5429,7 +5668,8 @@ public object FfiConverterTypeChatItemView: FfiConverterRustBuffer<ChatItemView>
             FfiConverterSequenceTypeChatReactionView.allocationSize(value.`reactions`) +
             FfiConverterOptionalTypeChatTick.allocationSize(value.`tick`) +
             FfiConverterUInt.allocationSize(value.`seenBy`) +
-            FfiConverterBoolean.allocationSize(value.`nudge`)
+            FfiConverterBoolean.allocationSize(value.`nudge`) +
+            FfiConverterOptionalTypeJamInviteView.allocationSize(value.`jam`)
     )
 
     override fun write(value: ChatItemView, buf: ByteBuffer) {
@@ -5448,6 +5688,7 @@ public object FfiConverterTypeChatItemView: FfiConverterRustBuffer<ChatItemView>
             FfiConverterOptionalTypeChatTick.write(value.`tick`, buf)
             FfiConverterUInt.write(value.`seenBy`, buf)
             FfiConverterBoolean.write(value.`nudge`, buf)
+            FfiConverterOptionalTypeJamInviteView.write(value.`jam`, buf)
     }
 }
 
@@ -6606,6 +6847,347 @@ public object FfiConverterTypeInviteInfo: FfiConverterRustBuffer<InviteInfo> {
     override fun write(value: InviteInfo, buf: ByteBuffer) {
             FfiConverterString.write(value.`inviter`, buf)
             FfiConverterBoolean.write(value.`isPub`, buf)
+    }
+}
+
+
+
+data class JamChatLine (
+    var `id`: kotlin.ULong
+    , 
+    var `author`: ProfileView
+    , 
+    var `fromMe`: kotlin.Boolean
+    , 
+    var `text`: kotlin.String
+    , 
+    var `ts`: kotlin.Long
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeJamChatLine: FfiConverterRustBuffer<JamChatLine> {
+    override fun read(buf: ByteBuffer): JamChatLine {
+        return JamChatLine(
+            FfiConverterULong.read(buf),
+            FfiConverterTypeProfileView.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: JamChatLine) = (
+            FfiConverterULong.allocationSize(value.`id`) +
+            FfiConverterTypeProfileView.allocationSize(value.`author`) +
+            FfiConverterBoolean.allocationSize(value.`fromMe`) +
+            FfiConverterString.allocationSize(value.`text`) +
+            FfiConverterLong.allocationSize(value.`ts`)
+    )
+
+    override fun write(value: JamChatLine, buf: ByteBuffer) {
+            FfiConverterULong.write(value.`id`, buf)
+            FfiConverterTypeProfileView.write(value.`author`, buf)
+            FfiConverterBoolean.write(value.`fromMe`, buf)
+            FfiConverterString.write(value.`text`, buf)
+            FfiConverterLong.write(value.`ts`, buf)
+    }
+}
+
+
+
+/**
+ * A Jam invite in a chat timeline.
+ */
+data class JamInviteView (
+    var `room`: kotlin.String
+    , 
+    var `title`: kotlin.String
+    , 
+    var `host`: ProfileView
+    , 
+    /**
+     * Someone posted "ended" for it, or this phone saw it end.
+     */
+    var `ended`: kotlin.Boolean
+    , 
+    /**
+     * I am in this room right now.
+     */
+    var `joined`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeJamInviteView: FfiConverterRustBuffer<JamInviteView> {
+    override fun read(buf: ByteBuffer): JamInviteView {
+        return JamInviteView(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterTypeProfileView.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: JamInviteView) = (
+            FfiConverterString.allocationSize(value.`room`) +
+            FfiConverterString.allocationSize(value.`title`) +
+            FfiConverterTypeProfileView.allocationSize(value.`host`) +
+            FfiConverterBoolean.allocationSize(value.`ended`) +
+            FfiConverterBoolean.allocationSize(value.`joined`)
+    )
+
+    override fun write(value: JamInviteView, buf: ByteBuffer) {
+            FfiConverterString.write(value.`room`, buf)
+            FfiConverterString.write(value.`title`, buf)
+            FfiConverterTypeProfileView.write(value.`host`, buf)
+            FfiConverterBoolean.write(value.`ended`, buf)
+            FfiConverterBoolean.write(value.`joined`, buf)
+    }
+}
+
+
+
+data class JamTrackInput (
+    var `videoId`: kotlin.String
+    , 
+    var `title`: kotlin.String
+    , 
+    var `artist`: kotlin.String
+    , 
+    var `durationMs`: kotlin.UInt
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeJamTrackInput: FfiConverterRustBuffer<JamTrackInput> {
+    override fun read(buf: ByteBuffer): JamTrackInput {
+        return JamTrackInput(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterUInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: JamTrackInput) = (
+            FfiConverterString.allocationSize(value.`videoId`) +
+            FfiConverterString.allocationSize(value.`title`) +
+            FfiConverterString.allocationSize(value.`artist`) +
+            FfiConverterUInt.allocationSize(value.`durationMs`)
+    )
+
+    override fun write(value: JamTrackInput, buf: ByteBuffer) {
+            FfiConverterString.write(value.`videoId`, buf)
+            FfiConverterString.write(value.`title`, buf)
+            FfiConverterString.write(value.`artist`, buf)
+            FfiConverterUInt.write(value.`durationMs`, buf)
+    }
+}
+
+
+
+data class JamTrackView (
+    var `id`: kotlin.UInt
+    , 
+    /**
+     * 11-character YouTube video id.
+     */
+    var `videoId`: kotlin.String
+    , 
+    var `title`: kotlin.String
+    , 
+    var `artist`: kotlin.String
+    , 
+    /**
+     * 0 when unknown.
+     */
+    var `durationMs`: kotlin.UInt
+    , 
+    var `addedBy`: ProfileView
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeJamTrackView: FfiConverterRustBuffer<JamTrackView> {
+    override fun read(buf: ByteBuffer): JamTrackView {
+        return JamTrackView(
+            FfiConverterUInt.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterTypeProfileView.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: JamTrackView) = (
+            FfiConverterUInt.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`videoId`) +
+            FfiConverterString.allocationSize(value.`title`) +
+            FfiConverterString.allocationSize(value.`artist`) +
+            FfiConverterUInt.allocationSize(value.`durationMs`) +
+            FfiConverterTypeProfileView.allocationSize(value.`addedBy`)
+    )
+
+    override fun write(value: JamTrackView, buf: ByteBuffer) {
+            FfiConverterUInt.write(value.`id`, buf)
+            FfiConverterString.write(value.`videoId`, buf)
+            FfiConverterString.write(value.`title`, buf)
+            FfiConverterString.write(value.`artist`, buf)
+            FfiConverterUInt.write(value.`durationMs`, buf)
+            FfiConverterTypeProfileView.write(value.`addedBy`, buf)
+    }
+}
+
+
+
+/**
+ * The room I am in.
+ */
+data class JamView (
+    /**
+     * 32 hex characters.
+     */
+    var `room`: kotlin.String
+    , 
+    /**
+     * The chat the Jam belongs to.
+     */
+    var `chat`: kotlin.String
+    , 
+    var `title`: kotlin.String
+    , 
+    var `host`: ProfileView
+    , 
+    var `amHost`: kotlin.Boolean
+    , 
+    /**
+     * In join order, the host first.
+     */
+    var `members`: List<ProfileView>
+    , 
+    var `queue`: List<JamTrackView>
+    , 
+    /**
+     * Id of the current track.
+     */
+    var `current`: kotlin.UInt?
+    , 
+    var `playing`: kotlin.Boolean
+    , 
+    /**
+     * Position at `at_ms` (this phone's clock, unix ms); it advances in real time while playing.
+     */
+    var `positionMs`: kotlin.ULong
+    , 
+    var `atMs`: kotlin.Long
+    , 
+    var `rev`: kotlin.ULong
+    , 
+    /**
+     * False while finding a new host.
+     */
+    var `connected`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeJamView: FfiConverterRustBuffer<JamView> {
+    override fun read(buf: ByteBuffer): JamView {
+        return JamView(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterTypeProfileView.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterSequenceTypeProfileView.read(buf),
+            FfiConverterSequenceTypeJamTrackView.read(buf),
+            FfiConverterOptionalUInt.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: JamView) = (
+            FfiConverterString.allocationSize(value.`room`) +
+            FfiConverterString.allocationSize(value.`chat`) +
+            FfiConverterString.allocationSize(value.`title`) +
+            FfiConverterTypeProfileView.allocationSize(value.`host`) +
+            FfiConverterBoolean.allocationSize(value.`amHost`) +
+            FfiConverterSequenceTypeProfileView.allocationSize(value.`members`) +
+            FfiConverterSequenceTypeJamTrackView.allocationSize(value.`queue`) +
+            FfiConverterOptionalUInt.allocationSize(value.`current`) +
+            FfiConverterBoolean.allocationSize(value.`playing`) +
+            FfiConverterULong.allocationSize(value.`positionMs`) +
+            FfiConverterLong.allocationSize(value.`atMs`) +
+            FfiConverterULong.allocationSize(value.`rev`) +
+            FfiConverterBoolean.allocationSize(value.`connected`)
+    )
+
+    override fun write(value: JamView, buf: ByteBuffer) {
+            FfiConverterString.write(value.`room`, buf)
+            FfiConverterString.write(value.`chat`, buf)
+            FfiConverterString.write(value.`title`, buf)
+            FfiConverterTypeProfileView.write(value.`host`, buf)
+            FfiConverterBoolean.write(value.`amHost`, buf)
+            FfiConverterSequenceTypeProfileView.write(value.`members`, buf)
+            FfiConverterSequenceTypeJamTrackView.write(value.`queue`, buf)
+            FfiConverterOptionalUInt.write(value.`current`, buf)
+            FfiConverterBoolean.write(value.`playing`, buf)
+            FfiConverterULong.write(value.`positionMs`, buf)
+            FfiConverterLong.write(value.`atMs`, buf)
+            FfiConverterULong.write(value.`rev`, buf)
+            FfiConverterBoolean.write(value.`connected`, buf)
     }
 }
 
@@ -8466,6 +9048,59 @@ sealed class HopEvent {
         companion object
     }
     
+    /**
+     * jam: the Jam I am in changed (queue, player, people, host).
+     */
+    data class JamChanged(
+        val `jam`: uniffi.hop.JamView) : HopEvent()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * jam: someone said something in the Jam's chat.
+     */
+    data class JamChat(
+        val `line`: uniffi.hop.JamChatLine) : HopEvent()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * jam: I am no longer in the Jam. `reason`: "left", "ended" (for everyone) or "lost".
+     */
+    data class JamEnded(
+        val `room`: kotlin.String, 
+        val `chat`: kotlin.String, 
+        val `reason`: kotlin.String) : HopEvent()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * jam: someone invited me to a Jam (ring like a call: "Aria started a Jam").
+     */
+    data class JamInvited(
+        val `chat`: kotlin.String, 
+        val `messageId`: kotlin.String, 
+        val `from`: uniffi.hop.ProfileView, 
+        val `title`: kotlin.String) : HopEvent()
+        
+    {
+        
+
+        companion object
+    }
+    
 
     
 
@@ -8515,6 +9150,23 @@ public object FfiConverterTypeHopEvent : FfiConverterRustBuffer<HopEvent>{
                 FfiConverterULong.read(buf),
                 FfiConverterTypeKarmaTier.read(buf),
                 FfiConverterTypeKarmaTier.read(buf),
+                )
+            11 -> HopEvent.JamChanged(
+                FfiConverterTypeJamView.read(buf),
+                )
+            12 -> HopEvent.JamChat(
+                FfiConverterTypeJamChatLine.read(buf),
+                )
+            13 -> HopEvent.JamEnded(
+                FfiConverterString.read(buf),
+                FfiConverterString.read(buf),
+                FfiConverterString.read(buf),
+                )
+            14 -> HopEvent.JamInvited(
+                FfiConverterString.read(buf),
+                FfiConverterString.read(buf),
+                FfiConverterTypeProfileView.read(buf),
+                FfiConverterString.read(buf),
                 )
             else -> throw RuntimeException("invalid enum value, something is very wrong!!")
         }
@@ -8598,6 +9250,39 @@ public object FfiConverterTypeHopEvent : FfiConverterRustBuffer<HopEvent>{
                 + FfiConverterTypeKarmaTier.allocationSize(value.`previousTier`)
             )
         }
+        is HopEvent.JamChanged -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterTypeJamView.allocationSize(value.`jam`)
+            )
+        }
+        is HopEvent.JamChat -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterTypeJamChatLine.allocationSize(value.`line`)
+            )
+        }
+        is HopEvent.JamEnded -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`room`)
+                + FfiConverterString.allocationSize(value.`chat`)
+                + FfiConverterString.allocationSize(value.`reason`)
+            )
+        }
+        is HopEvent.JamInvited -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`chat`)
+                + FfiConverterString.allocationSize(value.`messageId`)
+                + FfiConverterTypeProfileView.allocationSize(value.`from`)
+                + FfiConverterString.allocationSize(value.`title`)
+            )
+        }
     }
 
     override fun write(value: HopEvent, buf: ByteBuffer) {
@@ -8657,6 +9342,286 @@ public object FfiConverterTypeHopEvent : FfiConverterRustBuffer<HopEvent>{
                 FfiConverterULong.write(value.`previous`, buf)
                 FfiConverterTypeKarmaTier.write(value.`tier`, buf)
                 FfiConverterTypeKarmaTier.write(value.`previousTier`, buf)
+                Unit
+            }
+            is HopEvent.JamChanged -> {
+                buf.putInt(11)
+                FfiConverterTypeJamView.write(value.`jam`, buf)
+                Unit
+            }
+            is HopEvent.JamChat -> {
+                buf.putInt(12)
+                FfiConverterTypeJamChatLine.write(value.`line`, buf)
+                Unit
+            }
+            is HopEvent.JamEnded -> {
+                buf.putInt(13)
+                FfiConverterString.write(value.`room`, buf)
+                FfiConverterString.write(value.`chat`, buf)
+                FfiConverterString.write(value.`reason`, buf)
+                Unit
+            }
+            is HopEvent.JamInvited -> {
+                buf.putInt(14)
+                FfiConverterString.write(value.`chat`, buf)
+                FfiConverterString.write(value.`messageId`, buf)
+                FfiConverterTypeProfileView.write(value.`from`, buf)
+                FfiConverterString.write(value.`title`, buf)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
+
+
+
+sealed class JamCommand {
+    
+    /**
+     * Appends, or with `play_next` puts them right after the current track.
+     */
+    data class Add(
+        val `tracks`: List<uniffi.hop.JamTrackInput>, 
+        val `playNext`: kotlin.Boolean) : JamCommand()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class Remove(
+        val `item`: kotlin.UInt) : JamCommand()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * Moves `item` to index `to`.
+     */
+    data class Move(
+        val `item`: kotlin.UInt, 
+        val `to`: kotlin.UInt) : JamCommand()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * Plays `item` from its start.
+     */
+    data class Select(
+        val `item`: kotlin.UInt) : JamCommand()
+        
+    {
+        
+
+        companion object
+    }
+    
+    object Play : JamCommand()
+    
+    
+    object Pause : JamCommand()
+    
+    
+    data class Seek(
+        val `positionMs`: kotlin.ULong) : JamCommand()
+        
+    {
+        
+
+        companion object
+    }
+    
+    object Next : JamCommand()
+    
+    
+    object Prev : JamCommand()
+    
+    
+    /**
+     * `item` finished on my player.
+     */
+    data class Ended(
+        val `item`: kotlin.UInt) : JamCommand()
+        
+    {
+        
+
+        companion object
+    }
+    
+
+    
+
+    
+    
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeJamCommand : FfiConverterRustBuffer<JamCommand>{
+    override fun read(buf: ByteBuffer): JamCommand {
+        return when(buf.getInt()) {
+            1 -> JamCommand.Add(
+                FfiConverterSequenceTypeJamTrackInput.read(buf),
+                FfiConverterBoolean.read(buf),
+                )
+            2 -> JamCommand.Remove(
+                FfiConverterUInt.read(buf),
+                )
+            3 -> JamCommand.Move(
+                FfiConverterUInt.read(buf),
+                FfiConverterUInt.read(buf),
+                )
+            4 -> JamCommand.Select(
+                FfiConverterUInt.read(buf),
+                )
+            5 -> JamCommand.Play
+            6 -> JamCommand.Pause
+            7 -> JamCommand.Seek(
+                FfiConverterULong.read(buf),
+                )
+            8 -> JamCommand.Next
+            9 -> JamCommand.Prev
+            10 -> JamCommand.Ended(
+                FfiConverterUInt.read(buf),
+                )
+            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: JamCommand): ULong = when(value) {
+        is JamCommand.Add -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterSequenceTypeJamTrackInput.allocationSize(value.`tracks`)
+                + FfiConverterBoolean.allocationSize(value.`playNext`)
+            )
+        }
+        is JamCommand.Remove -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterUInt.allocationSize(value.`item`)
+            )
+        }
+        is JamCommand.Move -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterUInt.allocationSize(value.`item`)
+                + FfiConverterUInt.allocationSize(value.`to`)
+            )
+        }
+        is JamCommand.Select -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterUInt.allocationSize(value.`item`)
+            )
+        }
+        is JamCommand.Play -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is JamCommand.Pause -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is JamCommand.Seek -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterULong.allocationSize(value.`positionMs`)
+            )
+        }
+        is JamCommand.Next -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is JamCommand.Prev -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is JamCommand.Ended -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterUInt.allocationSize(value.`item`)
+            )
+        }
+    }
+
+    override fun write(value: JamCommand, buf: ByteBuffer) {
+        when(value) {
+            is JamCommand.Add -> {
+                buf.putInt(1)
+                FfiConverterSequenceTypeJamTrackInput.write(value.`tracks`, buf)
+                FfiConverterBoolean.write(value.`playNext`, buf)
+                Unit
+            }
+            is JamCommand.Remove -> {
+                buf.putInt(2)
+                FfiConverterUInt.write(value.`item`, buf)
+                Unit
+            }
+            is JamCommand.Move -> {
+                buf.putInt(3)
+                FfiConverterUInt.write(value.`item`, buf)
+                FfiConverterUInt.write(value.`to`, buf)
+                Unit
+            }
+            is JamCommand.Select -> {
+                buf.putInt(4)
+                FfiConverterUInt.write(value.`item`, buf)
+                Unit
+            }
+            is JamCommand.Play -> {
+                buf.putInt(5)
+                Unit
+            }
+            is JamCommand.Pause -> {
+                buf.putInt(6)
+                Unit
+            }
+            is JamCommand.Seek -> {
+                buf.putInt(7)
+                FfiConverterULong.write(value.`positionMs`, buf)
+                Unit
+            }
+            is JamCommand.Next -> {
+                buf.putInt(8)
+                Unit
+            }
+            is JamCommand.Prev -> {
+                buf.putInt(9)
+                Unit
+            }
+            is JamCommand.Ended -> {
+                buf.putInt(10)
+                FfiConverterUInt.write(value.`item`, buf)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
@@ -9314,6 +10279,70 @@ public object FfiConverterOptionalTypeGroupPhotoView: FfiConverterRustBuffer<Gro
         } else {
             buf.put(1)
             FfiConverterTypeGroupPhotoView.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeJamInviteView: FfiConverterRustBuffer<JamInviteView?> {
+    override fun read(buf: ByteBuffer): JamInviteView? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeJamInviteView.read(buf)
+    }
+
+    override fun allocationSize(value: JamInviteView?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeJamInviteView.allocationSize(value)
+        }
+    }
+
+    override fun write(value: JamInviteView?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeJamInviteView.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeJamView: FfiConverterRustBuffer<JamView?> {
+    override fun read(buf: ByteBuffer): JamView? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeJamView.read(buf)
+    }
+
+    override fun allocationSize(value: JamView?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeJamView.allocationSize(value)
+        }
+    }
+
+    override fun write(value: JamView?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeJamView.write(value, buf)
         }
     }
 }
@@ -10046,6 +11075,90 @@ public object FfiConverterSequenceTypeImageView: FfiConverterRustBuffer<List<Ima
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeImageView.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeJamChatLine: FfiConverterRustBuffer<List<JamChatLine>> {
+    override fun read(buf: ByteBuffer): List<JamChatLine> {
+        val len = buf.getInt()
+        return List<JamChatLine>(len) {
+            FfiConverterTypeJamChatLine.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<JamChatLine>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeJamChatLine.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<JamChatLine>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeJamChatLine.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeJamTrackInput: FfiConverterRustBuffer<List<JamTrackInput>> {
+    override fun read(buf: ByteBuffer): List<JamTrackInput> {
+        val len = buf.getInt()
+        return List<JamTrackInput>(len) {
+            FfiConverterTypeJamTrackInput.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<JamTrackInput>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeJamTrackInput.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<JamTrackInput>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeJamTrackInput.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeJamTrackView: FfiConverterRustBuffer<List<JamTrackView>> {
+    override fun read(buf: ByteBuffer): List<JamTrackView> {
+        val len = buf.getInt()
+        return List<JamTrackView>(len) {
+            FfiConverterTypeJamTrackView.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<JamTrackView>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeJamTrackView.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<JamTrackView>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeJamTrackView.write(it, buf)
         }
     }
 }

@@ -99,6 +99,8 @@ data class ChatItem(
     val seenBy: Int = 0,
     /** A nudge (0.6): drawn as a centred system row, no text. */
     val nudge: Boolean = false,
+    /** jam: an invitation to listen or watch together. */
+    val jam: JamInvite? = null,
 )
 
 /** One recipient of my message in message info. Times are when this phone learnt them (ms), if recorded. */
