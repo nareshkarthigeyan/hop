@@ -195,6 +195,34 @@ pub enum Content {
         poll: MsgId,
         choice: u8,
     },
+    // feed: photo archive (extension variant 6).
+    /// Hides (`archived = true`) or restores the author's own post `post`.
+    /// Only its author's message counts, and the latest one (highest seq)
+    /// wins. Readers that understand it drop an archived post from profiles,
+    /// timelines, search and likes; the post and its replies stay on the
+    /// network, and versions before this one keep showing it.
+    Archive {
+        post: MsgId,
+        archived: bool,
+    },
+    // feed: photo posts (extension variant 7).
+    /// Marks the author's earlier post `post`, which carries images, as a
+    /// photo: shared with the photo flow rather than a text post that has
+    /// pictures attached. The post itself is an ordinary post that every
+    /// version shows; this only tells readers that understand it how to
+    /// present it. Only its author's message counts.
+    Photo {
+        post: MsgId,
+    },
+    // feed: photo albums (extension variant 8).
+    /// Puts the author's photo `post` in the album called `album`, or takes
+    /// it out of any album when `album` is empty. The author's latest message
+    /// for the post (highest seq) wins. An album exists while some of the
+    /// author's photos carry its name; renaming one relabels its photos.
+    PhotoAlbum {
+        post: MsgId,
+        album: String,
+    },
 }
 
 /// Most pubs a `PubDirectory` lists.
@@ -282,6 +310,20 @@ enum Ext {
         poll: MsgId,
         choice: u8,
     },
+    // feed: photo archive.
+    Archive {
+        post: MsgId,
+        archived: bool,
+    },
+    // feed: photo posts.
+    Photo {
+        post: MsgId,
+    },
+    // feed: photo albums.
+    Album {
+        post: MsgId,
+        album: String,
+    },
 }
 
 /// Stable small integer for indexing (`messages.kind` column).
@@ -302,8 +344,11 @@ pub enum ContentKind {
     Invite = 11,
     GroupMsg = 12,
     PubDirectory = 13,
-    Poll = 14,     // feed
-    PollVote = 15, // feed
+    Poll = 14,       // feed
+    PollVote = 15,   // feed
+    Archive = 16,    // feed
+    Photo = 17,      // feed
+    PhotoAlbum = 18, // feed
 }
 
 // feed: poll limits.
@@ -388,6 +433,21 @@ fn validate_profile_text(
     Ok(())
 }
 
+/// Longest album name, in characters.
+pub const MAX_ALBUM_CHARS: usize = 30;
+
+// feed: album names are short, single-line and already trimmed, so equal names compare equal.
+fn validate_album(album: &str) -> Result<(), ProtoError> {
+    if chars(album) > MAX_ALBUM_CHARS
+        || album.contains('\n')
+        || bad_chars(album)
+        || album != album.trim()
+    {
+        return Err(ProtoError::Invalid("bad album name".into()));
+    }
+    Ok(())
+}
+
 // feed: poll validation.
 fn validate_poll(question: &str, options: &[String], closes_at: i64) -> Result<(), ProtoError> {
     let q = question.trim();
@@ -447,6 +507,9 @@ impl Content {
             Content::PubDirectory { .. } => ContentKind::PubDirectory,
             Content::Poll { .. } => ContentKind::Poll,
             Content::PollVote { .. } => ContentKind::PollVote,
+            Content::Archive { .. } => ContentKind::Archive,
+            Content::Photo { .. } => ContentKind::Photo,
+            Content::PhotoAlbum { .. } => ContentKind::PhotoAlbum,
         }
     }
 
@@ -527,6 +590,7 @@ impl Content {
                 }
                 Ok(())
             }
+            Content::PhotoAlbum { album, .. } => validate_album(album),
             _ => Ok(()),
         }
     }
@@ -611,6 +675,15 @@ impl Content {
             },
             Content::PollVote { poll, choice } => WireContent::Dm {
                 envelope: ext_envelope(&Ext::PollVote { poll, choice })?,
+            },
+            Content::Archive { post, archived } => WireContent::Dm {
+                envelope: ext_envelope(&Ext::Archive { post, archived })?,
+            },
+            Content::Photo { post } => WireContent::Dm {
+                envelope: ext_envelope(&Ext::Photo { post })?,
+            },
+            Content::PhotoAlbum { post, album } => WireContent::Dm {
+                envelope: ext_envelope(&Ext::Album { post, album })?,
             },
         })
     }
@@ -708,6 +781,9 @@ impl Content {
                 closes_at,
             },
             Ext::PollVote { poll, choice } => Content::PollVote { poll, choice },
+            Ext::Archive { post, archived } => Content::Archive { post, archived },
+            Ext::Photo { post } => Content::Photo { post },
+            Ext::Album { post, album } => Content::PhotoAlbum { post, album },
         };
         c.validate().ok()?;
         match c.to_wire() {
@@ -1135,8 +1211,87 @@ mod tests {
         assert!(!ok(vote(MAX_POLL_OPTIONS as u8)));
     }
 
+    // feed: photo albums.
+    #[test]
+    fn album_labels_roundtrip_and_are_validated() {
+        let id = Identity::generate();
+        let album = |a: &str| Content::PhotoAlbum {
+            post: Hash::of(b"p"),
+            album: a.into(),
+        };
+        let ok = |c: Content| Message::create(&id, 1, None, 1, c).is_ok();
+        for good in [
+            "Photography",
+            "",
+            "é".repeat(MAX_ALBUM_CHARS).as_str(),
+            "a b",
+        ] {
+            let c = album(good);
+            let m = Message::create(&id, 1, None, 1, c.clone()).unwrap();
+            assert_eq!(Message::decode(&m.raw).unwrap().content, c);
+            assert_eq!(m.content.kind(), ContentKind::PhotoAlbum);
+        }
+        assert!(!ok(album(&"x".repeat(MAX_ALBUM_CHARS + 1))));
+        assert!(!ok(album("two\nlines")));
+        assert!(!ok(album(" padded")));
+        assert!(!ok(album("padded ")));
+        assert!(!ok(album("nul\0")));
+    }
+
+    // feed: photo posts.
+    #[test]
+    fn photo_marker_roundtrips_as_an_extension() {
+        let id = Identity::generate();
+        let c = Content::Photo {
+            post: Hash::of(b"p"),
+        };
+        let m = Message::create(&id, 1, None, 1, c.clone()).unwrap();
+        assert!(
+            matches!(c.to_wire().unwrap(), WireContent::Dm { ref envelope } if envelope[0] == EXT_TAG)
+        );
+        assert_eq!(Message::decode(&m.raw).unwrap().content, c);
+        assert_eq!(m.content.kind(), ContentKind::Photo);
+    }
+
+    // feed: photo archive.
+    #[test]
+    fn archive_roundtrips_as_an_extension() {
+        let id = Identity::generate();
+        for archived in [true, false] {
+            let c = Content::Archive {
+                post: Hash::of(b"p"),
+                archived,
+            };
+            let m = Message::create(&id, 1, None, 1, c.clone()).unwrap();
+            assert!(
+                matches!(c.to_wire().unwrap(), WireContent::Dm { ref envelope } if envelope[0] == EXT_TAG)
+            );
+            assert_eq!(Message::decode(&m.raw).unwrap().content, c);
+            assert_eq!(m.content.kind(), ContentKind::Archive);
+        }
+    }
+
     proptest! {
         #![proptest_config(ProptestConfig::with_cases(2000))]
+        #[test]
+        fn archive_mutations_never_decode_to_something_else(
+            archived in any::<bool>(),
+            flips in proptest::collection::vec((any::<usize>(), any::<u8>()), 1..6),
+        ) {
+            let id = Identity::generate();
+            let c = Content::Archive { post: Hash::of(b"p"), archived };
+            let m = Message::create(&id, 1, None, 7, c).unwrap();
+            let mut raw = m.raw.clone();
+            for (pos, val) in flips {
+                let p = pos % raw.len();
+                raw[p] ^= val | 1;
+            }
+            if let Ok(d) = Message::decode(&raw) {
+                // Anything that still decodes must re-encode to exactly these bytes.
+                prop_assert_eq!(d.raw, raw);
+            }
+        }
+
         #[test]
         fn decode_never_panics(bytes in proptest::collection::vec(any::<u8>(), 0..2048)) {
             let _ = Message::decode(&bytes);

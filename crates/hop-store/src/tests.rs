@@ -1156,3 +1156,269 @@ fn acks_and_receipts() {
     );
     assert!(s.my_chats_between(2, 5).unwrap().is_empty());
 }
+
+// feed: photo archive.
+fn archive(post: Hash, archived: bool) -> Content {
+    Content::Archive { post, archived }
+}
+
+#[test]
+fn archived_posts_leave_every_view_and_come_back() {
+    let (_, mut s) = store();
+    let mut a = Author::new();
+    let keep = a.next(post("keep marker"));
+    let hide = a.next(post("hide marker"));
+    s.ingest(&keep.raw).unwrap();
+    s.ingest(&hide.raw).unwrap();
+    let pk = a.pk();
+    let ids = |s: &mut Store| -> Vec<Hash> {
+        s.timeline(&[pk], true, 50, None)
+            .unwrap()
+            .iter()
+            .map(|i| i.post)
+            .collect()
+    };
+    assert_eq!(ids(&mut s).len(), 2);
+
+    let arch = a.next(archive(hide.id, true));
+    s.ingest(&arch.raw).unwrap();
+    assert_eq!(ids(&mut s), vec![keep.id]);
+    let by: Vec<_> = s.posts_by(&a.pk(), false, 50, None).unwrap();
+    assert_eq!(by.iter().map(|p| p.id).collect::<Vec<_>>(), vec![keep.id]);
+    assert!(s.search_posts("hide marker", 10).unwrap().is_empty());
+    assert_eq!(s.profile(&a.pk()).unwrap().posts_count, 1);
+    // Still reachable by id, and listed in the author's archive.
+    assert!(s.post(&hide.id).unwrap().is_some());
+    let listed = s.archived_posts(&a.pk(), 10, None).unwrap();
+    assert_eq!(
+        listed.iter().map(|p| p.id).collect::<Vec<_>>(),
+        vec![hide.id]
+    );
+
+    // Restoring brings it back everywhere.
+    let back = a.next(archive(hide.id, false));
+    s.ingest(&back.raw).unwrap();
+    assert_eq!(ids(&mut s).len(), 2);
+    assert!(s.archived_posts(&a.pk(), 10, None).unwrap().is_empty());
+}
+
+#[test]
+fn only_the_author_can_archive_their_post() {
+    let (_, mut s) = store();
+    let mut a = Author::new();
+    let mut mallory = Author::new();
+    let p = a.next(post("mine"));
+    s.ingest(&p.raw).unwrap();
+    let attack = mallory.next(archive(p.id, true));
+    s.ingest(&attack.raw).unwrap();
+    assert_eq!(s.posts_by(&a.pk(), false, 10, None).unwrap().len(), 1);
+    assert!(s.archived_posts(&a.pk(), 10, None).unwrap().is_empty());
+}
+
+#[test]
+fn the_latest_archive_message_wins_whatever_order_it_arrives_in() {
+    let (_, mut s) = store();
+    let mut a = Author::new();
+    let p = a.next(post("flip"));
+    let on = a.next(archive(p.id, true));
+    let off = a.next(archive(p.id, false));
+    let on_again = a.next(archive(p.id, true));
+    s.ingest(&p.raw).unwrap();
+    // A feed is ingested in order, but the guard must hold regardless of how
+    // the rows are replayed: an older message never overrides a newer one.
+    for m in [&on, &off, &on_again] {
+        s.ingest(&m.raw).unwrap();
+    }
+    assert!(s.posts_by(&a.pk(), false, 10, None).unwrap().is_empty());
+    assert_eq!(s.archived_posts(&a.pk(), 10, None).unwrap().len(), 1);
+}
+
+#[test]
+fn archive_messages_stored_by_an_older_version_are_indexed_on_upgrade() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("db.sqlite");
+    let me = Identity::generate();
+    let mut a = Author::new();
+    let p = a.next(post("hide me"));
+    let arch = a.next(archive(p.id, true));
+    {
+        let mut s = Store::open(&path, me.clone()).unwrap();
+        s.ingest(&p.raw).unwrap();
+        s.ingest(&arch.raw).unwrap();
+        assert!(s.posts_by(&a.pk(), false, 10, None).unwrap().is_empty());
+        // Back to what a version without archiving left behind: the message
+        // stored as opaque `Dm`, the post not hidden, the pass not yet run.
+        s.conn
+            .execute_batch(
+                "UPDATE messages SET kind = 10 WHERE seq > 1;
+                 UPDATE posts SET archived = 0, archive_seq = 0;
+                 DELETE FROM meta WHERE key = 'reindexed_ext_v5';",
+            )
+            .unwrap();
+        assert_eq!(s.posts_by(&a.pk(), false, 10, None).unwrap().len(), 1);
+    }
+    let s = Store::open(&path, me).unwrap();
+    assert!(s.posts_by(&a.pk(), false, 10, None).unwrap().is_empty());
+    assert_eq!(s.archived_posts(&a.pk(), 10, None).unwrap().len(), 1);
+}
+
+#[test]
+fn only_the_author_can_mark_their_post_as_a_photo() {
+    let (_, mut s) = store();
+    let mut a = Author::new();
+    let mut mallory = Author::new();
+    let p = a.next(post("a picture"));
+    let plain = a.next(post("just text"));
+    s.ingest(&p.raw).unwrap();
+    s.ingest(&plain.raw).unwrap();
+    assert!(!s.post_is_photo(&p.id).unwrap());
+    s.ingest(&mallory.next(Content::Photo { post: p.id }).raw)
+        .unwrap();
+    assert!(!s.post_is_photo(&p.id).unwrap(), "not Mallory's post");
+    s.ingest(&a.next(Content::Photo { post: p.id }).raw)
+        .unwrap();
+    assert!(s.post_is_photo(&p.id).unwrap());
+    assert!(!s.post_is_photo(&plain.id).unwrap());
+}
+
+// feed: photo albums.
+fn album_of(post: Hash, album: &str) -> Content {
+    Content::PhotoAlbum {
+        post,
+        album: album.into(),
+    }
+}
+
+/// An author who posted `n` photos (marked), ingested into `s`.
+fn photos(s: &mut Store, a: &mut Author, n: usize) -> Vec<Hash> {
+    (0..n)
+        .map(|i| {
+            let p = a.next(post(&format!("photo {i}")));
+            s.ingest(&p.raw).unwrap();
+            s.ingest(&a.next(Content::Photo { post: p.id }).raw)
+                .unwrap();
+            p.id
+        })
+        .collect()
+}
+
+#[test]
+fn albums_group_an_authors_photos_and_the_newest_wins() {
+    let (_, mut s) = store();
+    let mut a = Author::new();
+    let ids = photos(&mut s, &mut a, 4);
+    for (i, album) in ["Art", "Art", "Photography", ""].iter().enumerate() {
+        if !album.is_empty() {
+            s.ingest(&a.next(album_of(ids[i], album)).raw).unwrap();
+        }
+    }
+    let albums = s.photo_albums(&a.pk(), 20).unwrap();
+    assert_eq!(
+        albums
+            .iter()
+            .map(|(n, c)| (n.as_str(), *c))
+            .collect::<Vec<_>>(),
+        vec![("Photography", 1), ("Art", 2)],
+        "newest photo's album first"
+    );
+    assert_eq!(s.album_posts(&a.pk(), "Art", 10, None).unwrap().len(), 2);
+
+    // Moving a photo: the later label replaces the earlier.
+    s.ingest(&a.next(album_of(ids[0], "Photography")).raw)
+        .unwrap();
+    assert_eq!(s.post_album(&ids[0]).unwrap(), "Photography");
+    assert_eq!(s.album_posts(&a.pk(), "Art", 10, None).unwrap().len(), 1);
+    // Clearing takes it out of every album.
+    s.ingest(&a.next(album_of(ids[0], "")).raw).unwrap();
+    assert_eq!(s.post_album(&ids[0]).unwrap(), "");
+    assert_eq!(s.album_post_ids(&a.pk(), "Photography").unwrap().len(), 1);
+}
+
+#[test]
+fn only_the_author_can_label_their_photo_and_archived_ones_leave_the_count() {
+    let (_, mut s) = store();
+    let mut a = Author::new();
+    let mut mallory = Author::new();
+    let ids = photos(&mut s, &mut a, 2);
+    s.ingest(&mallory.next(album_of(ids[0], "Hijacked")).raw)
+        .unwrap();
+    assert_eq!(s.post_album(&ids[0]).unwrap(), "");
+
+    s.ingest(&a.next(album_of(ids[0], "Art")).raw).unwrap();
+    s.ingest(&a.next(album_of(ids[1], "Art")).raw).unwrap();
+    assert_eq!(
+        s.photo_albums(&a.pk(), 20).unwrap(),
+        vec![("Art".to_string(), 2)]
+    );
+    s.ingest(
+        &a.next(Content::Archive {
+            post: ids[1],
+            archived: true,
+        })
+        .raw,
+    )
+    .unwrap();
+    assert_eq!(
+        s.photo_albums(&a.pk(), 20).unwrap(),
+        vec![("Art".to_string(), 1)]
+    );
+    s.ingest(&a.next(Content::Delete { target: ids[0] }).raw)
+        .unwrap();
+    assert!(
+        s.photo_albums(&a.pk(), 20).unwrap().is_empty(),
+        "no live photo, no album"
+    );
+}
+
+#[test]
+fn album_labels_stored_by_an_older_version_are_indexed_on_upgrade() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("db.sqlite");
+    let me = Identity::generate();
+    let mut a = Author::new();
+    let (post_id, label);
+    {
+        let mut s = Store::open(&path, me.clone()).unwrap();
+        post_id = photos(&mut s, &mut a, 1)[0];
+        label = a.next(album_of(post_id, "Art"));
+        s.ingest(&label.raw).unwrap();
+        assert_eq!(s.post_album(&post_id).unwrap(), "Art");
+        // Back to what a version without albums left behind.
+        s.conn
+            .execute_batch(
+                "UPDATE messages SET kind = 10 WHERE seq = 3;
+                 UPDATE posts SET album = '', album_seq = 0;
+                 DELETE FROM meta WHERE key = 'reindexed_ext_v7';",
+            )
+            .unwrap();
+        assert_eq!(s.post_album(&post_id).unwrap(), "");
+    }
+    let s = Store::open(&path, me).unwrap();
+    assert_eq!(s.post_album(&post_id).unwrap(), "Art");
+}
+
+#[test]
+fn a_profile_counts_photos_apart_from_all_posts() {
+    let (_, mut s) = store();
+    let mut a = Author::new();
+    s.ingest(&a.next(post("words")).raw).unwrap();
+    let ids = photos(&mut s, &mut a, 3);
+    let p = s.profile(&a.pk()).unwrap();
+    assert_eq!((p.posts_count, p.photos_count), (4, 3));
+    s.ingest(
+        &a.next(Content::Archive {
+            post: ids[0],
+            archived: true,
+        })
+        .raw,
+    )
+    .unwrap();
+    s.ingest(&a.next(Content::Delete { target: ids[1] }).raw)
+        .unwrap();
+    let p = s.profile(&a.pk()).unwrap();
+    assert_eq!(
+        (p.posts_count, p.photos_count),
+        (2, 1),
+        "archived and deleted photos leave both counts"
+    );
+}

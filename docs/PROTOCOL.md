@@ -532,3 +532,72 @@ pubs keep replicating the whole feed. What they show is the plain post from
 step 1. `compat_v01.rs` checks this against the frozen 0.1 decoder and a
 frozen copy of the 0.3 `Ext` enum; the store re-indexes polls that an older
 version stored before the upgrade (`reindexed_ext_v4`).
+
+## Photo posts
+
+A photo is an ordinary post with 1 to 4 images, plus a marker right after it
+from the same author (extension variant 7):
+
+```
+Ext = …
+    | 7 Photo { post: [u8;32] /* id of the author's post above */ }
+```
+
+The marker only says "present this as a photo". It does not change the
+post, and a post with images but no marker is a text post with pictures
+attached. Ingest: the marker applies only if the post is held and has the
+same author. Older versions keep the marker as opaque content (like the
+other extensions) and show the post as any post with images; after an upgrade
+the store indexes the markers it kept (`reindexed_ext_v6`).
+
+## Photo albums
+
+A person's photos can be sorted into named albums, shown as tabs on their
+profile. The label lives on each photo, as an extension message from the
+photo's author (variant 8):
+
+```
+Ext = …
+    | 8 Album { post: [u8;32] /* the author's photo */, album: String /* "" = none */ }
+```
+
+Limits: 0..=30 characters, one line, no control characters, and already
+trimmed (no leading or trailing space), so equal names compare equal. A photo
+is in at most one album. Ingest: the label applies only if the post is held
+and has **the same author**; the author's **highest-seq** message for the post
+wins (`album_seq`). An album exists while some live, un-archived photo of the
+author carries its name; an album has no message of its own, so creating,
+renaming (relabelling its photos) and deleting (clearing them) are all
+`Album` messages on photos. Readers list at most 12 albums per author, the one
+with the newest photo first, and an author's phone refuses a 13th.
+
+**Older versions** keep `Album` as opaque content, like the other extensions,
+and show the photos as ordinary posts with images; after an upgrade the store
+indexes the labels it kept (`reindexed_ext_v7`).
+
+## Photo archive
+
+Hides one of the author's own posts everywhere that understands it, and
+brings it back. Extension variant 6:
+
+```
+Ext = …
+    | 6 Archive { post: [u8;32] /* id of the author's post */, archived: bool }
+```
+
+No limits beyond the fixed size. Ingest: the message applies only if the post
+is held and has **the same author**; for each post the author's
+**highest-seq** `Archive` wins (`archive_seq` is stored beside the post, so
+replays and re-indexing cannot go backwards). Where a post is archived,
+timelines (and reposts of it), a profile's posts, search, likes lists and the
+author's post count leave it out. It is not deleted: the signed post stays in
+the feed (chains must remain verifiable), is still resolved by id (a thread
+link, a quote, a reply to it), and is listed in the author's own archive.
+This is a request to well-behaved readers, not a guarantee: a phone that
+ignores it, or one that predates it, still shows the post.
+
+**Older versions.** Like polls, the message is accepted, stored, relayed and
+not shown by every earlier version (0.1 as an opaque `Dm`, 0.2 to 0.4 as an
+`Ext` they cannot decode), so feeds keep replicating; the post simply stays
+visible there. When such a phone upgrades, the store indexes the archive
+messages it kept (`reindexed_ext_v5`). `compat_v01.rs` covers both messages.

@@ -117,7 +117,7 @@ impl Store {
         {
             let mut st = tx.prepare_cached(
                 "SELECT p.id, p.sort_ts FROM posts p JOIN temp.scope s ON s.feed = p.author
-                 WHERE p.sort_ts < ?1 ORDER BY p.sort_ts DESC LIMIT ?2",
+                 WHERE p.sort_ts < ?1 AND p.archived = 0 ORDER BY p.sort_ts DESC LIMIT ?2",
             )?;
             let rows = st.query_map(params![before, limit], |r| {
                 Ok(TimelineItem {
@@ -135,7 +135,8 @@ impl Store {
                 "SELECT r.target, r.author, r.sort_ts FROM reposts r
                  JOIN temp.scope s ON s.feed = r.author
                  JOIN posts p ON p.id = r.target
-                 WHERE r.active = 1 AND r.sort_ts < ?1 ORDER BY r.sort_ts DESC LIMIT ?2",
+                 WHERE r.active = 1 AND p.archived = 0 AND r.sort_ts < ?1
+                 ORDER BY r.sort_ts DESC LIMIT ?2",
             )?;
             let rows = st.query_map(params![before, limit], |r| {
                 Ok(TimelineItem {
@@ -172,6 +173,110 @@ impl Store {
         };
         let mut st = self.conn.prepare_cached(&format!(
             "SELECT {POST_COLS} FROM posts WHERE author = ?1 AND sort_ts < ?2 AND {cond}
+             AND archived = 0 ORDER BY sort_ts DESC LIMIT ?3"
+        ))?;
+        let rows = st.query_map(
+            params![&feed.0[..], before.unwrap_or(i64::MAX), lim(limit, 500)],
+            post_from_row,
+        )?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The album the author put photo `id` in ("" for none).
+    pub fn post_album(&self, id: &MsgId) -> Result<String> {
+        Ok(self
+            .conn
+            .query_row("SELECT album FROM posts WHERE id = ?1", [&id.0[..]], |r| {
+                r.get::<_, String>(0)
+            })
+            .optional()?
+            .unwrap_or_default())
+    }
+
+    /// `feed`'s albums with their photo counts, the one with the newest photo
+    /// first. Archived and deleted photos don't count.
+    pub fn photo_albums(&self, feed: &PublicKey, limit: u32) -> Result<Vec<(String, u32)>> {
+        let mut st = self.conn.prepare_cached(
+            "SELECT album, COUNT(*) FROM posts
+             WHERE author = ?1 AND photo = 1 AND album <> '' AND deleted = 0 AND archived = 0
+             GROUP BY album ORDER BY MAX(sort_ts) DESC, album ASC LIMIT ?2",
+        )?;
+        let rows = st.query_map(params![&feed.0[..], lim(limit, 200)], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?.max(0) as u32))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// `feed`'s photos in `album`, newest first.
+    pub fn album_posts(
+        &self,
+        feed: &PublicKey,
+        album: &str,
+        limit: u32,
+        before: Option<i64>,
+    ) -> Result<Vec<PostRow>> {
+        let mut st = self.conn.prepare_cached(&format!(
+            "SELECT {POST_COLS} FROM posts
+             WHERE author = ?1 AND photo = 1 AND album = ?2 AND deleted = 0 AND archived = 0
+               AND sort_ts < ?3
+             ORDER BY sort_ts DESC LIMIT ?4"
+        ))?;
+        let rows = st.query_map(
+            params![
+                &feed.0[..],
+                album,
+                before.unwrap_or(i64::MAX),
+                lim(limit, 500)
+            ],
+            post_from_row,
+        )?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// My photos (live, not archived) in `album`, every one, for renaming or removing it.
+    pub fn album_post_ids(&self, feed: &PublicKey, album: &str) -> Result<Vec<MsgId>> {
+        let mut st = self.conn.prepare_cached(
+            "SELECT id FROM posts WHERE author = ?1 AND photo = 1 AND album = ?2 AND deleted = 0",
+        )?;
+        let rows = st.query_map(params![&feed.0[..], album], |r| col_hash(r, 0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Whether the author marked post `id` as a photo.
+    pub fn post_is_photo(&self, id: &MsgId) -> Result<bool> {
+        Ok(self
+            .conn
+            .query_row("SELECT photo FROM posts WHERE id = ?1", [&id.0[..]], |r| {
+                r.get::<_, i64>(0)
+            })
+            .optional()?
+            == Some(1))
+    }
+
+    /// Whether the author has archived post `id` (false for an unknown post).
+    pub fn post_archived(&self, id: &MsgId) -> Result<bool> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT archived FROM posts WHERE id = ?1",
+                [&id.0[..]],
+                |r| r.get::<_, i64>(0),
+            )
+            .optional()?
+            == Some(1))
+    }
+
+    /// Top-level posts by `feed` that their author archived, newest first (the
+    /// author's own "archived" list; everything else hides them).
+    pub fn archived_posts(
+        &self,
+        feed: &PublicKey,
+        limit: u32,
+        before: Option<i64>,
+    ) -> Result<Vec<PostRow>> {
+        let mut st = self.conn.prepare_cached(&format!(
+            "SELECT {POST_COLS} FROM posts
+             WHERE author = ?1 AND sort_ts < ?2 AND archived = 1 AND deleted = 0
              ORDER BY sort_ts DESC LIMIT ?3"
         ))?;
         let rows = st.query_map(
@@ -192,7 +297,8 @@ impl Store {
         let mut st = self.conn.prepare_cached(
             "SELECT p.id, p.author, p.seq, p.ts, l.ts, p.text, p.reply_to, p.root, p.quote, p.deleted
              FROM likes l JOIN posts p ON p.id = l.target
-             WHERE l.author = ?1 AND l.active = 1 AND l.ts < ?2 ORDER BY l.ts DESC LIMIT ?3",
+             WHERE l.author = ?1 AND l.active = 1 AND p.archived = 0 AND l.ts < ?2
+             ORDER BY l.ts DESC LIMIT ?3",
         )?;
         let rows = st.query_map(
             params![&feed.0[..], before.unwrap_or(i64::MAX), lim(limit, 500)],
@@ -339,7 +445,11 @@ impl Store {
         let following_count =
             count("SELECT COUNT(*) FROM follows WHERE author = ?1 AND state = 1")?;
         let followers_count = count("SELECT COUNT(*) FROM follows WHERE feed = ?1 AND state = 1")?;
-        let posts_count = count("SELECT COUNT(*) FROM posts WHERE author = ?1 AND deleted = 0")?;
+        let posts_count =
+            count("SELECT COUNT(*) FROM posts WHERE author = ?1 AND deleted = 0 AND archived = 0")?;
+        let photos_count = count(
+            "SELECT COUNT(*) FROM posts WHERE author = ?1 AND deleted = 0 AND archived = 0 AND photo = 1",
+        )?;
         let (display_name, bio, is_pub, avatar) = p.unwrap_or((None, None, 0, None));
         Ok(ProfileRow {
             display_name,
@@ -349,6 +459,7 @@ impl Store {
             following_count,
             followers_count,
             posts_count,
+            photos_count,
         })
     }
 
@@ -368,7 +479,7 @@ impl Store {
     pub fn search_posts(&self, q: &str, limit: u32) -> Result<Vec<PostRow>> {
         let pat = like_pattern(q.trim());
         let mut st = self.conn.prepare_cached(&format!(
-            "SELECT {POST_COLS} FROM posts WHERE deleted = 0 AND text LIKE ?1 ESCAPE '\\'
+            "SELECT {POST_COLS} FROM posts WHERE deleted = 0 AND archived = 0 AND text LIKE ?1 ESCAPE '\\'
              ORDER BY sort_ts DESC LIMIT ?2"
         ))?;
         let rows = st.query_map(params![pat, lim(limit, 200)], post_from_row)?;

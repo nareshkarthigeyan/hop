@@ -403,6 +403,31 @@ pub(crate) fn index_content(
         Content::PubDirectory { .. } => {}
         // feed: 0.4 polls.
         Content::Poll { .. } | Content::PollVote { .. } => crate::polls::index(tx, msg)?,
+        // feed: photo posts. Only the post's own author can mark it.
+        Content::Photo { post } => {
+            tx.execute(
+                "UPDATE posts SET photo = 1 WHERE id = ?1 AND author = ?2",
+                params![&post.0[..], a],
+            )?;
+        }
+        // feed: photo albums. Only the post's own author can label it, and the
+        // author's latest message (highest seq) decides.
+        Content::PhotoAlbum { post, album } => {
+            tx.execute(
+                "UPDATE posts SET album = ?1, album_seq = ?2
+                 WHERE id = ?3 AND author = ?4 AND album_seq < ?2",
+                params![album, seq, &post.0[..], a],
+            )?;
+        }
+        // feed: photo archive. Only the post's own author can hide it, and the
+        // author's latest message (highest seq) decides.
+        Content::Archive { post, archived } => {
+            tx.execute(
+                "UPDATE posts SET archived = ?1, archive_seq = ?2
+                 WHERE id = ?3 AND author = ?4 AND archive_seq < ?2",
+                params![*archived as i64, seq, &post.0[..], a],
+            )?;
+        }
         Content::GroupMsg { envelope } => match group::open_any(me, &author, envelope) {
             Some(group::OpenedGroup::V1(plain)) => {
                 crate::groups::record_event(tx, my_pk, msg, sort_ts, &plain, out)?;

@@ -5,6 +5,7 @@
 
 #[cfg(target_os = "android")]
 mod android;
+mod archive; // feed
 mod calls;
 mod chat;
 mod health; // growth

@@ -50,6 +50,7 @@ impl<'a> Ctx<'a> {
             following_count: row.following_count,
             followers_count: row.followers_count,
             posts_count: row.posts_count,
+            photos_count: row.photos_count,
             is_me: *pk == self.me,
             i_follow: self.my_follows.contains(pk),
             follows_me: self.my_followers.contains(pk),
@@ -114,6 +115,8 @@ impl<'a> Ctx<'a> {
             } else {
                 self.poll(&row.id)? // feed
             },
+            is_photo: !row.deleted && self.store.post_is_photo(&row.id)?,
+            album: Some(self.store.post_album(&row.id)?).filter(|a| !a.is_empty()),
         })
     }
 

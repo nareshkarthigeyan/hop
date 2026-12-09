@@ -154,6 +154,8 @@ pub struct ProfileRow {
     pub following_count: u32,
     pub followers_count: u32,
     pub posts_count: u32,
+    /// Of those, the photos (shared with the photo flow).
+    pub photos_count: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -283,10 +285,18 @@ impl Store {
     /// Messages stored as opaque `Dm` content by an older version (0.1 kept
     /// 0.2 extension content it could not read) are indexed once now.
     fn reindex_extensions(&mut self) -> Result<()> {
-        // v4 (feed): 0.4 polls. Running again is harmless: only rows still
-        // stored as opaque `Dm` are read.
-        const KEY: &str = "reindexed_ext_v4";
-        if self.meta_get(KEY)?.is_some() {
+        // v4 (feed): 0.4 polls. v5 (feed): photo archive. v6: photo posts. v7: photo albums. Each key is its own
+        // pass, because a database that already ran v4 may hold archive
+        // messages an older version stored as opaque `Dm`. Running again is
+        // harmless: only rows still stored as opaque `Dm` are read.
+        self.reindex_extensions_once("reindexed_ext_v4")?;
+        self.reindex_extensions_once("reindexed_ext_v5")?;
+        self.reindex_extensions_once("reindexed_ext_v6")?;
+        self.reindex_extensions_once("reindexed_ext_v7")
+    }
+
+    fn reindex_extensions_once(&mut self, key: &str) -> Result<()> {
+        if self.meta_get(key)?.is_some() {
             return Ok(());
         }
         let tx = self.conn.transaction()?;
@@ -339,7 +349,7 @@ impl Store {
         }
         tx.execute(
             "INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)",
-            params![KEY, &b"1"[..]],
+            params![key, &b"1"[..]],
         )?;
         tx.commit()?;
         if n > 0 {

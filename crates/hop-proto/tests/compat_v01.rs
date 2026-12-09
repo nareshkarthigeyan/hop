@@ -372,10 +372,36 @@ fn v04_poll_contents() -> Vec<Content> {
     ]
 }
 
+// feed: photo archive.
+/// The extension messages that hide and restore a post.
+fn v04_archive_contents() -> Vec<Content> {
+    let post = Hash::of(b"archived post id");
+    vec![
+        Content::Photo { post },
+        Content::PhotoAlbum {
+            post,
+            album: "Photography".into(),
+        },
+        Content::PhotoAlbum {
+            post,
+            album: String::new(),
+        },
+        Content::Archive {
+            post,
+            archived: true,
+        },
+        Content::Archive {
+            post,
+            archived: false,
+        },
+    ]
+}
+
 /// Every extension message 0.2 to 0.4 can publish.
 fn ext_contents() -> Vec<Content> {
     let mut all = v02_contents();
     all.extend(v04_poll_contents());
+    all.extend(v04_archive_contents());
     all
 }
 

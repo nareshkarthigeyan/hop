@@ -365,6 +365,29 @@ message; votes are `PollVote` extension messages. When `poll` is set, show
 `poll.question` instead of `text` (the plain-text version). See PROTOCOL.md
 "0.4 polls" for the wire format and why older apps and pubs keep replicating.
 
+### Photo posts and the photo archive
+
+```
+fn post_photo(text: String, images: Vec<ImageInput>) -> PostView   // 1..=4 images; post + Photo marker
+PostView.is_photo: bool      // shared with post_photo; false for a text post with images attached
+ProfileView.photos_count: u32   // of posts_count, the photos; the app shows Photos and Posts (posts_count - photos_count) apart
+PostView.album: Option<String>                                        // the album the author put a photo in
+fn set_photo_album(id: String, album: Option<String>)                 // my own photo; None or blank = no album; ≤ 30 chars, ≤ 12 albums
+fn rename_photo_album(from: String, to: String)                       // relabels its photos
+fn delete_photo_album(name: String)                                   // photos stay, outside any album
+fn photo_albums(feed: String) -> Vec<AlbumView { name, count }>       // newest photo's album first
+fn album_photos(feed: String, album: String, limit: u32, before_ts: Option<i64>) -> Vec<PostView>
+fn archive_post(id: String)                  // my own live post; hides it from profiles, timelines, search on phones that understand it
+fn unarchive_post(id: String)                // brings it back
+fn archived_posts(limit: u32, before_ts: Option<i64>) -> Vec<PostView>   // mine, newest first; the other lists never include them
+```
+
+`posts_by`, `replies_by`, `likes_by`, `home_timeline`, `network_timeline`,
+`search` and `ProfileView.posts_count` leave archived posts out; `thread(id)`
+still resolves one. Archiving is an `Archive` extension message, so it reaches
+other phones by replication and older versions simply keep showing the post.
+See PROTOCOL.md "Photo archive".
+
 ### Pubs (0.2)
 
 ```

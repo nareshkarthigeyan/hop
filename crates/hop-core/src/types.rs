@@ -73,6 +73,8 @@ pub struct ProfileView {
     pub following_count: u32,
     pub followers_count: u32,
     pub posts_count: u32,
+    /// How many of `posts_count` are photos (`PostView.is_photo`). // feed
+    pub photos_count: u32,
     pub is_me: bool,
     pub i_follow: bool,
     pub follows_me: bool,
@@ -125,6 +127,18 @@ pub struct PostView {
     /// Set when the post is a poll (0.4). Its `question` replaces `text`,
     /// which holds the plain-text version older apps show. // feed
     pub poll: Option<PollView>,
+    /// Shared as a photo (the photo flow), not a text post with pictures
+    /// attached. Photos are shown as photo cards. // feed
+    pub is_photo: bool,
+    /// The album the author put this photo in, if any. // feed
+    pub album: Option<String>,
+}
+
+/// One of a person's photo albums. // feed
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct AlbumView {
+    pub name: String,
+    pub count: u32,
 }
 
 /// An image attached to a post. `hash` is the lowercase hex blake3 of the
