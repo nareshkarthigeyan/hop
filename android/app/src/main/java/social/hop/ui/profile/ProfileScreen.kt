@@ -186,6 +186,19 @@ fun ProfileScreen(feed: String?, sharedKey: String?, isTab: Boolean = false) {
     val haptics = rememberHaptics()
     val startCall = social.hop.ui.call.rememberCallStarter()
 
+    // Opening the Profile tab (from the bar, or by swiping) starts on its first tab.
+    val swipeState = social.hop.ui.common.LocalAppContainer.current.tabSwipe
+    androidx.compose.runtime.LaunchedEffect(isTab) {
+        if (isTab) {
+            swipeState.profileReset.collect { reset ->
+                if (reset) {
+                    tab = 0
+                    vm.startTab(0)
+                    swipeState.profileReset.value = false
+                }
+            }
+        }
+    }
     Column(Modifier.fillMaxSize().background(c.background).then(if (isTab) Modifier.tabSwipe(Routes.ME) else Modifier)) {
         val p = state.profile
         HopTopBar(

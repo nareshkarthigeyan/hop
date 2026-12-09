@@ -58,10 +58,32 @@ class TabSwipe {
     val homePage = MutableStateFlow<Int?>(null)
     val inboxTab = MutableStateFlow<Int?>(null)
 
+    /** Set to 0 to put Notifications back on All. */
+    val notificationFilter = MutableStateFlow<Int?>(null)
+
+    /** Set to put Profile back on its first tab. */
+    val profileReset = MutableStateFlow(false)
+
     fun select(page: SwipePage) {
         when (page.route) {
             Routes.HOME -> homePage.value = page.inner
             Routes.MESSAGES -> inboxTab.value = page.inner
+            // These two have no pages in the swipe order, so arriving always means their first page.
+            Routes.NOTIFICATIONS -> notificationFilter.value = 0
+            Routes.ME -> profileReset.value = true
+        }
+    }
+
+    /**
+     * A tap on a tab's icon in the bar opens that tab's first page, however you left it (a swipe may have
+     * moved it to Network, DMs, Mentions or Posts): Following, All, All, and Profile's first tab.
+     */
+    fun reset(route: String) {
+        when (route) {
+            Routes.HOME -> homePage.value = 0
+            Routes.MESSAGES -> inboxTab.value = 0
+            Routes.NOTIFICATIONS -> notificationFilter.value = 0
+            Routes.ME -> profileReset.value = true
         }
     }
 }

@@ -90,4 +90,33 @@ class SwipeOrderTest {
         assertEquals(2, s.inboxTab.value)
         assertTrue(Routes.ME in Routes.tabs)
     }
+
+    @Test
+    fun tappingATabIconOpensItsFirstPage() {
+        val s = TabSwipe()
+        s.reset(Routes.HOME)
+        s.reset(Routes.MESSAGES)
+        s.reset(Routes.NOTIFICATIONS)
+        s.reset(Routes.ME)
+        assertEquals(0, s.homePage.value)      // Following
+        assertEquals(0, s.inboxTab.value)      // All
+        assertEquals(0, s.notificationFilter.value) // All
+        assertTrue(s.profileReset.value)       // the first tab
+        // Explore has no pages, so a tap there sets nothing.
+        val fresh = TabSwipe()
+        fresh.reset(Routes.DISCOVER)
+        assertNull(fresh.homePage.value)
+        assertNull(fresh.inboxTab.value)
+        assertNull(fresh.notificationFilter.value)
+        assertTrue(!fresh.profileReset.value)
+    }
+
+    @Test
+    fun arrivingOnNotificationsOrProfileBySwipeAlsoStartsOnTheirFirstPage() {
+        val s = TabSwipe()
+        s.select(SwipePage(Routes.NOTIFICATIONS))
+        s.select(SwipePage(Routes.ME))
+        assertEquals(0, s.notificationFilter.value)
+        assertTrue(s.profileReset.value)
+    }
 }

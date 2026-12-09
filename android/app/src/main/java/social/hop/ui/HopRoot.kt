@@ -409,6 +409,12 @@ private fun Splash() {
 private fun BottomBar(route: String?, state: RootState, nav: Navigator) {
     val c = HopTheme.colors
     val haptics = rememberHaptics()
+    val swipe = LocalAppContainer.current.tabSwipe
+    // Tapping a tab opens its first page, not wherever a swipe left it.
+    fun open(r: String) {
+        swipe.reset(r)
+        nav.tab(r)
+    }
     Column(Modifier.fillMaxWidth().background(c.background).navigationBarsPadding()) {
         Hairline()
         Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -421,7 +427,7 @@ private fun BottomBar(route: String?, state: RootState, nav: Navigator) {
                         .fillMaxSize()
                         .clickable(remember { MutableInteractionSource() }, null, role = Role.Tab) {
                             if (!selected) haptics.select()
-                            nav.tab(r)
+                            open(r)
                         }
                         .semantics { contentDescription = label }
                         .testTag("tab-$r"),
@@ -439,7 +445,7 @@ private fun BottomBar(route: String?, state: RootState, nav: Navigator) {
                 Modifier
                     .weight(1f)
                     .fillMaxSize()
-                    .clickable(remember { MutableInteractionSource() }, null, role = Role.Tab) { haptics.select(); nav.tab(Routes.ME) }
+                    .clickable(remember { MutableInteractionSource() }, null, role = Role.Tab) { haptics.select(); open(Routes.ME) }
                     .semantics { contentDescription = "Your profile" }
                     .testTag("tab-me"),
                 contentAlignment = Alignment.Center,
