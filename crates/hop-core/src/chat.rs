@@ -215,7 +215,8 @@ fn preview_kind(item: &ResolvedItem) -> u8 {
     if item.removed {
         return PREVIEW_REMOVED;
     }
-    if item.event.is_some() {
+    // A nudge reads like an event ("You sent a nudge"), without a "You:" in front.
+    if item.event.is_some() || item.nudge {
         return PREVIEW_EVENT;
     }
     let has_text = item.text.as_deref().is_some_and(|t| !t.trim().is_empty());
