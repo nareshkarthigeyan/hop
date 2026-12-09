@@ -12,6 +12,9 @@ class InviteCodesTest {
     @Test fun findsCodeInsideAMessage() =
         assertEquals(code, InviteCodes.find(InviteCodes.shareMessage(code, "Quiet Fern")))
 
+    @Test fun shareMessageLinksTheReleasePage() =
+        assertEquals(true, InviteCodes.shareMessage(code, null).contains(InviteCodes.RELEASES_URL))
+
     @Test fun findsCodeInLink() = assertEquals(code, InviteCodes.find(InviteCodes.link(code)))
 
     @Test fun findsUppercasePayload() {
