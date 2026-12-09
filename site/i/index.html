@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>You're invited to Hop</title>
+<meta name="description" content="A friend invited you to Hop, a social network that runs on your friends' phones.">
+<meta property="og:title" content="You're invited to Hop">
+<meta property="og:description" content="Tap to join your friend on Hop.">
+<meta name="robots" content="noindex">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../hop.css">
+</head>
+<body>
+<main>
+  <svg class="mark" viewBox="0 0 24 24" aria-label="Hop"><path class="ink" d="M4,22V2H8V8.072A8,8 0 0 1 20,15H16A4,4 0 0 0 8,15V22Z"/><path class="dot" d="M15.8,20A2.2,2.2 0 1 0 20.2,20A2.2,2.2 0 1 0 15.8,20Z"/></svg>
+  <div class="fade">
+    <h1 id="title">You're invited to Hop</h1>
+    <p id="lead">A friend wants to connect with you on Hop, a social network that runs on your friends' phones. No servers, no sign-up.</p>
+    <div class="buttons">
+      <a class="btn primary" id="open" href="#">Open in Hop</a>
+      <a class="btn" id="get" href="https://github.com/nareshkarthigeyan/hop/releases/latest">Get Hop for Android</a>
+    </div>
+    <div class="steps" id="steps">
+      <ol>
+        <li>Install Hop and open it.</li>
+        <li>Come back here and tap <strong>Open in Hop</strong>, or open Hop and paste the invite. Hop finds it on its own.</li>
+      </ol>
+    </div>
+    <p class="small" id="version"></p>
+  </div>
+  <footer><a href="../">What is Hop?</a></footer>
+</main>
+<script src="../hop.js"></script>
+<script>
+  // The invite code travels in the #fragment, so it never reaches any server, this one included.
+  const code = (location.hash.match(/hop1\.[A-Za-z2-7]{16,}/) || [])[0];
+  const open = document.getElementById("open");
+  if (code) {
+    const android = /Android/i.test(navigator.userAgent);
+    const fallback = encodeURIComponent(location.href.split("#")[0].replace(/\/i\/?$/, "/") );
+    // Chrome on Android opens Hop if it's installed, otherwise the download page.
+    open.href = android
+      ? `intent://invite/${code}#Intent;scheme=hop;package=social.hop;S.browser_fallback_url=${fallback};end`
+      : `hop://invite/${code}`;
+    // So "paste the invite" works after installing: copying needs a tap, so do it on the buttons.
+    for (const b of [open, document.getElementById("get")]) {
+      b.addEventListener("click", () => { if (navigator.clipboard) navigator.clipboard.writeText(code).catch(() => {}); });
+    }
+  } else {
+    open.setAttribute("aria-disabled", "true");
+    open.textContent = "This invite link is incomplete";
+    document.getElementById("lead").textContent = "The invite code is missing from this link. Ask your friend to send it again.";
+  }
+  wireDownload(document.getElementById("get"), document.getElementById("version"));
+</script>
+</body>
+</html>

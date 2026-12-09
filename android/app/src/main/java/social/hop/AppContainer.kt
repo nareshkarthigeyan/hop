@@ -136,6 +136,21 @@ class AppContainer(
         toasts.tryEmit(message)
     }
 
+    /** Your invite code, reused for a while instead of minting one per share. */
+    val invites = social.hop.data.InviteCache(context, backend, clock)
+
+    /** The post whose share sheet is open (PostShareSheet, shown by HopRoot). */
+    val sharing = MutableStateFlow<social.hop.data.model.Post?>(null)
+
+    /** Someone a post's ⋯ menu asked to block: HopRoot asks to confirm, then [block]s. */
+    val blocking = MutableStateFlow<social.hop.data.model.Profile?>(null)
+
+    /** feed: blocking is local. Unfollow, then hide them everywhere (as on their profile). */
+    suspend fun block(p: social.hop.data.model.Profile) {
+        feedLocal.block(p.feed)
+        if (p.iFollow) runCatching { backend.unfollow(p.feed) }
+    }
+
     /** The post you just sent: the timeline plays the hop trail on it once. */
     val justPosted = MutableStateFlow<String?>(null)
 

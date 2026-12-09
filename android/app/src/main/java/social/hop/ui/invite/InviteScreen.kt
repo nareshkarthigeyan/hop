@@ -106,7 +106,7 @@ class InviteViewModel(private val container: AppContainer, createOwn: Boolean = 
         container.pendingInvite.value?.let { code -> _state.update { it.copy(input = code) } }
         if (createOwn) {
             viewModelScope.launch {
-                runCatching { container.backend.createInvite() }
+                runCatching { container.invites.code() }
                     .onSuccess { c ->
                         val name = runCatching { container.backend.me().name }.getOrNull()
                         _state.update { it.copy(code = c, myName = name) }
@@ -197,7 +197,7 @@ fun InviteScreen() {
                 )
                 Spacer(Modifier.height(Space.l))
                 Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                    PillButton("Copy", { copyText(context, code, "Hop invite"); container.toast("Invite copied. Send it to a friend.") }, style = ButtonStyle.Outline, leading = HopIcons.Copy, modifier = Modifier.testTag("invite-copy"))
+                    PillButton("Copy", { copyText(context, InviteCodes.webLink(code), "Hop invite"); container.toast("Invite link copied. Send it to a friend.") }, style = ButtonStyle.Outline, leading = HopIcons.Copy, modifier = Modifier.testTag("invite-copy"))
                     PillButton("Share", { shareText(context, InviteCodes.shareMessage(code, state.myName)) }, style = ButtonStyle.Ink, leading = HopIcons.Share, modifier = Modifier.testTag("invite-share"))
                 }
             }

@@ -27,7 +27,7 @@ fun rememberPostActions(vm: PostListViewModel): PostActions {
             like = vm::toggleLike,
             repost = vm::toggleRepost,
             quote = { nav.compose(quote = it.id) },
-            share = { sharePost(context, it) },
+            share = { container.sharing.value = it },
             delete = vm::delete,
             copy = {
                 copyText(context, it.text.orEmpty())
@@ -35,17 +35,9 @@ fun rememberPostActions(vm: PostListViewModel): PostActions {
             },
             mention = { nav.search("@$it") },
             sendInChat = { nav.go(social.hop.ui.Routes.shareToChat(it.id)) },
+            block = { container.blocking.value = it.author },
         )
     }
-}
-
-fun sharePost(context: Context, post: Post) {
-    val text = buildString {
-        append(post.text ?: "")
-        append("\n\n— ${post.author.name} (@${post.author.handle}) on Hop")
-    }
-    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
-    context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 }
 
 fun shareText(context: Context, text: String) {

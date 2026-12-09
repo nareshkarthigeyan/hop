@@ -8,12 +8,12 @@ import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import social.hop.data.InviteCodes
 
 /**
- * What the invite QR code holds: the `hop://invite/…` link, so a phone's own
- * camera app offers to open Hop on it, while Hop's scanner (and paste) find the
- * code inside it with [InviteCodes.find].
+ * What the invite QR code holds: the web invite link, so any phone's camera opens
+ * it (the page opens Hop, or offers the download), while Hop's scanner (and paste)
+ * find the code inside it with [InviteCodes.find].
  */
 object InviteQr {
-    fun content(code: String): String = InviteCodes.link(code)
+    fun content(code: String): String = InviteCodes.webLink(code)
 
     /**
      * The module matrix, quiet zone excluded. Error correction H, so the Hop mark

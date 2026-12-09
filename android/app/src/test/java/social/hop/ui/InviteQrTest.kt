@@ -34,11 +34,11 @@ class InviteQrTest {
         return QRCodeReader().decode(bitmap).text
     }
 
-    @Test fun holdsTheLink() = assertEquals(InviteCodes.link(code), InviteQr.content(code))
+    @Test fun holdsTheLink() = assertEquals(InviteCodes.webLink(code), InviteQr.content(code))
 
     @Test fun roundTripsToTheInviteCode() {
         val scanned = decode(InviteQr.encode(InviteQr.content(code)))
-        assertEquals(InviteCodes.link(code), scanned)
+        assertEquals(InviteCodes.webLink(code), scanned)
         assertEquals(code, InviteCodes.find(scanned))
     }
 

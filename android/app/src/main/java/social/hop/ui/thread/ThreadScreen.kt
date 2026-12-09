@@ -188,9 +188,11 @@ private fun FocalPost(post: Post, actions: PostActions, sharedKey: String?, conn
                 var menu by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
                 social.hop.ui.components.HopIconButton(HopIcons.More, "More", { menu = true }, tint = c.tertiary, size = 20.dp)
                 HopMenu(menu, onDismiss = { menu = false }) {
-                    HopMenuItem("Share", HopIcons.Share) { menu = false; actions.share(post) }
                     if (post.text != null) HopMenuItem("Copy text", HopIcons.Copy) { menu = false; actions.copy(post) }
                     if (post.author.isMe && post.text != null) HopMenuItem("Delete", HopIcons.Trash, destructive = true) { menu = false; actions.delete(post) }
+                    if (!post.author.isMe) actions.block?.let { block ->
+                        HopMenuItem("Block @${post.author.handle}", HopIcons.Block, destructive = true) { menu = false; block(post) }
+                    }
                 }
             }
         }

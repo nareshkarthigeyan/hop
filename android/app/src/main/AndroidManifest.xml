@@ -127,6 +127,17 @@
             android:name=".service.MessageActionReceiver"
             android:exported="false" />
 
+        <!-- Pictures handed to other apps: shared posts (cache/shared) and camera shots (cache/camera). -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
         <provider
             android:name="androidx.startup.InitializationProvider"
             android:authorities="${applicationId}.androidx-startup"

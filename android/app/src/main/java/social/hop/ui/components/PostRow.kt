@@ -86,6 +86,8 @@ class PostActions(
     val mention: (String) -> Unit = {},
     /** "Send in chat": null hides it. */
     val sendInChat: ((Post) -> Unit)? = null,
+    /** "Block" in the ⋯ menu of other people's posts: null hides it. */
+    val block: ((Post) -> Unit)? = null,
 )
 
 /** A post in a list: the backbone of Hop. */
@@ -313,11 +315,13 @@ private fun PostHeader(author: Profile, ts: Long, onMore: () -> Unit, post: Post
                 Icon(HopIcons.More, null, Modifier.size(18.dp), tint = c.tertiary)
             }
             HopMenu(menu, onDismiss = { menu = false }) {
-                if (post.text != null) actions.sendInChat?.let { send -> HopMenuItem("Send in chat", HopIcons.SendTo) { menu = false; send(post) } }
-                HopMenuItem("Share", HopIcons.Share) { menu = false; actions.share(post) }
+                // Sending and sharing live in the share sheet (the action bar's share button).
                 if (post.text != null) HopMenuItem("Copy text", HopIcons.Copy) { menu = false; actions.copy(post) }
                 if (author.isMe && post.text != null) {
                     HopMenuItem("Delete", HopIcons.Trash, destructive = true) { menu = false; actions.delete(post) }
+                }
+                if (!author.isMe) actions.block?.let { block ->
+                    HopMenuItem("Block @${author.handle}", HopIcons.Block, destructive = true) { menu = false; block(post) }
                 }
             }
         }

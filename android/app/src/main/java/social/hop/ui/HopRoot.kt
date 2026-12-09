@@ -211,6 +211,12 @@ private fun RootContent(container: AppContainer, nav: Navigator, deepLink: Strin
     }
     NotificationPermissionOnce(route == Routes.HOME)
 
+    // The share sheet and the block confirmation for any post's buttons and ⋯ menu.
+    val sharing by container.sharing.collectAsStateWithLifecycle()
+    sharing?.let { post -> social.hop.ui.share.PostShareSheet(post, onDismiss = { container.sharing.value = null }) }
+    val blocking by container.blocking.collectAsStateWithLifecycle()
+    blocking?.let { p -> BlockConfirm(p, onDismiss = { container.blocking.value = null }) }
+
     // testTagsAsResourceId: UI automation (uiautomator, the adb e2e script) finds elements by test tag.
     val call by container.calls.state.collectAsStateWithLifecycle()
     val callMinimized by container.calls.minimized.collectAsStateWithLifecycle()
@@ -487,3 +493,34 @@ private fun NotificationPermissionOnce(active: Boolean) {
 }
 
 private var asked = false
+
+/** "Block @x?" from a post's ⋯ menu: the same promise as blocking from their profile. */
+@Composable
+private fun BlockConfirm(p: social.hop.data.model.Profile, onDismiss: () -> Unit) {
+    val container = LocalAppContainer.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val c = HopTheme.colors
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = c.surface,
+        title = { Text("Block ${p.name}?", style = HopTheme.type.title, color = c.text) },
+        text = {
+            Text(
+                "You'll unfollow them, and you won't see their posts, replies or notifications. Their messages and calls won't reach you. This stays on your phone; they aren't told.",
+                style = HopTheme.type.callout, color = c.secondary,
+            )
+        },
+        confirmButton = {
+            androidx.compose.material3.TextButton(onClick = {
+                onDismiss()
+                scope.launch {
+                    runCatching { container.block(p) }
+                        .onSuccess { container.toast("Blocked. You won't see ${p.name} anywhere, and their messages and calls won't reach you.") }
+                }
+            }) { Text("Block", color = c.danger, style = HopTheme.type.label) }
+        },
+        dismissButton = {
+            androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Cancel", color = c.text, style = HopTheme.type.label) }
+        },
+    )
+}

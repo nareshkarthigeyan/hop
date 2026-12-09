@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Hop: social, without the servers</title>
+<meta name="description" content="Hop is a social network that runs on your friends' phones. No servers, no accounts, no ads.">
+<meta property="og:title" content="Hop: social, without the servers">
+<meta property="og:description" content="A social network that runs on your friends' phones.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="hop.css">
+</head>
+<body>
+<main>
+  <svg class="mark" viewBox="0 0 24 24" aria-label="Hop"><path class="ink" d="M4,22V2H8V8.072A8,8 0 0 1 20,15H16A4,4 0 0 0 8,15V22Z"/><path class="dot" d="M15.8,20A2.2,2.2 0 1 0 20.2,20A2.2,2.2 0 1 0 15.8,20Z"/></svg>
+  <div class="fade">
+    <h1>Social, without the servers.</h1>
+    <p>Hop runs on your friends' phones. Posts, chats and calls hop from phone to phone, with no company in between.</p>
+    <div class="buttons">
+      <a class="btn primary" id="get" href="https://github.com/nareshkarthigeyan/hop/releases/latest">Get Hop for Android</a>
+    </div>
+    <p class="small" id="version"></p>
+  </div>
+  <footer><a href="https://github.com/nareshkarthigeyan/hop">Open source on GitHub</a></footer>
+</main>
+<script src="hop.js"></script>
+<script>wireDownload(document.getElementById("get"), document.getElementById("version"));</script>
+</body>
+</html>

@@ -73,23 +73,7 @@ class ShareToChatViewModel(private val container: AppContainer, private val post
     init {
         viewModelScope.launch {
             val post = runCatching { container.backend.thread(postId).post }.getOrNull()
-            val pinned = container.chatPrefs.pinned.value
-            val people = runCatching { container.backend.conversations() }.getOrDefault(emptyList())
-                .filter { it.peer.reachable && !it.peer.blocked }
-                .sortedByDescending { it.lastTs }
-                .map { ChatTarget.Person(it.peer) }
-            val groups = runCatching { container.backend.groups() }.getOrDefault(emptyList())
-                .filter { it.iAmMember }
-                .map { ChatTarget.InGroup(it) }
-            // Recent people you follow come after existing chats.
-            val follows = runCatching {
-                val me = container.backend.me()
-                container.backend.following(me.feed).filter { it.reachable && !it.isMe }
-            }.getOrDefault(emptyList())
-                .filter { f -> people.none { it.chat == f.feed } }
-                .map { ChatTarget.Person(it) }
-            val targets = (people + groups).sortedByDescending { it.chat in pinned } + follows
-            _state.update { it.copy(post = post, targets = targets) }
+            _state.update { it.copy(post = post, targets = chatTargets(container)) }
         }
     }
 
@@ -106,6 +90,28 @@ class ShareToChatViewModel(private val container: AppContainer, private val post
             _state.update { it.copy(sending = null) }
         }
     }
+}
+
+/**
+ * Where a post can be sent, best first: recent chats and your groups (pinned
+ * first), then people you follow that you haven't chatted with yet.
+ */
+suspend fun chatTargets(container: AppContainer): List<ChatTarget> {
+    val pinned = container.chatPrefs.pinned.value
+    val people = runCatching { container.backend.conversations() }.getOrDefault(emptyList())
+        .filter { it.peer.reachable && !it.peer.blocked }
+        .sortedByDescending { it.lastTs }
+        .map { ChatTarget.Person(it.peer) }
+    val groups = runCatching { container.backend.groups() }.getOrDefault(emptyList())
+        .filter { it.iAmMember }
+        .map { ChatTarget.InGroup(it) }
+    val follows = runCatching {
+        val me = container.backend.me()
+        container.backend.following(me.feed).filter { it.reachable && !it.isMe }
+    }.getOrDefault(emptyList())
+        .filter { f -> people.none { it.chat == f.feed } }
+        .map { ChatTarget.Person(it) }
+    return (people + groups).sortedByDescending { it.chat in pinned } + follows
 }
 
 @Composable
