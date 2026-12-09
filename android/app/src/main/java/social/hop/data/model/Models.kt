@@ -384,6 +384,14 @@ sealed interface HopEvent {
     data class CallChanged(val update: CallUpdate) : HopEvent
     /** A friend nudged me; [ts] is when they sent it. Once per nudge, as it arrives (0.6). */
     data class Nudged(val fromFeed: FeedId, val ts: Long) : HopEvent
+    /** jam: the Jam I am in changed (queue, player, people, host). */
+    data class JamChanged(val jam: Jam) : HopEvent
+    /** jam: someone said something in the Jam's chat. */
+    data class JamChat(val line: JamChatLine) : HopEvent
+    /** jam: I am no longer in the Jam. [reason]: "left", "ended" (for everyone) or "lost". */
+    data class JamEnded(val room: String, val chat: String, val reason: String) : HopEvent
+    /** jam: someone invited me to a Jam: ring like a call. */
+    data class JamInvited(val chat: String, val messageId: String, val from: Profile, val title: String) : HopEvent
 }
 
 /** Mirrors `HopError` from the core. */

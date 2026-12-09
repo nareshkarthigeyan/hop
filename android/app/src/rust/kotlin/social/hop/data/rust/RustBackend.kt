@@ -309,6 +309,16 @@ class RustBackend(
     override suspend fun lastNudgeSent(feed: FeedId): Long? =
         if (RustFriends.AVAILABLE) call { RustFriends.lastNudgeSent(this, feed) } else super.lastNudgeSent(feed)
 
+    // jam
+    override suspend fun jamStart(chat: String, title: String) = call { RustJam.start(this, chat, title) }
+    override suspend fun jamJoin(chat: String, messageId: String) = call { RustJam.join(this, chat, messageId) }
+    override suspend fun jamInvite(chat: String) = call { RustJam.invite(this, chat) }
+    override suspend fun jamCommand(command: social.hop.data.model.JamCommand) = call { RustJam.command(this, command) }
+    override suspend fun jamChat(text: String) = call { RustJam.chat(this, text) }
+    override suspend fun jamLeave(endForEveryone: Boolean) = call { RustJam.leave(this, endForEveryone) }
+    override suspend fun jamCurrent() = if (RustJam.AVAILABLE) call { RustJam.current(this) } else null
+    override suspend fun jamChatLog() = if (RustJam.AVAILABLE) call { RustJam.chatLog(this) } else emptyList()
+
     // ---- growth: network health --------------------------------------------
 
     override suspend fun karma(feed: FeedId): social.hop.data.model.Karma = call { RustKarma.karma(this, feed) }

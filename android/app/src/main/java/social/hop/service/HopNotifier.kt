@@ -61,6 +61,7 @@ class HopNotifier(private val context: Context, private val container: AppContai
                         is HopEvent.NotificationsChanged, HopEvent.TimelineChanged -> notifyActivity()
                         is HopEvent.MessagesChanged -> notifyMessages(event.withFeed)
                         is HopEvent.GroupsChanged -> notifyGroup(event.groupId) // growth
+                        is HopEvent.JamInvited -> notifyJam(event) // jam
                         else -> Unit
                     }
                 }
@@ -111,6 +112,7 @@ class HopNotifier(private val context: Context, private val container: AppContai
         val lastTs = preview?.lastTs ?: convo?.lastTs ?: return
         val text = preview?.lastText ?: convo?.lastText ?: return
         if (unread == 0 || shownMessages[feed] == lastTs) return
+        if (social.hop.jam.JamNotifications.isInviteSummary(text)) return // jam: its own notification
         shownMessages[feed] = lastTs
         val title = convo?.peer?.name ?: container.backend.profile(feed).name
         MessageNotifications.showIncoming(context, ChatThread(group = false, target = feed, title = title), text, lastTs)
@@ -142,8 +144,21 @@ class HopNotifier(private val context: Context, private val container: AppContai
         val text = group.lastText ?: return
         val ts = group.lastTs ?: return
         if (!group.iAmMember || group.unread == 0 || shownGroups[groupId] == ts) return
+        if (social.hop.jam.JamNotifications.isInviteSummary(text)) return // jam: its own notification
         shownGroups[groupId] = ts
         MessageNotifications.showIncoming(context, ChatThread(group = true, target = groupId, title = group.name), text, ts)
+    }
+
+    // jam: "Aria started a Jam · Join", in place of the message notification.
+    private suspend fun notifyJam(e: HopEvent.JamInvited) {
+        if (!container.session.opened) return
+        if (container.chatPrefs.isMuted(e.chat)) return
+        val title = if (social.hop.data.model.ChatIds.isGroup(e.chat)) {
+            container.backend.groups().firstOrNull { it.id == e.chat }?.name ?: "a group"
+        } else {
+            e.from.name
+        }
+        social.hop.jam.JamNotifications.show(context, e, title)
     }
 
     /**

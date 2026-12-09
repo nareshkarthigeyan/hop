@@ -260,6 +260,7 @@ private fun RootContent(container: AppContainer, nav: Navigator, deepLink: Strin
                     ) { graph() }
                 }
             }
+            social.hop.ui.jam.JamMiniBar(padNavigationBar = route !in Routes.tabs) // jam: docked above the bottom bar
             AnimatedVisibility(
                 visible = route in Routes.tabs,
                 enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
@@ -289,6 +290,7 @@ private fun RootContent(container: AppContainer, nav: Navigator, deepLink: Strin
             last.value?.let { social.hop.ui.call.CallScreen(container.calls, it) }
         }
         social.hop.ui.karma.KarmaCelebrationHost(container.karma, Modifier.align(Alignment.TopCenter))
+        social.hop.ui.jam.JamOverlay() // jam
         SnackbarHost(
             snackbar,
             Modifier

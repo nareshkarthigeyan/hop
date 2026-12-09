@@ -114,6 +114,12 @@ object HopIcons {
     val Warning = icon("warning", "M12 4.5 20.2 19H3.8z", "M12 10v4.2", "M12 16.6v.01", stroke = 1.7f)
     val External = icon("external", "M13.5 4.5h6v6", "M19.5 4.5 11 13", "M17.5 14v4.5a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1v-11a1 1 0 0 1 1-1H10")
     // Video player.
+    /** jam: two friends sharing a pair of earbuds. */
+    val Jam = icon("jam", "M7.5 10.5a3.3 3.3 0 1 1 0 6.6a3.3 3.3 0 1 1 0-6.6z", "M16.5 10.5a3.3 3.3 0 1 1 0 6.6a3.3 3.3 0 1 1 0-6.6z", "M4.6 12.6C4.6 5 19.4 5 19.4 12.6", "M12 7.3v.01")
+    val SkipNext = icon("skip.next", "M6 6.5v11l8.5-5.5z", "M17.5 6.5v11", filled = true, stroke = 1.4f)
+    val SkipPrev = icon("skip.prev", "M18 6.5v11L9.5 12z", "M6.5 6.5v11", filled = true, stroke = 1.4f)
+    val Note = icon("note", "M9.5 17.5V6.5l9-2v11", "M7.3 15.3a2.2 2.2 0 1 1 0 4.4a2.2 2.2 0 1 1 0-4.4z", "M16.3 13.3a2.2 2.2 0 1 1 0 4.4a2.2 2.2 0 1 1 0-4.4z")
+    val Grip = icon("grip", "M5.5 9h13", "M5.5 15h13")
     val Pause = icon("pause", "M8 5.8h2.6v12.4H8z", "M13.4 5.8H16v12.4h-2.6z", filled = true, stroke = 1.2f)
     val Replay = icon("replay", "M5.2 12a6.8 6.8 0 1 0 2-4.8", "M5 4.6v3.6h3.6")
     val Muted = icon("muted", "M4.5 9.5h3l4.5-4v13l-4.5-4h-3z", "M15.5 9.5l5 5", "M20.5 9.5l-5 5")

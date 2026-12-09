@@ -21,7 +21,7 @@ internal object RustChat {
     const val AVAILABLE = true
 
     fun messages(n: HopNode, chat: String, limit: Int): List<ChatItem> =
-        n.chatMessages(chat, limit.coerceAtLeast(1).toUInt()).map { it.toApp() }
+        n.chatMessages(chat, limit.coerceAtLeast(1).toUInt()).map { it.toApp(chat) }
 
     fun send(n: HopNode, chat: String, input: ChatSend): ChatItem = n.chatSend(
         chat,
@@ -41,7 +41,7 @@ internal object RustChat {
             },
             sharedPostId = input.sharedPostId,
         ),
-    ).toApp()
+    ).toApp(chat)
 
     fun react(n: HopNode, chat: String, id: String, emoji: String) = n.chatReact(chat, id, emoji)
     fun edit(n: HopNode, chat: String, id: String, text: String) = n.chatEdit(chat, id, text)
@@ -74,7 +74,7 @@ internal object RustChat {
         CoreTick.SEEN -> ChatTick.Seen
     }
 
-    private fun CoreItem.toApp() = ChatItem(
+    private fun CoreItem.toApp(chat: String) = ChatItem(
         id = id,
         author = author.toApp(),
         fromMe = fromMe,
@@ -104,5 +104,6 @@ internal object RustChat {
         tick = tick?.toApp(),
         seenBy = seenBy.toInt(),
         nudge = nudge,
+        jam = RustJam.invite(jam, chat),
     )
 }

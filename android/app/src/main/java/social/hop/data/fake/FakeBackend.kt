@@ -1823,6 +1823,9 @@ class FakeBackend(
                 tick = chatTickLocked(chat, r),
                 seenBy = seenByLocked(chat, r),
                 nudge = r.nudge,
+                jam = r.jam?.let { j ->
+                    social.hop.data.model.JamInvite(chat, j.room, j.title, profileLocked(j.host), j.ended || j.room in jamEnded, jam?.room == j.room)
+                },
             )
         }
     }
@@ -1986,6 +1989,167 @@ class FakeBackend(
     override suspend fun setReadReceipts(on: Boolean) = io { readReceiptsOn = on }
     override suspend fun readReceipts(): Boolean = io { readReceiptsOn }
 
+
+    // jam ---- Jam in demo mode: one room, kept here with the host's rules (JamQueue) ----------
+
+    private class JamRec(
+        val room: String,
+        val chat: String,
+        val title: String,
+        var host: FeedId,
+        val members: MutableList<FeedId>,
+        var queue: social.hop.jam.JamQueue = social.hop.jam.JamQueue(),
+        val chat_: MutableList<social.hop.data.model.JamChatLine> = ArrayList(),
+    )
+
+    private var jam: JamRec? = null
+    private val jamEnded = HashSet<String>()
+    private var jamLineId = 0L
+
+    private fun jamViewLocked(j: JamRec): social.hop.data.model.Jam {
+        val q = j.queue
+        return social.hop.data.model.Jam(
+            room = j.room, chat = j.chat, title = j.title, host = profileLocked(j.host), amHost = j.host == me,
+            members = j.members.map(::profileLocked),
+            queue = q.tracks.map { social.hop.data.model.JamTrack(it.id, it.videoId, it.title, it.artist, it.durationMs, profileLocked(it.addedBy)) },
+            current = q.current, playing = q.playing, positionMs = q.positionMs, atMs = q.atMs, rev = q.rev, connected = true,
+        )
+    }
+
+    private fun emitJamLocked() {
+        jam?.let { emit(HopEvent.JamChanged(jamViewLocked(it))) }
+    }
+
+    /** Someone else in the chat, for the demo's simulated friend. */
+    private fun jamOtherLocked(chat: String): FeedId? =
+        if (social.hop.data.model.ChatIds.isGroup(chat)) groupRecs[chat]?.members?.firstOrNull { it != me } else chat
+
+    override suspend fun jamStart(chat: String, title: String): social.hop.data.model.Jam {
+        val view = io {
+            requireChatMemberLocked(chat)
+            if (jam != null) throw HopException.Invalid("You're already in a Jam")
+            val m = requireMe()
+            val clean = title.trim().replace(Regex("\\s+"), " ").take(social.hop.data.model.JamLimits.TITLE_MAX_CHARS).ifEmpty { "Jam" }
+            val room = FakeIds.base32(FakeIds.sha256("jam:${++chatSeq}:${clock()}")).take(32)
+            addChatEntryLocked(chat, m, social.hop.data.ChatResolver.Body.JamInvite(room, clean, m))
+            jam = JamRec(room, chat, clean, m, mutableListOf(m))
+            jamViewLocked(jam!!)
+        }
+        emitChat(chat)
+        emit(HopEvent.JamChanged(view))
+        if (simulateActivity) {
+            scope.launch {
+                delay(2_500)
+                synchronized(lock) {
+                    val j = jam?.takeIf { it.room == view.room } ?: return@launch
+                    val other = jamOtherLocked(chat) ?: return@launch
+                    if (other !in j.members) j.members += other
+                    emitJamLocked()
+                }
+            }
+        }
+        return view
+    }
+
+    override suspend fun jamJoin(chat: String, messageId: String): social.hop.data.model.Jam {
+        val view = io {
+            val item = chatItemLocked(chat, messageId)
+            val inv = item.jam ?: throw HopException.NotFound("That isn't a Jam invite")
+            jam?.let { if (it.room == inv.room) return@io jamViewLocked(it) else throw HopException.Invalid("Leave your Jam first") }
+            if (inv.ended) throw HopException.Invalid("That Jam has ended")
+            val m = requireMe()
+            val host = inv.host.feed
+            val j = JamRec(inv.room, chat, inv.title, host, mutableListOf(host, m))
+            // The demo host already has something playing.
+            j.queue = j.queue.apply(
+                social.hop.data.model.JamCommand.Add(
+                    listOf(
+                        social.hop.data.model.JamTrackInput("jfKfPfyJRdk", "lofi hip hop radio", "Lofi Girl", 0),
+                        social.hop.data.model.JamTrackInput("dQw4w9WgXcQ", "Never Gonna Give You Up", "Rick Astley", 213_000),
+                    ),
+                ),
+                host, clock(),
+            )
+            j.chat_ += social.hop.data.model.JamChatLine(++jamLineId, profileLocked(host), false, "hiii welcome 🎧", clock())
+            jam = j
+            jamViewLocked(j)
+        }
+        emitChat(chat)
+        emit(HopEvent.JamChanged(view))
+        return view
+    }
+
+    override suspend fun jamInvite(chat: String) {
+        io {
+            requireChatMemberLocked(chat)
+            val j = jam ?: throw HopException.Invalid("You're not in a Jam")
+            addChatEntryLocked(chat, requireMe(), social.hop.data.ChatResolver.Body.JamInvite(j.room, j.title, j.host))
+        }
+        emitChat(chat)
+    }
+
+    override suspend fun jamCommand(command: social.hop.data.model.JamCommand) {
+        io {
+            val j = jam ?: throw HopException.Invalid("You're not in a Jam")
+            j.queue = j.queue.apply(command, requireMe(), clock())
+        }
+        synchronized(lock) { emitJamLocked() }
+    }
+
+    override suspend fun jamChat(text: String) {
+        val line = io {
+            val j = jam ?: throw HopException.Invalid("You're not in a Jam")
+            val clean = text.trim()
+            if (clean.isEmpty()) throw HopException.Invalid("Write something first")
+            if (clean.hopLength() > social.hop.data.model.JamLimits.CHAT_MAX_CHARS) throw HopException.Invalid("Keep it under 300 characters")
+            social.hop.data.model.JamChatLine(++jamLineId, profileLocked(requireMe()), true, clean, clock()).also { j.chat_ += it }
+        }
+        emit(HopEvent.JamChat(line))
+        if (simulateActivity) {
+            scope.launch {
+                delay(1_800)
+                val reply = synchronized(lock) {
+                    val j = jam ?: return@launch
+                    val other = j.members.firstOrNull { it != me } ?: return@launch
+                    social.hop.data.model.JamChatLine(++jamLineId, profileLocked(other), false, listOf("this one slaps", "turn it up", "haha yes", "🔥🔥").random(), clock())
+                        .also { j.chat_ += it }
+                }
+                emit(HopEvent.JamChat(reply))
+            }
+        }
+    }
+
+    override suspend fun jamLeave(endForEveryone: Boolean) {
+        val ended = io {
+            val j = jam ?: return@io null
+            val m = requireMe()
+            jam = null
+            val over = j.host == m && (endForEveryone || j.members.none { it != m })
+            if (over) {
+                jamEnded += j.room
+                addChatEntryLocked(j.chat, m, social.hop.data.ChatResolver.Body.JamEnded(j.room))
+            }
+            HopEvent.JamEnded(j.room, j.chat, if (over && endForEveryone) "ended" else "left") to j.chat
+        } ?: return
+        emit(ended.first)
+        emitChat(ended.second)
+    }
+
+    override suspend fun jamCurrent(): social.hop.data.model.Jam? = io { jam?.let(::jamViewLocked) }
+
+    override suspend fun jamChatLog(): List<social.hop.data.model.JamChatLine> = io { jam?.chat_?.toList().orEmpty() }
+
+    /** Test and demo hook: [slug] starts a Jam in [chat] and invites me. */
+    fun simulateJamInviteFrom(chat: String, slug: String, title: String = "Friday night"): String {
+        val from = feed(slug)
+        val (id, profile) = synchronized(lock) {
+            val room = FakeIds.base32(FakeIds.sha256("jam:${++chatSeq}:$slug")).take(32)
+            addChatEntryLocked(chat, from, social.hop.data.ChatResolver.Body.JamInvite(room, title, from)) to profileLocked(from)
+        }
+        emitChat(chat)
+        emit(HopEvent.JamInvited(chat, id, profile, title))
+        return id
+    }
 
     // ---- growth: network health -----------------------------------------------------------
 

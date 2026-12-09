@@ -1,0 +1,25 @@
+package social.hop.data.rust
+
+import social.hop.data.model.HopEvent
+import social.hop.data.model.HopException
+import social.hop.data.model.Jam
+import social.hop.data.model.JamChatLine
+import social.hop.data.model.JamCommand
+import uniffi.hop.HopNode
+
+/** jam: compiled with bindings older than Jam: it reports that the core is too old. */
+internal object RustJam {
+    const val AVAILABLE = false
+
+    private fun old(): Nothing = throw HopException.Unavailable("Jam needs a newer Hop core.")
+
+    fun start(n: HopNode, chat: String, title: String): Jam = old()
+    fun join(n: HopNode, chat: String, messageId: String): Jam = old()
+    fun invite(n: HopNode, chat: String): Unit = old()
+    fun command(n: HopNode, c: JamCommand): Unit = old()
+    fun chat(n: HopNode, text: String): Unit = old()
+    fun leave(n: HopNode, end: Boolean) {}
+    fun current(n: HopNode): Jam? = null
+    fun chatLog(n: HopNode): List<JamChatLine> = emptyList()
+    fun event(e: Any): HopEvent? = null
+}

@@ -129,6 +129,11 @@ class AppContainer(
 
     /** The one call at a time. */
     val calls = social.hop.call.CallManager(context, backend, scope, clock).also { it.start() }
+    /** jam: the one Jam (listen and watch together) at a time. */
+    val jam = social.hop.jam.JamManager(
+        backend, scope, clock,
+        context?.let { social.hop.jam.JamLogStore.FileStore(java.io.File(it.filesDir, "jam_logs.json")) } ?: social.hop.jam.JamLogStore.Memory(),
+    ).also { it.start() }
     val sync: SyncController? = context?.let { SyncController(it, this) }
     val notifier: HopNotifier? = context?.let { HopNotifier(it, this) }
 
