@@ -11,7 +11,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
-import com.google.zxing.client.android.Intents
 import social.hop.util.rememberHaptics
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.Canvas
@@ -62,8 +61,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
-import com.journeyapps.barcodescanner.ScanContract
-import com.journeyapps.barcodescanner.ScanOptions
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -190,10 +187,11 @@ fun InviteScreen() {
                     code,
                     style = HopTheme.type.caption.copy(fontFamily = FontFamily.Monospace),
                     color = c.secondary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.testTag("invite-code"),
+                    modifier = Modifier
+                        .clickable { copyText(context, code, "Hop invite"); container.toast("Invite copied. Send it to a friend.") }
+                        .padding(vertical = Space.xs)
+                        .testTag("invite-code"),
                 )
                 Spacer(Modifier.height(Space.l))
                 Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
@@ -234,25 +232,15 @@ fun AcceptInviteForm(
     val haptics = rememberHaptics()
     // growth: camera permission is asked for here, so a refusal gets an explanation and a way out.
     var cameraDenied by remember { mutableStateOf(false) }
-    val scan = rememberLauncherForActivityResult(ScanContract()) { result ->
-        if (result.contents == null && result.originalIntent?.hasExtra(Intents.Scan.MISSING_CAMERA_PERMISSION) == true) {
-            cameraDenied = true
-        }
-        result.contents?.let { scanned ->
-            // Not a Hop code: still try it, so the core explains what's wrong with it.
-            val code = InviteCodes.find(scanned)
-            if (code == null) haptics.reject() else haptics.tick()
-            onInput(code ?: scanned)
-            onAccept(code ?: scanned)
-        }
+    val scan = rememberLauncherForActivityResult(HopScanContract()) { scanned ->
+        if (scanned == null) return@rememberLauncherForActivityResult
+        // Not a Hop code: still try it, so the core explains what's wrong with it.
+        val code = InviteCodes.find(scanned)
+        if (code == null) haptics.reject() else haptics.tick()
+        onInput(code ?: scanned)
+        onAccept(code ?: scanned)
     }
-    fun launchScan() = scan.launch(
-        ScanOptions()
-            .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-            .setPrompt("Point at a friend's Hop invite code")
-            .setBeepEnabled(false)
-            .setOrientationLocked(true),
-    )
+    fun launchScan() = scan.launch(Unit)
     val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         cameraDenied = !granted
         if (granted) launchScan()

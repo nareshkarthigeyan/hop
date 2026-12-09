@@ -18,6 +18,9 @@ object InviteCodes {
     /** A link that opens Hop straight on the invite (works where apps linkify custom schemes). */
     fun link(code: String): String = "hop://invite/$code"
 
+    /** Where a friend downloads the app. */
+    const val RELEASES_URL = "https://github.com/nareshkarthigeyan/hop/releases/latest"
+
     /** The text sent through the share sheet. Pasting all of it into Hop works too. */
     fun shareMessage(code: String, name: String?): String = buildString {
         append(if (name != null) "$name invited you to Hop" else "Join me on Hop")

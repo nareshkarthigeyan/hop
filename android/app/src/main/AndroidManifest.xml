@@ -88,12 +88,12 @@
             android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|keyboardHidden|uiMode|density|locale|layoutDirection"
             android:theme="@style/Theme.Hop" />
 
-        <!-- Portrait-locked scanner from zxing-android-embedded. -->
+        <!-- Invite scanner: Hop's own screen around zxing's camera view. -->
         <activity
-            android:name="com.journeyapps.barcodescanner.CaptureActivity"
+            android:name=".ui.invite.ScanActivity"
+            android:exported="false"
             android:screenOrientation="portrait"
-            android:theme="@style/Theme.Hop.Scanner"
-            tools:replace="android:screenOrientation,android:theme" />
+            android:theme="@style/Theme.Hop.Scanner" />
 
         <service
             android:name=".service.HopService"
