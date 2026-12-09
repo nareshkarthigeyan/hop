@@ -31,6 +31,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.Row
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -39,6 +44,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import social.hop.AppContainer
 import social.hop.data.model.HopEvent
@@ -63,8 +71,25 @@ import social.hop.util.rememberHaptics
 enum class Reach { Offline, Alone, Waiting }
 
 class HomeViewModel(container: AppContainer) : PostListViewModel(container) {
-    val following = PostPager(viewModelScope) { limit, before -> backend.homeTimeline(limit, before) }
-    val network = PostPager(viewModelScope) { limit, before -> backend.networkTimeline(limit, before) }
+    /** Everything, posts or photos (Home's dropdown). */
+    val filter = container.prefs.settings.map { it.feedFilter }.stateIn(viewModelScope, SharingStarted.Eagerly, social.hop.data.FeedFilter.Everything)
+    val following = PostPager(viewModelScope) { limit, before ->
+        val f = filter.value
+        social.hop.ui.common.loadFiltered(limit, before, { n, b -> backend.homeTimeline(n, b) }, f::keep)
+    }
+    val network = PostPager(viewModelScope) { limit, before ->
+        val f = filter.value
+        social.hop.ui.common.loadFiltered(limit, before, { n, b -> backend.networkTimeline(n, b) }, f::keep)
+    }
+
+    fun setFilter(f: social.hop.data.FeedFilter) {
+        if (f == filter.value) return
+        viewModelScope.launch {
+            container.prefs.setFeedFilter(f)
+            following.retry()
+            network.retry()
+        }
+    }
     val justPosted = container.justPosted
     private val _reach = MutableStateFlow<Reach?>(null)
     val reach = _reach.asStateFlow()
@@ -163,6 +188,7 @@ fun HomeScreen() {
             centered = true,
             titleContent = { HopMark(size = 26.dp) },
             actions = {
+                FeedFilterMenu(vm)
                 HopIconButton(HopIcons.PersonAdd, "Invite a friend", { nav.go(Routes.INVITE) })
             },
         )
@@ -278,4 +304,34 @@ fun ReachBanner(reach: Reach, onInvite: () -> Unit) {
         }
     }
     Hairline()
+}
+
+/** Home's dropdown: everything, only posts, or only photos. */
+@Composable
+private fun FeedFilterMenu(vm: HomeViewModel) {
+    val c = HopTheme.colors
+    val haptics = rememberHaptics()
+    val filter by vm.filter.collectAsStateWithLifecycle()
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Row(
+            Modifier
+                .clip(RoundedCornerShape(10.dp))
+                .clickable { haptics.select(); open = true }
+                .padding(horizontal = 8.dp, vertical = 10.dp)
+                .testTag("feed-filter"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(filter.title, style = HopTheme.type.label, color = c.secondary)
+            Icon(HopIcons.Chevron, null, Modifier.padding(start = 4.dp).size(14.dp).rotate(90f), tint = c.secondary)
+        }
+        social.hop.ui.components.HopMenu(open, { open = false }) {
+            social.hop.data.FeedFilter.entries.forEach { f ->
+                social.hop.ui.components.HopMenuItem(f.title, if (f == filter) HopIcons.Check else null) {
+                    open = false
+                    vm.setFilter(f)
+                }
+            }
+        }
+    }
 }

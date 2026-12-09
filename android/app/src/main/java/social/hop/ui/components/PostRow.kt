@@ -37,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -178,7 +179,7 @@ fun PostRow(
                     Spacer(Modifier.height(Space.s))
                     PostImages(post.images, postId = post.id, post = post)
                 }
-                post.quote?.let { q ->
+                post.quote?.takeIf { it.text != null || social.hop.ui.common.showDeletedPosts() }?.let { q ->
                     Spacer(Modifier.height(Space.s))
                     QuoteCard(q, onClick = { actions.open(post.copy(id = q.id, text = q.text, quote = null, repostedBy = null)) })
                 }
@@ -206,6 +207,14 @@ private fun PhotoCard(post: Post, actions: PostActions, modifier: Modifier, divi
     // Keep the shape of the first photo within Instagram's range (4:5 up to 1.91:1).
     val ratio = (first.width.toFloat() / first.height.coerceAtLeast(1)).coerceIn(0.8f, 1.91f)
     val open: (Int) -> Unit = { i -> container.images.viewer.value = social.hop.media.ViewerRequest(post.images, i, post) }
+    // Double tap a photo to like it (never to unlike), with a heart that pops over it.
+    var hearts by remember(post.id) { mutableStateOf(0) }
+    val haptics = social.hop.util.rememberHaptics()
+    val doubleTap: () -> Unit = {
+        if (!post.likedByMe) actions.like(post)
+        haptics.tick()
+        hearts++
+    }
     Column(
         modifier
             .fillMaxWidth()
@@ -227,11 +236,11 @@ private fun PhotoCard(post: Post, actions: PostActions, modifier: Modifier, divi
         }
         Box(Modifier.fillMaxWidth().background(c.raised)) {
             if (post.images.size == 1) {
-                ImageTile(first, Modifier.fillMaxWidth().heightFromWidth { w -> w / ratio }, 0, open)
+                ImageTile(first, Modifier.fillMaxWidth().heightFromWidth { w -> w / ratio }, 0, protect = true, onDoubleTap = doubleTap, onOpen = open)
             } else {
                 val pager = androidx.compose.foundation.pager.rememberPagerState { post.images.size }
                 androidx.compose.foundation.pager.HorizontalPager(pager, Modifier.fillMaxWidth().heightFromWidth { w -> w / ratio }) { i ->
-                    ImageTile(post.images[i], Modifier.fillMaxSize(), i, open)
+                    ImageTile(post.images[i], Modifier.fillMaxSize(), i, protect = true, onDoubleTap = doubleTap, onOpen = open)
                 }
                 Text(
                     "${pager.currentPage + 1}/${post.images.size}",
@@ -244,6 +253,7 @@ private fun PhotoCard(post: Post, actions: PostActions, modifier: Modifier, divi
                         .padding(horizontal = 9.dp, vertical = 3.dp),
                 )
             }
+            HeartBurst(hearts, Modifier.align(Alignment.Center))
         }
         Column(Modifier.padding(horizontal = Space.page)) {
             // The caption sits above the buttons, under the picture.
@@ -574,5 +584,31 @@ fun HopMenuItem(text: String, icon: ImageVector?, destructive: Boolean = false, 
         leadingIcon = icon?.let { { Icon(it, null, Modifier.size(18.dp), tint = color) } },
         onClick = onClick,
         modifier = Modifier.widthIn(min = 180.dp),
+    )
+}
+
+/** The heart that pops over a photo when it's double-tapped; [count] going up plays it once. */
+@Composable
+private fun HeartBurst(count: Int, modifier: Modifier) {
+    if (count == 0) return
+    val scale = remember { androidx.compose.animation.core.Animatable(0f) }
+    val alpha = remember { androidx.compose.animation.core.Animatable(0f) }
+    val reduced = HopTheme.reducedMotion
+    LaunchedEffect(count) {
+        alpha.snapTo(1f)
+        if (reduced) {
+            scale.snapTo(1f)
+            kotlinx.coroutines.delay(500)
+        } else {
+            scale.snapTo(0.4f)
+            scale.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.45f, stiffness = 500f))
+            kotlinx.coroutines.delay(350)
+        }
+        alpha.animateTo(0f, androidx.compose.animation.core.tween(220))
+    }
+    Icon(
+        HopIcons.HeartFilled, null,
+        modifier.size(96.dp).graphicsLayer { scaleX = scale.value; scaleY = scale.value; this.alpha = alpha.value },
+        tint = Color.White,
     )
 }

@@ -1,0 +1,34 @@
+package social.hop.ui
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import social.hop.data.FeedFilter
+import social.hop.data.feed.Moderation
+import social.hop.data.model.PostImage
+
+class FeedFilterTest {
+    private val maya = TestData.person("maya")
+    private val text = TestData.post("t", maya, 3)
+    private val photo = TestData.post("p", maya, 2).copy(images = listOf(PostImage("h", 10, 10, ByteArray(0), true)), isPhoto = true)
+    private val quiet = photo.copy(id = "q", isQuiet = true)
+    private val all = listOf(text, photo, quiet)
+
+    @Test
+    fun homeShowsEverythingButQuietPhotosPostsOnlyOrEveryPhoto() {
+        assertEquals(listOf("t", "p"), all.filter(FeedFilter.Everything::keep).map { it.id })
+        assertEquals(listOf("t"), all.filter(FeedFilter.Posts::keep).map { it.id })
+        assertEquals(listOf("p", "q"), all.filter(FeedFilter.Photos::keep).map { it.id })
+    }
+
+    @Test
+    fun deletedPostsAreLeftOutUnlessShowingThemIsOn() {
+        val gone = text.copy(id = "d", text = null) // a tombstone
+        val list = listOf(text, gone)
+        assertEquals(listOf("t"), Moderation(emptySet(), emptyList(), hideDeleted = true).posts(list).map { it.id })
+        assertEquals(listOf("t", "d"), Moderation(emptySet(), emptyList(), hideDeleted = false).posts(list).map { it.id })
+        assertTrue(Moderation(emptySet(), emptyList(), hideDeleted = false).isEmpty)
+        assertFalse(Moderation(emptySet(), emptyList(), hideDeleted = true).isEmpty)
+    }
+}

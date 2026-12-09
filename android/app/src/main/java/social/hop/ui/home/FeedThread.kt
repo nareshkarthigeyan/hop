@@ -100,9 +100,13 @@ fun FeedThreadRow(
     val motion = if (reduced) snapSpec() else spring<androidx.compose.ui.unit.IntSize>(dampingRatio = 0.9f, stiffness = Spring.StiffnessLow)
     Column(modifier.fillMaxWidth().background(c.background).testTag("thread-${item.parentId}")) {
         val head = item.parentPost
+        // A deleted parent is left out (no "deleted" line) unless Settings → Show deleted posts is on.
+        val showDeleted = social.hop.ui.common.showDeletedPosts()
         if (head != null) {
-            PostRow(head, actions, connectBelow = shownReplies.isNotEmpty() || hasFolded, divider = false, justPosted = head.id == justPosted, onTrailFinished = onTrailFinished)
-        } else {
+            if (!head.deleted || showDeleted) {
+                PostRow(head, actions, connectBelow = shownReplies.isNotEmpty() || hasFolded, divider = false, justPosted = head.id == justPosted, onTrailFinished = onTrailFinished)
+            }
+        } else if (item.parent.text != null || showDeleted) {
             CompactParent(item.parent, connectBelow = true, onClick = { actions.open(item.parent.asPost()) })
         }
         for (reply in item.replies) {

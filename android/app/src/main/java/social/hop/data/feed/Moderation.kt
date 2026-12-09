@@ -54,15 +54,17 @@ object MutedWords {
  * rules are tested directly; [social.hop.data.feed.FilteredBackend] applies
  * them to everything the UI reads.
  */
-class Moderation(private val blocked: Set<FeedId>, private val muted: List<String>) {
-    constructor(state: FeedLocalState) : this(state.blocked, state.mutedWords)
+class Moderation(private val blocked: Set<FeedId>, private val muted: List<String>, private val hideDeleted: Boolean = false) {
+    constructor(state: FeedLocalState) : this(state.blocked, state.mutedWords, !state.showDeleted)
 
-    val isEmpty: Boolean get() = blocked.isEmpty() && muted.isEmpty()
+    val isEmpty: Boolean get() = blocked.isEmpty() && muted.isEmpty() && !hideDeleted
 
     fun isBlocked(feed: FeedId) = feed in blocked
 
     /** Why [post] is hidden, or null if it shows. Your own posts are never hidden. */
     fun hides(post: Post): Boolean {
+        // Deleted posts go entirely (yours too), unless Settings → Show deleted posts is on.
+        if (hideDeleted && post.deleted) return true
         if (post.author.isMe) return false
         if (post.author.feed in blocked) return true
         if (post.repostedBy?.let { it.feed in blocked } == true) return true
@@ -81,6 +83,9 @@ class Moderation(private val blocked: Set<FeedId>, private val muted: List<Strin
 
     fun notifications(list: List<Notification>): List<Notification> =
         if (isEmpty) list else list.filterNot { it.actor.feed in blocked || it.post?.let(::hides) == true }
+
+    /** Whether quotes and parents of deleted posts are left out rather than shown as "deleted". */
+    val hidesDeleted: Boolean get() = hideDeleted
 
     fun notificationGroups(list: List<NotificationGroup>): List<NotificationGroup> {
         if (isEmpty) return list

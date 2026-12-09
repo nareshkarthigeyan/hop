@@ -75,6 +75,7 @@ object SettingsIndex {
         SettingsEntry("block-screenshots", "Block screenshots of photos", SettingsSection.Privacy, listOf("screenshot", "screen", "capture", "record", "secure", "photos")),
         SettingsEntry("who-can-call", "Who can call you", SettingsSection.Privacy, listOf("calls", "mutual", "follow")),
         SettingsEntry("muted-words", "Muted words", SettingsSection.Privacy, listOf("filter", "hide", "mute")),
+        SettingsEntry("show-deleted", "Show deleted posts", SettingsSection.Privacy, listOf("deleted", "removed", "tombstone", "hide")),
         SettingsEntry("blocked", "Blocked accounts", SettingsSection.Privacy, listOf("block", "people", "unblock")),
         // Notifications
         SettingsEntry("notifications", "Notifications", SettingsSection.Notifications, listOf("permission", "alerts", "messages", "replies", "mentions"), gates = setOf(SettingsGate.Api33)),
