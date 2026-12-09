@@ -13,10 +13,11 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import social.hop.data.HopBackend
 import social.hop.data.model.HopEvent
 import social.hop.data.model.PostImage
@@ -53,12 +54,22 @@ class ImageStore(private val backend: HopBackend, private val scope: CoroutineSc
     /** The full-screen viewer, shown over everything by the root. */
     val viewer = MutableStateFlow<ViewerRequest?>(null)
 
+    /** Wakes images waiting to retry a read: a hash when that image arrived, null when the node (re)started. */
+    private val nudges = MutableSharedFlow<String?>(extraBufferCapacity = 64)
+
     fun start() {
         scope.launch {
-            backend.events.filterIsInstance<HopEvent.ImageReady>().collect { e ->
-                _fetching.update { it - e.hash }
-                _arrived.update { it + e.hash }
-                _ready.emit(e.hash)
+            backend.events.collect { e ->
+                when (e) {
+                    is HopEvent.ImageReady -> {
+                        _fetching.update { it - e.hash }
+                        _arrived.update { it + e.hash }
+                        _ready.emit(e.hash)
+                        nudges.emit(e.hash)
+                    }
+                    is HopEvent.StatusChanged -> nudges.emit(null)
+                    else -> Unit
+                }
             }
         }
     }
@@ -99,6 +110,18 @@ class ImageStore(private val backend: HopBackend, private val scope: CoroutineSc
         return bmp.asImageBitmap().also { full.put(hash, it) }
     }
 
+    /**
+     * The full image, trying again until it can be read: right away, then after [retryDelayMs] back-off, and early
+     * when the image arrives or the node starts. Gives up (null) after [MAX_ATTEMPTS] tries.
+     */
+    suspend fun awaitFull(hash: String, maxEdge: Int = 1280): ImageBitmap? {
+        for (attempt in 0 until MAX_ATTEMPTS) {
+            full(hash, maxEdge)?.let { return it }
+            withTimeoutOrNull(retryDelayMs(attempt)) { nudges.first { it == null || it == hash } }
+        }
+        return full(hash, maxEdge)
+    }
+
     /** Asks friends' phones for a hop-2 image. Progress shows until [HopEvent.ImageReady]. */
     fun fetch(hash: String, onError: (Throwable) -> Unit = {}) {
         if (hash in _fetching.value) return
@@ -111,7 +134,11 @@ class ImageStore(private val backend: HopBackend, private val scope: CoroutineSc
         }
     }
 
-    private companion object {
-        const val FULL_CACHE_BYTES = 48 * 1024 * 1024
+    companion object {
+        private const val FULL_CACHE_BYTES = 48 * 1024 * 1024
+        const val MAX_ATTEMPTS = 8
+
+        /** Wait before retry [attempt]: 0.5 s doubling up to 30 s (0.5, 1, 2, 4, 8, 16, 30, 30). */
+        fun retryDelayMs(attempt: Int): Long = (500L shl attempt.coerceIn(0, 10)).coerceAtMost(30_000L)
     }
 }

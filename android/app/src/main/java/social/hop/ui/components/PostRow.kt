@@ -112,13 +112,28 @@ fun PostRow(
         return
     }
     val sharedKey = "avatar-${LocalSharedKeyScope.current}-${post.rowKey}"
-    Column(
+    // Double tap anywhere on the post to like it (never to unlike); a single tap opens the thread. Links,
+    // @mentions, the avatar, the ⋯ menu and the buttons take their own taps first.
+    var rowHearts by remember(post.id) { mutableStateOf(0) }
+    var imageHearts by remember(post.id) { mutableStateOf(0) }
+    val haptics = rememberHaptics()
+    val canLike = post.text != null
+    fun likeOnce() {
+        if (!post.likedByMe) actions.like(post)
+        haptics.tick()
+    }
+    Box(
         modifier
             .fillMaxWidth()
             .background(c.background)
-            .clickable(remember { MutableInteractionSource() }, ripple(color = c.text), role = Role.Button) { actions.open(post) }
+            .quickTaps(
+                onTap = { actions.open(post) },
+                onDoubleTap = if (canLike) ({ likeOnce(); rowHearts++ }) else null,
+                ripple = c.text,
+            )
             .testTag("post-${post.id}"),
     ) {
+    Column(Modifier.fillMaxWidth()) {
         if (post.repostedBy != null) {
             Row(
                 Modifier.padding(start = Space.page + Space.gutter - 18.dp, top = 10.dp, end = Space.page),
@@ -179,7 +194,10 @@ fun PostRow(
                 post.poll?.let { social.hop.ui.feed.PollCard(post, it) } // feed
                 if (post.images.isNotEmpty() && post.text != null) {
                     Spacer(Modifier.height(Space.s))
-                    PostImages(post.images, postId = post.id, post = post)
+                    Box {
+                        PostImages(post.images, postId = post.id, post = post, onDoubleTap = { likeOnce(); imageHearts++ })
+                        HeartBurst(imageHearts, Modifier.align(Alignment.Center), size = 72.dp)
+                    }
                 }
                 post.quote?.takeIf { it.text != null || social.hop.ui.common.showDeletedPosts() }?.let { q ->
                     Spacer(Modifier.height(Space.s))
@@ -192,6 +210,8 @@ fun PostRow(
             }
         }
         if (divider) Hairline()
+    }
+    HeartBurst(rowHearts, Modifier.align(Alignment.Center), size = 64.dp, tint = c.accent)
     }
 }
 
@@ -221,7 +241,7 @@ private fun PhotoCard(post: Post, actions: PostActions, modifier: Modifier, divi
         modifier
             .fillMaxWidth()
             .background(c.background)
-            .clickable(remember { MutableInteractionSource() }, ripple(color = c.text), role = Role.Button) { actions.open(post) }
+            .quickTaps(onTap = { actions.open(post) }, onDoubleTap = doubleTap, ripple = c.text)
             .testTag("post-${post.id}"),
     ) {
         Row(
@@ -593,7 +613,7 @@ fun HopMenuItem(text: String, icon: ImageVector?, destructive: Boolean = false, 
 
 /** The heart that pops over a photo when it's double-tapped; [count] going up plays it once. */
 @Composable
-private fun HeartBurst(count: Int, modifier: Modifier) {
+internal fun HeartBurst(count: Int, modifier: Modifier, size: androidx.compose.ui.unit.Dp = 96.dp, tint: Color = Color.White) {
     if (count == 0) return
     val scale = remember { androidx.compose.animation.core.Animatable(0f) }
     val alpha = remember { androidx.compose.animation.core.Animatable(0f) }
@@ -612,7 +632,7 @@ private fun HeartBurst(count: Int, modifier: Modifier) {
     }
     Icon(
         HopIcons.HeartFilled, null,
-        modifier.size(96.dp).graphicsLayer { scaleX = scale.value; scaleY = scale.value; this.alpha = alpha.value },
-        tint = Color.White,
+        modifier.size(size).graphicsLayer { scaleX = scale.value; scaleY = scale.value; this.alpha = alpha.value },
+        tint = tint,
     )
 }

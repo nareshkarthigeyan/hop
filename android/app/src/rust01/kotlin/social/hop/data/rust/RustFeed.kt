@@ -22,6 +22,10 @@ internal object RustFeed {
 
     fun defaultAlbum(n: HopNode, feed: String): String? = null
 
+    fun setProfileGrid(n: HopNode, style: Int) = Unit
+
+    fun profileGrid(n: HopNode, feed: String): Int? = null
+
     fun photoAlbums(n: HopNode, feed: String): List<social.hop.data.model.PhotoAlbum> = emptyList()
 
     fun albumPhotos(n: HopNode, feed: String, album: String, limit: Int, beforeTs: Long?): List<Post> = emptyList()

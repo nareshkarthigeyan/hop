@@ -1313,7 +1313,7 @@ class FakeBackend(
     // ---- photo archive (feed) ----
 
     override suspend fun postPhoto(text: String, images: List<ImageInput>, quiet: Boolean): Post {
-        if (images.isEmpty()) throw HopException.Invalid("A photo post needs at least one photo")
+        if (images.isEmpty()) throw HopException.Invalid("A media post needs at least one photo")
         val created = postWithImages(text, null, null, images)
         io { postsById[created.id]?.let { it.photo = true; it.quiet = quiet } }
         return created.copy(isPhoto = true, isQuiet = quiet)
@@ -1346,6 +1346,15 @@ class FakeBackend(
     override suspend fun defaultAlbum(feed: FeedId): String? = io {
         defaultAlbums[feed]?.takeIf { it.isNotEmpty() && it in albumNamesLocked(feed) }
     }
+
+    private val profileGrids = HashMap<FeedId, Int>()
+
+    override suspend fun setProfileGrid(style: Int) {
+        io { profileGrids[requireMe()] = style }
+        emit(HopEvent.ProfilesChanged(listOf(requireMe())))
+    }
+
+    override suspend fun profileGrid(feed: FeedId): Int? = io { profileGrids[feed] }
 
     override suspend fun renamePhotoAlbum(from: String, to: String) {
         val target = to.trim()

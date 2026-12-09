@@ -310,6 +310,8 @@ class RustBackend(
     override suspend fun deletePhotoAlbum(name: String) = call { RustFeed.deletePhotoAlbum(this, name) }
     override suspend fun setDefaultAlbum(album: String?) = call { RustFeed.setDefaultAlbum(this, album) }
     override suspend fun defaultAlbum(feed: FeedId): String? = call { RustFeed.defaultAlbum(this, feed) }
+    override suspend fun setProfileGrid(style: Int) = call { RustFeed.setProfileGrid(this, style) }
+    override suspend fun profileGrid(feed: FeedId): Int? = call { RustFeed.profileGrid(this, feed) }
     override suspend fun photoAlbums(feed: FeedId): List<social.hop.data.model.PhotoAlbum> = call { RustFeed.photoAlbums(this, feed) }
     override suspend fun albumPhotos(feed: FeedId, album: String, limit: Int, beforeTs: Long?): List<Post> =
         call { RustFeed.albumPhotos(this, feed, album, limit, beforeTs) }

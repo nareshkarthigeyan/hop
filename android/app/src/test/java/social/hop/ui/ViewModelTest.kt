@@ -197,14 +197,43 @@ class ViewModelTest {
         assertTrue(vm.state.value.profile!!.iFollow)
         advanceUntilIdle()
         assertEquals(1, vm.state.value.profile!!.hop)
-        // A profile opens on Posts; Photos load when that tab is selected.
+        // A profile opens on Posts; Media loads when that tab is selected.
         assertTrue(vm.posts.state.value.items.isNotEmpty())
         vm.startTab(1)
         advanceUntilIdle()
         assertFalse(vm.photos.state.value.loading)
-        // Photos and posts are listed apart.
+        // Photo posts are listed apart from posts; Media shows everything with pictures.
         assertTrue(vm.posts.state.value.items.none { it.isPhoto })
-        assertTrue(vm.photos.state.value.items.all { it.isPhoto })
+        assertTrue(vm.photos.state.value.items.all { it.images.isNotEmpty() && it.author.feed == kenji })
+    }
+
+    @Test
+    fun aTabAskedForBeforeTheProfileLoadsStartsOnceItHas() = runTest(dispatcher) {
+        val kenji = backend.feedOf("kenji")
+        val vm = ProfileViewModel(container, kenji)
+        // Before load() has run (the swipe-in path can ask this early): no "profile not loaded" error.
+        vm.startTab(1)
+        advanceUntilIdle()
+        val media = vm.photos.state.value
+        assertNull(media.error)
+        assertFalse(media.loading)
+    }
+
+    @Test
+    fun aVisitorSeesTheOwnersGridLayout() = runTest(dispatcher) {
+        val me = backend.me().feed
+        container.prefs.setPhotoGrid(social.hop.data.PhotoGridStyle.Large)
+        val mine = ProfileViewModel(container, null)
+        advanceUntilIdle()
+        // Opening my profile published the layout I chose before it was shared.
+        assertEquals(social.hop.data.PhotoGridStyle.Large.code, backend.profileGrid(me))
+        mine.setGridStyle(social.hop.data.PhotoGridStyle.Square)
+        advanceUntilIdle()
+        assertEquals(social.hop.data.PhotoGridStyle.Square.code, backend.profileGrid(me))
+        // Someone who never chose shows the default.
+        val kenji = ProfileViewModel(container, backend.feedOf("kenji"))
+        advanceUntilIdle()
+        assertEquals(social.hop.data.PhotoGridStyle.Portrait, kenji.ownerGridStyle.value)
     }
 
     @Test

@@ -216,13 +216,13 @@ private fun PrivacySettings() {
         social.hop.ui.messages.ChatPrivacySettings() // chat: read receipts ("Seen")
         social.hop.ui.components.LinkPreviewSetting() // links: pref `link_previews`, default on
 
-        SettingsHeader("Photos")
+        SettingsHeader("Media")
         val container = LocalAppContainer.current
         val shotScope = rememberCoroutineScope()
         val blockShots by container.blockPhotoScreenshots.collectAsStateWithLifecycle()
         SettingsSwitchRow(
-            "Block screenshots of photos",
-            "While a photo is on screen, screenshots and screen recording are blocked, and Hop's preview in the app switcher is blank. Pictures in posts and chats aren't affected. It can't stop someone photographing your screen.",
+            "Block screenshots of media",
+            "While a media post is on screen, screenshots and screen recording are blocked, and Hop's preview in the app switcher is blank. Pictures attached to posts and chats aren't affected. It can't stop someone photographing your screen.",
             checked = blockShots,
             tag = "block-screenshots",
         ) { v -> shotScope.launch { container.prefs.setBlockPhotoScreenshots(v) } }

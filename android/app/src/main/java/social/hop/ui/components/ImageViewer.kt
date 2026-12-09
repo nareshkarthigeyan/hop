@@ -250,7 +250,12 @@ private fun ZoomableImage(image: PostImage, active: Boolean, onTap: () -> Unit, 
     val store = LocalAppContainer.current.images
     var bitmap by remember(image.hash) { mutableStateOf<ImageBitmap?>(store.cachedFull(image.hash) ?: store.preview(image)) }
     var isFull by remember(image.hash) { mutableStateOf(store.cachedFull(image.hash) != null) }
-    LaunchedEffect(image.hash) { store.full(image.hash, 2048)?.let { bitmap = it; isFull = true } }
+    // Shows the preview until the full image can be read, then upgrades: retried with back-off, and at once when
+    // a fetched image arrives.
+    LaunchedEffect(image.hash) { store.awaitFull(image.hash, 2048)?.let { bitmap = it; isFull = true } }
+    LaunchedEffect(image.hash) {
+        store.ready.collect { h -> if (h == image.hash) store.full(image.hash, 2048)?.let { bitmap = it; isFull = true } }
+    }
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
     val scope = rememberCoroutineScope()

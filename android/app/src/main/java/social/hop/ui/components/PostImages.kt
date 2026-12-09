@@ -9,9 +9,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,7 +25,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -68,7 +64,14 @@ private val Gap = 2.dp
  * sit side by side, three put one tall image beside two, four make a grid.
  */
 @Composable
-fun PostImages(images: List<PostImage>, modifier: Modifier = Modifier, postId: String = "", post: social.hop.data.model.Post? = null) {
+fun PostImages(
+    images: List<PostImage>,
+    modifier: Modifier = Modifier,
+    postId: String = "",
+    post: social.hop.data.model.Post? = null,
+    /** Double tap on a picture (to like the post); null leaves single taps instant. */
+    onDoubleTap: (() -> Unit)? = null,
+) {
     if (images.isEmpty()) return
     val container = LocalAppContainer.current
     val open: (Int) -> Unit = { i -> container.images.viewer.value = ViewerRequest(images, i, post) }
@@ -89,24 +92,24 @@ fun PostImages(images: List<PostImage>, modifier: Modifier = Modifier, postId: S
             1 -> {
                 val img = images[0]
                 val aspect = (img.width.toFloat() / img.height.coerceAtLeast(1)).coerceIn(0.8f, 1.9f)
-                ImageTile(img, Modifier.fillMaxWidth().heightFromWidth { w -> minOf(w / aspect, 420.dp) }, 0, protect, onOpen = open)
+                ImageTile(img, Modifier.fillMaxWidth().heightFromWidth { w -> minOf(w / aspect, 420.dp) }, 0, protect, onDoubleTap = onDoubleTap, onOpen = open)
             }
             2 -> Row(Modifier.fillMaxWidth().heightFromWidth { it * 0.6f }, horizontalArrangement = Arrangement.spacedBy(Gap)) {
-                ImageTile(images[0], Modifier.weight(1f).fillMaxHeight(), 0, protect, onOpen = open)
-                ImageTile(images[1], Modifier.weight(1f).fillMaxHeight(), 1, protect, onOpen = open)
+                ImageTile(images[0], Modifier.weight(1f).fillMaxHeight(), 0, protect, onDoubleTap = onDoubleTap, onOpen = open)
+                ImageTile(images[1], Modifier.weight(1f).fillMaxHeight(), 1, protect, onDoubleTap = onDoubleTap, onOpen = open)
             }
             3 -> Row(Modifier.fillMaxWidth().heightFromWidth { it * 0.62f }, horizontalArrangement = Arrangement.spacedBy(Gap)) {
-                ImageTile(images[0], Modifier.weight(1f).fillMaxHeight(), 0, protect, onOpen = open)
+                ImageTile(images[0], Modifier.weight(1f).fillMaxHeight(), 0, protect, onDoubleTap = onDoubleTap, onOpen = open)
                 Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(Gap)) {
-                    ImageTile(images[1], Modifier.weight(1f).fillMaxWidth(), 1, protect, onOpen = open)
-                    ImageTile(images[2], Modifier.weight(1f).fillMaxWidth(), 2, protect, onOpen = open)
+                    ImageTile(images[1], Modifier.weight(1f).fillMaxWidth(), 1, protect, onDoubleTap = onDoubleTap, onOpen = open)
+                    ImageTile(images[2], Modifier.weight(1f).fillMaxWidth(), 2, protect, onDoubleTap = onDoubleTap, onOpen = open)
                 }
             }
             else -> Column(Modifier.fillMaxWidth().heightFromWidth { it * 0.66f }, verticalArrangement = Arrangement.spacedBy(Gap)) {
                 for (r in 0 until 2) {
                     Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(Gap)) {
-                        ImageTile(images[r * 2], Modifier.weight(1f).fillMaxHeight(), r * 2, protect, onOpen = open)
-                        ImageTile(images[r * 2 + 1], Modifier.weight(1f).fillMaxHeight(), r * 2 + 1, protect, onOpen = open)
+                        ImageTile(images[r * 2], Modifier.weight(1f).fillMaxHeight(), r * 2, protect, onDoubleTap = onDoubleTap, onOpen = open)
+                        ImageTile(images[r * 2 + 1], Modifier.weight(1f).fillMaxHeight(), r * 2 + 1, protect, onDoubleTap = onDoubleTap, onOpen = open)
                     }
                 }
             }
@@ -132,7 +135,15 @@ internal fun Modifier.heightFromWidth(height: (androidx.compose.ui.unit.Dp) -> a
  * "Tap to load"; tapping fetches it from friends' phones.
  */
 @Composable
-fun ImageTile(image: PostImage, modifier: Modifier, index: Int, protect: Boolean = false, onDoubleTap: (() -> Unit)? = null, onOpen: (Int) -> Unit) {
+fun ImageTile(
+    image: PostImage,
+    modifier: Modifier,
+    index: Int,
+    protect: Boolean = false,
+    onDoubleTap: (() -> Unit)? = null,
+    onLongPress: (() -> Unit)? = null,
+    onOpen: (Int) -> Unit,
+) {
     val container = LocalAppContainer.current
     val store = container.images
     val c = HopTheme.colors
@@ -147,13 +158,15 @@ fun ImageTile(image: PostImage, modifier: Modifier, index: Int, protect: Boolean
     val alpha = remember(image.hash) { Animatable(if (full != null) 1f else 0f) }
     val density = LocalDensity.current
 
+    // The core may not be running yet, or a read may fail: keep trying (with back-off, and at once when the
+    // image arrives or the node starts) instead of leaving a blurred preview for good.
     LaunchedEffect(image.hash, available) {
         if (full == null && available) {
-            full = store.full(image.hash, 1280)
+            full = store.awaitFull(image.hash, 1280)
         }
     }
     LaunchedEffect(image.hash) {
-        store.ready.filter { it == image.hash }.collect { full = store.full(image.hash, 1280) }
+        store.ready.filter { it == image.hash }.collect { store.full(image.hash, 1280)?.let { full = it } }
     }
     LaunchedEffect(full) {
         if (full != null && alpha.value < 1f) {
@@ -165,14 +178,16 @@ fun ImageTile(image: PostImage, modifier: Modifier, index: Int, protect: Boolean
     Box(
         modifier
             .background(c.raised)
-            .combinedClickable(
-                remember { MutableInteractionSource() }, ripple(color = Color.White),
-                // With a double tap (like, on photos), a single tap waits a moment to be sure it is one.
-                onDoubleClick = onDoubleTap,
-            ) {
-                if (available || full != null) onOpen(index)
-                else store.fetch(image.hash) { e -> container.toast(e.friendly()) }
-            }
+            // With a double tap (like), a single tap waits a short moment to be sure it is one.
+            .quickTaps(
+                onTap = {
+                    if (available || full != null) onOpen(index)
+                    else store.fetch(image.hash) { e -> container.toast(e.friendly()) }
+                },
+                onDoubleTap = onDoubleTap,
+                onLongPress = onLongPress,
+                ripple = Color.White,
+            )
             .semantics { contentDescription = if (available) "Image ${index + 1}" else "Image ${index + 1}, not downloaded. Tap to load." }
             .testTag("image-${image.hash}"),
         contentAlignment = Alignment.Center,

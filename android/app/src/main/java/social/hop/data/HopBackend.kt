@@ -276,11 +276,11 @@ interface HopBackend {
         throw social.hop.data.model.HopException.Invalid("Archiving isn't supported here")
 
     /**
-     * Shares 1 to 4 photos with a caption as a photo post (shown as a photo card and listed under Photos).
+     * Shares 1 to 4 photos with a caption as a photo post (shown as a photo card and listed under Media).
      * A [quiet] photo goes on my profile but not into followers' Home.
      */
     suspend fun postPhoto(text: String, images: List<ImageInput>, quiet: Boolean = false): Post =
-        throw social.hop.data.model.HopException.Invalid("Photo posts aren't supported here")
+        throw social.hop.data.model.HopException.Invalid("Media posts aren't supported here")
 
     // ---- photo albums (feed) ----
 
@@ -302,6 +302,12 @@ interface HopBackend {
 
     /** The album [feed] chose for others to see first, if it still exists. */
     suspend fun defaultAlbum(feed: FeedId): String? = null
+
+    /** Chooses how my media grid is laid out when others open my profile ([social.hop.data.PhotoGridStyle.code]). */
+    suspend fun setProfileGrid(style: Int): Unit = Unit
+
+    /** The media grid layout [feed] chose for others, or null if they haven't published one. */
+    suspend fun profileGrid(feed: FeedId): Int? = null
 
     /** [feed]'s albums, the one with the newest photo first. */
     suspend fun photoAlbums(feed: FeedId): List<social.hop.data.model.PhotoAlbum> = emptyList()

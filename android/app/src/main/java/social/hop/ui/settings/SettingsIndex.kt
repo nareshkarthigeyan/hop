@@ -72,7 +72,7 @@ object SettingsIndex {
         // Privacy & safety
         SettingsEntry("read-receipts", "Read receipts", SettingsSection.Privacy, listOf("seen", "ticks", "chat", "messages")),
         SettingsEntry("link-previews", "Link previews", SettingsSection.Privacy, listOf("links", "youtube", "embed", "preview", "browser")),
-        SettingsEntry("block-screenshots", "Block screenshots of photos", SettingsSection.Privacy, listOf("screenshot", "screen", "capture", "record", "secure", "photos")),
+        SettingsEntry("block-screenshots", "Block screenshots of media", SettingsSection.Privacy, listOf("screenshot", "screen", "capture", "record", "secure", "photos", "media")),
         SettingsEntry("who-can-call", "Who can call you", SettingsSection.Privacy, listOf("calls", "mutual", "follow")),
         SettingsEntry("muted-words", "Muted words", SettingsSection.Privacy, listOf("filter", "hide", "mute")),
         SettingsEntry("show-deleted", "Show deleted posts", SettingsSection.Privacy, listOf("deleted", "removed", "tombstone", "hide")),

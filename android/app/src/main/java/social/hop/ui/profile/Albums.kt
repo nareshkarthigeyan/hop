@@ -64,6 +64,27 @@ fun swipeTarget(index: Int, dx: Float, threshold: Float, pages: Int): Int {
     return if (to in 0 until pages) to else index
 }
 
+/** Which media page (null = All) a profile shows after its albums are read. Pure, unit-tested. */
+object AlbumChoice {
+    /**
+     * [current] is the page shown; [albums] the album names just read (null if the read failed: then nothing is
+     * dropped); [default] the owner's default album, if it exists; [applied] the default this screen switched to
+     * by itself. With [followDefault] (a visitor who hasn't picked a page) the page follows the owner's default
+     * whenever it becomes known or changes. An album that no longer exists falls back to All.
+     */
+    fun next(current: String?, albums: List<String>?, default: String?, applied: String?, followDefault: Boolean): String? {
+        if (followDefault && current == applied && default != current) return default
+        if (current != null && albums != null && current !in albums) return null
+        return current
+    }
+}
+
+/** Whether my own grid layout must be published: what others see now ([published] code, null = never) differs. */
+object GridSync {
+    fun needsPublish(published: Int?, mine: social.hop.data.PhotoGridStyle): Boolean =
+        social.hop.data.PhotoGridStyle.fromCode(published) != mine && (published == null || social.hop.data.PhotoGridStyle.entries.any { it.code == published })
+}
+
 /**
  * Above the grid when someone has albums: dots for the pages (All, then each album) with the current one filled,
  * and the album's name when on an album. On "All" there is no title.
@@ -71,10 +92,13 @@ fun swipeTarget(index: Int, dx: Float, threshold: Float, pages: Int): Int {
 @Composable
 fun AlbumPageHeader(pages: Int, index: Int, title: String?) {
     val c = HopTheme.colors
-    Column(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 2.dp).testTag("album-page-header"), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = Space.page).padding(top = Space.m, bottom = Space.m).testTag("album-page-header"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
         if (title != null) {
-            Text(title, style = HopTheme.type.headline, color = c.text, maxLines = 1, modifier = Modifier.padding(horizontal = Space.page).testTag("album-title"))
-            Spacer(Modifier.height(6.dp))
+            Text(title, style = HopTheme.type.headline, color = c.text, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.testTag("album-title"))
+            Spacer(Modifier.height(Space.s))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             for (i in 0 until pages) {
@@ -128,11 +152,11 @@ fun AlbumPhotoChooser(name: String, photos: List<Post>?, onDismiss: () -> Unit, 
     val c = HopTheme.colors
     var chosen by remember { mutableStateOf(setOf<String>()) }
     HopSheet(onDismiss, tag = "album-chooser") {
-        Text("Add photos to “$name”", style = HopTheme.type.title, color = c.text)
+        Text("Add to “$name”", style = HopTheme.type.title, color = c.text)
         Spacer(Modifier.height(Space.m))
         when {
-            photos == null -> Text("Loading your photos…", style = HopTheme.type.callout, color = c.secondary)
-            photos.isEmpty() -> Text("You haven't shared any photos yet. Share one, then add it to an album.", style = HopTheme.type.callout, color = c.secondary)
+            photos == null -> Text("Loading your media…", style = HopTheme.type.callout, color = c.secondary)
+            photos.isEmpty() -> Text("You haven't shared any media yet. Share some, then add it to an album.", style = HopTheme.type.callout, color = c.secondary)
             else -> Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
                 photos.chunked(4).forEach { row ->
                     Row(Modifier.fillMaxWidth().padding(bottom = 2.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {

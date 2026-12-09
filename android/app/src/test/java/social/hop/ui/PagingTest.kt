@@ -1,0 +1,95 @@
+package social.hop.ui
+
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Test
+import social.hop.ui.common.PostPager
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class PagingTest {
+    private val maya = TestData.person("maya")
+    private fun posts(tag: String, n: Int) = (n downTo 1).map { TestData.post("$tag$it", maya, it.toLong()) }
+
+    @Test
+    fun aResetNeverShowsTheCancelledLoadAsAnError() = runTest(StandardTestDispatcher()) {
+        var source = "old"
+        val gate = CompletableDeferred<Unit>()
+        val pager = PostPager(this) { _, _ ->
+            if (source == "old") gate.await()
+            posts(source, 3)
+        }
+        pager.start()
+        advanceUntilIdle() // the first load is stuck
+        source = "new"
+        pager.retry()
+        advanceUntilIdle()
+        val s = pager.state.value
+        assertNull(s.error)
+        assertFalse(s.loading)
+        assertEquals(listOf("new3", "new2", "new1"), s.items.map { it.id })
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals("new3", pager.state.value.items.first().id)
+    }
+
+    @Test
+    fun aRefreshDuringALoadDoesNotEndInAnError() = runTest(StandardTestDispatcher()) {
+        val gate = CompletableDeferred<Unit>()
+        var first = true
+        val pager = PostPager(this) { _, _ ->
+            if (first) { first = false; gate.await() }
+            posts("p", 2)
+        }
+        pager.start()
+        advanceUntilIdle()
+        pager.refresh(minDurationMs = 0)
+        advanceUntilIdle()
+        assertNull(pager.state.value.error)
+        assertEquals(2, pager.state.value.items.size)
+    }
+
+    @Test
+    fun aSilentReloadStartedBeforeARetryNeverLandsAfterIt() = runTest(StandardTestDispatcher()) {
+        var source = "a"
+        val slow = CompletableDeferred<Unit>()
+        var calls = 0
+        val pager = PostPager(this) { _, _ ->
+            calls++
+            val mine = source
+            if (calls == 2) slow.await() // the silent reload, still on the old source
+            posts(mine, 2)
+        }
+        pager.start()
+        advanceUntilIdle()
+        pager.reloadSilently()
+        advanceUntilIdle()
+        source = "b"
+        pager.retry()
+        advanceUntilIdle()
+        slow.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf("b2", "b1"), pager.state.value.items.map { it.id })
+    }
+
+    @Test
+    fun aSilentReloadIsSkippedWhileALoadIsRunning() = runTest(StandardTestDispatcher()) {
+        val gate = CompletableDeferred<Unit>()
+        var calls = 0
+        val pager = PostPager(this) { _, _ -> calls++; gate.await(); posts("p", 1) }
+        pager.start()
+        advanceUntilIdle()
+        pager.reloadSilently()
+        advanceUntilIdle()
+        assertEquals(1, calls)
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(1, pager.state.value.items.size)
+    }
+
+}

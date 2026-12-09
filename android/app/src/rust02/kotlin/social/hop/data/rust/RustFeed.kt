@@ -35,6 +35,10 @@ internal object RustFeed {
 
     fun defaultAlbum(n: HopNode, feed: String): String? = n.defaultAlbum(feed)
 
+    fun setProfileGrid(n: HopNode, style: Int) = n.setProfileGrid(style.coerceIn(0, 255).toUByte())
+
+    fun profileGrid(n: HopNode, feed: String): Int? = n.profileGrid(feed)?.toInt()
+
     fun photoAlbums(n: HopNode, feed: String): List<social.hop.data.model.PhotoAlbum> =
         n.photoAlbums(feed).map { social.hop.data.model.PhotoAlbum(it.name, it.count.toInt()) }
 

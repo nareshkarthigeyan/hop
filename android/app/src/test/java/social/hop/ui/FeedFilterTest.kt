@@ -13,6 +13,7 @@ class FeedFilterTest {
     private val text = TestData.post("t", maya, 3)
     private val photo = TestData.post("p", maya, 2).copy(images = listOf(PostImage("h", 10, 10, ByteArray(0), true)), isPhoto = true)
     private val quiet = photo.copy(id = "q", isQuiet = true)
+    private val pictured = TestData.post("i", maya, 1).copy(images = listOf(PostImage("h2", 10, 10, ByteArray(0), true)))
     private val all = listOf(text, photo, quiet)
 
     @Test
@@ -20,6 +21,13 @@ class FeedFilterTest {
         assertEquals(listOf("t", "p"), all.filter(FeedFilter.Everything::keep).map { it.id })
         assertEquals(listOf("t"), all.filter(FeedFilter.Posts::keep).map { it.id })
         assertEquals(listOf("p", "q"), all.filter(FeedFilter.Photos::keep).map { it.id })
+    }
+
+    @Test
+    fun mediaAlsoShowsPostsWithPicturesAttached() {
+        assertEquals("Media", FeedFilter.Photos.title)
+        assertEquals(listOf("p", "q", "i"), (all + pictured).filter(FeedFilter.Photos::keep).map { it.id })
+        assertTrue(FeedFilter.Posts.keep(pictured))
     }
 
     @Test

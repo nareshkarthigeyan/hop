@@ -43,7 +43,7 @@ val PhotoShield = ScreenshotGuard<Window> { window, on ->
 
 /**
  * While this is in the composition, screenshots of the window are blocked, if
- * Settings → Privacy → "Block screenshots of photos" is on (it is off by default).
+ * Settings → Privacy → "Block screenshots of media" is on (it is off by default).
  * Put it wherever a photo is drawn.
  */
 @Composable

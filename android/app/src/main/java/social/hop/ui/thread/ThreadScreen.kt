@@ -64,6 +64,7 @@ import social.hop.ui.components.HopMenu
 import social.hop.ui.components.HopMenuItem
 import social.hop.ui.components.HopTopBar
 import social.hop.ui.components.PostActions
+import social.hop.ui.components.quickTaps
 import social.hop.ui.components.PostBody
 import social.hop.ui.components.wantsLinkCard
 import social.hop.ui.components.PostRow
@@ -196,7 +197,20 @@ private fun FocalPost(post: Post, actions: PostActions, sharedKey: String?, conn
                 }
             }
         }
-        Column(Modifier.padding(horizontal = Space.page).padding(top = Space.m)) {
+        // Double tap the post or its pictures to like it (never to unlike).
+        var hearts by remember(post.id) { androidx.compose.runtime.mutableIntStateOf(0) }
+        val likeOnce: () -> Unit = {
+            if (!post.likedByMe) actions.like(post)
+            haptics.tick()
+            hearts++
+        }
+        Box {
+        Column(
+            Modifier
+                .then(if (post.text != null) Modifier.quickTaps(onTap = null, onDoubleTap = likeOnce) else Modifier)
+                .padding(horizontal = Space.page)
+                .padding(top = Space.m),
+        ) {
             if (post.replyToHandle != null && !connectAbove) {
                 Text("Replying to @${post.replyToHandle}", style = HopTheme.type.caption, color = c.secondary, modifier = Modifier.padding(bottom = 4.dp))
             }
@@ -204,7 +218,7 @@ private fun FocalPost(post: Post, actions: PostActions, sharedKey: String?, conn
             post.poll?.let { social.hop.ui.feed.PollCard(post, it) } // feed
             if (post.images.isNotEmpty() && post.text != null) {
                 Spacer(Modifier.height(Space.m))
-                social.hop.ui.components.PostImages(post.images, postId = post.id, post = post)
+                social.hop.ui.components.PostImages(post.images, postId = post.id, post = post, onDoubleTap = likeOnce)
             }
             post.quote?.let { q ->
                 Spacer(Modifier.height(Space.m))
@@ -213,6 +227,8 @@ private fun FocalPost(post: Post, actions: PostActions, sharedKey: String?, conn
             Spacer(Modifier.height(Space.m))
             Text(Format.full(post.ts), style = HopTheme.type.callout, color = c.secondary)
             Spacer(Modifier.height(Space.m))
+        }
+        social.hop.ui.components.HeartBurst(hearts, Modifier.align(Alignment.Center), size = 72.dp, tint = c.accent)
         }
         if (post.likeCount + post.repostCount + post.replyCount > 0) {
             Hairline(Modifier.padding(horizontal = Space.page))

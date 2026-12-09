@@ -334,7 +334,7 @@ class ScreenshotTest {
         waitTag("edit-profile")
         rule.mainClock.advanceTimeBy(800)
         shot("60_profile_me")
-        // Someone else's profile, opened from their avatar in the feed. Photos is the first tab.
+        // Someone else's profile, opened from their avatar in the feed. Posts is the first tab.
         rule.onNodeWithTag("tab-home").performClick()
         waitTag("compose-fab")
         val author = kotlinx.coroutines.runBlocking {
