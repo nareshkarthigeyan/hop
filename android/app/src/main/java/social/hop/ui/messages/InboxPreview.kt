@@ -21,6 +21,9 @@ data class PreviewLine(val prefix: String?, val icon: PreviewIcon?, val text: St
 /** chat: how a chat's last message reads in the Messages list. Pure, so it is unit tested. */
 object InboxPreview {
     /** "Aria" from "Aria Lee"; "You" stays "You". */
+    /** "Post by Kenji"; the core names my own posts "You", which reads better as "Your post". */
+    fun postBy(author: String): String = if (author == "You") "Your post" else "Post by ${shortName(author)}"
+
     fun shortName(name: String): String = name.trim().substringBefore(' ').ifEmpty { name.trim() }
 
     /** "0:12", "1:05". */
@@ -60,7 +63,7 @@ object InboxPreview {
                 if (p.lastDurationMs > 0) "Voice message ${clock(p.lastDurationMs)}" else "Voice message",
                 true,
             )
-            ChatPreviewKind.POST -> PreviewLine(prefix, PreviewIcon.Post, p.lastPostAuthor?.let { "Post by ${shortName(it)}" } ?: "Shared a post", true)
+            ChatPreviewKind.POST -> PreviewLine(prefix, PreviewIcon.Post, p.lastPostAuthor?.let { postBy(it) } ?: "Shared a post", true)
             ChatPreviewKind.REMOVED -> PreviewLine(prefix, PreviewIcon.Removed, "Message removed", true)
             ChatPreviewKind.ATTACHMENT -> PreviewLine(prefix, PreviewIcon.Attachment, "Attachment", true)
             ChatPreviewKind.EVENT -> PreviewLine(null, null, text, true)

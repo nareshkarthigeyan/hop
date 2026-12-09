@@ -64,6 +64,7 @@ class ChatUiLogicTest {
         val post = InboxPreview.line(preview(ChatPreviewKind.POST, postAuthor = "Kenji Mori"), null, false)
         assertEquals(PreviewIcon.Post to "Post by Kenji", post.icon to post.text)
         assertEquals("Shared a post", InboxPreview.line(preview(ChatPreviewKind.POST), null, false).text)
+        assertEquals("Your post", InboxPreview.line(preview(ChatPreviewKind.POST, postAuthor = "You"), null, false).text)
         assertEquals(PreviewIcon.Removed, InboxPreview.line(preview(ChatPreviewKind.REMOVED), null, false).icon)
         // Group events read on their own.
         val event = InboxPreview.line(preview(ChatPreviewKind.EVENT, "Maya added Kenji"), null, true)
