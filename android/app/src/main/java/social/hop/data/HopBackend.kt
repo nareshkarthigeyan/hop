@@ -231,7 +231,7 @@ interface HopBackend {
     /** Inbox lines (resolved last message, unread, tick) for every chat. Empty: use [conversations]/[groups]. */
     suspend fun chatPreviews(): List<social.hop.data.model.ChatPreview> = emptyList()
 
-    /** "Seen" read receipts: off by default, mutual. */
+    /** "Seen" read receipts: on by default (0.4.1), mutual. */
     suspend fun setReadReceipts(on: Boolean) {}
     suspend fun readReceipts(): Boolean = false
 

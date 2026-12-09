@@ -1370,7 +1370,7 @@ class FakeBackend(
     private val chatExtras = HashMap<String, MutableList<social.hop.data.ChatResolver.Entry>>()
     private val chatMediaBytes = HashMap<String, ByteArray>()
     private var chatSeq = 0L
-    private var readReceiptsOn = false
+    private var readReceiptsOn = true
     private var chatDemoSeeded = false
 
     private fun chatEntriesLocked(chat: String): List<social.hop.data.ChatResolver.Entry> {

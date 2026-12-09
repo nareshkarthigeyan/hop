@@ -266,8 +266,10 @@ pub(crate) fn summary(ctx: &Ctx, item: &ResolvedItem) -> Result<String, HopError
     Ok(text)
 }
 
+/// On unless turned off: "0" is off. 0.4.0 kept "1" for on and no value for
+/// off, so from 0.4.1 everyone without a "0" (all 0.4.0 phones) has it on.
 fn receipts_on(store: &hop_store::Store) -> bool {
-    store.meta_get(META_READ_RECEIPTS).ok().flatten().as_deref() == Some(b"1")
+    store.meta_get(META_READ_RECEIPTS).ok().flatten().as_deref() != Some(b"0")
 }
 
 /// Who my messages in `key` are for (ticks).
@@ -855,15 +857,11 @@ impl HopNode {
         Ok(out)
     }
 
-    /// Read receipts ("Seen"): off by default. Mutual: with them off I send
+    /// Read receipts ("Seen"): on by default. Mutual: with them off I send
     /// none and see none.
     pub fn set_read_receipts(&self, on: bool) -> Result<(), HopError> {
-        let mut store = self.store();
-        if on {
-            store.meta_set(META_READ_RECEIPTS, b"1")?;
-        } else {
-            store.meta_delete(META_READ_RECEIPTS)?;
-        }
+        self.store()
+            .meta_set(META_READ_RECEIPTS, if on { b"1" } else { b"0" })?;
         Ok(())
     }
 

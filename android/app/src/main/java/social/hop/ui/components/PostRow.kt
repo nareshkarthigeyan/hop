@@ -326,12 +326,16 @@ fun QuoteCard(q: QuotedPost, onClick: () -> Unit, modifier: Modifier = Modifier)
             Text(q.author.name, style = HopTheme.type.label.copy(fontWeight = FontWeight.SemiBold), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
             Text(" @${q.author.handle} · ${Format.relative(q.ts, now)}", style = HopTheme.type.caption, color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (q.text == null || q.text.isNotEmpty()) {
+        // links: like a post, a quoted post with no pictures shows its first link as a card
+        // (a YouTube video, a picture, or a page preview), and the trailing URL is left out of the text.
+        val cardUrl = remember(q.text, q.images) { if (q.text != null && q.images.isEmpty()) LinkText.firstUrl(q.text) else null }
+        val shown = remember(q.text, cardUrl) { q.text?.let { LinkText.withoutTrailingUrl(it, cardUrl) } }
+        if (shown == null || shown.isNotEmpty()) {
             Spacer(Modifier.height(4.dp))
             Text(
-                q.text ?: "This post was deleted by its author.",
+                shown ?: "This post was deleted by its author.",
                 style = HopTheme.type.callout,
-                color = if (q.text == null) c.secondary else c.text,
+                color = if (shown == null) c.secondary else c.text,
                 maxLines = 5,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -339,6 +343,10 @@ fun QuoteCard(q: QuotedPost, onClick: () -> Unit, modifier: Modifier = Modifier)
         if (q.text != null && q.images.isNotEmpty()) {
             Spacer(Modifier.height(8.dp))
             PostImages(q.images, postId = "quote-" + q.id)
+        }
+        if (cardUrl != null) {
+            Spacer(Modifier.height(8.dp))
+            LinkCard(cardUrl)
         }
     }
 }

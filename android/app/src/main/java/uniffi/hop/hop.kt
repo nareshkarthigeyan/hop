@@ -1423,7 +1423,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_hop_core_checksum_method_hopnode_read_receipts() and 0xFFFF) != 1906) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_hop_core_checksum_method_hopnode_set_read_receipts() and 0xFFFF) != 13327) {
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_set_read_receipts() and 0xFFFF) != 20510) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_voice_note_max_ms() and 0xFFFF) != 44159) {
@@ -2292,7 +2292,7 @@ public interface HopNodeInterface {
     fun `readReceipts`(): kotlin.Boolean
     
     /**
-     * Read receipts ("Seen"): off by default. Mutual: with them off I send
+     * Read receipts ("Seen"): on by default. Mutual: with them off I send
      * none and see none.
      */
     fun `setReadReceipts`(`on`: kotlin.Boolean)
@@ -3091,7 +3091,7 @@ open class HopNode: Disposable, AutoCloseable, HopNodeInterface
 
     
     /**
-     * Read receipts ("Seen"): off by default. Mutual: with them off I send
+     * Read receipts ("Seen"): on by default. Mutual: with them off I send
      * none and see none.
      */
     @Throws(HopException::class)override fun `setReadReceipts`(`on`: kotlin.Boolean)
