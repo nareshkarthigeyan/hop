@@ -51,10 +51,41 @@ fun rememberImagePickers(maxEdge: Int, onImages: (List<Bitmap>) -> Unit, onError
     }
     val single = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> decode(listOfNotNull(uri)) }
     val multi = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(4)) { uris -> decode(uris) }
-    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bmp -> if (bmp != null) onImages(listOf(bmp)) }
+    // The camera writes a full-resolution photo into the app's cache (shared through the FileProvider), not just
+    // a thumbnail; it is decoded like a picked photo, then the file is deleted.
+    val shot = androidx.compose.runtime.saveable.rememberSaveable { arrayOfNulls<String>(1) }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val path = shot[0] ?: return@rememberLauncherForActivityResult
+        shot[0] = null
+        val file = java.io.File(path)
+        if (!ok || !file.exists()) {
+            file.delete()
+            return@rememberLauncherForActivityResult
+        }
+        scope.launch {
+            val decoded = withContext(Dispatchers.IO) {
+                runCatching { ImageCodec.decode(context, Uri.fromFile(file), maxEdge) }.getOrNull().also { file.delete() }
+            }
+            if (decoded == null) onError("Couldn't open that photo") else onImages(listOf(decoded))
+        }
+    }
+    fun launchCamera() {
+        val file = runCatching { CameraFiles.newShot(context) }.getOrNull()
+        if (file == null) {
+            onError("Couldn't open the camera")
+            return
+        }
+        shot[0] = file.absolutePath
+        val uri = androidx.core.content.FileProvider.getUriForFile(context, CameraFiles.authority(context), file)
+        runCatching { camera.launch(uri) }.onFailure {
+            file.delete()
+            shot[0] = null
+            onError("No camera app found")
+        }
+    }
     // The manifest declares CAMERA (for QR scanning), so the camera intent needs the permission granted.
     val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        if (ok) camera.launch(null) else onError("Hop needs the camera to take a photo")
+        if (ok) launchCamera() else onError("Hop needs the camera to take a photo")
     }
     return remember(test) {
         if (test != null) {
@@ -67,12 +98,24 @@ fun rememberImagePickers(maxEdge: Int, onImages: (List<Bitmap>) -> Unit, onError
                 },
                 takePhoto = {
                     if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-                        camera.launch(null)
+                        launchCamera()
                     } else {
                         cameraPermission.launch(Manifest.permission.CAMERA)
                     }
                 },
             )
         }
+    }
+}
+
+/** Full-size camera shots: a file per shot under cache/camera, handed to the camera app through the FileProvider. */
+internal object CameraFiles {
+    fun authority(context: android.content.Context): String = context.packageName + ".files"
+
+    fun newShot(context: android.content.Context): java.io.File {
+        val dir = java.io.File(context.cacheDir, "camera").apply { mkdirs() }
+        // Shots left behind (the app was killed while the camera was open) go first.
+        dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 24 * 3600_000L }?.forEach { it.delete() }
+        return java.io.File.createTempFile("shot-", ".jpg", dir)
     }
 }

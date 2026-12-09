@@ -329,7 +329,8 @@ private fun NavGraphBuilder.graph() {
     }
     screen(social.hop.ui.settings.SettingsRoutes.CONTRIBUTORS) { social.hop.ui.settings.ContributorsScreen() } // settings
     screen(Routes.EDIT_PROFILE) { EditProfileScreen() }
-    screen(Routes.NEW_PHOTO) { social.hop.ui.photo.PhotoPostScreen() }
+    // The profile's "Share media": the composer, already in Media mode.
+    screen(Routes.NEW_PHOTO) { ComposeScreen(replyTo = null, quote = null, draft = null, startInMedia = true) }
     screen(Routes.NEW_MESSAGE) { NewMessageScreen() }
     screen(Routes.GUIDELINES) { GuidelinesScreen() }
     screen(Routes.STORAGE) { social.hop.ui.settings.StorageScreen() }
@@ -369,7 +370,7 @@ private fun NavGraphBuilder.screen(
 private val DURATION = 320
 
 private fun isTab(e: NavBackStackEntry) = e.destination.route in Routes.tabs
-private fun isCompose(e: NavBackStackEntry) = e.destination.route == Routes.COMPOSE
+private fun isCompose(e: NavBackStackEntry) = e.destination.route == Routes.COMPOSE || e.destination.route == Routes.NEW_PHOTO
 
 private fun enter(s: AnimatedContentTransitionScope<NavBackStackEntry>): EnterTransition = when {
     // Between tabs (a tap on the bar, or a sideways swipe) nothing animates: a cross-fade builds and draws both

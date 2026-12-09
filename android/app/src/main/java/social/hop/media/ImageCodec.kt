@@ -110,7 +110,25 @@ object ImageCodec {
         val opts = BitmapFactory.Options().apply { inSampleSize = sample }
         val decoded = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
             ?: error("Couldn't read that image")
-        return scaleToFit(decoded, maxEdge)
+        // Below API 28 the camera's EXIF rotation isn't applied by the decoder.
+        val degrees = runCatching {
+            context.contentResolver.openInputStream(uri)?.use { exifDegrees(android.media.ExifInterface(it)) }
+        }.getOrNull() ?: 0
+        val upright = if (degrees == 0) decoded else Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, Matrix().apply { postRotate(degrees.toFloat()) }, true)
+        return scaleToFit(upright, maxEdge)
+    }
+
+    private fun exifDegrees(exif: android.media.ExifInterface): Int = when (exif.getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, android.media.ExifInterface.ORIENTATION_NORMAL)) {
+        android.media.ExifInterface.ORIENTATION_ROTATE_90 -> 90
+        android.media.ExifInterface.ORIENTATION_ROTATE_180 -> 180
+        android.media.ExifInterface.ORIENTATION_ROTATE_270 -> 270
+        else -> 0
+    }
+
+    /** The [crop] window (x, y, width, height in [source] pixels) as its own bitmap. */
+    fun crop(source: Bitmap, crop: IntArray): Bitmap {
+        if (crop[0] == 0 && crop[1] == 0 && crop[2] == source.width && crop[3] == source.height) return source
+        return Bitmap.createBitmap(source, crop[0], crop[1], crop[2], crop[3])
     }
 
     fun decodeBytes(bytes: ByteArray, maxEdge: Int): Bitmap? {

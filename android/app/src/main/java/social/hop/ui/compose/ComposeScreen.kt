@@ -126,26 +126,49 @@ data class ComposeState(
     val focusPart: Int = 0,
     val partCursor: Int = 0,
     val focusTick: Int = 0,
+    /** Post or Media; [switchable] is false for replies and quotes, which are posts only. */
+    val mode: ComposeMode = ComposeMode.Post,
+    val switchable: Boolean = true,
+    /** Media mode: the photos in order, the one being cropped, and the post's shape. [text] is the caption. */
+    val media: List<MediaItem> = emptyList(),
+    val selected: Long? = null,
+    val ratio: social.hop.ui.photo.PhotoRatio = social.hop.ui.photo.PhotoRatio.Original,
+    /** Media mode: the album to put it in (blank for none), the ones I already have, and "share quietly". */
+    val album: String = "",
+    val albums: List<String> = emptyList(),
+    val quiet: Boolean = false,
 ) {
     val parts: List<String> get() = listOf(text) + more
-    /** Threads are for plain posts and replies; a poll stays one post. */
-    val canThread: Boolean get() = poll == null
+    val isMedia: Boolean get() = mode == ComposeMode.Media
+    /** Threads are for plain posts and replies; a poll stays one post, and a caption is one post. */
+    val canThread: Boolean get() = poll == null && !isMedia
     val mention: ActiveMention? get() = MentionSuggest.active(text, cursor)
     val suggestions: List<Profile>
         get() = mention?.let { MentionSuggest.rank(people, it.query, first = replyTo?.author?.feed) } ?: emptyList()
 
     val length: Int get() = text.trim().hopLength()
     val encoding: Boolean get() = images.any { it.input == null }
-    val limit: Int get() = if (poll != null) PollLimits.QUESTION_MAX else Limits.POST_MAX_CHARS
+    val limit: Int get() = if (poll != null && !isMedia) PollLimits.QUESTION_MAX else Limits.POST_MAX_CHARS
     val pollReady: Boolean
         get() = poll != null && poll.options.size in PollLimits.MIN_OPTIONS..PollLimits.MAX_OPTIONS &&
             poll.options.all { it.isNotBlank() && it.trim().hopLength() <= PollLimits.OPTION_MAX }
     val canSend: Boolean
+        get() = if (isMedia) !sending && media.isNotEmpty() && text.trim().hopLength() <= limit else canSendPost
+    private val canSendPost: Boolean
         get() = !sending && !encoding && text.trim().hopLength() <= limit && more.all { it.trim().hopLength() <= limit } &&
             if (poll != null) text.isNotBlank() && pollReady else (text.isNotBlank() || images.isNotEmpty())
     /** Polls are for new posts, not replies or quotes. */
     val canPoll: Boolean get() = replyTo == null && quote == null && images.isEmpty()
     val roomForImages: Int get() = Limits.IMAGES_PER_POST - images.size
+    val roomForMedia: Int get() = Limits.IMAGES_PER_POST - media.size
+    val selectedItem: MediaItem? get() = media.firstOrNull { it.key == selected } ?: media.firstOrNull()
+
+    /** Picked pictures that switching to [to] would leave behind (they can't move between the two modes). */
+    fun leftBehind(to: ComposeMode): Int = when {
+        to == mode -> 0
+        to == ComposeMode.Media -> images.size
+        else -> media.size
+    }
 }
 
 /** An image in the composer: shown at once, encoded to WebP in the background. */
@@ -156,6 +179,8 @@ class ComposeViewModel(
     replyTo: String?,
     quote: String?,
     draftId: String? = null,
+    /** Open in Media mode (the profile's "Share media", Routes.NEW_PHOTO). */
+    startInMedia: Boolean = false,
 ) : ViewModel() {
     private val draft = draftId?.let { container.feedLocal.draft(it) }
     private val replyToId: String? = draft?.replyTo ?: replyTo
@@ -167,6 +192,8 @@ class ComposeViewModel(
             more = draft?.more.orEmpty(),
             draftId = draft?.id,
             draftCount = container.feedLocal.state.value.drafts.size,
+            switchable = replyToId == null && quoteId == null,
+            mode = if (startInMedia && replyToId == null && quoteId == null) ComposeMode.Media else ComposeMode.Post,
         ),
     )
     val state = _state.asStateFlow()
@@ -184,6 +211,70 @@ class ComposeViewModel(
                 container.backend.following(me.feed) + container.backend.followers(me.feed)
             }.getOrDefault(emptyList())
             _state.update { s -> s.copy(people = (listOfNotNull(reply?.author) + people).distinctBy { it.feed }) }
+            // Album names to suggest in Media mode.
+            if (me != null && _state.value.switchable) {
+                runCatching { container.backend.photoAlbums(me.feed) }
+                    .onSuccess { list -> _state.update { it.copy(albums = list.map { a -> a.name }) } }
+            }
+        }
+    }
+
+    // ---- Media mode ------------------------------------------------------------
+
+    /** Switches between Post and Media. The text stays (it becomes the caption); pictures that can't move are dropped. */
+    fun setMode(to: ComposeMode) = _state.update { s ->
+        if (!s.switchable || s.mode == to) return@update s
+        when (to) {
+            ComposeMode.Media -> s.copy(mode = to, images = emptyList())
+            ComposeMode.Post -> s.copy(mode = to, media = emptyList(), selected = null)
+        }
+    }
+
+    fun addMedia(bitmaps: List<Bitmap>) = _state.update { s ->
+        val added = bitmaps.take(s.roomForMedia.coerceAtLeast(0)).map { MediaItem(nextKey++, ImageCodec.scaleToFit(it, MEDIA_EDGE)) }
+        if (added.isEmpty()) s else s.copy(media = s.media + added, selected = added.first().key)
+    }
+
+    fun removeMedia(key: Long) = _state.update { s ->
+        val i = s.media.indexOfFirst { it.key == key }
+        if (i < 0) return@update s
+        val left = s.media.filterNot { it.key == key }
+        s.copy(media = left, selected = if (s.selected == key) left.getOrNull(i.coerceAtMost(left.lastIndex))?.key else s.selected)
+    }
+
+    fun moveMedia(from: Int, to: Int) = _state.update { s -> s.copy(media = Reorder.moved(s.media, from, to)) }
+    fun selectMedia(key: Long) = _state.update { it.copy(selected = key) }
+    fun setRatio(r: social.hop.ui.photo.PhotoRatio) = _state.update { it.copy(ratio = r) }
+    fun setCrop(key: Long, crop: social.hop.media.CropSpec) = _state.update { s ->
+        s.copy(media = s.media.map { if (it.key == key) it.copy(crop = crop) else it })
+    }
+    fun setQuiet(on: Boolean) = _state.update { it.copy(quiet = on) }
+    fun setAlbum(v: String) = _state.update { it.copy(album = v.replace("\n", "").take(Limits.ALBUM_NAME_MAX)) }
+
+    private fun shareMedia(s: ComposeState) {
+        _state.update { it.copy(sending = true) }
+        viewModelScope.launch {
+            runCatching {
+                // Crop and encode off the main thread.
+                val inputs: List<ImageInput> = withContext(Dispatchers.Default) {
+                    s.media.map { m ->
+                        val ratio = s.ratio.value ?: m.aspect
+                        ImageCodec.postImage(ImageCodec.crop(m.bitmap, social.hop.media.MediaCrop.pixels(m.bitmap.width, m.bitmap.height, ratio, m.crop)))
+                    }
+                }
+                container.backend.postPhoto(s.text.trim(), inputs, s.quiet)
+            }
+                .onSuccess { post ->
+                    val album = social.hop.ui.profile.cleanAlbumName(s.album)
+                    val filed = album == null || runCatching { container.backend.setPhotoAlbum(post.id, album) }.isSuccess
+                    s.draftId?.let(container.feedLocal::deleteDraft)
+                    container.toast(if (filed) "Shared" else "Shared, but it couldn't be added to the album")
+                    _state.update { it.copy(sending = false, sent = true) }
+                }
+                .onFailure { e ->
+                    _state.update { it.copy(sending = false) }
+                    container.toast(e.friendly())
+                }
         }
     }
 
@@ -239,6 +330,11 @@ class ComposeViewModel(
     }
 
     private var nextKey = 0L
+
+    private companion object {
+        /** Media mode keeps photos this large for cropping; the crop is encoded down to 1280 px. */
+        const val MEDIA_EDGE = 1600
+    }
 
     fun addImages(bitmaps: List<Bitmap>) {
         val room = _state.value.roomForImages
@@ -313,12 +409,13 @@ class ComposeViewModel(
         val unchanged = draft != null && draft.text == d.text && draft.poll == d.poll && draft.more == d.more
         if (unchanged) return null
         container.feedLocal.saveDraft(d)
-        return if (s.images.isNotEmpty()) "Saved to drafts. Images aren't kept in drafts." else "Saved to drafts"
+        return if (s.images.isNotEmpty() || s.media.isNotEmpty()) "Saved to drafts. Pictures aren't kept in drafts." else "Saved to drafts"
     }
 
     fun send() {
         val s = _state.value
         if (!s.canSend) return
+        if (s.isMedia) return shareMedia(s)
         _state.update { it.copy(sending = true) }
         viewModelScope.launch {
             runCatching {
@@ -352,8 +449,8 @@ class ComposeViewModel(
 }
 
 @Composable
-fun ComposeScreen(replyTo: String?, quote: String?, draft: String? = null) {
-    val vm = hopViewModel(key = "compose-$replyTo-$quote-$draft") { ComposeViewModel(it, replyTo, quote, draft) }
+fun ComposeScreen(replyTo: String?, quote: String?, draft: String? = null, startInMedia: Boolean = false) {
+    val vm = hopViewModel(key = "compose-$replyTo-$quote-$draft-$startInMedia") { ComposeViewModel(it, replyTo, quote, draft, startInMedia) }
     val state by vm.state.collectAsStateWithLifecycle()
     // The field keeps its own selection and IME composition; it is reset only when the
     // view model changes the text itself (a tag was picked, the draft was cleared).
@@ -364,11 +461,25 @@ fun ComposeScreen(replyTo: String?, quote: String?, draft: String? = null) {
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val c = HopTheme.colors
-    val pickers = rememberImagePickers(maxEdge = Limits.IMAGE_LONG_EDGE * 2, onImages = vm::addImages, onError = vm::toast)
+    // Pictures go to whichever mode is showing when they arrive.
+    val pickers = rememberImagePickers(
+        maxEdge = Limits.IMAGE_LONG_EDGE * 2,
+        onImages = { if (vm.state.value.isMedia) vm.addMedia(it) else vm.addImages(it) },
+        onError = vm::toast,
+    )
+    var confirmSwitch by remember { mutableStateOf<ComposeMode?>(null) }
+    val switchTo: (ComposeMode) -> Unit = { to ->
+        if (state.leftBehind(to) > 0) confirmSwitch = to else { haptics.select(); vm.setMode(to) }
+    }
 
-    LaunchedEffect(Unit) {
-        focus.requestFocus()
-        keyboard?.show()
+    // A post starts with the keyboard up; Media starts with the photos.
+    LaunchedEffect(state.isMedia) {
+        if (!state.isMedia) {
+            runCatching { focus.requestFocus() }
+            keyboard?.show()
+        } else {
+            keyboard?.hide()
+        }
     }
     LaunchedEffect(state.focusTick) {
         if (state.focusTick > 0 && state.focusPart == 0) {
@@ -406,7 +517,11 @@ fun ComposeScreen(replyTo: String?, quote: String?, draft: String? = null) {
                     .testTag("compose-cancel"),
             )
             Spacer(Modifier.weight(1f))
-            if (state.draftCount > 0 && state.draftId == null && state.text.isEmpty() && state.replyTo == null && state.quote == null) {
+            if (state.switchable) {
+                ModeSwitch(state.mode, onPick = switchTo)
+                Spacer(Modifier.weight(1f))
+            }
+            if (!state.isMedia && state.draftCount > 0 && state.draftId == null && state.text.isEmpty() && state.replyTo == null && state.quote == null) {
                 Text(
                     "Drafts",
                     style = HopTheme.type.label,
@@ -421,14 +536,59 @@ fun ComposeScreen(replyTo: String?, quote: String?, draft: String? = null) {
                 HopLoader(Modifier.padding(end = 12.dp), width = 36.dp)
             }
             PillButton(
-                text = if (state.replyTo != null) "Reply" else "Post",
+                text = when {
+                    state.isMedia -> if (state.sending) "Sharing" else "Share"
+                    state.replyTo != null -> "Reply"
+                    else -> "Post"
+                },
                 onClick = vm::send,
                 enabled = state.canSend,
                 style = ButtonStyle.Accent,
                 small = true,
-                modifier = Modifier.testTag("send-post"),
+                modifier = Modifier.testTag(if (state.isMedia) "share-photo" else "send-post"),
             )
         }
+        confirmSwitch?.let { to ->
+            val n = state.leftBehind(to)
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { confirmSwitch = null },
+                containerColor = c.surface,
+                title = { Text(if (n == 1) "Leave this picture behind?" else "Leave these $n pictures behind?", style = HopTheme.type.title, color = c.text) },
+                text = {
+                    Text(
+                        if (to == ComposeMode.Media) "Pictures attached to a post don't move to Media. Your text stays." else "Media photos don't move to a post. Your caption stays.",
+                        style = HopTheme.type.callout, color = c.secondary,
+                    )
+                },
+                confirmButton = {
+                    androidx.compose.material3.TextButton(onClick = { confirmSwitch = null; haptics.select(); vm.setMode(to) }) {
+                        Text("Switch", color = c.danger, style = HopTheme.type.label, modifier = Modifier.testTag("mode-switch-confirm"))
+                    }
+                },
+                dismissButton = { androidx.compose.material3.TextButton(onClick = { confirmSwitch = null }) { Text("Keep", color = c.text, style = HopTheme.type.label) } },
+            )
+        }
+        if (state.isMedia) {
+            MediaComposer(
+                state = state,
+                field = field,
+                onField = { field = it; vm.onText(it.text, it.selection.end, it.composition != null) },
+                pickers = pickers,
+                onRemove = vm::removeMedia,
+                onMove = vm::moveMedia,
+                onSelect = vm::selectMedia,
+                onRatio = vm::setRatio,
+                onCrop = vm::setCrop,
+                onAlbum = vm::setAlbum,
+                onQuiet = vm::setQuiet,
+                modifier = Modifier.weight(1f),
+            )
+            val suggestions = state.suggestions
+            if (suggestions.isNotEmpty()) {
+                Hairline()
+                MentionSuggestions(suggestions, vm::tag)
+            }
+        } else {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             state.replyTo?.let { ReplyContext(it) }
             Row(Modifier.padding(horizontal = Space.page).padding(top = if (state.replyTo == null) 8.dp else 0.dp)) {
@@ -562,6 +722,7 @@ fun ComposeScreen(replyTo: String?, quote: String?, draft: String? = null) {
                 overflow = TextOverflow.Ellipsis,
             )
             CharacterRing(state.length, state.limit)
+        }
         }
     }
 }
