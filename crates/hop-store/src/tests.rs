@@ -1483,7 +1483,10 @@ fn a_profile_counts_photos_apart_from_all_posts() {
 fn hot_reads_use_indexes() {
     let (_, s) = store();
     let plan = |sql: &str| -> String {
-        let mut st = s.conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
+        let mut st = s
+            .conn
+            .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+            .unwrap();
         let rows = st.query_map([], |r| r.get::<_, String>(3)).unwrap();
         rows.map(|r| r.unwrap()).collect::<Vec<_>>().join(" | ")
     };
@@ -1494,14 +1497,23 @@ fn hot_reads_use_indexes() {
              AND r.sort_ts < 5 ORDER BY r.sort_ts DESC LIMIT 50",
             "reposts_live_ts",
         ),
-        ("SELECT COUNT(*) FROM notifications WHERE read = 0", "notifications_unread"),
+        (
+            "SELECT COUNT(*) FROM notifications WHERE read = 0",
+            "notifications_unread",
+        ),
         (
             "SELECT COUNT(*) FROM posts WHERE author = x'00' AND deleted = 0 AND archived = 0 AND photo = 1",
             "COVERING INDEX posts_author_live",
         ),
-        ("SELECT COUNT(*) FROM likes WHERE target = x'00' AND active = 1", "COVERING INDEX likes_target_active"),
+        (
+            "SELECT COUNT(*) FROM likes WHERE target = x'00' AND active = 1",
+            "COVERING INDEX likes_target_active",
+        ),
         ("DELETE FROM polls WHERE author = x'00'", "polls_author"),
-        ("DELETE FROM poll_votes WHERE voter = x'00'", "poll_votes_voter"),
+        (
+            "DELETE FROM poll_votes WHERE voter = x'00'",
+            "poll_votes_voter",
+        ),
     ];
     for (sql, index) in cases {
         let p = plan(sql);
