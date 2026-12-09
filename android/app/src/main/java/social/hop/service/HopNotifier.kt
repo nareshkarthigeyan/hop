@@ -21,7 +21,27 @@ import social.hop.data.model.NotificationKind
 /** System notifications for DMs, replies and mentions while Hop is in the background. */
 class HopNotifier(private val context: Context, private val container: AppContainer) {
 
-    private val shown = HashSet<String>()
+    /**
+     * Kept on disk, so a restart or an app update never re-alerts what was already shown,
+     * and notifications still up can be cleared later.
+     */
+    private val saved = context.getSharedPreferences("notifier", Context.MODE_PRIVATE)
+    private val shown = LinkedHashSet<String>(saved.getStringSet("shown", emptySet()).orEmpty())
+    /** Reply/mention/quote notifications still up: post id → notification id. */
+    private val activityUp = HashMap<String, Int>().apply {
+        saved.getStringSet("up", emptySet()).orEmpty().forEach { e ->
+            val cut = e.lastIndexOf('=')
+            if (cut > 0) e.substring(cut + 1).toIntOrNull()?.let { put(e.substring(0, cut), it) }
+        }
+    }
+
+    private fun persist() {
+        while (shown.size > 400) shown.remove(shown.first())
+        saved.edit()
+            .putStringSet("shown", HashSet(shown))
+            .putStringSet("up", activityUp.map { (k, v) -> "$k=$v" }.toSet())
+            .apply()
+    }
     private val shownMessages = HashMap<String, Long>()
     private val shownGroups = HashMap<String, Long>() // growth
 
@@ -29,6 +49,8 @@ class HopNotifier(private val context: Context, private val container: AppContai
         createChannels(context)
         container.scope.launch {
             container.backend.events.collect { event ->
+                // Clearing runs in the foreground too: replying in the app takes the notification away.
+                runCatching { clearAnswered(event) }
                 if (container.sync?.appInForeground == true) return@collect
                 runCatching {
                     when (event) {
@@ -44,22 +66,33 @@ class HopNotifier(private val context: Context, private val container: AppContai
 
     private suspend fun notifyActivity() {
         if (!container.session.opened) return
+        if (!saved.contains("shown")) {
+            // First run with a saved list: what's already there was seen before; don't re-alert it.
+            container.backend.notifications(50).forEach { shown.add(it.id) }
+            persist()
+            return
+        }
         val fresh = container.backend.notifications(20).filter {
             !it.read && it.kind in setOf(NotificationKind.Reply, NotificationKind.Mention, NotificationKind.Quote) && shown.add(it.id)
         }
+        if (fresh.isNotEmpty()) persist()
         for (n in fresh) {
             val verb = when (n.kind) {
                 NotificationKind.Reply -> "replied"
                 NotificationKind.Mention -> "mentioned you"
                 else -> "quoted you"
             }
+            val postId = n.post?.id
+            val id = (postId ?: n.id).hashCode()
+            if (postId != null) activityUp[postId] = id
             post(
-                id = n.id.hashCode(),
+                id = id,
                 channel = CHANNEL_REPLIES,
                 title = "${n.actor.name} $verb",
                 text = n.post?.text ?: "",
                 route = n.post?.let { "thread/${android.net.Uri.encode(it.id)}" } ?: "notifications",
             )
+            persist()
         }
     }
 
@@ -88,6 +121,42 @@ class HopNotifier(private val context: Context, private val container: AppContai
         if (!group.iAmMember || group.unread == 0 || shownGroups[groupId] == ts) return
         shownGroups[groupId] = ts
         MessageNotifications.showIncoming(context, ChatThread(group = true, target = groupId, title = group.name), text, ts)
+    }
+
+    /**
+     * Takes down notifications you've already dealt with, wherever you did it (the
+     * notification, the app, or Hop on another phone of yours):
+     * a chat once it's read or your message is the last one, and a reply, mention or
+     * quote once you've replied to that post or read it in Notifications.
+     */
+    private suspend fun clearAnswered(event: HopEvent) {
+        if (!container.session.opened) return
+        when (event) {
+            is HopEvent.MessagesChanged -> {
+                val p = runCatching { container.backend.chatPreviews() }.getOrDefault(emptyList()).firstOrNull { it.chat == event.withFeed }
+                val convo = if (p == null) container.backend.conversations().firstOrNull { it.peer.feed == event.withFeed } else null
+                val answered = if (p != null) p.unread == 0 || p.lastTick != null else convo != null && convo.unread == 0
+                if (answered) MessageNotifications.cancel(context, ChatThread(false, event.withFeed, ""))
+            }
+            is HopEvent.GroupsChanged -> {
+                val g = container.backend.groups().firstOrNull { it.id == event.groupId } ?: return
+                if (g.unread == 0) MessageNotifications.cancel(context, ChatThread(true, event.groupId, ""))
+            }
+            is HopEvent.NotificationsChanged, HopEvent.TimelineChanged -> {
+                if (activityUp.isEmpty()) return
+                val me = container.backend.me().feed
+                val read = container.backend.notifications(50).filter { it.read }.mapNotNull { it.post?.id }.toSet()
+                for ((postId, id) in activityUp.toMap()) {
+                    val replied = postId !in read && runCatching { container.backend.thread(postId).replies.any { it.author.feed == me } }.getOrDefault(false)
+                    if (postId in read || replied) {
+                        runCatching { NotificationManagerCompat.from(context).cancel(id) }
+                        activityUp.remove(postId)
+                        persist()
+                    }
+                }
+            }
+            else -> Unit
+        }
     }
 
     private fun post(id: Int, channel: String, title: String, text: String, route: String) {

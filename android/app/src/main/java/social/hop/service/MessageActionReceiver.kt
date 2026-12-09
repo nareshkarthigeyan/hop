@@ -58,7 +58,9 @@ class MessageActionReceiver : BroadcastReceiver() {
             if (thread.group) container.backend.sendGroupMessage(thread.target, text)
             else container.backend.sendMessage(thread.target, text)
         }.onSuccess {
-            MessageNotifications.showReply(context, thread, text, now)
+            // You've answered: the notification goes away and the chat counts as read.
+            MessageNotifications.cancel(context, thread)
+            readChat(container, thread)
             deliver(context, container)
         }.onFailure { e ->
             MessageNotifications.showReplyFailed(context, thread, text, e.friendly(), now)

@@ -59,11 +59,6 @@ object MessageNotifications {
         post(context, thread, NotificationCompat.MessagingStyle.Message(text, ts, sender), alert = true)
     }
 
-    /** The reply just sent from the notification. */
-    fun showReply(context: Context, thread: ChatThread, text: String, ts: Long) {
-        post(context, thread, NotificationCompat.MessagingStyle.Message(text, ts, null as Person?), alert = false)
-    }
-
     /** A reply that couldn't be sent: say so in the conversation, keep the actions to retry. */
     fun showReplyFailed(context: Context, thread: ChatThread, text: String, reason: String, ts: Long) {
         post(context, thread, NotificationCompat.MessagingStyle.Message("Not sent: $text ($reason)", ts, null as Person?), alert = false)
