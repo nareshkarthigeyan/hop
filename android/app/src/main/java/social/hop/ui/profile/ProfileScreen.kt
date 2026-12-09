@@ -854,7 +854,10 @@ private fun ProfileHeader(
             }
         }
         Spacer(Modifier.height(Space.m))
-        Text(p.name, style = HopTheme.type.title, color = c.text)
+        Row {
+            Text(p.name, style = HopTheme.type.title, color = c.text, modifier = Modifier.weight(1f, fill = false).alignByBaseline())
+            social.hop.ui.karma.FeedKarmaPill(p.feed, p.isMe, Modifier.padding(start = 8.dp).alignByBaseline(), exact = true, large = true)
+        }
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
             Text("@${p.handle}", style = HopTheme.type.callout, color = c.secondary)
             if (friendState == social.hop.data.FriendState.Incoming) {

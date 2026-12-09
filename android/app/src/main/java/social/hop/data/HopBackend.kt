@@ -385,6 +385,14 @@ interface HopBackend {
     /** When I last nudged [feed], if ever. */
     suspend fun lastNudgeSent(feed: FeedId): Long? = null
 
+    // ---- karma ----------------------------------------------------------------
+
+    /** [feed]'s karma as computed on this phone (exact for me, partial for far feeds). */
+    suspend fun karma(feed: FeedId): social.hop.data.model.Karma = social.hop.data.model.Karma.empty(feed)
+
+    /** Totals and tiers for lists, in order; cheap (cached by the core). At most 500 feeds. */
+    suspend fun karmaMany(feeds: List<FeedId>): List<social.hop.data.model.KarmaBrief> = emptyList()
+
     // ---- links ----------------------------------------------------------------
 
     /**

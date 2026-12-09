@@ -311,6 +311,10 @@ class RustBackend(
 
     // ---- growth: network health --------------------------------------------
 
+    override suspend fun karma(feed: FeedId): social.hop.data.model.Karma = call { RustKarma.karma(this, feed) }
+    override suspend fun karmaMany(feeds: List<FeedId>): List<social.hop.data.model.KarmaBrief> =
+        if (feeds.isEmpty()) emptyList() else call { RustKarma.karmaMany(this, feeds) }
+
     override suspend fun networkHealth(): social.hop.data.model.NetworkHealth = call { // growth
         val h = networkHealth()
         social.hop.data.model.NetworkHealth(

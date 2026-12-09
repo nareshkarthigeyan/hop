@@ -903,6 +903,10 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_network_health(
     ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_karma(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_karma_many(
+    ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_accept_invite(
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_block(
@@ -1185,6 +1189,10 @@ internal object UniffiLib {
     external fun uniffi_hop_core_fn_method_hopnode_nudge_interval_ms(`ptr`: Long,uniffi_out_err: Pointer, 
     ): Long
     external fun uniffi_hop_core_fn_method_hopnode_network_health(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_hop_core_fn_method_hopnode_karma(`ptr`: Long,`feed`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_hop_core_fn_method_hopnode_karma_many(`ptr`: Long,`feeds`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_hop_core_fn_method_hopnode_accept_invite(`ptr`: Long,`code`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
@@ -1615,6 +1623,12 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_network_health() and 0xFFFF) != 21279) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_karma() and 0xFFFF) != 28436) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_karma_many() and 0xFFFF) != 25254) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_accept_invite() and 0xFFFF) != 49382) {
@@ -2640,6 +2654,19 @@ public interface HopNodeInterface {
      * Kotlin: `networkHealth`. How reachable this phone and its posts are.
      */
     fun `networkHealth`(): NetworkHealth
+    
+    /**
+     * Kotlin: `karma`. Someone's karma as computed from what this phone
+     * holds (exact for me, partial for far-away feeds).
+     */
+    fun `karma`(`feed`: kotlin.String): KarmaView
+    
+    /**
+     * Kotlin: `karmaMany`. Totals and tiers for lists, in the given order,
+     * cached until new messages arrive. At most 500 feeds; ids that do not
+     * parse are skipped.
+     */
+    fun `karmaMany`(`feeds`: List<kotlin.String>): List<KarmaBrief>
     
     /**
      * Accepts an invite: follows the inviter (or adds it as a pub), dials
@@ -3930,6 +3957,45 @@ open class HopNode: Disposable, AutoCloseable, HopNodeInterface
     UniffiLib.uniffi_hop_core_fn_method_hopnode_network_health(
         it,
         _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Kotlin: `karma`. Someone's karma as computed from what this phone
+     * holds (exact for me, partial for far-away feeds).
+     */
+    @Throws(HopException::class)override fun `karma`(`feed`: kotlin.String): KarmaView {
+            return FfiConverterTypeKarmaView.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_karma(
+        it,
+        
+        FfiConverterString.lower(`feed`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Kotlin: `karmaMany`. Totals and tiers for lists, in the given order,
+     * cached until new messages arrive. At most 500 feeds; ids that do not
+     * parse are skipped.
+     */
+    @Throws(HopException::class)override fun `karmaMany`(`feeds`: List<kotlin.String>): List<KarmaBrief> {
+            return FfiConverterSequenceTypeKarmaBrief.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_karma_many(
+        it,
+        
+        FfiConverterSequenceString.lower(`feeds`),_status)
 }
     }
     )
@@ -6545,6 +6611,175 @@ public object FfiConverterTypeInviteInfo: FfiConverterRustBuffer<InviteInfo> {
 
 
 
+/**
+ * For lists: just the number and the tier.
+ */
+data class KarmaBrief (
+    var `feed`: kotlin.String
+    , 
+    var `total`: kotlin.ULong
+    , 
+    var `tier`: KarmaTier
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeKarmaBrief: FfiConverterRustBuffer<KarmaBrief> {
+    override fun read(buf: ByteBuffer): KarmaBrief {
+        return KarmaBrief(
+            FfiConverterString.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterTypeKarmaTier.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: KarmaBrief) = (
+            FfiConverterString.allocationSize(value.`feed`) +
+            FfiConverterULong.allocationSize(value.`total`) +
+            FfiConverterTypeKarmaTier.allocationSize(value.`tier`)
+    )
+
+    override fun write(value: KarmaBrief, buf: ByteBuffer) {
+            FfiConverterString.write(value.`feed`, buf)
+            FfiConverterULong.write(value.`total`, buf)
+            FfiConverterTypeKarmaTier.write(value.`tier`, buf)
+    }
+}
+
+
+
+data class KarmaLine (
+    var `kind`: KarmaKind
+    , 
+    /**
+     * Actions that earned points.
+     */
+    var `count`: kotlin.UInt
+    , 
+    var `points`: kotlin.ULong
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeKarmaLine: FfiConverterRustBuffer<KarmaLine> {
+    override fun read(buf: ByteBuffer): KarmaLine {
+        return KarmaLine(
+            FfiConverterTypeKarmaKind.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterULong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: KarmaLine) = (
+            FfiConverterTypeKarmaKind.allocationSize(value.`kind`) +
+            FfiConverterUInt.allocationSize(value.`count`) +
+            FfiConverterULong.allocationSize(value.`points`)
+    )
+
+    override fun write(value: KarmaLine, buf: ByteBuffer) {
+            FfiConverterTypeKarmaKind.write(value.`kind`, buf)
+            FfiConverterUInt.write(value.`count`, buf)
+            FfiConverterULong.write(value.`points`, buf)
+    }
+}
+
+
+
+data class KarmaView (
+    var `feed`: kotlin.String
+    , 
+    var `total`: kotlin.ULong
+    , 
+    var `tier`: KarmaTier
+    , 
+    /**
+     * Kinds that earned something, doing first, then received.
+     */
+    var `breakdown`: List<KarmaLine>
+    , 
+    var `receivedTotal`: kotlin.ULong
+    , 
+    /**
+     * Earned by actions dated today (UTC).
+     */
+    var `todayPoints`: kotlin.ULong
+    , 
+    var `nextTier`: KarmaTier?
+    , 
+    /**
+     * 0 at the top tier.
+     */
+    var `pointsToNext`: kotlin.ULong
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeKarmaView: FfiConverterRustBuffer<KarmaView> {
+    override fun read(buf: ByteBuffer): KarmaView {
+        return KarmaView(
+            FfiConverterString.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterTypeKarmaTier.read(buf),
+            FfiConverterSequenceTypeKarmaLine.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterOptionalTypeKarmaTier.read(buf),
+            FfiConverterULong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: KarmaView) = (
+            FfiConverterString.allocationSize(value.`feed`) +
+            FfiConverterULong.allocationSize(value.`total`) +
+            FfiConverterTypeKarmaTier.allocationSize(value.`tier`) +
+            FfiConverterSequenceTypeKarmaLine.allocationSize(value.`breakdown`) +
+            FfiConverterULong.allocationSize(value.`receivedTotal`) +
+            FfiConverterULong.allocationSize(value.`todayPoints`) +
+            FfiConverterOptionalTypeKarmaTier.allocationSize(value.`nextTier`) +
+            FfiConverterULong.allocationSize(value.`pointsToNext`)
+    )
+
+    override fun write(value: KarmaView, buf: ByteBuffer) {
+            FfiConverterString.write(value.`feed`, buf)
+            FfiConverterULong.write(value.`total`, buf)
+            FfiConverterTypeKarmaTier.write(value.`tier`, buf)
+            FfiConverterSequenceTypeKarmaLine.write(value.`breakdown`, buf)
+            FfiConverterULong.write(value.`receivedTotal`, buf)
+            FfiConverterULong.write(value.`todayPoints`, buf)
+            FfiConverterOptionalTypeKarmaTier.write(value.`nextTier`, buf)
+            FfiConverterULong.write(value.`pointsToNext`, buf)
+    }
+}
+
+
+
 data class LiveGroupCall (
     /**
      * The call's session (24 hex); dial members with `call_start_session` to join.
@@ -8215,6 +8450,22 @@ sealed class HopEvent {
         companion object
     }
     
+    /**
+     * My karma total changed (new activity of mine, or someone acted on
+     * my posts). `karma(me)` has the details.
+     */
+    data class KarmaChanged(
+        val `total`: kotlin.ULong, 
+        val `previous`: kotlin.ULong, 
+        val `tier`: uniffi.hop.KarmaTier, 
+        val `previousTier`: uniffi.hop.KarmaTier) : HopEvent()
+        
+    {
+        
+
+        companion object
+    }
+    
 
     
 
@@ -8258,6 +8509,12 @@ public object FfiConverterTypeHopEvent : FfiConverterRustBuffer<HopEvent>{
                 FfiConverterBoolean.read(buf),
                 FfiConverterBoolean.read(buf),
                 FfiConverterOptionalString.read(buf),
+                )
+            9 -> HopEvent.KarmaChanged(
+                FfiConverterULong.read(buf),
+                FfiConverterULong.read(buf),
+                FfiConverterTypeKarmaTier.read(buf),
+                FfiConverterTypeKarmaTier.read(buf),
                 )
             else -> throw RuntimeException("invalid enum value, something is very wrong!!")
         }
@@ -8331,6 +8588,16 @@ public object FfiConverterTypeHopEvent : FfiConverterRustBuffer<HopEvent>{
                 + FfiConverterOptionalString.allocationSize(value.`session`)
             )
         }
+        is HopEvent.KarmaChanged -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterULong.allocationSize(value.`total`)
+                + FfiConverterULong.allocationSize(value.`previous`)
+                + FfiConverterTypeKarmaTier.allocationSize(value.`tier`)
+                + FfiConverterTypeKarmaTier.allocationSize(value.`previousTier`)
+            )
+        }
     }
 
     override fun write(value: HopEvent, buf: ByteBuffer) {
@@ -8384,7 +8651,102 @@ public object FfiConverterTypeHopEvent : FfiConverterRustBuffer<HopEvent>{
                 FfiConverterOptionalString.write(value.`session`, buf)
                 Unit
             }
+            is HopEvent.KarmaChanged -> {
+                buf.putInt(9)
+                FfiConverterULong.write(value.`total`, buf)
+                FfiConverterULong.write(value.`previous`, buf)
+                FfiConverterTypeKarmaTier.write(value.`tier`, buf)
+                FfiConverterTypeKarmaTier.write(value.`previousTier`, buf)
+                Unit
+            }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
+
+
+
+/**
+ * What earned the points of one breakdown line.
+ */
+
+enum class KarmaKind {
+    
+    TEXT_POST,
+    MEDIA_POST,
+    REPLY,
+    LIKE,
+    /**
+     * A repost or a quote.
+     */
+    SHARE,
+    ACTIVE_DAY,
+    FRIEND,
+    PROFILE_PHOTO,
+    NAME,
+    LIKE_RECEIVED,
+    REPLY_RECEIVED,
+    SHARE_RECEIVED;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeKarmaKind: FfiConverterRustBuffer<KarmaKind> {
+    override fun read(buf: ByteBuffer) = try {
+        KarmaKind.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: KarmaKind) = 4UL
+
+    override fun write(value: KarmaKind, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+
+enum class KarmaTier {
+    
+    BRONZE,
+    SILVER,
+    GOLD,
+    PLATINUM,
+    DIAMOND;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeKarmaTier: FfiConverterRustBuffer<KarmaTier> {
+    override fun read(buf: ByteBuffer) = try {
+        KarmaTier.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: KarmaTier) = 4UL
+
+    override fun write(value: KarmaTier, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
     }
 }
 
@@ -9186,6 +9548,38 @@ public object FfiConverterOptionalTypeChatTick: FfiConverterRustBuffer<ChatTick?
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeKarmaTier: FfiConverterRustBuffer<KarmaTier?> {
+    override fun read(buf: ByteBuffer): KarmaTier? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeKarmaTier.read(buf)
+    }
+
+    override fun allocationSize(value: KarmaTier?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeKarmaTier.allocationSize(value)
+        }
+    }
+
+    override fun write(value: KarmaTier?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeKarmaTier.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceShort: FfiConverterRustBuffer<List<kotlin.Short>> {
     override fun read(buf: ByteBuffer): List<kotlin.Short> {
         val len = buf.getInt()
@@ -9652,6 +10046,62 @@ public object FfiConverterSequenceTypeImageView: FfiConverterRustBuffer<List<Ima
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeImageView.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeKarmaBrief: FfiConverterRustBuffer<List<KarmaBrief>> {
+    override fun read(buf: ByteBuffer): List<KarmaBrief> {
+        val len = buf.getInt()
+        return List<KarmaBrief>(len) {
+            FfiConverterTypeKarmaBrief.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<KarmaBrief>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeKarmaBrief.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<KarmaBrief>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeKarmaBrief.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeKarmaLine: FfiConverterRustBuffer<List<KarmaLine>> {
+    override fun read(buf: ByteBuffer): List<KarmaLine> {
+        val len = buf.getInt()
+        return List<KarmaLine>(len) {
+            FfiConverterTypeKarmaLine.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<KarmaLine>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeKarmaLine.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<KarmaLine>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeKarmaLine.write(it, buf)
         }
     }
 }

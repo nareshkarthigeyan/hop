@@ -313,6 +313,7 @@ private fun PostHeader(author: Profile, ts: Long, onMore: () -> Unit, post: Post
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f, fill = false),
         )
+        social.hop.ui.karma.FeedKarmaPill(author.feed, author.isMe, Modifier.padding(start = 5.dp))
         Spacer(Modifier.width(5.dp))
         Text(
             "@${author.handle}",

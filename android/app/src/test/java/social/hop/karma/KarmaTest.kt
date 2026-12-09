@@ -1,0 +1,109 @@
+package social.hop.karma
+
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import social.hop.data.fake.FakeBackend
+import social.hop.data.fake.FakeKarma
+import social.hop.data.model.KarmaChanged
+import social.hop.data.model.KarmaKind
+import social.hop.data.model.KarmaMath
+import social.hop.data.model.KarmaTier
+import java.util.Locale
+
+class KarmaTest {
+    @Test
+    fun compactNumbers() {
+        val cases = mapOf(
+            0L to "0", 7L to "7", 842L to "842", 999L to "999",
+            1_000L to "1k", 1_049L to "1k", 1_200L to "1.2k", 1_250L to "1.2k", 1_999L to "1.9k",
+            9_999L to "9.9k", 10_000L to "10k", 12_345L to "12k", 999_999L to "999k",
+            1_000_000L to "1M", 1_234_567L to "1.2M", 12_000_000L to "12M", -5L to "0",
+        )
+        for ((n, s) in cases) assertEquals("$n", s, KarmaMath.compact(n))
+    }
+
+    @Test
+    fun exactNumbersUseThousandsSeparators() {
+        assertEquals("0", KarmaMath.exact(0, Locale.US))
+        assertEquals("842", KarmaMath.exact(842, Locale.US))
+        assertEquals("12,345", KarmaMath.exact(12_345, Locale.US))
+        assertEquals("1,234,567", KarmaMath.exact(1_234_567, Locale.US))
+        assertEquals("12.345", KarmaMath.exact(12_345, Locale.GERMANY))
+    }
+
+    @Test
+    fun deltaLabels() {
+        assertEquals("+3", KarmaMath.delta(3))
+        assertEquals("+1.2k", KarmaMath.delta(1_200))
+        assertEquals("", KarmaMath.delta(0))
+        assertEquals("−2", KarmaMath.delta(-2))
+    }
+
+    @Test
+    fun tierMapping() {
+        val cases = mapOf(
+            0L to KarmaTier.Bronze, 99L to KarmaTier.Bronze, 100L to KarmaTier.Silver, 499L to KarmaTier.Silver,
+            500L to KarmaTier.Gold, 1_999L to KarmaTier.Gold, 2_000L to KarmaTier.Platinum,
+            9_999L to KarmaTier.Platinum, 10_000L to KarmaTier.Diamond, Long.MAX_VALUE to KarmaTier.Diamond,
+        )
+        for ((n, t) in cases) assertEquals("$n", t, KarmaTier.forTotal(n))
+        assertEquals(KarmaTier.Silver, KarmaTier.Bronze.next)
+        assertEquals(null, KarmaTier.Diamond.next)
+    }
+
+    @Test
+    fun progressMath() {
+        assertEquals(0f, KarmaMath.progress(0), 1e-6f)
+        assertEquals(0.5f, KarmaMath.progress(50), 1e-6f)
+        assertEquals(0f, KarmaMath.progress(100), 1e-6f)
+        assertEquals(242f / 400f, KarmaMath.progress(342), 1e-6f)
+        assertEquals(1f, KarmaMath.progress(10_000), 1e-6f)
+        assertEquals(1f, KarmaMath.progress(50_000), 1e-6f)
+        assertEquals(158L, KarmaMath.toNext(342))
+        assertEquals(0L, KarmaMath.toNext(12_000))
+        assertEquals("158 to Gold", KarmaMath.toNextLabel(342, Locale.US))
+        assertEquals("1,500 to Platinum", KarmaMath.toNextLabel(500, Locale.US))
+        assertEquals("Top tier", KarmaMath.toNextLabel(10_000, Locale.US))
+    }
+
+    @Test
+    fun tierUpEvent() {
+        assertTrue(KarmaChanged(510, 498).tierUp)
+        assertFalse(KarmaChanged(498, 496).tierUp)
+        assertFalse(KarmaChanged(480, 510).tierUp)
+    }
+
+    @Test
+    fun fakeScorerAppliesCapsAndReceivedCap() {
+        val day = FakeKarma.DAY_MS * 20_000
+        val acts = (0 until 7).map { FakeKarma.Act(KarmaKind.TextPost, day + it, "p$it") }
+        val received = (0 until 40).map { FakeKarma.Received(KarmaKind.LikeReceived, day + it, "%post", "@liker$it") } +
+            FakeKarma.Received(KarmaKind.LikeReceived, day, "%post", "@liker0")
+        val k = FakeKarma.score("@me", acts, received, now = day + 1_000)
+        // 5 × 3 + active day 2 + 60 (capped) = 77.
+        assertEquals(77, k.total)
+        assertEquals(60, k.receivedTotal)
+        assertEquals(77, k.todayPoints)
+        assertEquals(KarmaTier.Bronze, k.tier)
+        assertEquals(23, k.pointsToNext)
+    }
+
+    @Test
+    fun fakeBackendComputesKarmaAndAnnouncesChanges() {
+        val dispatcher = StandardTestDispatcher()
+        runTest(dispatcher) {
+            val b = FakeBackend({ 1_765_190_000_000L }, dispatcher = dispatcher, startOnboarded = true)
+            val me = b.me().feed
+            val before = b.karma(me)
+            assertEquals(before.total, before.breakdown.sumOf { it.points })
+            assertEquals(listOf(before.total), b.karmaMany(listOf(me)).map { it.total })
+            b.post("karma test")
+            val after = b.karma(me)
+            assertTrue("${before.total} -> ${after.total}", after.total > before.total)
+        }
+    }
+}
