@@ -12,6 +12,7 @@ mod blob;
 pub mod call;
 mod conn;
 mod dialer;
+pub mod jam;
 pub mod presence;
 mod shared;
 
@@ -175,6 +176,8 @@ pub enum NetEvent {
         group: [u8; 16],
         seq: u64,
     },
+    /// jam: the room I am in changed, said something, or ended.
+    Jam(jam::JamEvent),
 }
 
 #[derive(Clone, Debug, Default)]
@@ -212,6 +215,8 @@ impl Net {
                 hop_proto::call::ALPN.to_vec(),
                 // calls: group-call presence (0.4)
                 hop_proto::call::PRESENCE_ALPN.to_vec(),
+                // jam: listen and watch together
+                hop_proto::jam::ALPN.to_vec(),
             ])
             .address_lookup(lookup.clone());
         builder = match &cfg.relay {
@@ -420,6 +425,53 @@ impl Net {
         async move { shared.probe_group_call(gid).await }
     }
 
+    // ------------------------------------------------------------- jam
+
+    /// Opens a Jam room hosted here (see [`jam`]). One room at a time.
+    pub fn jam_host(
+        &self,
+        room: hop_proto::jam::RoomId,
+        token: hop_proto::jam::Token,
+        title: String,
+        state: hop_proto::jam::JamState,
+    ) -> Result<jam::JamSnapshot, String> {
+        self.shared.jam_host(room, token, title, state)
+    }
+
+    /// Joins a room: `candidates[0]` is the invite's host, the rest are asked
+    /// at once if it does not answer. The future owns what it needs.
+    pub fn jam_join(
+        &self,
+        room: hop_proto::jam::RoomId,
+        token: hop_proto::jam::Token,
+        candidates: Vec<PublicKey>,
+    ) -> impl std::future::Future<Output = Result<jam::JamSnapshot, String>> + Send + use<> {
+        let shared = self.shared.clone();
+        async move { shared.jam_join(room, token, candidates).await }
+    }
+
+    pub fn jam_command(&self, cmd: hop_proto::jam::Command) -> Result<(), String> {
+        self.shared.jam_command(cmd)
+    }
+
+    pub fn jam_say(&self, text: String) -> Result<(), String> {
+        self.shared.jam_say(text)
+    }
+
+    /// Leaves; a host hands the room over, or with `end` ends it for everyone.
+    pub fn jam_leave(&self, end: bool) {
+        self.shared.jam_leave(end)
+    }
+
+    pub fn jam_snapshot(&self) -> Option<jam::JamSnapshot> {
+        self.shared.jam_snapshot()
+    }
+
+    /// The room's chat as this phone saw it, oldest first.
+    pub fn jam_chat_log(&self) -> Vec<hop_proto::jam::ChatLine> {
+        self.shared.jam_chat_log()
+    }
+
     /// My current addresses, for invites.
     pub fn my_addr(&self) -> InviteAddr {
         to_invite_addr(&self.shared.endpoint.addr())
@@ -460,6 +512,7 @@ impl Net {
     /// Graceful shutdown: stop tasks, close connections, close the endpoint.
     pub async fn shutdown(mut self) {
         self.shared.end_all_calls();
+        self.shared.jam_shutdown();
         self.shared.cancel.cancel();
         self.shared.close_all();
         // Tasks watch the cancel token; give them one shared deadline, then abort.

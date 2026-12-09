@@ -84,6 +84,8 @@ pub struct Ingested {
     pub chat_media: Vec<([u8; 32], u32)>,
     /// 0.6: a new nudge from someone else to me arrived; its message `ts`.
     pub nudged: Option<i64>,
+    /// jam: a new Jam invite from someone else (in `dm_with` or `group`).
+    pub jam_invite: bool,
 }
 
 /// Notification kinds (stored as integers).
@@ -340,6 +342,7 @@ impl Store {
                 group_joined: false,
                 chat_media: Vec::new(),
                 nudged: None,
+                jam_invite: false,
             };
             index_content(
                 &tx,
@@ -414,6 +417,7 @@ impl Store {
                 group_joined: false,
                 chat_media: Vec::new(),
                 nudged: None,
+                jam_invite: false,
             };
             if ingest::index_chat(
                 &tx,

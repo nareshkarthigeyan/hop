@@ -160,6 +160,8 @@ pub(crate) struct Shared {
     /// chat: group read receipts waiting for a connection to their author
     /// (newest seq per author and group; at most `MAX_PENDING_SEEN_GROUP`).
     pub pending_seen_group: Mutex<HashMap<(PublicKey, [u8; 16]), u64>>,
+    /// jam: the room this phone is in (memory only).
+    pub jams: crate::jam::Jams,
     /// Test hook run once, right after a set recomputation has read the store.
     #[cfg(test)]
     pub set_read_hook: Mutex<Option<Box<dyn FnOnce() + Send>>>,
@@ -215,6 +217,7 @@ impl Shared {
             disconnected_at: Mutex::new(HashMap::new()),
             pending_seen: Mutex::new(HashMap::new()),
             pending_seen_group: Mutex::new(HashMap::new()),
+            jams: Default::default(),
             #[cfg(test)]
             set_read_hook: Mutex::new(None),
         });

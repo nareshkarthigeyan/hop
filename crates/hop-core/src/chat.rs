@@ -140,6 +140,8 @@ pub struct ChatItemView {
     pub seen_by: u32,
     /// 0.6: a nudge (no text): show "Aria nudged you" / "You nudged Aria".
     pub nudge: bool,
+    /// jam: an invitation to listen or watch together.
+    pub jam: Option<crate::jam::JamInviteView>,
 }
 
 /// One recipient of my message, for message info.
@@ -360,6 +362,9 @@ pub(crate) fn summary(ctx: &Ctx, item: &ResolvedItem) -> Result<String, HopError
             format!("{} nudged you", short_name(&who))
         });
     }
+    if let Some(j) = &item.jam {
+        return Ok(format!("Started a Jam: {}", j.title));
+    }
     let text = item.text.clone().unwrap_or_default();
     if !text.trim().is_empty() {
         return Ok(text);
@@ -543,6 +548,10 @@ impl HopNode {
                     _ => 0,
                 },
                 nudge: item.nudge,
+                jam: match &item.jam {
+                    Some(j) => Some(self.jam_invite_view(ctx, j, item.jam_ended)?),
+                    None => None,
+                },
             });
         }
         Ok(out)
@@ -690,7 +699,7 @@ impl HopNode {
     }
 
     /// The resolved item `id` in `key`.
-    fn chat_item(&self, key: &ChatKey, id: &MsgId) -> Result<ResolvedItem, HopError> {
+    pub(crate) fn chat_item(&self, key: &ChatKey, id: &MsgId) -> Result<ResolvedItem, HopError> {
         self.store()
             .chat_timeline(key)?
             .into_iter()
@@ -1205,6 +1214,8 @@ mod tests {
             removed: false,
             reactions: vec![],
             nudge: false,
+            jam: None,
+            jam_ended: false,
         };
         let media = |kind| ChatMedia {
             kind,

@@ -465,6 +465,27 @@ pub enum HopEvent {
         tier: crate::karma::KarmaTier,
         previous_tier: crate::karma::KarmaTier,
     },
+    /// jam: the Jam I am in changed (queue, player, people, host).
+    JamChanged {
+        jam: crate::jam::JamView,
+    },
+    /// jam: someone said something in the Jam's chat.
+    JamChat {
+        line: crate::jam::JamChatLine,
+    },
+    /// jam: I am no longer in the Jam. `reason`: "left", "ended" (for everyone) or "lost".
+    JamEnded {
+        room: String,
+        chat: String,
+        reason: String,
+    },
+    /// jam: someone invited me to a Jam (ring like a call: "Aria started a Jam").
+    JamInvited {
+        chat: String,
+        message_id: String,
+        from: ProfileView,
+        title: String,
+    },
 }
 
 #[uniffi::export(callback_interface)]

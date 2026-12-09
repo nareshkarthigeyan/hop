@@ -14,6 +14,8 @@
 //!           | 2 Edit { target: MsgId, text }
 //!           | 3 Unsend { target: MsgId }
 //!           | 4 Nudge                                    // 0.6, private chats only
+//!           | 5 JamInvite(JamInvite)                     // jam: an invitation to a Jam room
+//!           | 6 JamEnded { room: [u8; 16] }               // jam: that room is over
 //! ChatMedia = { kind: u8 (0 image, 1 voice), hash: blake3(ciphertext), size: ciphertext
 //!               length, key: [u8;32], mime: u8, width, height, duration_ms, preview }
 //! media ciphertext = ChaCha20-Poly1305(key, nonce = 0, plain, aad = "hop/chat-media/1")
@@ -29,6 +31,7 @@ use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
 use crate::ProtoError;
+use crate::jam::JamInvite;
 use crate::keys::{MsgId, random_bytes};
 use crate::message::{
     Content, MAX_DM_CHARS, MAX_IMAGE_BYTES, MAX_IMAGE_DIM, MAX_MESSAGE_SIZE, MAX_PREVIEW_BYTES,
@@ -117,6 +120,13 @@ pub enum ChatBody {
     /// body (unknown variant) and skip the message quietly, exactly like a
     /// 0.3 app skips any chat body (see `tests/compat_chat.rs`).
     Nudge,
+    /// jam: an invitation to listen or watch together (see `crate::jam`).
+    /// 0.4/0.5 apps fail to decode the variant and skip the message quietly.
+    JamInvite(JamInvite),
+    /// jam: the room of an earlier invite in this chat is over.
+    JamEnded {
+        room: crate::jam::RoomId,
+    },
 }
 
 fn text_ok(t: &str) -> bool {
@@ -184,7 +194,8 @@ impl ChatBody {
                     return bad("bad edit");
                 }
             }
-            ChatBody::Unsend { .. } | ChatBody::Nudge => {}
+            ChatBody::Unsend { .. } | ChatBody::Nudge | ChatBody::JamEnded { .. } => {}
+            ChatBody::JamInvite(j) => j.validate()?,
         }
         Ok(())
     }
@@ -335,6 +346,13 @@ mod tests {
             },
             ChatBody::Unsend { target: h },
             ChatBody::Nudge,
+            ChatBody::JamInvite(JamInvite {
+                room: [5; 16],
+                host: [6; 32],
+                title: "Friday night".into(),
+                token: [7; 16],
+            }),
+            ChatBody::JamEnded { room: [5; 16] },
         ];
         for b in bodies {
             let enc = b.encode().unwrap();
@@ -406,6 +424,13 @@ mod tests {
             shared_post: Some(forged),
         });
         assert!(bad.validate().is_err());
+        let untitled = ChatBody::JamInvite(JamInvite {
+            room: [0; 16],
+            host: [0; 32],
+            title: " ".into(),
+            token: [0; 16],
+        });
+        assert!(untitled.validate().is_err());
     }
 
     #[test]

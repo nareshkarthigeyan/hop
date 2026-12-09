@@ -1,0 +1,547 @@
+//! jam: listen and watch together. The uniffi surface over `hop_net::jam`.
+//!
+//! A Jam starts from a chat: `jam_start` opens a room hosted on this phone
+//! and posts a `JamInvite` chat body to that chat (every member of a group
+//! gets it). `jam_join` joins from such an invite. Nothing about the room is
+//! stored: the queue, the player state and the room's chat live in memory on
+//! the phones in it, and are gone when it ends. The last host posts
+//! `JamEnded` to the chat so invite cards can say so.
+
+use std::collections::HashSet;
+
+use hop_net::jam::{JamEndReason, JamEvent, JamSnapshot};
+use hop_proto::chat::ChatBody;
+use hop_proto::jam::{self, ChatLine, Command, JamInvite, JamState, NewTrack, RoomId};
+use hop_proto::keys::random_bytes;
+use hop_proto::{MsgId, PublicKey};
+use hop_store::ChatKey;
+
+use crate::chat::{chat_id, parse_chat};
+use crate::node::{HopNode, lock};
+use crate::types::{HopError, HopEvent, ProfileView};
+use crate::views::{Ctx, hex};
+
+/// Rooms whose end this phone has seen, kept so invite cards can say "Ended".
+const MAX_ENDED: usize = 256;
+
+/// What the core remembers about the room it is in, besides the network's state.
+#[derive(Default)]
+pub(crate) struct JamCtx {
+    /// The room I am in and the chat it was started from or joined through.
+    current: Option<(RoomId, ChatKey, JamInvite)>,
+    ended: HashSet<RoomId>,
+}
+
+// ------------------------------------------------------------------ records
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct JamTrackView {
+    pub id: u32,
+    /// 11-character YouTube video id.
+    pub video_id: String,
+    pub title: String,
+    pub artist: String,
+    /// 0 when unknown.
+    pub duration_ms: u32,
+    pub added_by: ProfileView,
+}
+
+/// The room I am in.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct JamView {
+    /// 32 hex characters.
+    pub room: String,
+    /// The chat the Jam belongs to.
+    pub chat: String,
+    pub title: String,
+    pub host: ProfileView,
+    pub am_host: bool,
+    /// In join order, the host first.
+    pub members: Vec<ProfileView>,
+    pub queue: Vec<JamTrackView>,
+    /// Id of the current track.
+    pub current: Option<u32>,
+    pub playing: bool,
+    /// Position at `at_ms` (this phone's clock, unix ms); it advances in real time while playing.
+    pub position_ms: u64,
+    pub at_ms: i64,
+    pub rev: u64,
+    /// False while finding a new host.
+    pub connected: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct JamChatLine {
+    pub id: u64,
+    pub author: ProfileView,
+    pub from_me: bool,
+    pub text: String,
+    pub ts: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct JamTrackInput {
+    pub video_id: String,
+    pub title: String,
+    pub artist: String,
+    pub duration_ms: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum JamCommand {
+    /// Appends, or with `play_next` puts them right after the current track.
+    Add {
+        tracks: Vec<JamTrackInput>,
+        play_next: bool,
+    },
+    Remove {
+        item: u32,
+    },
+    /// Moves `item` to index `to`.
+    Move {
+        item: u32,
+        to: u32,
+    },
+    /// Plays `item` from its start.
+    Select {
+        item: u32,
+    },
+    Play,
+    Pause,
+    Seek {
+        position_ms: u64,
+    },
+    Next,
+    Prev,
+    /// `item` finished on my player.
+    Ended {
+        item: u32,
+    },
+}
+
+/// A Jam invite in a chat timeline.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct JamInviteView {
+    pub room: String,
+    pub title: String,
+    pub host: ProfileView,
+    /// Someone posted "ended" for it, or this phone saw it end.
+    pub ended: bool,
+    /// I am in this room right now.
+    pub joined: bool,
+}
+
+// ------------------------------------------------------------------ helpers
+
+fn net_err(e: String) -> HopError {
+    HopError::Invalid { msg: e }
+}
+
+fn to_command(c: JamCommand) -> Command {
+    match c {
+        JamCommand::Add { tracks, play_next } => Command::Add {
+            tracks: tracks
+                .into_iter()
+                .map(|t| NewTrack {
+                    video: t.video_id,
+                    title: clip(&t.title, jam::MAX_TRACK_TITLE_CHARS),
+                    artist: clip(&t.artist, jam::MAX_ARTIST_CHARS),
+                    duration_ms: t.duration_ms,
+                })
+                .collect(),
+            next: play_next,
+        },
+        JamCommand::Remove { item } => Command::Remove { item },
+        JamCommand::Move { item, to } => Command::Move { item, to },
+        JamCommand::Select { item } => Command::Select { item },
+        JamCommand::Play => Command::Play,
+        JamCommand::Pause => Command::Pause,
+        JamCommand::Seek { position_ms } => Command::Seek { position_ms },
+        JamCommand::Next => Command::Next,
+        JamCommand::Prev => Command::Prev,
+        JamCommand::Ended { item } => Command::Ended { item },
+    }
+}
+
+/// Trims, flattens to one line and cuts at `max` characters (titles from web pages can be long).
+fn clip(s: &str, max: usize) -> String {
+    let one: String = s
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .filter(|c| *c != '\u{FEFF}')
+        .collect();
+    one.trim()
+        .chars()
+        .take(max)
+        .collect::<String>()
+        .trim()
+        .to_string()
+}
+
+impl HopNode {
+    fn jam_view(&self, ctx: &Ctx, snap: &JamSnapshot, chat: &str) -> Result<JamView, HopError> {
+        let s = &snap.state;
+        let mut queue = Vec::with_capacity(s.queue.len());
+        for t in &s.queue {
+            queue.push(JamTrackView {
+                id: t.id,
+                video_id: t.video.clone(),
+                title: t.title.clone(),
+                artist: t.artist.clone(),
+                duration_ms: t.duration_ms,
+                added_by: ctx.profile(&PublicKey(t.added_by))?,
+            });
+        }
+        Ok(JamView {
+            room: hex(&snap.room),
+            chat: chat.to_string(),
+            title: snap.title.clone(),
+            host: ctx.profile(&snap.host)?,
+            am_host: snap.am_host,
+            members: snap
+                .members
+                .iter()
+                .map(|m| ctx.profile(m))
+                .collect::<Result<_, _>>()?,
+            queue,
+            current: s.current,
+            playing: s.playing,
+            position_ms: s.position_at(s.at_ms),
+            at_ms: s.at_ms,
+            rev: s.rev,
+            connected: snap.connected,
+        })
+    }
+
+    fn jam_line(&self, ctx: &Ctx, line: &ChatLine) -> Result<JamChatLine, HopError> {
+        let from = PublicKey(line.from);
+        Ok(JamChatLine {
+            id: line.id,
+            author: ctx.profile(&from)?,
+            from_me: from == self.inner.me,
+            text: line.text.clone(),
+            ts: line.ts,
+        })
+    }
+
+    fn jam_chat_id(&self) -> String {
+        lock(&self.inner.jam)
+            .current
+            .as_ref()
+            .map(|(_, k, _)| chat_id(k))
+            .unwrap_or_default()
+    }
+
+    fn current_view(&self) -> Result<Option<JamView>, HopError> {
+        let Some(snap) = self.with_net(|n| n.jam_snapshot()).flatten() else {
+            return Ok(None);
+        };
+        let chat = self.jam_chat_id();
+        let store = self.store();
+        let blobs = self.blobs();
+        let ctx = Ctx::new(&store, &blobs)?;
+        Ok(Some(self.jam_view(&ctx, &snap, &chat)?))
+    }
+
+    /// The invite card of a chat item (chat timeline).
+    pub(crate) fn jam_invite_view(
+        &self,
+        ctx: &Ctx,
+        invite: &JamInvite,
+        ended_in_chat: bool,
+    ) -> Result<JamInviteView, HopError> {
+        let jam = lock(&self.inner.jam);
+        let joined = jam
+            .current
+            .as_ref()
+            .is_some_and(|(r, _, _)| *r == invite.room);
+        Ok(JamInviteView {
+            room: hex(&invite.room),
+            title: invite.title.clone(),
+            host: ctx.profile(&PublicKey(invite.host))?,
+            ended: !joined && (ended_in_chat || jam.ended.contains(&invite.room)),
+            joined,
+        })
+    }
+
+    /// Forgets the room I was in; `over` remembers that it ended for everyone.
+    fn forget_room(&self, room: RoomId, over: bool) {
+        let mut jam = lock(&self.inner.jam);
+        if over {
+            if jam.ended.len() >= MAX_ENDED {
+                jam.ended.clear();
+            }
+            jam.ended.insert(room);
+        }
+        if jam.current.as_ref().is_some_and(|(r, _, _)| *r == room) {
+            jam.current = None;
+        }
+    }
+
+    /// Turns a network Jam event into app events (called by the event pump).
+    pub(crate) fn jam_event(&self, e: JamEvent) -> Vec<HopEvent> {
+        let mut out = Vec::new();
+        match e {
+            JamEvent::Changed(snap) => {
+                let chat = self.jam_chat_id();
+                let store = self.store();
+                let blobs = self.blobs();
+                if let Ok(ctx) = Ctx::new(&store, &blobs)
+                    && let Ok(jam) = self.jam_view(&ctx, &snap, &chat)
+                {
+                    out.push(HopEvent::JamChanged { jam });
+                }
+            }
+            JamEvent::Chat(line) => {
+                let store = self.store();
+                let blobs = self.blobs();
+                if let Ok(ctx) = Ctx::new(&store, &blobs)
+                    && let Ok(line) = self.jam_line(&ctx, &line)
+                {
+                    out.push(HopEvent::JamChat { line });
+                }
+            }
+            JamEvent::Ended {
+                room,
+                reason,
+                was_host,
+            } => {
+                let key = lock(&self.inner.jam)
+                    .current
+                    .as_ref()
+                    .filter(|(r, _, _)| *r == room)
+                    .map(|(_, k, _)| *k);
+                self.forget_room(room, reason != JamEndReason::Left || was_host);
+                // The last host tells the chat, so invite cards everywhere say "Ended".
+                if was_host
+                    && let Some(k) = key
+                    && let Err(e) = self.send_chat_body(&k, ChatBody::JamEnded { room })
+                {
+                    tracing::debug!("jam: could not post the end: {e}");
+                }
+                let chat = key.map(|k| chat_id(&k)).unwrap_or_default();
+                out.push(HopEvent::JamEnded {
+                    room: hex(&room),
+                    chat: chat.clone(),
+                    reason: match reason {
+                        JamEndReason::Left => "left",
+                        JamEndReason::Ended => "ended",
+                        JamEndReason::Lost => "lost",
+                    }
+                    .into(),
+                });
+                if let Some(k) = key {
+                    out.push(match k {
+                        ChatKey::Direct(p) => HopEvent::MessagesChanged {
+                            with_feed: p.to_feed_id(),
+                        },
+                        ChatKey::Group(g) => HopEvent::GroupsChanged { group_id: hex(&g) },
+                    });
+                }
+            }
+        }
+        out
+    }
+
+    /// A Jam invite from someone else arrived (event pump): what to ring with.
+    pub(crate) fn jam_invited(
+        &self,
+        author: PublicKey,
+        id: MsgId,
+        key: ChatKey,
+    ) -> Option<HopEvent> {
+        let item = self.chat_item(&key, &id).ok()?;
+        let invite = item.jam?;
+        if item.jam_ended || lock(&self.inner.jam).ended.contains(&invite.room) {
+            return None;
+        }
+        let store = self.store();
+        let from = {
+            let blobs = self.blobs();
+            let ctx = Ctx::new(&store, &blobs).ok()?;
+            ctx.profile(&author).ok()?
+        };
+        Some(HopEvent::JamInvited {
+            chat: chat_id(&key),
+            message_id: id.to_msg_id(),
+            from,
+            title: invite.title,
+        })
+    }
+
+    /// Everyone who might be in a room started in `key` (to ask when its host is gone).
+    fn jam_candidates(&self, key: &ChatKey, host: PublicKey) -> Result<Vec<PublicKey>, HopError> {
+        let mut out = vec![host];
+        match key {
+            ChatKey::Direct(p) => out.push(*p),
+            ChatKey::Group(g) => {
+                if let Some(s) = self.store().group_state(g)? {
+                    out.extend(s.members);
+                }
+            }
+        }
+        out.retain(|p| *p != self.inner.me);
+        Ok(out)
+    }
+
+    /// Rust-only (tests): tries to join the room of an invite with another token.
+    pub fn jam_join_with_token(
+        &self,
+        chat: String,
+        message_id: String,
+        token: [u8; 16],
+    ) -> Result<(), HopError> {
+        let key = parse_chat(&chat)?;
+        let id = hop_proto::Hash::parse(message_id.trim())
+            .map_err(|_| HopError::invalid("not a message id"))?;
+        let invite = self
+            .chat_item(&key, &id)?
+            .jam
+            .ok_or_else(|| HopError::invalid("that is not a Jam invite"))?;
+        let join = self
+            .with_net(|n| n.jam_join(invite.room, token, vec![PublicKey(invite.host)]))
+            .ok_or_else(|| HopError::invalid("not started"))?;
+        self.block_on(join).map(|_| ()).map_err(net_err)
+    }
+
+    fn post_invite(&self, key: &ChatKey, invite: &JamInvite) -> Result<(), HopError> {
+        self.send_chat_body(key, ChatBody::JamInvite(invite.clone()))?;
+        Ok(())
+    }
+}
+
+#[uniffi::export]
+impl HopNode {
+    /// Starts a Jam hosted on this phone and invites `chat` (a private chat or a group).
+    pub fn jam_start(&self, chat: String, title: String) -> Result<JamView, HopError> {
+        let key = parse_chat(&chat)?;
+        let title = clip(&title, jam::MAX_ROOM_TITLE_CHARS);
+        let title = if title.is_empty() {
+            "Jam".to_string()
+        } else {
+            title
+        };
+        if self.with_net(|n| n.jam_snapshot()).flatten().is_some() {
+            return Err(HopError::invalid("you are already in a Jam"));
+        }
+        let mut room = [0u8; 16];
+        let mut token = [0u8; 16];
+        random_bytes(&mut room);
+        random_bytes(&mut token);
+        let invite = JamInvite {
+            room,
+            host: self.inner.me.0,
+            title: title.clone(),
+            token,
+        };
+        invite.validate()?;
+        self.with_net(|n| n.jam_host(room, token, title, JamState::default()))
+            .ok_or_else(|| HopError::Network {
+                msg: "not started".into(),
+            })?
+            .map_err(net_err)?;
+        lock(&self.inner.jam).current = Some((room, key, invite.clone()));
+        if let Err(e) = self.post_invite(&key, &invite) {
+            lock(&self.inner.jam).current = None;
+            self.with_net(|n| n.jam_leave(true));
+            return Err(e);
+        }
+        self.current_view()?
+            .ok_or_else(|| HopError::invalid("the Jam closed"))
+    }
+
+    /// Joins the Jam of the invite `message_id` in `chat`. Blocks while the
+    /// host (or, if it is gone, another member) is found: up to ~30 s.
+    pub fn jam_join(&self, chat: String, message_id: String) -> Result<JamView, HopError> {
+        let key = parse_chat(&chat)?;
+        let id = hop_proto::Hash::parse(message_id.trim())
+            .map_err(|_| HopError::invalid("not a message id"))?;
+        let item = self.chat_item(&key, &id)?;
+        let invite = item
+            .jam
+            .ok_or_else(|| HopError::invalid("that is not a Jam invite"))?;
+        if let Some(snap) = self.with_net(|n| n.jam_snapshot()).flatten() {
+            if snap.room == invite.room {
+                return self
+                    .current_view()?
+                    .ok_or_else(|| HopError::invalid("the Jam closed"));
+            }
+            return Err(HopError::invalid("leave your Jam first"));
+        }
+        let candidates = self.jam_candidates(&key, PublicKey(invite.host))?;
+        let join = self
+            .with_net(|n| n.jam_join(invite.room, invite.token, candidates))
+            .ok_or_else(|| HopError::Network {
+                msg: "not started".into(),
+            })?;
+        lock(&self.inner.jam).current = Some((invite.room, key, invite.clone()));
+        match self.block_on(join) {
+            Ok(_) => {}
+            Err(e) => {
+                let mut jam = lock(&self.inner.jam);
+                jam.current = None;
+                if e.contains("ended") {
+                    jam.ended.insert(invite.room);
+                }
+                return Err(net_err(e));
+            }
+        }
+        self.current_view()?
+            .ok_or_else(|| HopError::invalid("the Jam closed"))
+    }
+
+    /// Posts the invite of the Jam I am in to another chat.
+    pub fn jam_invite(&self, chat: String) -> Result<(), HopError> {
+        let key = parse_chat(&chat)?;
+        let invite = lock(&self.inner.jam)
+            .current
+            .as_ref()
+            .map(|(_, _, i)| i.clone())
+            .ok_or_else(|| HopError::invalid("you are not in a Jam"))?;
+        self.post_invite(&key, &invite)
+    }
+
+    pub fn jam_command(&self, command: JamCommand) -> Result<(), HopError> {
+        self.with_net(|n| n.jam_command(to_command(command)))
+            .ok_or_else(|| HopError::invalid("you are not in a Jam"))?
+            .map_err(net_err)
+    }
+
+    /// Says something in the Jam's chat (≤ 300 characters; never stored).
+    pub fn jam_chat(&self, text: String) -> Result<(), HopError> {
+        self.with_net(|n| n.jam_say(text))
+            .ok_or_else(|| HopError::invalid("you are not in a Jam"))?
+            .map_err(net_err)
+    }
+
+    /// Leaves the Jam. A host hands it to the next person, or with
+    /// `end_for_everyone` (or when alone) ends it.
+    pub fn jam_leave(&self, end_for_everyone: bool) {
+        self.with_net(|n| n.jam_leave(end_for_everyone));
+    }
+
+    /// The Jam I am in, if any.
+    pub fn jam_current(&self) -> Result<Option<JamView>, HopError> {
+        self.current_view()
+    }
+
+    /// The Jam's chat as this phone saw it, oldest first.
+    pub fn jam_chat_log(&self) -> Result<Vec<JamChatLine>, HopError> {
+        let lines = self.with_net(|n| n.jam_chat_log()).unwrap_or_default();
+        let store = self.store();
+        let blobs = self.blobs();
+        let ctx = Ctx::new(&store, &blobs)?;
+        lines.iter().map(|l| self.jam_line(&ctx, l)).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn titles_are_clipped() {
+        assert_eq!(clip("  a\nb\u{FEFF}  ", 10), "a b");
+        assert_eq!(clip(&"x".repeat(200), 5), "xxxxx");
+    }
+}
