@@ -186,15 +186,17 @@ fun ProfileScreen(feed: String?, sharedKey: String?, isTab: Boolean = false) {
     val haptics = rememberHaptics()
     val startCall = social.hop.ui.call.rememberCallStarter()
 
-    // Opening the Profile tab (from the bar, or by swiping) starts on its first tab.
+    // Swiping onto the Profile tab opens Posts; the bar opens the tab you last picked here.
     val swipeState = social.hop.ui.common.LocalAppContainer.current.tabSwipe
     androidx.compose.runtime.LaunchedEffect(isTab) {
         if (isTab) {
-            swipeState.profileReset.collect { reset ->
-                if (reset) {
-                    tab = 0
-                    vm.startTab(0)
-                    swipeState.profileReset.value = false
+            swipeState.profileTab.collect { t ->
+                if (t != null) {
+                    if (tab != t) {
+                        tab = t
+                        vm.startTab(t)
+                    }
+                    swipeState.profileTab.value = null
                 }
             }
         }
@@ -253,7 +255,7 @@ fun ProfileScreen(feed: String?, sharedKey: String?, isTab: Boolean = false) {
                         )
                     }
                     stickyHeader("tabs") {
-                        HopTabs(listOf("Posts", "Replies", "Likes"), tab, onSelect = { haptics.select(); tab = it; vm.startTab(it) })
+                        HopTabs(listOf("Posts", "Replies", "Likes"), tab, onSelect = { haptics.select(); if (isTab) swipeState.pick(Routes.ME, it); tab = it; vm.startTab(it) })
                     }
                 },
                 empty = {

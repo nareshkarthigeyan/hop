@@ -1,6 +1,10 @@
 package social.hop.ui
 
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -44,6 +48,9 @@ object SwipeOrder {
         if (index !in pages.indices) null else pages.getOrNull(if (forward) index + 1 else index - 1)
 
     /** What a sideways drag of [dx] px means: true = next stop (finger moved left), false = previous, null = too short. */
+    /** A drag counts as sideways when it is more than twice as wide as it is tall. */
+    fun isSideways(dx: Float, dy: Float): Boolean = kotlin.math.abs(dx) > 2 * kotlin.math.abs(dy)
+
     fun direction(dx: Float, threshold: Float): Boolean? = when {
         dx <= -threshold -> true
         dx >= threshold -> false
@@ -62,8 +69,21 @@ class TabSwipe {
     /** Which Notifications filter to open on: 0 All, 1 Mentions. */
     val notificationFilter = MutableStateFlow<Int?>(null)
 
-    /** Set to put Profile back on its first tab. */
-    val profileReset = MutableStateFlow(false)
+    /** Which of Profile's own tabs to open on (Posts, Replies, Likes). */
+    val profileTab = MutableStateFlow<Int?>(null)
+
+    /**
+     * The page picked by hand in each tab, by tapping its header (Network, DMs, Mentions, Replies). Pages a
+     * swipe only passed through don't count. Kept in memory: a fresh start opens every tab on its first page.
+     */
+    private val picked = mutableMapOf<String, Int>()
+
+    /** The user tapped page [inner] in [route]'s header. */
+    fun pick(route: String, inner: Int) {
+        picked[route] = inner
+    }
+
+    fun pickedPage(route: String): Int = picked[route] ?: 0
 
     fun select(page: SwipePage) {
         when (page.route) {
@@ -71,20 +91,22 @@ class TabSwipe {
             Routes.MESSAGES -> inboxTab.value = page.inner
             Routes.NOTIFICATIONS -> notificationFilter.value = page.inner
             // Profile has no pages in the swipe order, so arriving always means its first tab.
-            Routes.ME -> profileReset.value = true
+            Routes.ME -> profileTab.value = 0
         }
     }
 
     /**
-     * A tap on a tab's icon in the bar opens that tab's first page, however you left it (a swipe may have
-     * moved it to Network, DMs, Mentions or Posts): Following, All, All, and Profile's first tab.
+     * A tap on a tab's icon in the bar opens the page you last picked there by hand, or its first page:
+     * after swiping Following → Network → Explore, Home opens on Following again, but someone who tapped
+     * DMs keeps DMs.
      */
     fun reset(route: String) {
+        val page = pickedPage(route)
         when (route) {
-            Routes.HOME -> homePage.value = 0
-            Routes.MESSAGES -> inboxTab.value = 0
-            Routes.NOTIFICATIONS -> notificationFilter.value = 0
-            Routes.ME -> profileReset.value = true
+            Routes.HOME -> homePage.value = page
+            Routes.MESSAGES -> inboxTab.value = page
+            Routes.NOTIFICATIONS -> notificationFilter.value = page
+            Routes.ME -> profileTab.value = page
         }
     }
 }
@@ -110,22 +132,37 @@ fun Modifier.tabSwipe(route: String, inner: Int = 0): Modifier {
     val haptics = rememberHaptics()
     val index = rememberUpdatedState(SwipeOrder.indexOf(route, inner))
     return pointerInput(Unit) {
-        var dx = 0f
         val threshold = SWIPE_DISTANCE.toPx()
-        detectHorizontalDragGestures(
-            onDragStart = { dx = 0f },
-            onDragCancel = { dx = 0f },
-            onDragEnd = {
-                val forward = SwipeOrder.direction(dx, threshold)
-                dx = 0f
-                val target = forward?.let { SwipeOrder.neighbour(index.value, it) }
-                if (target != null) {
-                    haptics.select()
-                    nav.swipeTo(target, swipe)
-                }
-            },
-            onHorizontalDrag = { _, d -> dx += d },
-        )
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            val forward = awaitSidewaysSwipe(down.id, viewConfiguration.touchSlop, threshold) ?: return@awaitEachGesture
+            val target = SwipeOrder.neighbour(index.value, forward) ?: return@awaitEachGesture
+            haptics.select()
+            nav.swipeTo(target, swipe)
+        }
+    }
+}
+
+/**
+ * Follows one finger until it lifts. Past the touch slop the drag must be clearly sideways (more than twice
+ * as wide as it is tall) and not taken by a child (a list scrolling, a row that scrolls sideways): otherwise
+ * it is left alone, so a slightly diagonal flick still scrolls the list. A claimed drag counts when it ends
+ * at least [threshold] px from where it started: true for a swipe to the left (next stop), false for right.
+ */
+internal suspend fun AwaitPointerEventScope.awaitSidewaysSwipe(pointer: PointerId, slop: Float, threshold: Float): Boolean? {
+    var total = Offset.Zero
+    var claimed = false
+    while (true) {
+        val event = awaitPointerEvent()
+        val change = event.changes.firstOrNull { it.id == pointer } ?: return null
+        if (!change.pressed) return if (claimed) SwipeOrder.direction(total.x, threshold) else null
+        if (!claimed && change.isConsumed) return null // a child took this drag
+        total += change.positionChange()
+        if (!claimed && total.getDistance() > slop) {
+            if (!SwipeOrder.isSideways(total.x, total.y)) return null
+            claimed = true
+        }
+        if (claimed) change.consume()
     }
 }
 

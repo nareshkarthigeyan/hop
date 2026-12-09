@@ -106,14 +106,53 @@ class SwipeOrderTest {
         assertEquals(0, s.homePage.value)      // Following
         assertEquals(0, s.inboxTab.value)      // All
         assertEquals(0, s.notificationFilter.value) // All
-        assertTrue(s.profileReset.value)       // the first tab
+        assertEquals(0, s.profileTab.value)    // Posts
         // Explore has no pages, so a tap there sets nothing.
         val fresh = TabSwipe()
         fresh.reset(Routes.DISCOVER)
         assertNull(fresh.homePage.value)
         assertNull(fresh.inboxTab.value)
         assertNull(fresh.notificationFilter.value)
-        assertTrue(!fresh.profileReset.value)
+        assertNull(fresh.profileTab.value)
+    }
+
+    @Test
+    fun tappingATabIconReturnsToThePagePickedByHandNotOneASwipePassed() {
+        val s = TabSwipe()
+        // Following -> Network -> Explore by swiping, then a tap on Home: Following, not Network.
+        s.select(SwipePage(Routes.HOME, 1))
+        s.homePage.value = null // the screen took it
+        s.reset(Routes.HOME)
+        assertEquals(0, s.homePage.value)
+        // Someone who tapped DMs, Mentions or Replies gets them back from the bar.
+        s.pick(Routes.MESSAGES, 1)
+        s.pick(Routes.NOTIFICATIONS, 1)
+        s.pick(Routes.ME, 1)
+        s.select(SwipePage(Routes.MESSAGES, 2)) // a swipe passing Groups doesn't change the pick
+        s.reset(Routes.MESSAGES)
+        s.reset(Routes.NOTIFICATIONS)
+        s.reset(Routes.ME)
+        assertEquals(1, s.inboxTab.value)
+        assertEquals(1, s.notificationFilter.value)
+        assertEquals(1, s.profileTab.value)
+        // Swiping onto Profile still opens Posts.
+        s.select(SwipePage(Routes.ME))
+        assertEquals(0, s.profileTab.value)
+    }
+
+    @Test
+    fun onlyClearlySidewaysDragsCount() {
+        assertTrue(SwipeOrder.isSideways(100f, 10f))
+        assertTrue(SwipeOrder.isSideways(-100f, 49f))
+        assertTrue(!SwipeOrder.isSideways(100f, 50f)) // a diagonal flick scrolls the list
+        assertTrue(!SwipeOrder.isSideways(10f, 100f))
+    }
+
+    @Test
+    fun pageIndicesMatchTheScreensEnumOrder() {
+        // The screens map these indices through enum ordinals: keep both in step.
+        assertEquals(listOf("All", "DMs", "Groups"), social.hop.ui.messages.InboxTab.entries.map { it.label })
+        assertEquals(listOf("All", "Mentions"), social.hop.ui.notifications.NotificationFilter.entries.map { it.name })
     }
 
     @Test
@@ -124,6 +163,6 @@ class SwipeOrderTest {
         s.select(SwipePage(Routes.NOTIFICATIONS, 0)) // on from Explore
         assertEquals(0, s.notificationFilter.value)
         s.select(SwipePage(Routes.ME))
-        assertTrue(s.profileReset.value)
+        assertEquals(0, s.profileTab.value)
     }
 }

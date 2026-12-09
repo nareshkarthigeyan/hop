@@ -209,7 +209,7 @@ fun MessagesScreen() {
                         HopTabs(
                             InboxTab.entries.map { it.label },
                             state.tab.ordinal,
-                            onSelect = { haptics.select(); vm.selectTab(InboxTab.entries[it]) },
+                            onSelect = { haptics.select(); swipe.pick(Routes.MESSAGES, it); vm.selectTab(InboxTab.entries[it]) },
                             tags = InboxTab.entries.map { it.tag },
                         )
                     }

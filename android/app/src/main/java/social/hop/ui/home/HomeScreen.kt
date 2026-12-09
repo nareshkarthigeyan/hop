@@ -171,6 +171,7 @@ fun HomeScreen() {
             selected = pager.currentPage,
             onSelect = {
                 haptics.select()
+                swipe.pick(Routes.HOME, it)
                 if (pager.currentPage == it) {
                     scope.launch { (if (it == 0) followingList else networkList).animateScrollToItem(0) }
                 } else {

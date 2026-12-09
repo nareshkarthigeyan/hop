@@ -141,7 +141,7 @@ fun NotificationsScreen() {
         HopTabs(
             tabs = listOf("All", "Mentions"),
             selected = state.filter.ordinal,
-            onSelect = { vm.setFilter(NotificationFilter.entries[it]) },
+            onSelect = { swipeState.pick(Routes.NOTIFICATIONS, it); vm.setFilter(NotificationFilter.entries[it]) },
             modifier = Modifier.testTag("notification-filter"),
         )
         when {
