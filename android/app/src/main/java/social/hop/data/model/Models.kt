@@ -29,6 +29,8 @@ data class Profile(
     val followingCount: Int,
     val followersCount: Int,
     val postsCount: Int,
+    /** Of [postsCount], the photos. Posts and photos are counted apart on a profile. */
+    val photosCount: Int = 0,
     val isMe: Boolean,
     val iFollow: Boolean,
     val followsMe: Boolean,
@@ -44,6 +46,9 @@ data class Profile(
     /** Within the replication set, so DMs are possible. */
     val reachable: Boolean get() = hop != null && hop <= 2 && !blocked
 
+    /** Posts without the photos: what the Posts count shows. */
+    val textPostsCount: Int get() = (postsCount - photosCount).coerceAtLeast(0)
+
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is Profile) return false
@@ -51,7 +56,7 @@ data class Profile(
             displayName == other.displayName && bio == other.bio &&
             avatarSeed.contentEquals(other.avatarSeed) && hop == other.hop &&
             followingCount == other.followingCount && followersCount == other.followersCount &&
-            postsCount == other.postsCount && isMe == other.isMe && iFollow == other.iFollow &&
+            postsCount == other.postsCount && photosCount == other.photosCount && isMe == other.isMe && iFollow == other.iFollow &&
             followsMe == other.followsMe && blocked == other.blocked &&
             (avatarImage?.contentEquals(other.avatarImage) ?: (other.avatarImage == null))
     }
@@ -65,6 +70,7 @@ data class Profile(
         result = 31 * result + followingCount
         result = 31 * result + followersCount
         result = 31 * result + postsCount
+        result = 31 * result + photosCount
         result = 31 * result + iFollow.hashCode()
         result = 31 * result + followsMe.hashCode()
         result = 31 * result + blocked.hashCode()
@@ -115,6 +121,10 @@ data class Post(
     val root: MsgId? = null,
     /** 0.4: set when the post is a poll. */
     val poll: Poll? = null, // feed
+    /** Shared with the photo flow (not a text post with pictures attached): shown as a photo card and listed under Photos. */
+    val isPhoto: Boolean = false,
+    /** The album the author put this photo in, if any. */
+    val album: String? = null,
 ) {
     /** Pagination cursor: pass the smallest value of a page as `beforeTs`. */
     val cursorTs: Long get() = sortTs ?: repostTs ?: ts
@@ -173,6 +183,9 @@ data class NotificationGroup(
     val ts: Long,
     val read: Boolean,
 )
+
+/** One of a person's photo albums, shown as a tab on their profile. */
+data class PhotoAlbum(val name: String, val count: Int)
 
 /** An image attached to a post. [preview] is a tiny WebP (≤ 32 px) the client blurs. */
 data class PostImage(
@@ -341,6 +354,8 @@ object Limits {
     const val AVATAR_MAX_BYTES = 4096
     const val AVATAR_SIDE = 96
     const val IMAGES_PER_POST = 4
+    const val ALBUM_NAME_MAX = 30
+    const val ALBUMS_MAX = 12
     const val IMAGE_LONG_EDGE = 1280
     const val IMAGE_MAX_BYTES = 200 * 1024
     const val PREVIEW_LONG_EDGE = 32

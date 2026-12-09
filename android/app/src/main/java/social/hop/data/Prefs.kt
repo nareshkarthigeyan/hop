@@ -43,6 +43,9 @@ data class AppSettings(
     val autoDownloadNetwork: Boolean = false,
     /** links: fetch previews (title, picture) for links in posts and chats. Reveals this phone's IP to the site. */
     val linkPreviews: Boolean = true,
+    /** Photos can't be screenshotted or screen-recorded while they are on screen (Android's secure-window flag). */
+    val blockPhotoScreenshots: Boolean = true,
+    val photoGrid: PhotoGridStyle = PhotoGridStyle.Portrait,
 ) {
     companion object {
         const val DEFAULT_IMAGE_CACHE = 200L * 1024 * 1024
@@ -62,6 +65,8 @@ interface Prefs {
     suspend fun setImageCacheBytes(bytes: Long)
     suspend fun setAutoDownloadNetwork(on: Boolean)
     suspend fun setLinkPreviews(on: Boolean) // links
+    suspend fun setBlockPhotoScreenshots(on: Boolean)
+    suspend fun setPhotoGrid(style: PhotoGridStyle)
 }
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "hop_settings")
@@ -75,6 +80,8 @@ class DataStorePrefs(private val context: Context, private val demoDefault: Bool
         val imageCache = longPreferencesKey("image_cache_bytes")
         val autoNet = booleanPreferencesKey("auto_download_network")
         val linkPreviews = booleanPreferencesKey("link_previews") // links
+        val blockShots = booleanPreferencesKey("block_photo_screenshots")
+        val photoGrid = stringPreferencesKey("photo_grid")
     }
 
     override val settings: Flow<AppSettings> = context.dataStore.data.map { p ->
@@ -86,6 +93,8 @@ class DataStorePrefs(private val context: Context, private val demoDefault: Bool
             imageCacheBytes = p[Keys.imageCache] ?: AppSettings.DEFAULT_IMAGE_CACHE,
             autoDownloadNetwork = p[Keys.autoNet] ?: false,
             linkPreviews = p[Keys.linkPreviews] ?: true,
+            blockPhotoScreenshots = p[Keys.blockShots] ?: true,
+            photoGrid = p[Keys.photoGrid]?.let { runCatching { PhotoGridStyle.valueOf(it) }.getOrNull() } ?: PhotoGridStyle.Portrait,
         )
     }
 
@@ -116,6 +125,14 @@ class DataStorePrefs(private val context: Context, private val demoDefault: Bool
     override suspend fun setLinkPreviews(on: Boolean) {
         context.dataStore.edit { it[Keys.linkPreviews] = on }
     }
+
+    override suspend fun setBlockPhotoScreenshots(on: Boolean) {
+        context.dataStore.edit { it[Keys.blockShots] = on }
+    }
+
+    override suspend fun setPhotoGrid(style: PhotoGridStyle) {
+        context.dataStore.edit { it[Keys.photoGrid] = style.name }
+    }
 }
 
 class MemoryPrefs(initial: AppSettings = AppSettings()) : Prefs {
@@ -128,4 +145,6 @@ class MemoryPrefs(initial: AppSettings = AppSettings()) : Prefs {
     override suspend fun setImageCacheBytes(bytes: Long) = state.update { it.copy(imageCacheBytes = bytes) }
     override suspend fun setAutoDownloadNetwork(on: Boolean) = state.update { it.copy(autoDownloadNetwork = on) }
     override suspend fun setLinkPreviews(on: Boolean) = state.update { it.copy(linkPreviews = on) }
+    override suspend fun setBlockPhotoScreenshots(on: Boolean) = state.update { it.copy(blockPhotoScreenshots = on) }
+    override suspend fun setPhotoGrid(style: PhotoGridStyle) = state.update { it.copy(photoGrid = style) }
 }

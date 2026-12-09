@@ -6,6 +6,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import social.hop.data.HopBackend
@@ -60,6 +62,12 @@ class AppContainer(
     val images = ImageStore(backend, scope).also { it.start() }
     // links: link cards' metadata and pictures, and display names for @mentions.
     val links = social.hop.links.LinkPreviews(context, prefs, scope)
+    /** Whether photos block screenshots (Settings → Privacy). On until the saved choice says otherwise. */
+    val blockPhotoScreenshots: kotlinx.coroutines.flow.StateFlow<Boolean> =
+        prefs.settings.map { it.blockPhotoScreenshots }.stateIn(scope, kotlinx.coroutines.flow.SharingStarted.Eagerly, true)
+    /** The photo grid layout the person picked (Portrait until they choose). */
+    val photoGrid: kotlinx.coroutines.flow.StateFlow<social.hop.data.PhotoGridStyle> =
+        prefs.settings.map { it.photoGrid }.stateIn(scope, kotlinx.coroutines.flow.SharingStarted.Eagerly, social.hop.data.PhotoGridStyle.Portrait)
     val mentions = social.hop.links.MentionDirectory(this.backend, scope, clock).also { it.start() }
 
     val session = Session(backend, prefs) { applyMediaSettings(); syncDefaultPubs() }

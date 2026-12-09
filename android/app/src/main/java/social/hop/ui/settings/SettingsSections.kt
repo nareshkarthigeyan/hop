@@ -55,6 +55,8 @@ import social.hop.service.SyncController
 import social.hop.ui.LocalNavigator
 import social.hop.ui.Routes
 import social.hop.ui.avatar.Avatar
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import social.hop.ui.common.LocalAppContainer
 import social.hop.ui.common.copyText
 import social.hop.ui.common.hopViewModel
@@ -210,6 +212,17 @@ private fun PrivacySettings() {
         SettingsHeader("Chats", first = true)
         social.hop.ui.messages.ChatPrivacySettings() // chat: read receipts ("Seen")
         social.hop.ui.components.LinkPreviewSetting() // links: pref `link_previews`, default on
+
+        SettingsHeader("Photos")
+        val container = LocalAppContainer.current
+        val shotScope = rememberCoroutineScope()
+        val blockShots by container.blockPhotoScreenshots.collectAsStateWithLifecycle()
+        SettingsSwitchRow(
+            "Block screenshots of photos",
+            "While a photo is on screen, screenshots and screen recording are blocked, and Hop's preview in the app switcher is blank. It can't stop someone photographing your screen.",
+            checked = blockShots,
+            tag = "block-screenshots",
+        ) { v -> shotScope.launch { container.prefs.setBlockPhotoScreenshots(v) } }
 
         SettingsHeader("Calls")
         SettingsActionRow("Who can call you", "People you follow who follow you back.", Modifier.testTag("settings-who-can-call")) {}

@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -102,6 +103,11 @@ fun PostRow(
     divider: Boolean = true,
 ) {
     val c = HopTheme.colors
+    // A photo shared with the photo flow is a card of its own, in the same lists as posts.
+    if (post.isPhoto && !post.deleted && post.images.isNotEmpty() && post.repostedBy == null) {
+        PhotoCard(post, actions, modifier, divider)
+        return
+    }
     val sharedKey = "avatar-${LocalSharedKeyScope.current}-${post.rowKey}"
     Column(
         modifier
@@ -170,7 +176,7 @@ fun PostRow(
                 post.poll?.let { social.hop.ui.feed.PollCard(post, it) } // feed
                 if (post.images.isNotEmpty() && post.text != null) {
                     Spacer(Modifier.height(Space.s))
-                    PostImages(post.images, postId = post.id)
+                    PostImages(post.images, postId = post.id, post = post)
                 }
                 post.quote?.let { q ->
                     Spacer(Modifier.height(Space.s))
@@ -181,6 +187,79 @@ fun PostRow(
                     HopTrail(Modifier.fillMaxWidth(0.55f).padding(bottom = 6.dp), onFinished = onTrailFinished)
                 }
             }
+        }
+        if (divider) Hairline()
+    }
+}
+
+/**
+ * A photo post: who shared it, the picture(s) edge to edge, then the actions and the
+ * caption. Several photos swipe. Tapping a picture opens the viewer; tapping elsewhere
+ * opens the post.
+ */
+@Composable
+private fun PhotoCard(post: Post, actions: PostActions, modifier: Modifier, divider: Boolean) {
+    val c = HopTheme.colors
+    val container = social.hop.ui.common.LocalAppContainer.current
+    val sharedKey = "avatar-${LocalSharedKeyScope.current}-${post.rowKey}"
+    val first = post.images.first()
+    // Keep the shape of the first photo within Instagram's range (4:5 up to 1.91:1).
+    val ratio = (first.width.toFloat() / first.height.coerceAtLeast(1)).coerceIn(0.8f, 1.91f)
+    val open: (Int) -> Unit = { i -> container.images.viewer.value = social.hop.media.ViewerRequest(post.images, i, post) }
+    Column(
+        modifier
+            .fillMaxWidth()
+            .background(c.background)
+            .clickable(remember { MutableInteractionSource() }, ripple(color = c.text), role = Role.Button) { actions.open(post) }
+            .testTag("post-${post.id}"),
+    ) {
+        Row(
+            Modifier.padding(start = Space.page, end = Space.s, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Avatar(
+                post.author, 36.dp,
+                Modifier.shared(sharedKey).clickable(remember { MutableInteractionSource() }, null) { actions.openProfile(post.author, sharedKey) },
+                contentDescription = post.author.name,
+            )
+            Spacer(Modifier.width(Space.m))
+            Box(Modifier.weight(1f)) { PostHeader(post.author, post.ts, onMore = { }, post = post, actions = actions) }
+        }
+        Box(Modifier.fillMaxWidth().background(c.raised)) {
+            if (post.images.size == 1) {
+                ImageTile(first, Modifier.fillMaxWidth().heightFromWidth { w -> w / ratio }, 0, open)
+            } else {
+                val pager = androidx.compose.foundation.pager.rememberPagerState { post.images.size }
+                androidx.compose.foundation.pager.HorizontalPager(pager, Modifier.fillMaxWidth().heightFromWidth { w -> w / ratio }) { i ->
+                    ImageTile(post.images[i], Modifier.fillMaxSize(), i, open)
+                }
+                Text(
+                    "${pager.currentPage + 1}/${post.images.size}",
+                    style = HopTheme.type.caption.copy(fontFeatureSettings = "tnum"),
+                    color = Color.White,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(10.dp)
+                        .background(Color(0x99111214), androidx.compose.foundation.shape.CircleShape)
+                        .padding(horizontal = 9.dp, vertical = 3.dp),
+                )
+            }
+        }
+        Column(Modifier.padding(horizontal = Space.page).padding(top = 2.dp)) {
+            ActionBar(post, actions)
+            post.text?.takeIf { it.isNotBlank() }?.let {
+                PostBody(it, actions.mention, linkCard = false)
+                Spacer(Modifier.height(Space.s))
+            }
+            if (post.replyCount > 0) {
+                Text(
+                    if (post.replyCount == 1) "View 1 comment" else "View all ${post.replyCount} comments",
+                    style = HopTheme.type.callout,
+                    color = c.secondary,
+                    modifier = Modifier.clickable(remember { MutableInteractionSource() }, null) { actions.open(post) }.padding(vertical = 4.dp),
+                )
+            }
+            Spacer(Modifier.height(Space.s))
         }
         if (divider) Hairline()
     }

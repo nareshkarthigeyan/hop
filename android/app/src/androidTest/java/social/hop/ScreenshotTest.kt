@@ -11,6 +11,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -323,5 +324,25 @@ class ScreenshotTest {
         rule.mainClock.advanceTimeBy(1_200)
         shot("84_call_incoming_video")
         rule.onNodeWithTag("call-decline").performClick()
+    }
+
+    @Test
+    fun profileHeader() {
+        val backend = start()
+        waitTag("compose-fab")
+        rule.onNodeWithTag("tab-me").performClick()
+        waitTag("edit-profile")
+        rule.mainClock.advanceTimeBy(800)
+        shot("60_profile_me")
+        // Someone else's profile, opened from their avatar in the feed. Photos is the first tab.
+        rule.onNodeWithTag("tab-home").performClick()
+        waitTag("compose-fab")
+        val author = kotlinx.coroutines.runBlocking {
+            backend.homeTimeline(40).first { !it.author.isMe && it.repostedBy == null && it.replyTo == null }.author
+        }
+        rule.onAllNodesWithContentDescription(author.name).onFirst().performClick()
+        waitTag("follow-button")
+        rule.mainClock.advanceTimeBy(800)
+        shot("61_profile_friend")
     }
 }

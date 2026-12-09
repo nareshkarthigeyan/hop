@@ -65,10 +65,10 @@ private val Gap = 2.dp
  * sit side by side, three put one tall image beside two, four make a grid.
  */
 @Composable
-fun PostImages(images: List<PostImage>, modifier: Modifier = Modifier, postId: String = "") {
+fun PostImages(images: List<PostImage>, modifier: Modifier = Modifier, postId: String = "", post: social.hop.data.model.Post? = null) {
     if (images.isEmpty()) return
     val container = LocalAppContainer.current
-    val open: (Int) -> Unit = { i -> container.images.viewer.value = ViewerRequest(images, i) }
+    val open: (Int) -> Unit = { i -> container.images.viewer.value = ViewerRequest(images, i, post) }
     val c = HopTheme.colors
     // A plain Box, not BoxWithConstraints: rows with thread connectors measure
     // their content with IntrinsicSize.Min, and SubcomposeLayout (BoxWithConstraints)
@@ -132,6 +132,7 @@ fun ImageTile(image: PostImage, modifier: Modifier, index: Int, onOpen: (Int) ->
     val container = LocalAppContainer.current
     val store = container.images
     val c = HopTheme.colors
+    social.hop.ui.common.ScreenshotProtected() // a photo is on screen
     val fetching by store.fetching.collectAsStateWithLifecycle()
     val arrived by store.arrived.collectAsStateWithLifecycle()
     val available = image.available || image.hash in arrived

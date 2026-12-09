@@ -266,6 +266,42 @@ interface HopBackend {
     suspend fun votePoll(postId: MsgId, choice: Int): Post =
         throw social.hop.data.model.HopException.Invalid("Polls aren't supported here")
 
+    // ---- photo archive (feed) -----------------------------------------------
+
+    /** Hides my post from my profile, timelines and search on every phone that understands archiving. */
+    suspend fun archivePost(id: MsgId): Unit =
+        throw social.hop.data.model.HopException.Invalid("Archiving isn't supported here")
+
+    suspend fun unarchivePost(id: MsgId): Unit =
+        throw social.hop.data.model.HopException.Invalid("Archiving isn't supported here")
+
+    /** Shares 1 to 4 photos with a caption as a photo post (shown as a photo card and listed under Photos). */
+    suspend fun postPhoto(text: String, images: List<ImageInput>): Post =
+        throw social.hop.data.model.HopException.Invalid("Photo posts aren't supported here")
+
+    // ---- photo albums (feed) ----
+
+    /** Puts my photo in the album [album] (created by its first photo), or out of any album when null or blank. */
+    suspend fun setPhotoAlbum(id: MsgId, album: String?): Unit =
+        throw social.hop.data.model.HopException.Invalid("Albums aren't supported here")
+
+    /** Renames my album, relabelling its photos. */
+    suspend fun renamePhotoAlbum(from: String, to: String): Unit =
+        throw social.hop.data.model.HopException.Invalid("Albums aren't supported here")
+
+    /** Deletes my album: its photos stay on my profile, outside any album. */
+    suspend fun deletePhotoAlbum(name: String): Unit =
+        throw social.hop.data.model.HopException.Invalid("Albums aren't supported here")
+
+    /** [feed]'s albums, the one with the newest photo first. */
+    suspend fun photoAlbums(feed: FeedId): List<social.hop.data.model.PhotoAlbum> = emptyList()
+
+    /** [feed]'s photos in [album], newest first. */
+    suspend fun albumPhotos(feed: FeedId, album: String, limit: Int, beforeTs: Long?): List<Post> = emptyList()
+
+    /** My archived top-level posts, newest first. */
+    suspend fun archivedPosts(limit: Int, beforeTs: Long?): List<Post> = emptyList()
+
     // calls: group-call presence (0.4) ---------------------------------------------------
 
     /**

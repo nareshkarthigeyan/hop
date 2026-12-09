@@ -21,6 +21,7 @@ object Routes {
     const val INVITE = "invite"
     const val SETTINGS = "settings"
     const val EDIT_PROFILE = "editProfile"
+    const val NEW_PHOTO = "newPhoto"
     const val NEW_MESSAGE = "newMessage"
     const val GUIDELINES = "guidelines"
     const val STORAGE = "storage"

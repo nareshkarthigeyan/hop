@@ -323,6 +323,7 @@ private fun NavGraphBuilder.graph() {
     }
     screen(social.hop.ui.settings.SettingsRoutes.CONTRIBUTORS) { social.hop.ui.settings.ContributorsScreen() } // settings
     screen(Routes.EDIT_PROFILE) { EditProfileScreen() }
+    screen(Routes.NEW_PHOTO) { social.hop.ui.photo.PhotoPostScreen() }
     screen(Routes.NEW_MESSAGE) { NewMessageScreen() }
     screen(Routes.GUIDELINES) { GuidelinesScreen() }
     screen(Routes.STORAGE) { social.hop.ui.settings.StorageScreen() }

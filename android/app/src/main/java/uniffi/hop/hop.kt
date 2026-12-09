@@ -803,6 +803,24 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_hop_core_checksum_func_parse_pubs_json(
     ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_album_photos(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_archive_post(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_archived_posts(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_delete_photo_album(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_photo_albums(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_post_photo(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_rename_photo_album(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_set_photo_album(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_unarchive_post(
+    ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_call_accept(
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_call_decline(
@@ -1028,6 +1046,24 @@ internal object UniffiLib {
     ): Long
     external fun uniffi_hop_core_fn_constructor_hopnode_restore(`dataDir`: RustBuffer.ByValue,`mnemonic`: RustBuffer.ByValue,`config`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Long
+    external fun uniffi_hop_core_fn_method_hopnode_album_photos(`ptr`: Long,`feed`: RustBuffer.ByValue,`album`: RustBuffer.ByValue,`limit`: Int,`beforeTs`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_hop_core_fn_method_hopnode_archive_post(`ptr`: Long,`id`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_hop_core_fn_method_hopnode_archived_posts(`ptr`: Long,`limit`: Int,`beforeTs`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_hop_core_fn_method_hopnode_delete_photo_album(`ptr`: Long,`name`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_hop_core_fn_method_hopnode_photo_albums(`ptr`: Long,`feed`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_hop_core_fn_method_hopnode_post_photo(`ptr`: Long,`text`: RustBuffer.ByValue,`images`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_hop_core_fn_method_hopnode_rename_photo_album(`ptr`: Long,`from`: RustBuffer.ByValue,`to`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_hop_core_fn_method_hopnode_set_photo_album(`ptr`: Long,`id`: RustBuffer.ByValue,`album`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_hop_core_fn_method_hopnode_unarchive_post(`ptr`: Long,`id`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
     external fun uniffi_hop_core_fn_method_hopnode_call_accept(`ptr`: Long,`callId`: RustBuffer.ByValue,`video`: Byte,uniffi_out_err: Pointer, 
     ): Unit
     external fun uniffi_hop_core_fn_method_hopnode_call_decline(`ptr`: Long,`callId`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -1349,6 +1385,33 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_func_parse_pubs_json() and 0xFFFF) != 55200) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_album_photos() and 0xFFFF) != 48210) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_archive_post() and 0xFFFF) != 55145) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_archived_posts() and 0xFFFF) != 56541) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_delete_photo_album() and 0xFFFF) != 39989) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_photo_albums() and 0xFFFF) != 46225) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_post_photo() and 0xFFFF) != 10902) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_rename_photo_album() and 0xFFFF) != 44366) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_set_photo_album() and 0xFFFF) != 21121) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_unarchive_post() and 0xFFFF) != 61509) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_call_accept() and 0xFFFF) != 35225) {
@@ -2173,6 +2236,53 @@ public object FfiConverterByteArray: FfiConverterRustBuffer<ByteArray> {
 public interface HopNodeInterface {
     
     /**
+     * `feed`'s photos in `album`, newest first.
+     */
+    fun `albumPhotos`(`feed`: kotlin.String, `album`: kotlin.String, `limit`: kotlin.UInt, `beforeTs`: kotlin.Long?): List<PostView>
+    
+    /**
+     * Hides my post `id` from my profile, timelines and search, on every
+     * phone that understands archiving. `unarchive_post` brings it back.
+     */
+    fun `archivePost`(`id`: kotlin.String)
+    
+    /**
+     * My archived top-level posts, newest first.
+     */
+    fun `archivedPosts`(`limit`: kotlin.UInt, `beforeTs`: kotlin.Long?): List<PostView>
+    
+    /**
+     * Deletes my album `name`: its photos stay on my profile, outside any album.
+     */
+    fun `deletePhotoAlbum`(`name`: kotlin.String)
+    
+    /**
+     * `feed`'s albums, the one with the newest photo first.
+     */
+    fun `photoAlbums`(`feed`: kotlin.String): List<AlbumView>
+    
+    /**
+     * Shares 1 to 4 photos with a caption. It is an ordinary post with images
+     * (every version shows it) followed by a `Photo` marker that tells newer
+     * versions to present it as a photo card and list it under Photos.
+     */
+    fun `postPhoto`(`text`: kotlin.String, `images`: List<ImageInput>): PostView
+    
+    /**
+     * Renames my album `from` to `to`, relabelling each of its photos. An
+     * album that already has that name takes them in.
+     */
+    fun `renamePhotoAlbum`(`from`: kotlin.String, `to`: kotlin.String)
+    
+    /**
+     * Puts my photo `id` in the album `album` (created by its first photo), or
+     * takes it out of its album when `album` is `None` or blank.
+     */
+    fun `setPhotoAlbum`(`id`: kotlin.String, `album`: kotlin.String?)
+    
+    fun `unarchivePost`(`id`: kotlin.String)
+    
+    /**
      * Answers an incoming call (`video`: whether I send video).
      */
     fun `callAccept`(`callId`: kotlin.String, `video`: kotlin.Boolean)
@@ -2660,6 +2770,172 @@ open class HopNode: Disposable, AutoCloseable, HopNodeInterface
             }
         }
     }
+
+    
+    /**
+     * `feed`'s photos in `album`, newest first.
+     */
+    @Throws(HopException::class)override fun `albumPhotos`(`feed`: kotlin.String, `album`: kotlin.String, `limit`: kotlin.UInt, `beforeTs`: kotlin.Long?): List<PostView> {
+            return FfiConverterSequenceTypePostView.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_album_photos(
+        it,
+        
+        FfiConverterString.lower(`feed`),
+        FfiConverterString.lower(`album`),
+        FfiConverterUInt.lower(`limit`),
+        FfiConverterOptionalLong.lower(`beforeTs`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Hides my post `id` from my profile, timelines and search, on every
+     * phone that understands archiving. `unarchive_post` brings it back.
+     */
+    @Throws(HopException::class)override fun `archivePost`(`id`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_archive_post(
+        it,
+        
+        FfiConverterString.lower(`id`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * My archived top-level posts, newest first.
+     */
+    @Throws(HopException::class)override fun `archivedPosts`(`limit`: kotlin.UInt, `beforeTs`: kotlin.Long?): List<PostView> {
+            return FfiConverterSequenceTypePostView.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_archived_posts(
+        it,
+        
+        FfiConverterUInt.lower(`limit`),
+        FfiConverterOptionalLong.lower(`beforeTs`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Deletes my album `name`: its photos stay on my profile, outside any album.
+     */
+    @Throws(HopException::class)override fun `deletePhotoAlbum`(`name`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_delete_photo_album(
+        it,
+        
+        FfiConverterString.lower(`name`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * `feed`'s albums, the one with the newest photo first.
+     */
+    @Throws(HopException::class)override fun `photoAlbums`(`feed`: kotlin.String): List<AlbumView> {
+            return FfiConverterSequenceTypeAlbumView.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_photo_albums(
+        it,
+        
+        FfiConverterString.lower(`feed`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Shares 1 to 4 photos with a caption. It is an ordinary post with images
+     * (every version shows it) followed by a `Photo` marker that tells newer
+     * versions to present it as a photo card and list it under Photos.
+     */
+    @Throws(HopException::class)override fun `postPhoto`(`text`: kotlin.String, `images`: List<ImageInput>): PostView {
+            return FfiConverterTypePostView.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_post_photo(
+        it,
+        
+        FfiConverterString.lower(`text`),
+        FfiConverterSequenceTypeImageInput.lower(`images`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Renames my album `from` to `to`, relabelling each of its photos. An
+     * album that already has that name takes them in.
+     */
+    @Throws(HopException::class)override fun `renamePhotoAlbum`(`from`: kotlin.String, `to`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_rename_photo_album(
+        it,
+        
+        FfiConverterString.lower(`from`),
+        FfiConverterString.lower(`to`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Puts my photo `id` in the album `album` (created by its first photo), or
+     * takes it out of its album when `album` is `None` or blank.
+     */
+    @Throws(HopException::class)override fun `setPhotoAlbum`(`id`: kotlin.String, `album`: kotlin.String?)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_set_photo_album(
+        it,
+        
+        FfiConverterString.lower(`id`),
+        FfiConverterOptionalString.lower(`album`),_status)
+}
+    }
+    
+    
+
+    
+    @Throws(HopException::class)override fun `unarchivePost`(`id`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_unarchive_post(
+        it,
+        
+        FfiConverterString.lower(`id`),_status)
+}
+    }
+    
+    
 
     
     /**
@@ -4243,6 +4519,47 @@ public object FfiConverterTypeHopNode: FfiConverter<HopNode, Long> {
 
 
 
+/**
+ * One of a person's photo albums. // feed
+ */
+data class AlbumView (
+    var `name`: kotlin.String
+    , 
+    var `count`: kotlin.UInt
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeAlbumView: FfiConverterRustBuffer<AlbumView> {
+    override fun read(buf: ByteBuffer): AlbumView {
+        return AlbumView(
+            FfiConverterString.read(buf),
+            FfiConverterUInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: AlbumView) = (
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterUInt.allocationSize(value.`count`)
+    )
+
+    override fun write(value: AlbumView, buf: ByteBuffer) {
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterUInt.write(value.`count`, buf)
+    }
+}
+
+
+
 data class CallStats (
     var `rttMs`: kotlin.UInt
     , 
@@ -5772,6 +6089,17 @@ data class PostView (
      * which holds the plain-text version older apps show. // feed
      */
     var `poll`: PollView?
+    , 
+    /**
+     * Shared as a photo (the photo flow), not a text post with pictures
+     * attached. Photos are shown as photo cards. // feed
+     */
+    var `isPhoto`: kotlin.Boolean
+    , 
+    /**
+     * The album the author put this photo in, if any. // feed
+     */
+    var `album`: kotlin.String?
     
 ){
     
@@ -5807,6 +6135,8 @@ public object FfiConverterTypePostView: FfiConverterRustBuffer<PostView> {
             FfiConverterOptionalTypeQuotedPost.read(buf),
             FfiConverterOptionalString.read(buf),
             FfiConverterOptionalTypePollView.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalString.read(buf),
         )
     }
 
@@ -5829,7 +6159,9 @@ public object FfiConverterTypePostView: FfiConverterRustBuffer<PostView> {
             FfiConverterSequenceTypeImageView.allocationSize(value.`images`) +
             FfiConverterOptionalTypeQuotedPost.allocationSize(value.`parent`) +
             FfiConverterOptionalString.allocationSize(value.`root`) +
-            FfiConverterOptionalTypePollView.allocationSize(value.`poll`)
+            FfiConverterOptionalTypePollView.allocationSize(value.`poll`) +
+            FfiConverterBoolean.allocationSize(value.`isPhoto`) +
+            FfiConverterOptionalString.allocationSize(value.`album`)
     )
 
     override fun write(value: PostView, buf: ByteBuffer) {
@@ -5852,6 +6184,8 @@ public object FfiConverterTypePostView: FfiConverterRustBuffer<PostView> {
             FfiConverterOptionalTypeQuotedPost.write(value.`parent`, buf)
             FfiConverterOptionalString.write(value.`root`, buf)
             FfiConverterOptionalTypePollView.write(value.`poll`, buf)
+            FfiConverterBoolean.write(value.`isPhoto`, buf)
+            FfiConverterOptionalString.write(value.`album`, buf)
     }
 }
 
@@ -5877,6 +6211,11 @@ data class ProfileView (
     var `followersCount`: kotlin.UInt
     , 
     var `postsCount`: kotlin.UInt
+    , 
+    /**
+     * How many of `posts_count` are photos (`PostView.is_photo`). // feed
+     */
+    var `photosCount`: kotlin.UInt
     , 
     var `isMe`: kotlin.Boolean
     , 
@@ -5917,6 +6256,7 @@ public object FfiConverterTypeProfileView: FfiConverterRustBuffer<ProfileView> {
             FfiConverterUInt.read(buf),
             FfiConverterUInt.read(buf),
             FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
@@ -5936,6 +6276,7 @@ public object FfiConverterTypeProfileView: FfiConverterRustBuffer<ProfileView> {
             FfiConverterUInt.allocationSize(value.`followingCount`) +
             FfiConverterUInt.allocationSize(value.`followersCount`) +
             FfiConverterUInt.allocationSize(value.`postsCount`) +
+            FfiConverterUInt.allocationSize(value.`photosCount`) +
             FfiConverterBoolean.allocationSize(value.`isMe`) +
             FfiConverterBoolean.allocationSize(value.`iFollow`) +
             FfiConverterBoolean.allocationSize(value.`followsMe`) +
@@ -5954,6 +6295,7 @@ public object FfiConverterTypeProfileView: FfiConverterRustBuffer<ProfileView> {
             FfiConverterUInt.write(value.`followingCount`, buf)
             FfiConverterUInt.write(value.`followersCount`, buf)
             FfiConverterUInt.write(value.`postsCount`, buf)
+            FfiConverterUInt.write(value.`photosCount`, buf)
             FfiConverterBoolean.write(value.`isMe`, buf)
             FfiConverterBoolean.write(value.`iFollow`, buf)
             FfiConverterBoolean.write(value.`followsMe`, buf)
@@ -7740,6 +8082,34 @@ public object FfiConverterSequenceString: FfiConverterRustBuffer<List<kotlin.Str
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterString.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeAlbumView: FfiConverterRustBuffer<List<AlbumView>> {
+    override fun read(buf: ByteBuffer): List<AlbumView> {
+        val len = buf.getInt()
+        return List<AlbumView>(len) {
+            FfiConverterTypeAlbumView.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<AlbumView>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeAlbumView.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<AlbumView>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeAlbumView.write(it, buf)
         }
     }
 }

@@ -304,6 +304,18 @@ class RustBackend(
         call { RustFeed.postPoll(this, question, options, durationSecs) }
     override suspend fun votePoll(postId: MsgId, choice: Int): Post = call { RustFeed.votePoll(this, postId, choice) }
 
+    // ---- photo archive (feed) ----
+    override suspend fun setPhotoAlbum(id: MsgId, album: String?) = call { RustFeed.setPhotoAlbum(this, id, album) }
+    override suspend fun renamePhotoAlbum(from: String, to: String) = call { RustFeed.renamePhotoAlbum(this, from, to) }
+    override suspend fun deletePhotoAlbum(name: String) = call { RustFeed.deletePhotoAlbum(this, name) }
+    override suspend fun photoAlbums(feed: FeedId): List<social.hop.data.model.PhotoAlbum> = call { RustFeed.photoAlbums(this, feed) }
+    override suspend fun albumPhotos(feed: FeedId, album: String, limit: Int, beforeTs: Long?): List<Post> =
+        call { RustFeed.albumPhotos(this, feed, album, limit, beforeTs) }
+    override suspend fun postPhoto(text: String, images: List<ImageInput>): Post = call { RustV02.postPhoto(this, text, images) }
+    override suspend fun archivePost(id: MsgId) = call { RustFeed.archivePost(this, id) }
+    override suspend fun unarchivePost(id: MsgId) = call { RustFeed.unarchivePost(this, id) }
+    override suspend fun archivedPosts(limit: Int, beforeTs: Long?): List<Post> = call { RustFeed.archivedPosts(this, limit, beforeTs) }
+
     // ---- plumbing --------------------------------------------------------
 
     private suspend fun <T> call(block: HopNode.() -> T): T = withContext(io) {

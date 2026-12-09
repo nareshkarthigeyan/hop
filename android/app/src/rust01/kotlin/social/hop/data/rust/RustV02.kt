@@ -54,6 +54,7 @@ internal object RustV02 {
     fun setAvatar(n: HopNode, image: ByteArray?): Unit = old()
     fun postWithImages(n: HopNode, text: String, replyTo: String?, quote: String?, images: List<ImageInput>): Post =
         if (images.isEmpty()) n.post(text, replyTo, quote).toApp() else old()
+    fun postPhoto(n: HopNode, text: String, images: List<ImageInput>): Post = old()
     fun image(n: HopNode, hash: String): ByteArray? = null
     fun fetchImage(n: HopNode, hash: String): Unit = old()
     fun setImageCacheLimit(n: HopNode, bytes: Long) = Unit

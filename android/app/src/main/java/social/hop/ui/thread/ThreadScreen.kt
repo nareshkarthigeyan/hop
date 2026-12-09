@@ -202,7 +202,7 @@ private fun FocalPost(post: Post, actions: PostActions, sharedKey: String?, conn
             post.poll?.let { social.hop.ui.feed.PollCard(post, it) } // feed
             if (post.images.isNotEmpty() && post.text != null) {
                 Spacer(Modifier.height(Space.m))
-                social.hop.ui.components.PostImages(post.images, postId = post.id)
+                social.hop.ui.components.PostImages(post.images, postId = post.id, post = post)
             }
             post.quote?.let { q ->
                 Spacer(Modifier.height(Space.m))

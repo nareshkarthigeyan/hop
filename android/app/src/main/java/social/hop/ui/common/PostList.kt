@@ -65,6 +65,9 @@ fun PostList(
     testTag: String = "post-list",
     /** Fold replies into their parents (home feeds). */
     fold: Boolean = false,
+    /** When > 0, posts are laid out as rows of this many tiles ([gridRow]) instead of post rows. */
+    gridColumns: Int = 0,
+    gridRow: @Composable (List<social.hop.data.model.Post>) -> Unit = {},
 ) {
     val container = LocalAppContainer.current
     val seen by container.seen.seen.collectAsState()
@@ -112,6 +115,10 @@ fun PostList(
                             )
                         }
                     }
+                    if (state.loadingMore) item("more") { CenteredLoader() }
+                }
+                gridColumns > 0 -> {
+                    items(state.items.chunked(gridColumns), key = { row -> row.first().rowKey }, contentType = { "grid" }) { row -> gridRow(row) }
                     if (state.loadingMore) item("more") { CenteredLoader() }
                 }
                 else -> {

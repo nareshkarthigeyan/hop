@@ -81,7 +81,7 @@ internal object RustV02 {
         CorePriority.LOW -> NotificationPriority.Low
     }
 
-    fun profileExtras(p: Profile, v: ProfileView): Profile = p.copy(avatarImage = v.avatarImage)
+    fun profileExtras(p: Profile, v: ProfileView): Profile = p.copy(avatarImage = v.avatarImage, photosCount = v.photosCount.toInt())
 
     fun quotedExtras(q: social.hop.data.model.QuotedPost, v: uniffi.hop.QuotedPost): social.hop.data.model.QuotedPost = q.copy(
         images = v.images.map { PostImage(it.hash, it.width.toInt(), it.height.toInt(), it.preview, it.available) },
@@ -92,6 +92,8 @@ internal object RustV02 {
         parent = v.parent?.toApp(),
         root = v.root,
         poll = RustFeed.poll(v), // feed
+        isPhoto = v.isPhoto,
+        album = v.album,
     )
 
     // ---- profile photo ---------------------------------------------------------
@@ -107,6 +109,9 @@ internal object RustV02 {
             quote,
             images.map { CoreImageInput(it.data, it.preview, it.width.toUShort(), it.height.toUShort(), it.mime) },
         ).toApp()
+
+    fun postPhoto(n: HopNode, text: String, images: List<ImageInput>): Post =
+        n.postPhoto(text, images.map { CoreImageInput(it.data, it.preview, it.width.toUShort(), it.height.toUShort(), it.mime) }).toApp()
 
     fun image(n: HopNode, hash: String): ByteArray? = n.image(hash)
     fun fetchImage(n: HopNode, hash: String) = n.fetchImage(hash)

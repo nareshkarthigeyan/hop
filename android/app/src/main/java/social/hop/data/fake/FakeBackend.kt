@@ -91,6 +91,10 @@ class FakeBackend(
         val replyTo: MsgId?,
         val quote: MsgId?,
         val images: List<ImgRec> = emptyList(),
+        /** Shared with the photo flow. */
+        var photo: Boolean = false,
+        /** The album the author put the photo in ("" for none). */
+        var album: String = "",
     )
 
     private class RepostRec(val by: FeedId, val target: MsgId, val ts: Long)
@@ -111,6 +115,8 @@ class FakeBackend(
     private val slugs = HashMap<String, FeedId>()
     private val follows = HashMap<FeedId, MutableSet<FeedId>>()
     private val blocked = HashSet<FeedId>()
+    /** Posts their author archived: gone from every list but the author's own archive. */
+    private val archivedIds = LinkedHashSet<MsgId>()
     private val posts = ArrayList<PostRec>()
     private val postsById = HashMap<MsgId, PostRec>()
     private val reposts = ArrayList<RepostRec>()
@@ -203,7 +209,11 @@ class FakeBackend(
                 replyTo = p.replyTo?.let { FakeIds.msgId("seed:$it") },
                 quote = p.quote?.let { FakeIds.msgId("seed:$it") },
                 images = imgs,
+                // Demo: a short caption on a picture is a photo; a longer text with a picture attached is a post.
+                photo = imgs.isNotEmpty() && p.text.length < 60,
             )
+            // Demo: sort some photos into albums so profiles have tabs to try.
+            if (rec.photo) rec.album = listOf("Travel", "Food", "")[(p.key.hashCode() and 0x7fffffff) % 3]
             addPost(rec)
             imgs.forEach { imageOwner[it.hash] = rec }
         }
@@ -471,7 +481,8 @@ class FakeBackend(
             hop = hopOf(feed),
             followingCount = follows.getValue(feed).size,
             followersCount = follows.count { (_, set) -> feed in set },
-            postsCount = posts.count { it.author == feed && it.text != null },
+            postsCount = posts.count { it.author == feed && it.text != null && it.id !in archivedIds },
+            photosCount = posts.count { it.author == feed && it.photo && it.text != null && it.id !in archivedIds },
             isMe = feed == m,
             iFollow = m != null && feed in follows.getValue(m),
             followsMe = m != null && m in follows.getValue(feed),
@@ -504,6 +515,8 @@ class FakeBackend(
             parent = p.replyTo?.let { postsById[it] }?.let { q -> QuotedPost(q.id, profileLocked(q.author), q.text, q.ts) },
             root = p.replyTo?.let { rootOf(p) },
             poll = pollLocked(p), // feed
+            isPhoto = p.photo && p.text != null,
+            album = p.album.ifEmpty { null },
         )
     }
 
@@ -518,9 +531,9 @@ class FakeBackend(
 
     private fun timeline(limit: Int, beforeTs: Long?, include: (FeedId) -> Boolean): List<Post> {
         val rows = ArrayList<Row>()
-        posts.filter { include(it.author) && it.text != null }.mapTo(rows) { Row(it, null, it.ts) }
+        posts.filter { include(it.author) && it.text != null && it.id !in archivedIds }.mapTo(rows) { Row(it, null, it.ts) }
         reposts.filter { include(it.by) }.forEach { r ->
-            postsById[r.target]?.takeIf { it.text != null && it.author !in blocked }?.let { rows += Row(it, r.by, r.ts) }
+            postsById[r.target]?.takeIf { it.text != null && it.author !in blocked && it.id !in archivedIds }?.let { rows += Row(it, r.by, r.ts) }
         }
         return rows.asSequence()
             .filter { beforeTs == null || it.ts < beforeTs }
@@ -561,8 +574,8 @@ class FakeBackend(
 
     override suspend fun postsBy(feed: FeedId, limit: Int, beforeTs: Long?): List<Post> = io {
         val rows = ArrayList<Row>()
-        posts.filter { it.author == feed && it.replyTo == null && it.text != null }.mapTo(rows) { Row(it, null, it.ts) }
-        reposts.filter { it.by == feed }.forEach { r -> postsById[r.target]?.let { rows += Row(it, feed, r.ts) } }
+        posts.filter { it.author == feed && it.replyTo == null && it.text != null && it.id !in archivedIds }.mapTo(rows) { Row(it, null, it.ts) }
+        reposts.filter { it.by == feed }.forEach { r -> postsById[r.target]?.takeIf { it.id !in archivedIds }?.let { rows += Row(it, feed, r.ts) } }
         rows.asSequence()
             .filter { beforeTs == null || it.ts < beforeTs }
             .sortedByDescending { it.ts }
@@ -573,7 +586,7 @@ class FakeBackend(
 
     override suspend fun repliesBy(feed: FeedId, limit: Int, beforeTs: Long?): List<Post> = io {
         posts.asSequence()
-            .filter { it.author == feed && it.replyTo != null && it.text != null }
+            .filter { it.author == feed && it.replyTo != null && it.text != null && it.id !in archivedIds }
             .filter { beforeTs == null || it.ts < beforeTs }
             .sortedByDescending { it.ts }
             .take(limit)
@@ -586,7 +599,7 @@ class FakeBackend(
             .filter { it.by == feed }
             .filter { beforeTs == null || it.ts < beforeTs }
             .sortedByDescending { it.ts }
-            .mapNotNull { l -> postsById[l.target]?.takeIf { it.text != null && it.author !in blocked } }
+            .mapNotNull { l -> postsById[l.target]?.takeIf { it.text != null && it.author !in blocked && it.id !in archivedIds } }
             .take(limit)
             .map { postLocked(it, null) }
             .toList()
@@ -636,7 +649,7 @@ class FakeBackend(
             .sortedBy { hopOf(it.feed) ?: 9 }
             .map { profileLocked(it.feed) }
         val found = posts.asSequence()
-            .filter { it.text?.lowercase()?.contains(q) == true && visible(it.author) }
+            .filter { it.text?.lowercase()?.contains(q) == true && visible(it.author) && it.id !in archivedIds }
             .sortedByDescending { it.ts }
             .take(40)
             .map { postLocked(it, null) }
@@ -1292,6 +1305,90 @@ class FakeBackend(
         }
         emit(HopEvent.TimelineChanged)
         return created
+    }
+
+    // ---- photo archive (feed) ----
+
+    override suspend fun postPhoto(text: String, images: List<ImageInput>): Post {
+        if (images.isEmpty()) throw HopException.Invalid("A photo post needs at least one photo")
+        val created = postWithImages(text, null, null, images)
+        io { postsById[created.id]?.photo = true }
+        return created.copy(isPhoto = true)
+    }
+
+    override suspend fun setPhotoAlbum(id: MsgId, album: String?) {
+        io {
+            val name = album.orEmpty().trim()
+            if (name.length > Limits.ALBUM_NAME_MAX || name.contains('\n')) throw HopException.Invalid("Album names are up to ${Limits.ALBUM_NAME_MAX} characters")
+            val p = postsById[id] ?: throw HopException.NotFound()
+            if (p.author != requireMe() || p.text == null || !p.photo) throw HopException.Invalid("You can only put your own photos in albums")
+            if (name.isNotEmpty() && albumNamesLocked(p.author).let { name !in it && it.size >= Limits.ALBUMS_MAX }) {
+                throw HopException.Invalid("At most ${Limits.ALBUMS_MAX} albums")
+            }
+            p.album = name
+        }
+        emit(HopEvent.TimelineChanged)
+    }
+
+    override suspend fun renamePhotoAlbum(from: String, to: String) {
+        val target = to.trim()
+        if (target.isEmpty()) throw HopException.Invalid("An album needs a name")
+        io { posts.filter { it.author == requireMe() && it.photo && it.album == from.trim() }.forEach { it.album = target } }
+        emit(HopEvent.TimelineChanged)
+    }
+
+    override suspend fun deletePhotoAlbum(name: String) {
+        io { posts.filter { it.author == requireMe() && it.photo && it.album == name.trim() }.forEach { it.album = "" } }
+        emit(HopEvent.TimelineChanged)
+    }
+
+    private fun albumPostsLocked(feed: FeedId) =
+        posts.filter { it.author == feed && it.photo && it.text != null && it.id !in archivedIds && it.album.isNotEmpty() }
+
+    private fun albumNamesLocked(feed: FeedId): Set<String> = albumPostsLocked(feed).mapTo(HashSet()) { it.album }
+
+    override suspend fun photoAlbums(feed: FeedId): List<social.hop.data.model.PhotoAlbum> = io {
+        albumPostsLocked(feed).groupBy { it.album }
+            .map { (name, ps) -> Triple(name, ps.size, ps.maxOf { it.ts }) }
+            .sortedWith(compareByDescending<Triple<String, Int, Long>> { it.third }.thenBy { it.first })
+            .take(Limits.ALBUMS_MAX)
+            .map { social.hop.data.model.PhotoAlbum(it.first, it.second) }
+    }
+
+    override suspend fun albumPhotos(feed: FeedId, album: String, limit: Int, beforeTs: Long?): List<Post> = io {
+        albumPostsLocked(feed).asSequence()
+            .filter { it.album == album.trim() && (beforeTs == null || it.ts < beforeTs) }
+            .sortedByDescending { it.ts }
+            .take(limit)
+            .map { postLocked(it, null) }
+            .toList()
+    }
+
+    override suspend fun archivePost(id: MsgId) {
+        io { setArchived(id, true) }
+        emit(HopEvent.TimelineChanged)
+    }
+
+    override suspend fun unarchivePost(id: MsgId) {
+        io { setArchived(id, false) }
+        emit(HopEvent.TimelineChanged)
+    }
+
+    private fun setArchived(id: MsgId, archived: Boolean) {
+        val p = postsById[id] ?: throw HopException.NotFound()
+        if (p.author != requireMe() || p.text == null) throw HopException.Invalid("You can only archive your own posts")
+        if (archived) archivedIds += id else archivedIds -= id
+    }
+
+    override suspend fun archivedPosts(limit: Int, beforeTs: Long?): List<Post> = io {
+        val m = requireMe()
+        posts.asSequence()
+            .filter { it.author == m && it.replyTo == null && it.text != null && it.id in archivedIds }
+            .filter { beforeTs == null || it.ts < beforeTs }
+            .sortedByDescending { it.ts }
+            .take(limit)
+            .map { postLocked(it, null) }
+            .toList()
     }
 
     override suspend fun votePoll(postId: MsgId, choice: Int): Post {

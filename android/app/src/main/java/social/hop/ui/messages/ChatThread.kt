@@ -56,6 +56,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -891,6 +892,8 @@ private fun rememberChatMedia(media: ChatMedia): ByteArray? {
 @Composable
 private fun ChatPhoto(media: ChatMedia, shape: RoundedCornerShape) {
     val c = HopTheme.colors
+    social.hop.ui.common.ScreenshotProtected()
+    val blockShots by LocalAppContainer.current.blockPhotoScreenshots.collectAsStateWithLifecycle()
     val bytes = rememberChatMedia(media)
     val bitmap = remember(bytes) { bytes?.let { ImageCodec.decodeBytes(it, 1600) } }
     val preview = remember(media.preview) { if (media.preview.isNotEmpty()) ImageCodec.decodeBytes(media.preview, 64) else null }
@@ -912,7 +915,11 @@ private fun ChatPhoto(media: ChatMedia, shape: RoundedCornerShape) {
         if (bitmap == null) ThinSpinner(18.dp, Color.White)
     }
     if (open && bitmap != null) {
-        Dialog(onDismissRequest = { open = false }, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        Dialog(onDismissRequest = { open = false }, properties = androidx.compose.ui.window.DialogProperties(
+            usePlatformDefaultWidth = false,
+            // The dialog is its own window, so it needs its own secure flag.
+            securePolicy = if (blockShots) androidx.compose.ui.window.SecureFlagPolicy.SecureOn else androidx.compose.ui.window.SecureFlagPolicy.Inherit,
+        )) {
             Box(
                 Modifier.fillMaxSize().background(Color.Black).clickable { open = false }.testTag("chat-photo-viewer"),
                 contentAlignment = Alignment.Center,

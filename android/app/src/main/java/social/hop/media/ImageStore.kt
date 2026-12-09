@@ -22,7 +22,11 @@ import social.hop.data.model.HopEvent
 import social.hop.data.model.PostImage
 
 /** A set of images to show full screen, starting at [index]. */
-data class ViewerRequest(val images: List<PostImage>, val index: Int)
+/** [post] is the post the images belong to, when there is one: the viewer then shows its caption and actions. */
+data class ViewerRequest(val images: List<PostImage>, val index: Int, val post: social.hop.data.model.Post? = null) {
+    /** Saving to the gallery is only for my own photos; other people's can be viewed, not saved. */
+    val canSave: Boolean get() = post?.author?.isMe == true
+}
 
 /**
  * Decoded post images for the whole app: blurred previews (instant) and full
@@ -83,6 +87,9 @@ class ImageStore(private val backend: HopBackend, private val scope: CoroutineSc
     }
 
     fun cachedFull(hash: String): ImageBitmap? = full.get(hash)
+
+    /** The stored bytes of a full image, if it's on this phone. */
+    suspend fun bytes(hash: String): ByteArray? = runCatching { backend.image(hash) }.getOrNull()
 
     /** The full image if it's on this phone, decoded to at most [maxEdge] px. */
     suspend fun full(hash: String, maxEdge: Int = 1280): ImageBitmap? {
