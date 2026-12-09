@@ -245,12 +245,14 @@ private fun PhotoCard(post: Post, actions: PostActions, modifier: Modifier, divi
                 )
             }
         }
-        Column(Modifier.padding(horizontal = Space.page).padding(top = 2.dp)) {
-            ActionBar(post, actions)
+        Column(Modifier.padding(horizontal = Space.page)) {
+            // The caption sits above the buttons, under the picture.
             post.text?.takeIf { it.isNotBlank() }?.let {
+                Spacer(Modifier.height(Space.m))
                 PostBody(it, actions.mention, linkCard = false)
-                Spacer(Modifier.height(Space.s))
+                Spacer(Modifier.height(2.dp))
             }
+            ActionBar(post, actions)
             if (post.replyCount > 0) {
                 Text(
                     if (post.replyCount == 1) "View 1 comment" else "View all ${post.replyCount} comments",
