@@ -70,10 +70,23 @@ val hopAbi: String? = providers.gradleProperty("hop.abi").orNull?.also {
     require(it in hopAllAbis) { "hop.abi '$it' is not one of $hopAllAbis" }
 }
 val hopAbis: List<String> = hopAbi?.let { listOf(it) } ?: hopAllAbis
+// -Phop.split=true (scripts/build-release.sh): one APK per ABI instead of one
+// holding both cores, so phones don't download the x86_64 core they never
+// use. Same version code for both; a device only ever installs one.
+val hopSplit: Boolean = providers.gradleProperty("hop.split").orNull == "true" && hopAbi == null
 
 android {
     namespace = "social.hop"
     compileSdk = 35
+
+    splits {
+        abi {
+            isEnable = hopSplit
+            reset()
+            include(*hopAllAbis.toTypedArray())
+            isUniversalApk = false
+        }
+    }
 
     defaultConfig {
         applicationId = "social.hop"
@@ -88,7 +101,8 @@ android {
         versionCode = (providers.gradleProperty("hop.versionCode").orNull?.toInt() ?: hopVersionCode(versionName!!))
             .let { code -> hopAbi?.let { code * 10 + hopAllAbis.indexOf(it) + 1 } ?: code }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        ndk { abiFilters += hopAbis }
+        // With splits on, the splits block picks the ABIs (AGP rejects both).
+        if (!hopSplit) ndk { abiFilters += hopAbis }
         buildConfigField("boolean", "HOP_CORE", hopCorePresent.toString())
         buildConfigField("boolean", "HOP_CORE_V02", hopCoreV02.toString())
         // Empty = GitHub Releases. Only the updateTest build type points elsewhere.
@@ -171,6 +185,10 @@ androidComponents {
         // Instrumented tests over two real nodes need the core too.
         if (hopCorePresent) variant.androidTest?.sources?.kotlin?.addStaticSourceDirectory("src/androidTestRust/kotlin")
     }
+}
+
+composeCompiler {
+    stabilityConfigurationFiles.add(layout.projectDirectory.file("compose-stability.conf"))
 }
 
 kotlin {

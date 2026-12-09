@@ -294,4 +294,19 @@ CREATE TABLE default_albums (
 ALTER TABLE posts ADD COLUMN quiet INTEGER NOT NULL DEFAULT 0;
 "#,
     ),
+    // Indexes for hot reads that scanned whole tables: the reposts half of
+    // every timeline page, the unread count, profile and like counts, and
+    // pruning a feed's polls. likes_target is a prefix of likes_target_active.
+    (
+        10,
+        r#"
+CREATE INDEX reposts_live_ts ON reposts (sort_ts) WHERE active = 1;
+CREATE INDEX notifications_unread ON notifications (id) WHERE read = 0;
+CREATE INDEX posts_author_live ON posts (author, deleted, archived, photo);
+CREATE INDEX likes_target_active ON likes (target, active);
+DROP INDEX likes_target;
+CREATE INDEX polls_author ON polls (author);
+CREATE INDEX poll_votes_voter ON poll_votes (voter);
+"#,
+    ),
 ];

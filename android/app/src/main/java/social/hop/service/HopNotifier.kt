@@ -189,13 +189,14 @@ class HopNotifier(private val context: Context, private val container: AppContai
 
         /**
          * A channel's sound is fixed once Android has it, so each notification sound gets its
-         * own message and reply channels ("messages_chime", …); choosing another sound swaps them.
+         * own message and reply channels ("messages_chime_2", …); choosing another sound swaps them.
+         * The "_2" ids (0.5.1) replace 0.5.0's, whose sound URIs held resource numbers.
          */
         private fun soundKey(context: Context): String =
             social.hop.sound.HopSounds.chosen(context, social.hop.sound.HopSounds.Kind.Notification).filter { it.isLetterOrDigit() }
 
-        fun messagesChannel(context: Context) = "${CHANNEL_MESSAGES}_${soundKey(context)}"
-        fun repliesChannel(context: Context) = "${CHANNEL_REPLIES}_${soundKey(context)}"
+        fun messagesChannel(context: Context) = "${CHANNEL_MESSAGES}_${soundKey(context)}_2"
+        fun repliesChannel(context: Context) = "${CHANNEL_REPLIES}_${soundKey(context)}_2"
 
         fun createChannels(context: Context) {
             val nm = context.getSystemService(NotificationManager::class.java) ?: return

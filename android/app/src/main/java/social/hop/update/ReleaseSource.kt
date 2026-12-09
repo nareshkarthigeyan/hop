@@ -92,20 +92,29 @@ class GitHubReleaseSource(
     }
 
     companion object {
-        /** Picks `hop-*.apk` and `SHA256SUMS` from the release's assets. */
-        fun parse(json: String): Release? = runCatching {
+        private fun primaryAbi(): String = runCatching { android.os.Build.SUPPORTED_ABIS?.firstOrNull() }.getOrNull().orEmpty()
+
+        /**
+         * Picks the APK for this device and `SHA256SUMS` from the release's assets.
+         * Since 0.5.1 a release has one APK per ABI: `hop-X.apk` (arm64, the name
+         * older updaters look for) and `x86_64-hop-X.apk`. An x86_64 device takes
+         * the latter when it is there; anything else takes `hop-*.apk`.
+         */
+        fun parse(json: String, abi: String = primaryAbi()): Release? = runCatching {
             val o = JSONObject(json)
             if (o.optBoolean("draft") || o.optBoolean("prerelease")) return null
             val assets = o.optJSONArray("assets") ?: return null
             var apk: JSONObject? = null
+            var x86: JSONObject? = null
             var sums: JSONObject? = null
             for (i in 0 until assets.length()) {
                 val a = assets.getJSONObject(i)
                 val name = a.optString("name")
                 if (name.startsWith("hop-") && name.endsWith(".apk") && apk == null) apk = a
+                if (name.startsWith("x86_64-hop-") && name.endsWith(".apk") && x86 == null) x86 = a
                 if (name == "SHA256SUMS") sums = a
             }
-            val a = apk ?: return null
+            val a = (if (abi == "x86_64") x86 ?: apk else apk) ?: return null
             Release(
                 tag = o.getString("tag_name"),
                 name = o.optString("name").ifEmpty { o.getString("tag_name") },

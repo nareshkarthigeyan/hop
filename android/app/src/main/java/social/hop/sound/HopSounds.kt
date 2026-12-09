@@ -87,7 +87,12 @@ object HopSounds {
         return choices(kind).firstOrNull { it.id == id }?.label ?: choices(kind).first().label
     }
 
-    fun uri(context: Context, res: Int): Uri = Uri.parse("android.resource://${context.packageName}/$res")
+    /**
+     * By name (…/raw/notify_chime), not by number: notification channels keep this URI
+     * across app updates, and resource numbers can change from one build to the next.
+     */
+    fun uri(context: Context, res: Int): Uri =
+        Uri.parse("android.resource://${context.packageName}/raw/${context.resources.getResourceEntryName(res)}")
 
     /** A player for [res]: [looping] for ring and ringback, released by the caller (or on completion). */
     fun player(context: Context, res: Int, usage: Int, looping: Boolean, volume: Float = 1f): MediaPlayer? = runCatching {

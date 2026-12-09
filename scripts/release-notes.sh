@@ -65,7 +65,7 @@ section "Other changes" ${other[@]+"${other[@]}"}
 cat <<EOF
 ### Install or update
 
-- **Android (8+):** download \`hop-$VERSION.apk\` and open it, or update from the app's update card. Hop checks the download against \`SHA256SUMS\` and the signing key before installing.
+- **Android (8+):** download \`hop-$VERSION.apk\` and open it, or update from the app's update card. Hop checks the download against \`SHA256SUMS\` and the signing key before installing. \`x86_64-hop-$VERSION.apk\` is for x86_64 devices (emulators, some Chromebooks).
 - **Pub:** \`curl -fsSL https://raw.githubusercontent.com/$REPO/main/scripts/install-pub.sh | sh\`, or download the \`hop-pub-$VERSION-<os>-<arch>\` archive for your system.
 
 **Full list of changes:** https://github.com/$REPO/compare/$PREV...v$VERSION

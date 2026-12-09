@@ -19,11 +19,13 @@ class HopApp : Application(), Configuration.Provider {
         super.onCreate()
         // Debug builds without the native core default to the demo network.
         val prefs = DataStorePrefs(this, demoDefault = BuildConfig.DEMO_AVAILABLE && !RustBackendFactory.AVAILABLE)
-        val settings = runBlocking { prefs.settings.first() }
-        val demo = BuildConfig.DEMO_AVAILABLE && settings.demoMode
+        // Only builds with the demo network need the settings before the first frame,
+        // to pick the backend: release builds skip this blocking read.
+        val settings = if (BuildConfig.DEMO_AVAILABLE) runBlocking { prefs.settings.first() } else null
+        val demo = settings?.demoMode == true
         val backend: HopBackend = when {
             // The demo network lives in memory; after onboarding once it comes back joined.
-            demo -> FakeBackend(simulateActivity = true, startOnboarded = settings.onboardingDone, peerMedia = social.hop.call.SyntheticPeerMedia())
+            demo -> FakeBackend(simulateActivity = true, startOnboarded = settings?.onboardingDone == true, peerMedia = social.hop.call.SyntheticPeerMedia())
             else -> RustBackendFactory.create(this)
                 ?: UnavailableBackend("This build of Hop doesn't include the Hop core.")
         }

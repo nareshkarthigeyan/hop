@@ -307,45 +307,50 @@ jobs:
           SKIP_CORE: "1"
         run: scripts/build-release.sh
 
-      - name: Check the APK
+      - name: Check the APKs
         run: |
           set -euo pipefail
           out=android/app/build/outputs/apk/release
           bt="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n1)"
-          if [[ "$SIGN" == true ]]; then apk="$out/app-release.apk"; else apk="$out/app-release-unsigned.apk"; fi
-          test -f "$apk"
-          badging="$("$bt/aapt2" dump badging "$apk")"
-          line="$(head -n1 <<<"$badging")"
-          echo "$line"
           IFS=. read -r ma mi pa <<<"$VERSION"
           code=$(( ma * 10000 + mi * 100 + pa ))
-          grep -q "name='social.hop' versionCode='$code' versionName='$VERSION'" <<<"$line" \
-            || { echo "::error::the APK is not social.hop $VERSION ($code)"; exit 1; }
-          # The core inside, for both ABIs. (Its version was checked against the
-          # artifact's MANIFEST in "Release core": hop_core::VERSION is only
-          # used off Android, so the .so has no version string to look for.)
-          libs="$(unzip -Z1 "$apk" 'lib/*' | LC_ALL=C sort)"
-          echo "$libs"
-          for abi in arm64-v8a x86_64; do
-            grep -qxF "lib/$abi/libhop_core.so" <<<"$libs" || { echo "::error::the APK lacks the $abi core"; exit 1; }
-          done
-          if [[ "$SIGN" == true ]]; then
-            # Newer apksigner versions label signers per SDK range ("Signer (minSdkVersion=…)")
-            # instead of "Signer #1", so read every certificate digest it prints and
-            # require that there is exactly one, and that it is the Hop release key.
-            certs="$("$bt/apksigner" verify --print-certs "$apk")"
-            cert="$(awk '/certificate SHA-256 digest:/ {print $NF}' <<<"$certs" | sort -u)"
-            echo "signer: $cert"
-            if [[ "$cert" != "$HOP_SIGNER_SHA256" ]]; then
-              echo "$certs"
-              echo "::error::APK signer '$cert' is not the Hop release key $HOP_SIGNER_SHA256"
-              exit 1
-            fi
-          else
-            echo "::notice::dry run: unsigned APK, signer not checked"
-          fi
           mkdir -p dist
-          cp "$apk" "dist/hop-$VERSION.apk"
+          # One APK per ABI (build-release.sh, -Phop.split=true). The phone one
+          # keeps the name hop-X.apk: the updater in 0.5 and earlier takes the
+          # first asset named hop-*.apk, so the x86_64 one (emulators,
+          # Chromebooks) must not start with "hop-".
+          for abi in arm64-v8a x86_64; do
+            if [[ "$SIGN" == true ]]; then apk="$out/app-$abi-release.apk"; else apk="$out/app-$abi-release-unsigned.apk"; fi
+            test -f "$apk"
+            badging="$("$bt/aapt2" dump badging "$apk")"
+            line="$(head -n1 <<<"$badging")"
+            echo "$line"
+            grep -q "name='social.hop' versionCode='$code' versionName='$VERSION'" <<<"$line" \
+              || { echo "::error::the $abi APK is not social.hop $VERSION ($code)"; exit 1; }
+            # Only its own core inside. (The core's version was checked against
+            # the artifact's MANIFEST in "Release core".)
+            libs="$(unzip -Z1 "$apk" 'lib/*' | grep 'libhop_core.so$')"
+            echo "$libs"
+            [[ "$libs" == "lib/$abi/libhop_core.so" ]] || { echo "::error::the $abi APK should hold only the $abi core"; exit 1; }
+            if [[ "$SIGN" == true ]]; then
+              # Newer apksigner versions label signers per SDK range ("Signer (minSdkVersion=…)")
+              # instead of "Signer #1", so read every certificate digest it prints and
+              # require that there is exactly one, and that it is the Hop release key.
+              certs="$("$bt/apksigner" verify --print-certs "$apk")"
+              cert="$(awk '/certificate SHA-256 digest:/ {print $NF}' <<<"$certs" | sort -u)"
+              echo "signer: $cert"
+              if [[ "$cert" != "$HOP_SIGNER_SHA256" ]]; then
+                echo "$certs"
+                echo "::error::$abi APK signer '$cert' is not the Hop release key $HOP_SIGNER_SHA256"
+                exit 1
+              fi
+            else
+              echo "::notice::dry run: unsigned APK, signer not checked"
+            fi
+          done
+          if [[ "$SIGN" == true ]]; then sfx=""; else sfx="-unsigned"; fi
+          cp "$out/app-arm64-v8a-release$sfx.apk" "dist/hop-$VERSION.apk"
+          cp "$out/app-x86_64-release$sfx.apk" "dist/x86_64-hop-$VERSION.apk"
           # For F-Droid's update check (fdroid/social.hop.yml, UpdateCheckData):
           # the code can't be derived from the tag by a regex.
           printf 'versionName=%s\nversionCode=%s\n' "$VERSION" "$code" > dist/version.txt
@@ -365,11 +370,11 @@ jobs:
           (cd pub && sha256sum -c SHA256SUMS)
           cp pub/*.tar.gz pub/*.zip dist/
           scripts/make-sums.sh dist
-          expected="$(printf '%s\n' "hop-$VERSION.apk" SHA256SUMS version.txt \
+          expected="$(printf '%s\n' "hop-$VERSION.apk" "x86_64-hop-$VERSION.apk" SHA256SUMS version.txt \
             "hop-pub-$VERSION-"{linux-arm64,linux-armv7,linux-x86_64,macos-arm64,macos-x86_64}.tar.gz \
             "hop-pub-$VERSION-windows-x86_64.zip" | LC_ALL=C sort)"
           [[ "$(ls -1 dist | LC_ALL=C sort)" == "$expected" ]] || { echo "::error::unexpected asset set"; ls -l dist; exit 1; }
-          [[ "$(wc -l < dist/SHA256SUMS)" -eq 8 ]] || { echo "::error::SHA256SUMS should list 8 files"; exit 1; }
+          [[ "$(wc -l < dist/SHA256SUMS)" -eq 9 ]] || { echo "::error::SHA256SUMS should list 9 files"; exit 1; }
           (cd dist && sha256sum -c SHA256SUMS)
           tar -xzf "dist/hop-pub-$VERSION-linux-x86_64.tar.gz" -C "$RUNNER_TEMP"
           [[ "$("$RUNNER_TEMP/hop-pub-$VERSION-linux-x86_64/hop-pub" --version)" == "hop-pub $VERSION" ]]

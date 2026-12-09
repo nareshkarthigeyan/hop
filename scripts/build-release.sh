@@ -2,7 +2,8 @@
 # Builds a signed, minified release APK end to end:
 #   1. hop-core for Android (arm64-v8a + x86_64) + Kotlin bindings (build-android.sh)
 #   2. ./gradlew :app:assembleRelease (R8, resource shrinking, release signing)
-#   3. verifies the APK (real core inside, no demo mode, signature) and prints its path
+#   3. verifies the APKs (one per ABI, each with only its own core; signature)
+#      and prints their paths: app-arm64-v8a-release.apk is the one for phones
 #
 # Signing reads a keystore.properties file kept OUTSIDE the repo:
 #   HOP_KEYSTORE_PROPERTIES=/path/to/keystore.properties scripts/build-release.sh
@@ -40,30 +41,32 @@ if [[ -n "${HOP_VERSION:-}" ]]; then
 fi
 
 echo "==> assembling release APK"
-(cd "$ROOT/android" && ./gradlew --console=plain ${VERSION_ARGS[@]+"${VERSION_ARGS[@]}"} :app:assembleRelease)
+(cd "$ROOT/android" && ./gradlew --console=plain ${VERSION_ARGS[@]+"${VERSION_ARGS[@]}"} -Phop.split=true :app:assembleRelease)
 
 OUT="$ROOT/android/app/build/outputs/apk/release"
-shopt -s nullglob
-APKS=("$OUT"/*.apk)
-shopt -u nullglob
-APK="${APKS[0]:-}"
-[[ -f "$APK" ]] || { echo "no APK produced in $OUT" >&2; exit 1; }
-
-echo "==> verifying $APK"
-CONTENTS="$(unzip -l "$APK")"
-for abi in arm64-v8a x86_64; do
-  grep -q "lib/$abi/libhop_core.so" <<<"$CONTENTS" || { echo "APK lacks the $abi core" >&2; exit 1; }
-done
-
 SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
 APKSIGNER="$(find "$SDK/build-tools" -mindepth 2 -maxdepth 2 -name apksigner 2>/dev/null | sort -V | tail -n1 || true)"
-if [[ "$APK" == *unsigned* ]]; then
-  echo "WARNING: unsigned APK (no keystore.properties at ${HOP_KEYSTORE_PROPERTIES:-default path})." >&2
-elif [[ -n "$APKSIGNER" ]]; then
-  "$APKSIGNER" verify --print-certs "$APK" | grep -E "Signer #1 certificate (DN|SHA-256)" || true
-fi
 
-echo
-echo "APK:     $APK"
-echo "SHA-256: $(shasum -a 256 "$APK" | cut -d' ' -f1)"
-echo "Size:    $(du -h "$APK" | cut -f1)"
+for abi in arm64-v8a x86_64; do
+  shopt -s nullglob
+  APKS=("$OUT"/app-"$abi"-release*.apk)
+  shopt -u nullglob
+  APK="${APKS[0]:-}"
+  [[ -f "$APK" ]] || { echo "no $abi APK produced in $OUT" >&2; exit 1; }
+
+  echo "==> verifying $APK"
+  LIBS="$(unzip -Z1 "$APK" 'lib/*' | grep 'libhop_core.so$')"
+  [[ "$LIBS" == "lib/$abi/libhop_core.so" ]] || { echo "$APK should hold only the $abi core, has: $LIBS" >&2; exit 1; }
+
+  if [[ "$APK" == *unsigned* ]]; then
+    echo "WARNING: unsigned APK (no keystore.properties at ${HOP_KEYSTORE_PROPERTIES:-default path})." >&2
+  elif [[ -n "$APKSIGNER" ]]; then
+    "$APKSIGNER" verify --print-certs "$APK" | grep -E "Signer #1 certificate (DN|SHA-256)" || true
+  fi
+
+  echo
+  echo "APK:     $APK"
+  echo "SHA-256: $(shasum -a 256 "$APK" | cut -d' ' -f1)"
+  echo "Size:    $(du -h "$APK" | cut -f1)"
+  echo
+done
