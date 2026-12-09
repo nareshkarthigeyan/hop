@@ -71,6 +71,8 @@ class AppContainer(
     val photoGrid: kotlinx.coroutines.flow.StateFlow<social.hop.data.PhotoGridStyle> =
         prefs.settings.map { it.photoGrid }.stateIn(scope, kotlinx.coroutines.flow.SharingStarted.Eagerly, social.hop.data.PhotoGridStyle.Portrait)
     val mentions = social.hop.links.MentionDirectory(this.backend, scope, clock).also { it.start() }
+    /** Karma totals for what is on screen, and my tier-ups. */
+    val karma = social.hop.data.KarmaRepository(this.backend, scope).also { it.start() }
 
     val session = Session(backend, prefs) { applyMediaSettings(); syncDefaultPubs() }
 

@@ -288,6 +288,7 @@ private fun RootContent(container: AppContainer, nav: Navigator, deepLink: Strin
             if (call != null) last.value = call
             last.value?.let { social.hop.ui.call.CallScreen(container.calls, it) }
         }
+        social.hop.ui.karma.KarmaCelebrationHost(container.karma, Modifier.align(Alignment.TopCenter))
         SnackbarHost(
             snackbar,
             Modifier

@@ -2050,6 +2050,84 @@ class FakeBackend(
         synchronized(lock) { liveGroupCalls.remove(groupId) }
     }
 
+    // karma ---- the core's rules over the demo network (FakeKarma) ------------------------
+
+    private var lastMyKarma: Long? = null
+
+    init {
+        // Like the core, tell the app when my karma moves.
+        scope.launch {
+            _events.collect { e ->
+                if (e is HopEvent.TimelineChanged || e is HopEvent.NotificationsChanged || e is HopEvent.ProfilesChanged) {
+                    val change = synchronized(lock) {
+                        val m = me ?: return@synchronized null
+                        val now = karmaLocked(m).total
+                        val prev = lastMyKarma
+                        lastMyKarma = now
+                        if (prev != null && prev != now) social.hop.data.model.KarmaChanged(now, prev) else null
+                    }
+                    change?.let { _events.tryEmit(it) }
+                }
+            }
+        }
+    }
+
+    override suspend fun karma(feed: FeedId): social.hop.data.model.Karma = io { karmaLocked(feed) }
+
+    override suspend fun karmaMany(feeds: List<FeedId>): List<social.hop.data.model.KarmaBrief> = io {
+        feeds.take(500).map { social.hop.data.model.KarmaBrief(it, karmaLocked(it).total) }
+    }
+
+    private fun karmaLocked(feed: FeedId): social.hop.data.model.Karma {
+        if (feed !in users) return social.hop.data.model.Karma.empty(feed)
+        val acts = ArrayList<FakeKarma.Act>()
+        val shared = HashSet<MsgId>()
+        for (p in posts) {
+            if (p.author != feed || p.text == null) continue
+            val kind = when {
+                p.replyTo != null -> if (postsById[p.replyTo]?.author == feed) null else social.hop.data.model.KarmaKind.Reply
+                p.quote != null -> if (postsById[p.quote]?.author == feed || !shared.add(p.quote)) null else social.hop.data.model.KarmaKind.Share
+                p.images.isNotEmpty() || p.photo -> social.hop.data.model.KarmaKind.MediaPost
+                else -> social.hop.data.model.KarmaKind.TextPost
+            } ?: continue
+            acts += FakeKarma.Act(kind, p.ts, p.id)
+        }
+        for (r in reposts) {
+            if (r.by != feed || postsById[r.target]?.author == feed || !shared.add(r.target)) continue
+            acts += FakeKarma.Act(social.hop.data.model.KarmaKind.Share, r.ts, "r" + r.target)
+        }
+        for (l in likes) {
+            if (l.by != feed || postsById[l.target]?.author == feed) continue
+            acts += FakeKarma.Act(social.hop.data.model.KarmaKind.Like, l.ts, "l" + l.target)
+        }
+        for (other in follows[feed].orEmpty()) {
+            if (other != feed && follows[other]?.contains(feed) == true) {
+                acts += FakeKarma.Act(social.hop.data.model.KarmaKind.Friend, baseTs - DAY, "f$other")
+            }
+        }
+        val u = users.getValue(feed)
+        if (!u.displayName.isNullOrBlank()) acts += FakeKarma.Act(social.hop.data.model.KarmaKind.Name, baseTs - DAY, "n")
+        if (u.avatar != null) acts += FakeKarma.Act(social.hop.data.model.KarmaKind.ProfilePhoto, baseTs - DAY, "a")
+
+        val mine = posts.filter { it.author == feed && it.text != null }.mapTo(HashSet()) { it.id }
+        val received = ArrayList<FakeKarma.Received>()
+        for (l in likes) if (l.target in mine && l.by != feed) {
+            received += FakeKarma.Received(social.hop.data.model.KarmaKind.LikeReceived, l.ts, l.target, l.by)
+        }
+        for (p in posts) {
+            if (p.author == feed || p.text == null) continue
+            if (p.replyTo != null && p.replyTo in mine) {
+                received += FakeKarma.Received(social.hop.data.model.KarmaKind.ReplyReceived, p.ts, p.replyTo, p.author)
+            } else if (p.replyTo == null && p.quote != null && p.quote in mine) {
+                received += FakeKarma.Received(social.hop.data.model.KarmaKind.ShareReceived, p.ts, p.quote, p.author)
+            }
+        }
+        for (r in reposts) if (r.target in mine && r.by != feed) {
+            received += FakeKarma.Received(social.hop.data.model.KarmaKind.ShareReceived, r.ts, r.target, r.by)
+        }
+        return FakeKarma.score(feed, acts, received, clock())
+    }
+
     companion object {
         private const val MINUTE = 60_000L
         private const val DAY = 24 * 60 * MINUTE

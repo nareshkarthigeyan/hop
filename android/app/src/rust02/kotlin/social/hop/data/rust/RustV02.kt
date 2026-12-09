@@ -43,6 +43,7 @@ internal object RustV02 {
         is CoreEvent.ImageReady -> HopEvent.ImageReady(e.hash)
         is CoreEvent.GroupsChanged -> HopEvent.GroupsChanged(e.groupId)
         is CoreEvent.Nudged -> HopEvent.Nudged(e.fromFeed, e.ts)
+        is CoreEvent.KarmaChanged -> RustKarma.event(e)
         is CoreEvent.CallState -> HopEvent.CallChanged(
             CallUpdate(
                 callId = e.callId,
