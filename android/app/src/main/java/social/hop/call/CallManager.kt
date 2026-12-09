@@ -134,6 +134,7 @@ class CallManager(
     private var statsJob: Job? = null
     private var clearJob: Job? = null
     private var proximity: PowerManager.WakeLock? = null
+    private val proximityLock = Any()
     private val sounds = context?.let { CallSounds(it) }
     private val notifications = context?.let { CallNotifications(it) }
     private val lock = Any()
@@ -183,6 +184,8 @@ class CallManager(
         }
         // Ringtone, ringback and tones follow the state, so they stop however a call moves on.
         sounds?.let { snd -> scope.launch { _state.collect { snd.update(it) } } }
+        // Whatever path a call ends by, the last state it leaves (ended, or none) drops the lock.
+        scope.launch { _state.collect { updateProximity() } }
     }
 
     private suspend fun profileOf(feed: String): Profile =
@@ -534,14 +537,23 @@ class CallManager(
         }
     }
 
-    private fun updateProximity() {
-        val ctx = context ?: return
+    /**
+     * Holds the screen-off-near-the-ear lock exactly while a voice call is active on the earpiece.
+     * Called from the main thread (audio route changes) and from [scope]'s worker threads (call
+     * updates, hang up), so check-and-acquire is one step: two callers that both saw no lock used
+     * to take one each, and the one left over blanked the screen near the earpiece after the call.
+     */
+    private fun updateProximity(forceOff: Boolean = false) = synchronized(proximityLock) {
+        val ctx = context ?: return@synchronized
         val s = _state.value
-        val want = s != null && s.state == CallState.Active && !s.cameraOn && s.route == AudioRoute.Earpiece
+        val want = !forceOff && s != null && s.state == CallState.Active && !s.cameraOn && s.route == AudioRoute.Earpiece
         if (want && proximity == null) {
             val pm = ctx.getSystemService(PowerManager::class.java)
             if (pm?.isWakeLockLevelSupported(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK) == true) {
-                proximity = pm.newWakeLock(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK, "hop:call-proximity").also { it.acquire(4 * 60 * 60_000L) }
+                proximity = pm.newWakeLock(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK, "hop:call-proximity").apply {
+                    setReferenceCounted(false)
+                    acquire(4 * 60 * 60_000L)
+                }
             }
         } else if (!want && proximity != null) {
             runCatching { proximity?.release(PowerManager.RELEASE_FLAG_WAIT_FOR_NO_PROXIMITY) }
@@ -569,9 +581,8 @@ class CallManager(
             surfaces.clear()
         }
         bitrateHints.clear()
-        updateProximity()
-        proximity?.let { runCatching { it.release() } }
-        proximity = null
+        // The call is over even though _state still shows it until below.
+        updateProximity(forceOff = true)
         notifications?.cancelIncoming()
         if (missed) notifications?.missed(ended)
         CallService.stop(context)
