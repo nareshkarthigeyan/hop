@@ -86,6 +86,9 @@ fn likes_replies_threads_notifications() {
     let mut net = Net::new();
     let (a, b) = (net.node(), net.node());
     follow(&a, &b);
+    // B's follow must come after A's (by the clock) to read as accepting A's
+    // friend request; in the same millisecond it reads as a request.
+    std::thread::sleep(Duration::from_millis(5));
     follow(&b, &a);
     let root = a.post("what do you think?".into(), None, None).unwrap();
     assert!(wait_until(T, || b.thread(root.id.clone()).is_ok()).is_some());
