@@ -1,5 +1,6 @@
 package social.hop.ui.profile
 
+import social.hop.ui.tabSwipe
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.size
@@ -185,7 +186,7 @@ fun ProfileScreen(feed: String?, sharedKey: String?, isTab: Boolean = false) {
     val haptics = rememberHaptics()
     val startCall = social.hop.ui.call.rememberCallStarter()
 
-    Column(Modifier.fillMaxSize().background(c.background)) {
+    Column(Modifier.fillMaxSize().background(c.background).then(if (isTab) Modifier.tabSwipe(Routes.ME) else Modifier)) {
         val p = state.profile
         HopTopBar(
             title = if (list.firstVisibleItemIndex > 0) p?.name else null,

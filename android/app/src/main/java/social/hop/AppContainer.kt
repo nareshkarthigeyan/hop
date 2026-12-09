@@ -60,6 +60,8 @@ class AppContainer(
     val images = ImageStore(backend, scope).also { it.start() }
     // links: link cards' metadata and pictures, and display names for @mentions.
     val links = social.hop.links.LinkPreviews(context, prefs, scope)
+    /** Pages to open when a sideways swipe arrives at Home or Messages (see ui/SwipeTabs.kt). */
+    val tabSwipe = social.hop.ui.TabSwipe()
     val mentions = social.hop.links.MentionDirectory(this.backend, scope, clock).also { it.start() }
 
     val session = Session(backend, prefs) { applyMediaSettings(); syncDefaultPubs() }

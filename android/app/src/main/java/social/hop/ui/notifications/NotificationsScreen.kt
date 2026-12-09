@@ -1,5 +1,7 @@
 package social.hop.ui.notifications
 
+import social.hop.ui.tabSwipe
+import social.hop.ui.Routes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -124,7 +126,7 @@ fun NotificationsScreen() {
     val vm = hopViewModel { NotificationsViewModel(it) }
     val state by vm.state.collectAsStateWithLifecycle()
     val nav = LocalNavigator.current
-    Column(Modifier.fillMaxSize().background(HopTheme.colors.background)) {
+    Column(Modifier.fillMaxSize().background(HopTheme.colors.background).tabSwipe(Routes.NOTIFICATIONS)) {
         HopTopBar("Notifications", showDivider = false)
         HopTabs(
             tabs = listOf("All", "Mentions"),
