@@ -222,6 +222,16 @@ Observations:
   took 5.5 s to learn of its group: it had no connection to the creator and
   did not replicate it yet, so the direct-delivery hint waited for a dial slot
   (the same path a DM to a non-replicating recipient takes).
+- 0.6: members behind on a group are dialed with priority, and any member
+  introduces people added to a group. The same run (seed 1, 100 nodes) now
+  has every member in its group in 0.05 s (one run of seed 3 took 5.7 s
+  for the last read once; rerun 0.37 s: rotation timing).
+- 0.6 **added later**: after the messages, each group's founder adds one of
+  its followees who is not in yet and writes again; the newcomer must become
+  a member (from the `Welcome`, as it cannot open the `Create`) and read that
+  message. A run fails otherwise. Seeds 1-5 (30 nodes): 2/2, 0/0, 1/1, 1/1,
+  1/1; seeds 1-3 (100 nodes): 6/6, 2/2, 6/6; seed 7 `--max-conns 3`: 0/0;
+  all within 0.05 s. Before 0.6 none of them would ever see the group.
 
 ### Calls on localhost
 

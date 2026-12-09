@@ -153,6 +153,29 @@ Screenshots: `brand/screenshots/e2e-v02/`.
 
 Diagnostics added: periodic `call stats` and final `call totals` lines in the core log; `HopCall` audio counters (frames, underruns, drops, GC) in logcat. CLI `hop run --control` gained `call`, `answer`, `hangup` (with `callstate` lines) and `postimg`.
 
+## 0.6 groups (manual, on two emulators and a CLI peer)
+
+Not scripted yet. A, B: phones on 0.6; C: `target/debug/hop run --control`
+(commands `groups`, `gcreate`, `gadd`, `gpromote`, `gdemote`, `gowner`,
+`gdesc`, `gsettings GROUP add,edit,announce`, `gsend`, `gmsgs`).
+
+1. Added later, adder offline (the 0.5 bug): A follows B and C; C follows B.
+   A creates a group with C only, then adds B while B's app is stopped
+   (`adb shell am force-stop social.hop`), sends a message, and A goes
+   offline (airplane mode). Start B: the group appears in Messages within
+   seconds (C introduces it), with the message, a system notification
+   "A added you to <group>", and "A added you to a group" in Notifications.
+2. Roles: on A promote B (member sheet → Make admin). B sees the Admin
+   badge, can rename, set the description and photo, add people; the
+   "Members need Hop 0.6 to see admin changes" note shows in group info.
+3. Photo: B picks and crops a photo; it shows in Messages, the chat top
+   bar, group info and the share-to-chat sheet on A and on B.
+4. Announcement mode: A turns on "Only admins can send messages"; a plain
+   member's composer becomes "Only admins can send messages" (they can
+   still react); `gsend` from C fails if C is a member.
+5. Leave as owner: A → Leave group → pick an heir → "Hand over and leave";
+   the heir shows as Owner on every phone.
+
 ## Not covered by the emulators
 
 The two emulators share one Mac and one uplink, so this suite proves the relay path works but not NAT traversal between different carriers. See the risk list in the hand-off notes. In short:

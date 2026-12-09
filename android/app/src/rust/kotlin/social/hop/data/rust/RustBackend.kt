@@ -206,6 +206,12 @@ class RustBackend(
     override suspend fun groups(): List<Group> = call { RustV02.groups(this) }
     override suspend fun groupMessages(groupId: String, limit: Int): List<GroupMessage> = call { RustV02.groupMessages(this, groupId, limit) }
     override suspend fun sendGroupMessage(groupId: String, text: String): GroupMessage = call { RustV02.sendGroupMessage(this, groupId, text) }
+    override suspend fun groupPromote(groupId: String, members: List<FeedId>) = call { RustV02.groupPromote(this, groupId, members) }
+    override suspend fun groupDemote(groupId: String, members: List<FeedId>) = call { RustV02.groupDemote(this, groupId, members) }
+    override suspend fun groupTransferOwnership(groupId: String, to: FeedId) = call { RustV02.groupTransferOwnership(this, groupId, to) }
+    override suspend fun groupSetDescription(groupId: String, description: String) = call { RustV02.groupSetDescription(this, groupId, description) }
+    override suspend fun groupSetPhoto(groupId: String, photo: social.hop.data.model.ChatMediaInput?) = call { RustV02.groupSetPhoto(this, groupId, photo) }
+    override suspend fun groupSetSettings(groupId: String, settings: social.hop.data.model.GroupSettings) = call { RustV02.groupSetSettings(this, groupId, settings) }
     override suspend fun callStart(feed: FeedId, video: Boolean, session: String?): String = call { RustV02.callStart(this, feed, video, session) }
     override suspend fun callAccept(callId: String, video: Boolean) = call { RustV02.callAccept(this, callId, video) }
     override suspend fun callDecline(callId: String) = call { RustV02.callDecline(this, callId) }

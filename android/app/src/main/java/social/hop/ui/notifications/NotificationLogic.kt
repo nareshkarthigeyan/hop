@@ -46,7 +46,7 @@ object NotificationLogic {
         NotificationKind.Follow -> "followed you"
         NotificationKind.Quote -> "quoted your post"
         NotificationKind.InviteAccepted -> "joined through your invite"
-        NotificationKind.GroupMessage -> "wrote in a group"
+        NotificationKind.GroupMessage -> "added you to a group"
     }
 
     /** "Kenji", "Kenji and Ines", "Kenji and 4 others". Single people keep their full name. */

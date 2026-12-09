@@ -166,6 +166,21 @@ object ImageCodec {
     }
 
     /**
+     * A group photo: [crop] (in [source] pixels) scaled to a 640×640 square and encoded
+     * like a post image (WebP ≤ 200 KB plus a tiny preview). It travels as an encrypted
+     * chat attachment, so only members can see it.
+     */
+    fun groupPhoto(source: Bitmap, crop: RectF): ImageInput {
+        val side = 640
+        val out = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(out)
+        val m = Matrix().apply { setRectToRect(crop, RectF(0f, 0f, side.toFloat(), side.toFloat()), Matrix.ScaleToFit.FILL) }
+        canvas.drawColor(android.graphics.Color.WHITE)
+        canvas.drawBitmap(source, m, android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG or android.graphics.Paint.ANTI_ALIAS_FLAG))
+        return postImage(out)
+    }
+
+    /**
      * Crops [crop] (in [source] pixels) and scales it to a 96×96 avatar, encoded as
      * WebP under 4096 bytes.
      */

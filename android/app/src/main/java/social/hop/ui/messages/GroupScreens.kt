@@ -1,5 +1,6 @@
 package social.hop.ui.messages
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -40,10 +41,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -55,21 +61,27 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import social.hop.AppContainer
 import social.hop.data.hopLength
 import social.hop.data.model.Group
-import social.hop.data.model.GroupMessage
+import social.hop.data.model.GroupPhoto
 import social.hop.data.model.HopEvent
 import social.hop.data.model.Limits
 import social.hop.data.model.Profile
 import social.hop.ui.LocalNavigator
 import social.hop.ui.Routes
 import social.hop.ui.avatar.Avatar
+import social.hop.media.ImageCodec
+import social.hop.ui.common.LocalAppContainer
 import social.hop.ui.common.friendly
 import social.hop.ui.common.hopViewModel
 import social.hop.ui.components.ButtonStyle
@@ -89,10 +101,53 @@ import social.hop.util.rememberHaptics
 
 // ---- Shared pieces -------------------------------------------------------------
 
-/** Two overlapping faces for a group, the way a group reads at a glance. */
+/** Decoded group photos by hash (the full image once it is on this phone). */
+private val groupPhotoCache = android.util.LruCache<String, ImageBitmap>(32)
+
+/**
+ * A group's photo: the tiny inline preview at once, the full (encrypted) image once
+ * it is on this phone; asks peers for it if it isn't. Null if the group has none.
+ */
+@Composable
+fun rememberGroupPhoto(photo: GroupPhoto?): ImageBitmap? {
+    if (photo == null) return null
+    val container = LocalAppContainer.current
+    val preview = remember(photo.hash) {
+        photo.preview.takeIf { it.isNotEmpty() }?.let { ImageCodec.decodeBytes(it, 96)?.asImageBitmap() }
+    }
+    val full by produceState(groupPhotoCache.get(photo.hash), photo.hash) {
+        if (value != null) return@produceState
+        suspend fun load(): ImageBitmap? {
+            val bytes = runCatching { container.backend.chatMedia(photo.hash) }.getOrNull() ?: return null
+            return withContext(Dispatchers.Default) { ImageCodec.decodeBytes(bytes, 640)?.asImageBitmap() }
+        }
+        var loaded = load()
+        if (loaded == null) {
+            val ready = async { container.backend.events.first { it is HopEvent.ImageReady && it.hash == photo.hash } }
+            runCatching { container.backend.fetchChatMedia(photo.hash) }
+            ready.await()
+            loaded = load()
+        }
+        loaded?.let { groupPhotoCache.put(photo.hash, it) }
+        value = loaded
+    }
+    return full ?: preview
+}
+
+/** A group's photo if it has one; otherwise two overlapping faces, the way a group reads at a glance. */
 @Composable
 fun GroupFace(group: Group, size: Dp, modifier: Modifier = Modifier) {
     val c = HopTheme.colors
+    val photo = rememberGroupPhoto(group.photo)
+    if (photo != null) {
+        Image(
+            photo,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = modifier.size(size).clip(CircleShape).background(c.raised, CircleShape).testTag("group-photo"),
+        )
+        return
+    }
     val faces = group.members.filterNot { it.isMe }.take(2).ifEmpty { group.members.take(1) }
     val small = size * 0.68f
     Box(modifier.size(size)) {
@@ -399,13 +454,27 @@ fun GroupChatScreen(id: String) {
                 modifier = Modifier.weight(1f).testTag("group-messages"),
                 members = state.group?.members.orEmpty(),
                 intro = { GroupIntro(state.group!!) },
-                footer = if (state.group?.iAmMember == false) {
-                    {
-                        Hairline()
-                        Text("You left this group.", style = HopTheme.type.callout, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(Space.l))
+                footer = when {
+                    state.group?.iAmMember == false -> {
+                        {
+                            Hairline()
+                            Text("You left this group.", style = HopTheme.type.callout, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(Space.l))
+                        }
                     }
-                } else {
-                    null
+                    // 0.6 announcement mode: only admins write; everyone can still react.
+                    state.group?.canSend == false -> {
+                        {
+                            Hairline()
+                            Text(
+                                "Only admins can send messages",
+                                style = HopTheme.type.callout,
+                                color = c.secondary,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(Space.l).testTag("admins-only-send"),
+                            )
+                        }
+                    }
+                    else -> null
                 },
             )
         }
@@ -456,6 +525,17 @@ private fun GroupIntro(group: Group) {
         Spacer(Modifier.size(10.dp))
         Text(group.name, style = HopTheme.type.title, color = c.text)
         Text(if (group.members.size == 1) "1 person" else "${group.members.size} people", style = HopTheme.type.callout, color = c.secondary)
+        if (group.description.isNotBlank()) {
+            Text(
+                group.description,
+                style = HopTheme.type.callout,
+                color = c.text,
+                textAlign = TextAlign.Center,
+                maxLines = 4,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = Space.s, start = Space.page, end = Space.page).widthIn(max = 320.dp),
+            )
+        }
         Spacer(Modifier.size(12.dp))
         Text(
             "Sealed for the people in this group. Phones in between carry it but can't open it.",
@@ -464,133 +544,6 @@ private fun GroupIntro(group: Group) {
             textAlign = TextAlign.Center,
             modifier = Modifier.widthIn(max = 280.dp),
         )
-    }
-}
-
-// ---- Group info ----------------------------------------------------------------
-
-class GroupInfoViewModel(private val container: AppContainer, private val id: String) : ViewModel() {
-    val group = MutableStateFlow<Group?>(null)
-    val me = MutableStateFlow<String?>(null)
-    val left = MutableStateFlow(false)
-
-    init {
-        load()
-        viewModelScope.launch { container.backend.events.filter { it is HopEvent.GroupsChanged && it.groupId == id }.collect { load() } }
-    }
-
-    fun load() = viewModelScope.launch {
-        me.value = runCatching { container.backend.me().feed }.getOrNull()
-        group.value = runCatching { container.backend.groups().firstOrNull { it.id == id } }.getOrNull()
-    }
-
-    private fun act(done: String? = null, block: suspend () -> Unit) = viewModelScope.launch {
-        runCatching { block() }.onSuccess { done?.let(container::toast); load() }.onFailure { e -> container.toast(e.friendly()) }
-    }
-
-    fun rename(name: String) = act("Renamed") { container.backend.groupRename(id, name.trim().take(Limits.GROUP_NAME_MAX)) }
-    fun remove(p: Profile) = act("${p.name.substringBefore(' ')} removed") { container.backend.groupRemove(id, listOf(p.feed)) }
-    fun leave() = act { container.backend.leaveGroup(id); left.value = true }
-}
-
-@Composable
-fun GroupInfoScreen(id: String) {
-    val vm = hopViewModel(key = "groupInfo-$id") { GroupInfoViewModel(it, id) }
-    val group by vm.group.collectAsStateWithLifecycle()
-    val me by vm.me.collectAsStateWithLifecycle()
-    val left by vm.left.collectAsStateWithLifecycle()
-    val nav = LocalNavigator.current
-    val c = HopTheme.colors
-    LaunchedEffect(left) {
-        if (left) {
-            nav.controller.popBackStack(Routes.MESSAGES, inclusive = false)
-        }
-    }
-    var renaming by remember { mutableStateOf(false) }
-    var name by remember(group?.name) { mutableStateOf(group?.name.orEmpty()) }
-    var confirmLeave by remember { mutableStateOf(false) }
-
-    Column(Modifier.fillMaxSize().background(c.background).imePadding().testTag("group-info-screen")) {
-        HopTopBar("Group info", onBack = nav::back)
-        val g = group ?: return@Column CenteredLoader()
-        val isAdmin = me != null && g.admin == me
-        LazyColumn(Modifier.weight(1f)) {
-            item("head") {
-                Column(Modifier.fillMaxWidth().padding(vertical = Space.xl), horizontalAlignment = Alignment.CenterHorizontally) {
-                    GroupFace(g, 80.dp)
-                    Spacer(Modifier.height(Space.m))
-                    if (renaming) {
-                        Row(Modifier.padding(horizontal = Space.page), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.weight(1f).border(1.dp, c.hairline, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 10.dp)) {
-                                BasicTextField(name, { name = it.take(Limits.GROUP_NAME_MAX) }, singleLine = true, textStyle = HopTheme.type.headline.copy(color = c.text), cursorBrush = SolidColor(c.accent), modifier = Modifier.fillMaxWidth().testTag("rename-field"))
-                            }
-                            Spacer(Modifier.width(Space.s))
-                            PillButton("Save", { vm.rename(name); renaming = false }, small = true, enabled = name.isNotBlank(), modifier = Modifier.testTag("rename-save"))
-                        }
-                    } else {
-                        Text(g.name, style = HopTheme.type.title, color = c.text, modifier = Modifier.testTag("group-title"))
-                        Text("${g.members.size} people · sealed for members", style = HopTheme.type.callout, color = c.secondary)
-                        if (isAdmin && g.iAmMember) {
-                            Text("Rename", style = HopTheme.type.label, color = c.accentText, modifier = Modifier.padding(top = Space.s).clickable { renaming = true }.padding(8.dp).testTag("rename-group"))
-                        }
-                    }
-                }
-                Hairline()
-            }
-            item("members-title") {
-                Row(Modifier.fillMaxWidth().padding(start = Space.page, end = 4.dp, top = Space.l, bottom = Space.s), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Members", style = HopTheme.type.headline, color = c.text, modifier = Modifier.weight(1f))
-                    if (isAdmin && g.iAmMember && g.members.size < Limits.GROUP_MAX_MEMBERS) {
-                        PillButton("Add people", { nav.go(Routes.groupAdd(id)) }, small = true, style = ButtonStyle.Outline, modifier = Modifier.padding(end = Space.page - 4.dp).testTag("group-add"))
-                    }
-                }
-            }
-            items(g.members.sortedWith(compareBy({ it.feed != g.admin }, { !it.isMe }, { it.name })), key = { it.feed }) { p ->
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable(remember { MutableInteractionSource() }, ripple()) { if (!p.isMe) nav.profile(p.feed) }
-                        .padding(horizontal = Space.page, vertical = 10.dp)
-                        .testTag("member-${p.handle}"),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Avatar(p, 40.dp)
-                    Spacer(Modifier.width(Space.m))
-                    Column(Modifier.weight(1f)) {
-                        Text(if (p.isMe) "You" else p.name, style = HopTheme.type.headline, color = c.text, maxLines = 1)
-                        Text("@${p.handle}" + if (p.feed == g.admin) " · Admin" else "", style = HopTheme.type.callout, color = c.secondary, maxLines = 1)
-                    }
-                    if (isAdmin && !p.isMe && g.iAmMember) {
-                        Text("Remove", style = HopTheme.type.label, color = c.secondary, modifier = Modifier.clickable { vm.remove(p) }.padding(8.dp).testTag("remove-${p.handle}"))
-                    }
-                }
-            }
-            item("leave") {
-                Spacer(Modifier.height(Space.l))
-                Hairline()
-                if (g.iAmMember) {
-                    if (!confirmLeave) {
-                        Row(
-                            Modifier.fillMaxWidth().clickable { confirmLeave = true }.padding(Space.page).testTag("leave-group"),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(HopIcons.Leave, null, Modifier.size(20.dp), tint = c.danger)
-                            Spacer(Modifier.width(Space.m))
-                            Text("Leave group", style = HopTheme.type.headline, color = c.danger)
-                        }
-                    } else {
-                        Column(Modifier.padding(Space.page)) {
-                            Text("You'll stop getting messages. Others in the group will see that you left.", style = HopTheme.type.callout, color = c.secondary)
-                            Row(Modifier.padding(top = Space.m), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                                PillButton("Leave", vm::leave, small = true, style = ButtonStyle.Ink, modifier = Modifier.testTag("leave-confirm"))
-                                PillButton("Stay", { confirmLeave = false }, small = true, style = ButtonStyle.Outline)
-                            }
-                        }
-                    }
-                }
-                Spacer(Modifier.height(Space.xxl))
-            }
-        }
     }
 }
 

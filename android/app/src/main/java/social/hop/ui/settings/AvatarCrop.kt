@@ -56,6 +56,7 @@ fun AvatarCrop(
     working: Boolean,
     onCancel: () -> Unit,
     onUse: (FloatArray) -> Unit,
+    caption: String = "Your photo is shrunk to a tiny square so it travels with your profile to every friend.",
 ) {
     val c = HopTheme.colors
     val image = remember(bitmap) { bitmap.asImageBitmap() }
@@ -101,7 +102,7 @@ fun AvatarCrop(
             }
         }
         Text(
-            "Your photo is shrunk to a tiny square so it travels with your profile to every friend.",
+            caption,
             style = HopTheme.type.caption,
             color = c.secondary,
             textAlign = TextAlign.Center,

@@ -155,6 +155,21 @@ internal object RustV02 {
         lastTs = lastTs,
         unread = unread.toInt(),
         iAmMember = iAmMember,
+        admins = admins,
+        myRole = when (myRole) {
+            uniffi.hop.GroupRole.OWNER -> social.hop.data.model.GroupRole.Owner
+            uniffi.hop.GroupRole.ADMIN -> social.hop.data.model.GroupRole.Admin
+            uniffi.hop.GroupRole.MEMBER -> social.hop.data.model.GroupRole.Member
+            uniffi.hop.GroupRole.NONE -> social.hop.data.model.GroupRole.None
+        },
+        description = description,
+        photo = photo?.let { social.hop.data.model.GroupPhoto(it.hash, it.preview, it.width.toInt(), it.height.toInt()) },
+        settings = social.hop.data.model.GroupSettings(settings.membersCanAdd, settings.membersCanEdit, settings.adminsOnlySend),
+        canSend = canSend,
+        canAdd = canAdd,
+        canEdit = canEdit,
+        uses06 = uses06,
+        addedBy = addedBy?.toApp(),
     )
 
     private fun CoreGroupMessage.toApp() = GroupMessage(
@@ -175,6 +190,28 @@ internal object RustV02 {
     fun groupMessages(n: HopNode, groupId: String, limit: Int): List<GroupMessage> =
         n.groupMessages(groupId, limit.coerceAtLeast(0).toUInt()).map { it.toApp() }
     fun sendGroupMessage(n: HopNode, groupId: String, text: String): GroupMessage = n.sendGroupMessage(groupId, text).toApp()
+
+    // 0.6: group roles, info and settings
+    fun groupPromote(n: HopNode, groupId: String, members: List<FeedId>) = n.groupPromote(groupId, members)
+    fun groupDemote(n: HopNode, groupId: String, members: List<FeedId>) = n.groupDemote(groupId, members)
+    fun groupTransferOwnership(n: HopNode, groupId: String, to: FeedId) = n.groupTransferOwnership(groupId, to)
+    fun groupSetDescription(n: HopNode, groupId: String, description: String) = n.groupSetDescription(groupId, description)
+    fun groupSetPhoto(n: HopNode, groupId: String, photo: social.hop.data.model.ChatMediaInput?) = n.groupSetPhoto(
+        groupId,
+        photo?.let {
+            uniffi.hop.ChatMediaInput(
+                kind = it.kind.toUByte(),
+                data = it.data,
+                mime = it.mime,
+                width = it.width.toUShort(),
+                height = it.height.toUShort(),
+                durationMs = it.durationMs.toUInt(),
+                preview = it.preview,
+            )
+        },
+    )
+    fun groupSetSettings(n: HopNode, groupId: String, s: social.hop.data.model.GroupSettings) =
+        n.groupSetSettings(groupId, uniffi.hop.GroupSettingsView(s.membersCanAdd, s.membersCanEdit, s.adminsOnlySend))
 
     // ---- calls ----------------------------------------------------------------------
 

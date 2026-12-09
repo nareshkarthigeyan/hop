@@ -233,12 +233,61 @@ data class Group(
     val id: String,
     val name: String,
     val members: List<Profile>,
-    /** Feed id of the creator, who may add, remove and rename. */
+    /** Feed id of the owner (the creator until ownership moves). */
     val admin: FeedId,
     val lastText: String?,
     val lastTs: Long?,
     val unread: Int,
     val iAmMember: Boolean,
+    /** Admins besides the owner, longest-serving first. */
+    val admins: List<FeedId> = emptyList(),
+    val myRole: GroupRole = if (iAmMember) GroupRole.Member else GroupRole.None,
+    val description: String = "",
+    val photo: GroupPhoto? = null,
+    val settings: GroupSettings = GroupSettings(),
+    val canSend: Boolean = iAmMember,
+    val canAdd: Boolean = false,
+    val canEdit: Boolean = false,
+    /** Roles, info or settings only Hop 0.6 understands are in use. */
+    val uses06: Boolean = false,
+    /** Who added me, if someone did. */
+    val addedBy: Profile? = null,
+) {
+    val owner: FeedId get() = admin
+    val isAdmin: Boolean get() = myRole == GroupRole.Owner || myRole == GroupRole.Admin
+
+    fun roleOf(feed: FeedId): GroupRole = when {
+        members.none { it.feed == feed } -> GroupRole.None
+        feed == admin -> GroupRole.Owner
+        feed in admins -> GroupRole.Admin
+        else -> GroupRole.Member
+    }
+
+    /** Owner, then admins (longest-serving first), then everyone else by name; me first among equals. */
+    fun membersByRole(): List<Profile> = members.sortedWith(
+        compareBy<Profile>({ roleOf(it.feed).ordinal }, { if (roleOf(it.feed) == GroupRole.Admin) admins.indexOf(it.feed) else 0 }, { !it.isMe }, { it.name.lowercase() }),
+    )
+
+    /** May I remove [feed]? Admins remove members; only the owner removes admins; nobody removes the owner. */
+    fun canRemove(feed: FeedId): Boolean = isAdmin && iAmMember && feed != admin && members.any { it.feed == feed } &&
+        (myRole == GroupRole.Owner || feed !in admins)
+}
+
+enum class GroupRole { Owner, Admin, Member, None }
+
+/** A group photo: an encrypted chat attachment ([hash]) plus a tiny inline [preview]. */
+data class GroupPhoto(val hash: String, val preview: ByteArray, val width: Int, val height: Int) {
+    override fun equals(other: Any?) = other is GroupPhoto && other.hash == hash
+    override fun hashCode() = hash.hashCode()
+}
+
+data class GroupSettings(
+    /** Everyone may add members (otherwise admins only). */
+    val membersCanAdd: Boolean = false,
+    /** Everyone may change the name, photo and description. */
+    val membersCanEdit: Boolean = false,
+    /** Announcement mode: only admins send messages. */
+    val adminsOnlySend: Boolean = false,
 )
 
 data class GroupMessage(
@@ -364,6 +413,7 @@ object Limits {
     const val PREVIEW_MAX_BYTES = 1200
     const val GROUP_MAX_MEMBERS = 32
     const val GROUP_NAME_MAX = 60
+    const val GROUP_DESCRIPTION_MAX = 300
     const val CALL_FRAME_SAMPLES = 960
     const val CALL_SAMPLE_RATE = 48_000
 }

@@ -144,6 +144,20 @@ interface HopBackend {
     suspend fun groupMessages(groupId: String, limit: Int): List<GroupMessage>
     suspend fun sendGroupMessage(groupId: String, text: String): GroupMessage
 
+    // ---- 0.6: group roles, info and settings ---------------------------------------
+
+    /** Owner only: makes members admins. */
+    suspend fun groupPromote(groupId: String, members: List<FeedId>): Unit = needs06()
+    /** The owner demotes admins; an admin may step down (demote themselves). */
+    suspend fun groupDemote(groupId: String, members: List<FeedId>): Unit = needs06()
+    /** Owner only: makes another member the owner; I stay an admin. */
+    suspend fun groupTransferOwnership(groupId: String, to: FeedId): Unit = needs06()
+    /** Up to [social.hop.data.model.Limits.GROUP_DESCRIPTION_MAX] characters; "" clears it. */
+    suspend fun groupSetDescription(groupId: String, description: String): Unit = needs06()
+    /** A square image ([social.hop.data.model.ChatMediaKind.IMAGE]), or null to remove the photo. */
+    suspend fun groupSetPhoto(groupId: String, photo: social.hop.data.model.ChatMediaInput?): Unit = needs06()
+    suspend fun groupSetSettings(groupId: String, settings: social.hop.data.model.GroupSettings): Unit = needs06()
+
     // ---- 0.2: calls ---------------------------------------------------------------
 
     /**
@@ -372,3 +386,5 @@ interface HopBackend {
 
 /** Number of user-perceived characters, as counted against the 500 limit. */
 fun String.hopLength(): Int = codePointCount(0, length)
+
+private fun needs06(): Nothing = throw social.hop.data.model.HopException.Invalid("This needs a newer Hop core.")

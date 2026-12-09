@@ -116,11 +116,37 @@ class HopNotifier(private val context: Context, private val container: AppContai
         if (!container.session.opened) return
         if (container.chatPrefs.isMuted(groupId)) return // chat: muted chats stay silent
         val group = container.backend.groups().firstOrNull { it.id == groupId } ?: return
+        if (notifyAdded(group)) return
         val text = group.lastText ?: return
         val ts = group.lastTs ?: return
         if (!group.iAmMember || group.unread == 0 || shownGroups[groupId] == ts) return
         shownGroups[groupId] = ts
         MessageNotifications.showIncoming(context, ChatThread(group = true, target = groupId, title = group.name), text, ts)
+    }
+
+    /**
+     * "Maya added you to Allotment", once per group, the first time this phone sees itself in it.
+     * Groups already here when this list started are never announced.
+     */
+    private suspend fun notifyAdded(group: social.hop.data.model.Group): Boolean {
+        val known = saved.getStringSet("groups_known", null)
+        if (known == null) {
+            // First run with the list: everything so far was seen before.
+            val all = runCatching { container.backend.groups() }.getOrDefault(emptyList())
+            saved.edit().putStringSet("groups_known", all.map { it.id }.toSet()).apply()
+            return false
+        }
+        if (!group.iAmMember || group.id in known) return false
+        saved.edit().putStringSet("groups_known", known + group.id).apply()
+        val by = group.addedBy ?: return false
+        post(
+            id = ("added:" + group.id).hashCode(),
+            channel = messagesChannel(context),
+            title = group.name,
+            text = "${by.name} added you to ${group.name}",
+            route = "group/${android.net.Uri.encode(group.id)}",
+        )
+        return true
     }
 
     /**

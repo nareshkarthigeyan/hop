@@ -85,7 +85,7 @@ sealed interface ChatTarget {
         override val title get() = person.name
     }
 
-    data class InGroup(val id: String, val name: String, val members: List<Profile>, override val ts: Long) : ChatTarget {
+    data class InGroup(val id: String, val name: String, val members: List<Profile>, override val ts: Long, val group: social.hop.data.model.Group? = null) : ChatTarget {
         override val key get() = "group-$id"
         override val title get() = name
     }
@@ -152,7 +152,7 @@ class ShareViewModel(private val container: AppContainer) : ViewModel() {
             val groups = runCatching { backend.groups() }.getOrDefault(emptyList())
             val recent = (
                 convos.filter { !it.peer.blocked }.map { ChatTarget.Direct(it.peer, it.lastTs) } +
-                    groups.filter { it.iAmMember }.map { ChatTarget.InGroup(it.id, it.name, it.members, it.lastTs ?: 0L) }
+                    groups.filter { it.iAmMember }.map { ChatTarget.InGroup(it.id, it.name, it.members, it.lastTs ?: 0L, it) }
                 ).sortedByDescending { it.ts }
             val talkedTo = convos.map { it.peer.feed }.toSet()
             val following = runCatching { backend.following(backend.me().feed) }.getOrDefault(emptyList())
@@ -423,7 +423,9 @@ private fun TargetRow(target: ChatTarget, state: ShareState, vm: ShareViewModel)
     ) {
         when (target) {
             is ChatTarget.Direct -> Avatar(target.person, 40.dp)
-            is ChatTarget.InGroup -> Box(Modifier.width(40.dp), contentAlignment = Alignment.Center) { AvatarStack(target.members, 26.dp, max = 2) }
+            is ChatTarget.InGroup -> Box(Modifier.width(40.dp), contentAlignment = Alignment.Center) {
+                if (target.group?.photo != null) social.hop.ui.messages.GroupFace(target.group, 40.dp) else AvatarStack(target.members, 26.dp, max = 2)
+            }
         }
         Spacer(Modifier.width(Space.m))
         Column(Modifier.weight(1f)) {

@@ -134,10 +134,26 @@ class FakeBackend(
     private var invites = 0
 
     // 0.2 state
-    private class GroupRec(val id: String, var name: String, val admin: FeedId, val members: MutableList<FeedId>) {
+    private class GroupRec(val id: String, var name: String, var admin: FeedId, val members: MutableList<FeedId>) {
         val messages = ArrayList<GroupMsgRec>()
         var unread = 0
         var left = false
+        // 0.6
+        val admins = ArrayList<FeedId>()
+        var description = ""
+        var photo: social.hop.data.model.GroupPhoto? = null
+        var settings = social.hop.data.model.GroupSettings()
+        var uses06 = false
+        var addedBy: FeedId? = null
+
+        fun isAdmin(f: FeedId) = f in members && (f == admin || f in admins)
+
+        /** Drops [f]; the longest-serving admin (else the earliest member) takes over from an owner. */
+        fun drop(f: FeedId) {
+            members.remove(f)
+            admins.remove(f)
+            if (f == admin) admin = admins.removeFirstOrNull() ?: members.firstOrNull() ?: admin
+        }
     }
     private class GroupMsgRec(val id: String, val author: FeedId, val text: String?, val event: String?, val ts: Long)
     private class CallRec(val id: String, val peer: FeedId, var video: Boolean, var state: CallState, val outgoing: Boolean) {
@@ -303,6 +319,7 @@ class FakeBackend(
         for (g in DemoData.groups) {
             val members = (g.members.map(::feed) + myFeed).toMutableList()
             val rec = GroupRec(FakeIds.base32(FakeIds.sha256("demo-group:${g.key}")).take(26), g.name, feed(g.admin), members)
+            rec.addedBy = feed(g.admin)
             val first = g.lines.maxOf { it.third } + 30
             rec.messages += GroupMsgRec(nextId("g"), feed(g.admin), null, "${users.getValue(feed(g.admin)).displayName ?: users.getValue(feed(g.admin)).generatedName} created the group", baseTs - first * MINUTE)
             rec.messages += GroupMsgRec(nextId("g"), feed(g.admin), null, "${shortName(feed(g.admin))} added you", baseTs - (first - 1) * MINUTE)
@@ -943,6 +960,14 @@ class FakeBackend(
     private fun groupLocked(g: GroupRec): Group {
         val m = requireMe()
         val last = g.messages.lastOrNull()
+        val member = m in g.members && !g.left
+        val role = when {
+            !member -> social.hop.data.model.GroupRole.None
+            g.admin == m -> social.hop.data.model.GroupRole.Owner
+            m in g.admins -> social.hop.data.model.GroupRole.Admin
+            else -> social.hop.data.model.GroupRole.Member
+        }
+        val admin = member && g.isAdmin(m)
         return Group(
             id = g.id,
             name = g.name,
@@ -953,7 +978,17 @@ class FakeBackend(
             },
             lastTs = last?.ts,
             unread = g.unread,
-            iAmMember = m in g.members && !g.left,
+            iAmMember = member,
+            admins = g.admins.toList(),
+            myRole = role,
+            description = g.description,
+            photo = g.photo,
+            settings = g.settings,
+            canSend = member && (!g.settings.adminsOnlySend || admin),
+            canAdd = member && (admin || g.settings.membersCanAdd),
+            canEdit = member && (admin || g.settings.membersCanEdit),
+            uses06 = g.uses06,
+            addedBy = g.addedBy?.takeIf { it != m }?.let(::profileLocked),
         )
     }
 
@@ -969,7 +1004,20 @@ class FakeBackend(
     private fun requireGroup(id: String): GroupRec = groupRecs[id] ?: throw HopException.NotFound("This group isn't on this phone")
 
     private fun requireAdmin(g: GroupRec) {
-        if (g.admin != requireMe()) throw HopException.Invalid("Only the person who created the group can change it")
+        if (!g.isAdmin(requireMe())) throw HopException.Invalid("Only admins can do that")
+    }
+
+    private fun requireEditor(g: GroupRec) {
+        val m = requireMe()
+        if (!g.isAdmin(m) && !(m in g.members && g.settings.membersCanEdit)) throw HopException.Invalid("Only admins can edit this group")
+    }
+
+    private fun requireOwner(g: GroupRec) {
+        if (g.admin != requireMe() || requireMe() !in g.members) throw HopException.Invalid("Only the owner can do that")
+    }
+
+    private fun note(g: GroupRec, text: String) {
+        g.messages += GroupMsgRec(nextId("g"), requireMe(), null, text, clock())
     }
 
     override suspend fun createGroup(name: String, members: List<FeedId>): Group {
@@ -997,7 +1045,7 @@ class FakeBackend(
     override suspend fun groupAdd(groupId: String, members: List<FeedId>) {
         io {
             val g = requireGroup(groupId)
-            requireAdmin(g)
+            if (!g.isAdmin(requireMe()) && !(requireMe() in g.members && g.settings.membersCanAdd)) throw HopException.Invalid("Only admins can add people to this group")
             val add = members.distinct().filter { it !in g.members }
             if (g.members.size + add.size > Limits.GROUP_MAX_MEMBERS) throw HopException.Invalid("Groups have up to ${Limits.GROUP_MAX_MEMBERS} people")
             if (add.isEmpty()) return@io
@@ -1011,9 +1059,10 @@ class FakeBackend(
         io {
             val g = requireGroup(groupId)
             requireAdmin(g)
-            val gone = members.filter { it in g.members && it != g.admin }
+            val gone = members.filter { it in g.members && it != g.admin && it != requireMe() }
+            if (gone.any { it in g.admins } && g.admin != requireMe()) throw HopException.Invalid("Only the owner can remove admins")
             if (gone.isEmpty()) return@io
-            g.members.removeAll(gone.toSet())
+            gone.forEach(g::drop)
             g.messages += GroupMsgRec(nextId("g"), requireMe(), null, "You removed ${gone.joinToString(", ") { shortName(it) }}", clock())
         }
         emit(HopEvent.GroupsChanged(groupId))
@@ -1022,7 +1071,7 @@ class FakeBackend(
     override suspend fun groupRename(groupId: String, name: String) {
         io {
             val g = requireGroup(groupId)
-            requireAdmin(g)
+            requireEditor(g)
             val n = name.trim().take(Limits.GROUP_NAME_MAX)
             if (n.isEmpty()) throw HopException.Invalid("Give the group a name")
             g.name = n
@@ -1036,7 +1085,7 @@ class FakeBackend(
             val g = requireGroup(groupId)
             val m = requireMe()
             g.messages += GroupMsgRec(nextId("g"), m, null, "You left", clock())
-            g.members.remove(m)
+            g.drop(m)
             g.left = true
         }
         emit(HopEvent.GroupsChanged(groupId))
@@ -1058,6 +1107,7 @@ class FakeBackend(
             val m = requireMe()
             val g = requireGroup(groupId)
             if (m !in g.members) throw HopException.Invalid("You're no longer in this group")
+            if (g.settings.adminsOnlySend && !g.isAdmin(m)) throw HopException.Invalid("Only admins can send messages")
             val t = text.trim()
             if (t.isEmpty()) throw HopException.Invalid("Write something first")
             if (t.hopLength() > Limits.DM_MAX_CHARS) throw HopException.Invalid("Messages are limited to ${Limits.DM_MAX_CHARS} characters")
@@ -1079,6 +1129,96 @@ class FakeBackend(
             }
         }
         return msg
+    }
+
+    // ---- 0.6: group roles, info and settings ------------------------------------------
+
+    override suspend fun groupPromote(groupId: String, members: List<FeedId>) {
+        io {
+            val g = requireGroup(groupId)
+            requireOwner(g)
+            val add = members.filter { it in g.members && it != g.admin && it !in g.admins }.distinct()
+            if (add.isEmpty()) return@io
+            g.admins += add
+            g.uses06 = true
+            note(g, "You made ${add.joinToString(", ") { shortName(it) }} " + if (add.size == 1) "an admin" else "admins")
+        }
+        emit(HopEvent.GroupsChanged(groupId))
+    }
+
+    override suspend fun groupDemote(groupId: String, members: List<FeedId>) {
+        io {
+            val g = requireGroup(groupId)
+            requireAdmin(g)
+            val m = requireMe()
+            val gone = members.filter { it in g.admins }.distinct()
+            if (g.admin != m && gone.any { it != m }) throw HopException.Invalid("Only the owner can remove other admins")
+            if (gone.isEmpty()) return@io
+            g.admins.removeAll(gone.toSet())
+            g.uses06 = true
+            note(g, if (gone == listOf(m)) "You are no longer an admin" else "You removed ${gone.joinToString(", ") { shortName(it) }} as admin")
+        }
+        emit(HopEvent.GroupsChanged(groupId))
+    }
+
+    override suspend fun groupTransferOwnership(groupId: String, to: FeedId) {
+        io {
+            val g = requireGroup(groupId)
+            requireOwner(g)
+            if (to == g.admin || to !in g.members) throw HopException.Invalid("The new owner must be another member")
+            g.admins.remove(to)
+            g.admins.add(0, g.admin)
+            g.admin = to
+            g.uses06 = true
+            note(g, "You made ${shortName(to)} the owner")
+        }
+        emit(HopEvent.GroupsChanged(groupId))
+    }
+
+    override suspend fun groupSetDescription(groupId: String, description: String) {
+        io {
+            val g = requireGroup(groupId)
+            requireEditor(g)
+            val d = description.trim()
+            if (d.hopLength() > Limits.GROUP_DESCRIPTION_MAX) throw HopException.Invalid("Descriptions are limited to ${Limits.GROUP_DESCRIPTION_MAX} characters")
+            if (d == g.description) return@io
+            g.description = d
+            g.uses06 = true
+            note(g, if (d.isEmpty()) "You removed the description" else "You changed the description")
+        }
+        emit(HopEvent.GroupsChanged(groupId))
+    }
+
+    override suspend fun groupSetPhoto(groupId: String, photo: social.hop.data.model.ChatMediaInput?) {
+        io {
+            val g = requireGroup(groupId)
+            requireEditor(g)
+            if (photo == null) {
+                if (g.photo == null) return@io
+                g.photo = null
+                note(g, "You removed the group photo")
+            } else {
+                if (photo.data.isEmpty() || photo.data.size > social.hop.data.model.ChatLimits.MEDIA_MAX_BYTES) throw HopException.Invalid("Photos must be at most 200 KB")
+                val hash = FakeIds.base32(FakeIds.sha256("group-photo:${++chatSeq}:${photo.data.size}"))
+                chatMediaBytes[hash] = photo.data
+                g.photo = social.hop.data.model.GroupPhoto(hash, photo.preview, photo.width, photo.height)
+                note(g, "You changed the group photo")
+            }
+            g.uses06 = true
+        }
+        emit(HopEvent.GroupsChanged(groupId))
+    }
+
+    override suspend fun groupSetSettings(groupId: String, settings: social.hop.data.model.GroupSettings) {
+        io {
+            val g = requireGroup(groupId)
+            requireAdmin(g)
+            if (settings == g.settings) return@io
+            g.settings = settings
+            g.uses06 = true
+            note(g, if (settings.adminsOnlySend) "You changed the settings: only admins can send messages" else "You changed the group settings")
+        }
+        emit(HopEvent.GroupsChanged(groupId))
     }
 
     /** Test hook: a member writes to a group. */
@@ -1641,6 +1781,10 @@ class FakeBackend(
         val item = io {
             requireChatMemberLocked(chat)
             val m = requireMe()
+            if (social.hop.data.model.ChatIds.isGroup(chat)) {
+                val g = requireGroup(chat)
+                if (g.settings.adminsOnlySend && !g.isAdmin(m)) throw HopException.Invalid("Only admins can send messages")
+            }
             val text = input.text.trim()
             if (text.hopLength() > Limits.DM_MAX_CHARS) throw HopException.Invalid("Messages are limited to ${Limits.DM_MAX_CHARS} characters")
             if (input.media.size > social.hop.data.model.ChatLimits.MEDIA_PER_MESSAGE) throw HopException.Invalid("At most 4 attachments per message")

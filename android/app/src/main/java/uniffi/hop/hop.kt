@@ -983,11 +983,23 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_group_add(
     ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_group_demote(
+    ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_group_messages(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_group_promote(
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_group_remove(
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_group_rename(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_group_set_description(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_group_set_photo(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_group_set_settings(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_group_transfer_ownership(
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_groups(
     ): Int
@@ -1238,11 +1250,23 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_hop_core_fn_method_hopnode_group_add(`ptr`: Long,`groupId`: RustBuffer.ByValue,`members`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Unit
+    external fun uniffi_hop_core_fn_method_hopnode_group_demote(`ptr`: Long,`groupId`: RustBuffer.ByValue,`members`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
     external fun uniffi_hop_core_fn_method_hopnode_group_messages(`ptr`: Long,`groupId`: RustBuffer.ByValue,`limit`: Int,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_hop_core_fn_method_hopnode_group_promote(`ptr`: Long,`groupId`: RustBuffer.ByValue,`members`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
     external fun uniffi_hop_core_fn_method_hopnode_group_remove(`ptr`: Long,`groupId`: RustBuffer.ByValue,`members`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Unit
     external fun uniffi_hop_core_fn_method_hopnode_group_rename(`ptr`: Long,`groupId`: RustBuffer.ByValue,`name`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_hop_core_fn_method_hopnode_group_set_description(`ptr`: Long,`groupId`: RustBuffer.ByValue,`description`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_hop_core_fn_method_hopnode_group_set_photo(`ptr`: Long,`groupId`: RustBuffer.ByValue,`photo`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_hop_core_fn_method_hopnode_group_set_settings(`ptr`: Long,`groupId`: RustBuffer.ByValue,`settings`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_hop_core_fn_method_hopnode_group_transfer_ownership(`ptr`: Long,`groupId`: RustBuffer.ByValue,`to`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Unit
     external fun uniffi_hop_core_fn_method_hopnode_groups(`ptr`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
@@ -1681,13 +1705,31 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_hop_core_checksum_method_hopnode_group_add() and 0xFFFF) != 53112) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_group_demote() and 0xFFFF) != 25782) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_group_messages() and 0xFFFF) != 45879) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_group_promote() and 0xFFFF) != 38397) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_group_remove() and 0xFFFF) != 18552) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_group_rename() and 0xFFFF) != 38061) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_group_set_description() and 0xFFFF) != 11421) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_group_set_photo() and 0xFFFF) != 40750) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_group_set_settings() and 0xFFFF) != 63973) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_group_transfer_ownership() and 0xFFFF) != 57545) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_groups() and 0xFFFF) != 41888) {
@@ -2670,9 +2712,19 @@ public interface HopNodeInterface {
     fun `groupAdd`(`groupId`: kotlin.String, `members`: List<kotlin.String>)
     
     /**
+     * The owner demotes admins; an admin may step down (demote themselves).
+     */
+    fun `groupDemote`(`groupId`: kotlin.String, `members`: List<kotlin.String>)
+    
+    /**
      * The last `limit` messages and events of a group, oldest first; marks them read.
      */
     fun `groupMessages`(`groupId`: kotlin.String, `limit`: kotlin.UInt): List<GroupMessageView>
+    
+    /**
+     * Owner only: makes members admins.
+     */
+    fun `groupPromote`(`groupId`: kotlin.String, `members`: List<kotlin.String>)
     
     /**
      * Removes members. They get this message (so they know) but nothing after it.
@@ -2680,6 +2732,29 @@ public interface HopNodeInterface {
     fun `groupRemove`(`groupId`: kotlin.String, `members`: List<kotlin.String>)
     
     fun `groupRename`(`groupId`: kotlin.String, `name`: kotlin.String)
+    
+    /**
+     * Sets the description (empty clears it), up to 300 characters.
+     */
+    fun `groupSetDescription`(`groupId`: kotlin.String, `description`: kotlin.String)
+    
+    /**
+     * Sets (or with `None` removes) the group photo: a square image (WebP,
+     * JPEG or PNG, at most ~200 KiB) with a tiny `preview`. It is encrypted
+     * like a chat photo, so only members can see it.
+     */
+    fun `groupSetPhoto`(`groupId`: kotlin.String, `photo`: ChatMediaInput?)
+    
+    /**
+     * Admins only: who may add members and edit the group, and announcement
+     * mode (only admins send).
+     */
+    fun `groupSetSettings`(`groupId`: kotlin.String, `settings`: GroupSettingsView)
+    
+    /**
+     * Owner only: makes another member the owner. I stay an admin.
+     */
+    fun `groupTransferOwnership`(`groupId`: kotlin.String, `to`: kotlin.String)
     
     /**
      * My groups (current and former), most recently active first.
@@ -4389,6 +4464,24 @@ open class HopNode: Disposable, AutoCloseable, HopNodeInterface
 
     
     /**
+     * The owner demotes admins; an admin may step down (demote themselves).
+     */
+    @Throws(HopException::class)override fun `groupDemote`(`groupId`: kotlin.String, `members`: List<kotlin.String>)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_group_demote(
+        it,
+        
+        FfiConverterString.lower(`groupId`),
+        FfiConverterSequenceString.lower(`members`),_status)
+}
+    }
+    
+    
+
+    
+    /**
      * The last `limit` messages and events of a group, oldest first; marks them read.
      */
     @Throws(HopException::class)override fun `groupMessages`(`groupId`: kotlin.String, `limit`: kotlin.UInt): List<GroupMessageView> {
@@ -4404,6 +4497,24 @@ open class HopNode: Disposable, AutoCloseable, HopNodeInterface
     }
     )
     }
+    
+
+    
+    /**
+     * Owner only: makes members admins.
+     */
+    @Throws(HopException::class)override fun `groupPromote`(`groupId`: kotlin.String, `members`: List<kotlin.String>)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_group_promote(
+        it,
+        
+        FfiConverterString.lower(`groupId`),
+        FfiConverterSequenceString.lower(`members`),_status)
+}
+    }
+    
     
 
     
@@ -4434,6 +4545,81 @@ open class HopNode: Disposable, AutoCloseable, HopNodeInterface
         
         FfiConverterString.lower(`groupId`),
         FfiConverterString.lower(`name`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Sets the description (empty clears it), up to 300 characters.
+     */
+    @Throws(HopException::class)override fun `groupSetDescription`(`groupId`: kotlin.String, `description`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_group_set_description(
+        it,
+        
+        FfiConverterString.lower(`groupId`),
+        FfiConverterString.lower(`description`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Sets (or with `None` removes) the group photo: a square image (WebP,
+     * JPEG or PNG, at most ~200 KiB) with a tiny `preview`. It is encrypted
+     * like a chat photo, so only members can see it.
+     */
+    @Throws(HopException::class)override fun `groupSetPhoto`(`groupId`: kotlin.String, `photo`: ChatMediaInput?)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_group_set_photo(
+        it,
+        
+        FfiConverterString.lower(`groupId`),
+        FfiConverterOptionalTypeChatMediaInput.lower(`photo`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Admins only: who may add members and edit the group, and announcement
+     * mode (only admins send).
+     */
+    @Throws(HopException::class)override fun `groupSetSettings`(`groupId`: kotlin.String, `settings`: GroupSettingsView)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_group_set_settings(
+        it,
+        
+        FfiConverterString.lower(`groupId`),
+        FfiConverterTypeGroupSettingsView.lower(`settings`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Owner only: makes another member the owner. I stay an admin.
+     */
+    @Throws(HopException::class)override fun `groupTransferOwnership`(`groupId`: kotlin.String, `to`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_group_transfer_ownership(
+        it,
+        
+        FfiConverterString.lower(`groupId`),
+        FfiConverterString.lower(`to`),_status)
 }
     }
     
@@ -5683,6 +5869,115 @@ public object FfiConverterTypeGroupMessageView: FfiConverterRustBuffer<GroupMess
 
 
 
+/**
+ * 0.6: a group photo. The full image is an encrypted chat attachment:
+ * read it with `chat_media(hash)` and fetch it with `fetch_chat_media(hash)`
+ * (`ImageReady { hash }` follows). `preview` is a tiny inline image that is
+ * always there.
+ */
+data class GroupPhotoView (
+    var `hash`: kotlin.String
+    , 
+    var `preview`: kotlin.ByteArray
+    , 
+    var `width`: kotlin.UShort
+    , 
+    var `height`: kotlin.UShort
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeGroupPhotoView: FfiConverterRustBuffer<GroupPhotoView> {
+    override fun read(buf: ByteBuffer): GroupPhotoView {
+        return GroupPhotoView(
+            FfiConverterString.read(buf),
+            FfiConverterByteArray.read(buf),
+            FfiConverterUShort.read(buf),
+            FfiConverterUShort.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: GroupPhotoView) = (
+            FfiConverterString.allocationSize(value.`hash`) +
+            FfiConverterByteArray.allocationSize(value.`preview`) +
+            FfiConverterUShort.allocationSize(value.`width`) +
+            FfiConverterUShort.allocationSize(value.`height`)
+    )
+
+    override fun write(value: GroupPhotoView, buf: ByteBuffer) {
+            FfiConverterString.write(value.`hash`, buf)
+            FfiConverterByteArray.write(value.`preview`, buf)
+            FfiConverterUShort.write(value.`width`, buf)
+            FfiConverterUShort.write(value.`height`, buf)
+    }
+}
+
+
+
+/**
+ * 0.6: group settings. The defaults are a 0.5 group.
+ */
+data class GroupSettingsView (
+    /**
+     * Everyone may add members (otherwise admins only).
+     */
+    var `membersCanAdd`: kotlin.Boolean
+    , 
+    /**
+     * Everyone may change the name, photo and description.
+     */
+    var `membersCanEdit`: kotlin.Boolean
+    , 
+    /**
+     * Announcement mode: only admins may send messages.
+     */
+    var `adminsOnlySend`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeGroupSettingsView: FfiConverterRustBuffer<GroupSettingsView> {
+    override fun read(buf: ByteBuffer): GroupSettingsView {
+        return GroupSettingsView(
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: GroupSettingsView) = (
+            FfiConverterBoolean.allocationSize(value.`membersCanAdd`) +
+            FfiConverterBoolean.allocationSize(value.`membersCanEdit`) +
+            FfiConverterBoolean.allocationSize(value.`adminsOnlySend`)
+    )
+
+    override fun write(value: GroupSettingsView, buf: ByteBuffer) {
+            FfiConverterBoolean.write(value.`membersCanAdd`, buf)
+            FfiConverterBoolean.write(value.`membersCanEdit`, buf)
+            FfiConverterBoolean.write(value.`adminsOnlySend`, buf)
+    }
+}
+
+
+
 data class GroupView (
     /**
      * 32 lowercase hex chars.
@@ -5697,7 +5992,8 @@ data class GroupView (
     var `members`: List<ProfileView>
     , 
     /**
-     * Feed id of the admin (creator).
+     * Feed id of the owner (the founder until ownership moves). Kept under
+     * its 0.3 name.
      */
     var `admin`: kotlin.String
     , 
@@ -5708,6 +6004,48 @@ data class GroupView (
     var `unread`: kotlin.UInt
     , 
     var `iAmMember`: kotlin.Boolean
+    , 
+    /**
+     * 0.6: feed ids of the admins besides the owner, longest-serving first.
+     */
+    var `admins`: List<kotlin.String>
+    , 
+    /**
+     * 0.6: my role ("none" once I left or was removed).
+     */
+    var `myRole`: GroupRole
+    , 
+    /**
+     * 0.6: empty when unset.
+     */
+    var `description`: kotlin.String
+    , 
+    /**
+     * 0.6: the group photo, if set.
+     */
+    var `photo`: GroupPhotoView?
+    , 
+    var `settings`: GroupSettingsView
+    , 
+    /**
+     * What I may do now.
+     */
+    var `canSend`: kotlin.Boolean
+    , 
+    var `canAdd`: kotlin.Boolean
+    , 
+    var `canEdit`: kotlin.Boolean
+    , 
+    /**
+     * Roles, info or settings only Hop 0.6 understands are in use: members
+     * on older apps see this group differently (only the founder as admin).
+     */
+    var `uses06`: kotlin.Boolean
+    , 
+    /**
+     * Who added me (the author of the message that made me a member).
+     */
+    var `addedBy`: ProfileView?
     
 ){
     
@@ -5732,6 +6070,16 @@ public object FfiConverterTypeGroupView: FfiConverterRustBuffer<GroupView> {
             FfiConverterOptionalLong.read(buf),
             FfiConverterUInt.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterTypeGroupRole.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalTypeGroupPhotoView.read(buf),
+            FfiConverterTypeGroupSettingsView.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalTypeProfileView.read(buf),
         )
     }
 
@@ -5743,7 +6091,17 @@ public object FfiConverterTypeGroupView: FfiConverterRustBuffer<GroupView> {
             FfiConverterOptionalString.allocationSize(value.`lastText`) +
             FfiConverterOptionalLong.allocationSize(value.`lastTs`) +
             FfiConverterUInt.allocationSize(value.`unread`) +
-            FfiConverterBoolean.allocationSize(value.`iAmMember`)
+            FfiConverterBoolean.allocationSize(value.`iAmMember`) +
+            FfiConverterSequenceString.allocationSize(value.`admins`) +
+            FfiConverterTypeGroupRole.allocationSize(value.`myRole`) +
+            FfiConverterString.allocationSize(value.`description`) +
+            FfiConverterOptionalTypeGroupPhotoView.allocationSize(value.`photo`) +
+            FfiConverterTypeGroupSettingsView.allocationSize(value.`settings`) +
+            FfiConverterBoolean.allocationSize(value.`canSend`) +
+            FfiConverterBoolean.allocationSize(value.`canAdd`) +
+            FfiConverterBoolean.allocationSize(value.`canEdit`) +
+            FfiConverterBoolean.allocationSize(value.`uses06`) +
+            FfiConverterOptionalTypeProfileView.allocationSize(value.`addedBy`)
     )
 
     override fun write(value: GroupView, buf: ByteBuffer) {
@@ -5755,6 +6113,16 @@ public object FfiConverterTypeGroupView: FfiConverterRustBuffer<GroupView> {
             FfiConverterOptionalLong.write(value.`lastTs`, buf)
             FfiConverterUInt.write(value.`unread`, buf)
             FfiConverterBoolean.write(value.`iAmMember`, buf)
+            FfiConverterSequenceString.write(value.`admins`, buf)
+            FfiConverterTypeGroupRole.write(value.`myRole`, buf)
+            FfiConverterString.write(value.`description`, buf)
+            FfiConverterOptionalTypeGroupPhotoView.write(value.`photo`, buf)
+            FfiConverterTypeGroupSettingsView.write(value.`settings`, buf)
+            FfiConverterBoolean.write(value.`canSend`, buf)
+            FfiConverterBoolean.write(value.`canAdd`, buf)
+            FfiConverterBoolean.write(value.`canEdit`, buf)
+            FfiConverterBoolean.write(value.`uses06`, buf)
+            FfiConverterOptionalTypeProfileView.write(value.`addedBy`, buf)
     }
 }
 
@@ -7325,6 +7693,48 @@ public object FfiConverterTypeChatTick: FfiConverterRustBuffer<ChatTick> {
 
 
 
+/**
+ * 0.6: my place in a group.
+ */
+
+enum class GroupRole {
+    
+    OWNER,
+    ADMIN,
+    MEMBER,
+    /**
+     * Not a member (left or removed).
+     */
+    NONE;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeGroupRole: FfiConverterRustBuffer<GroupRole> {
+    override fun read(buf: ByteBuffer) = try {
+        GroupRole.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: GroupRole) = 4UL
+
+    override fun write(value: GroupRole, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
 
 
 sealed class HopException: kotlin.Exception() {
@@ -8132,6 +8542,38 @@ public object FfiConverterOptionalByteArray: FfiConverterRustBuffer<kotlin.ByteA
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeChatMediaInput: FfiConverterRustBuffer<ChatMediaInput?> {
+    override fun read(buf: ByteBuffer): ChatMediaInput? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeChatMediaInput.read(buf)
+    }
+
+    override fun allocationSize(value: ChatMediaInput?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeChatMediaInput.allocationSize(value)
+        }
+    }
+
+    override fun write(value: ChatMediaInput?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeChatMediaInput.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypeChatReplyView: FfiConverterRustBuffer<ChatReplyView?> {
     override fun read(buf: ByteBuffer): ChatReplyView? {
         if (buf.get().toInt() == 0) {
@@ -8154,6 +8596,38 @@ public object FfiConverterOptionalTypeChatReplyView: FfiConverterRustBuffer<Chat
         } else {
             buf.put(1)
             FfiConverterTypeChatReplyView.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeGroupPhotoView: FfiConverterRustBuffer<GroupPhotoView?> {
+    override fun read(buf: ByteBuffer): GroupPhotoView? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeGroupPhotoView.read(buf)
+    }
+
+    override fun allocationSize(value: GroupPhotoView?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeGroupPhotoView.allocationSize(value)
+        }
+    }
+
+    override fun write(value: GroupPhotoView?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeGroupPhotoView.write(value, buf)
         }
     }
 }
