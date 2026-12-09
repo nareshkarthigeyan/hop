@@ -258,7 +258,9 @@ fn control_command(node: &HopNode, line: &str) -> Result<bool> {
              block FEED | unblock FEED | name TEXT | invite | accept CODE | dm FEED TEXT | \
              inbox FEED | timeline | network | hops | status | groups | \
              gcreate NAME FEED[,FEED…] | gsend GROUP TEXT | gmsgs GROUP | gadd GROUP FEED | \
-             gremove GROUP FEED | grename GROUP NAME | gleave GROUP | pubs | \
+             gremove GROUP FEED | grename GROUP NAME | gleave GROUP | gpromote GROUP FEED | \
+             gdemote GROUP FEED | gowner GROUP FEED | gdesc GROUP TEXT | \
+             gsettings GROUP add|edit|announce|none[,…] | pubs | \
              chat CHAT | receipts CHAT ID | unread | \
              call FEED [video] | answer CALL | hangup CALL | quit"
         ),
@@ -368,10 +370,13 @@ fn control_command(node: &HopNode, line: &str) -> Result<bool> {
             for g in node.groups()? {
                 let members: Vec<String> = g.members.iter().map(|m| m.feed.clone()).collect();
                 println!(
-                    "group {} member={} unread={} name={} members={}",
+                    "group {} member={} unread={} role={:?} owner={} admins={} name={} members={}",
                     g.id,
                     g.i_am_member,
                     g.unread,
+                    g.my_role,
+                    g.admin,
+                    g.admins.join(","),
                     g.name,
                     members.join(",")
                 );
@@ -454,6 +459,42 @@ fn control_command(node: &HopNode, line: &str) -> Result<bool> {
         "gleave" => {
             node.leave_group(rest.to_string())?;
             println!("ok gleave");
+        }
+        "gpromote" => {
+            let (g, f) = arg2()?;
+            node.group_promote(g, vec![f])?;
+            println!("ok gpromote");
+        }
+        "gdemote" => {
+            let (g, f) = arg2()?;
+            node.group_demote(g, vec![f])?;
+            println!("ok gdemote");
+        }
+        "gowner" => {
+            let (g, f) = arg2()?;
+            node.group_transfer_ownership(g, f)?;
+            println!("ok gowner");
+        }
+        "gdesc" => {
+            let (g, d) = rest
+                .split_once(' ')
+                .map(|(a, b)| (a.to_string(), b.trim().to_string()))
+                .unwrap_or_else(|| (rest.to_string(), String::new()));
+            node.group_set_description(g, d)?;
+            println!("ok gdesc");
+        }
+        "gsettings" => {
+            let (g, list) = arg2()?;
+            let has = |w: &str| list.split(',').any(|x| x.trim() == w);
+            node.group_set_settings(
+                g,
+                hop_core::GroupSettingsView {
+                    members_can_add: has("add"),
+                    members_can_edit: has("edit"),
+                    admins_only_send: has("announce"),
+                },
+            )?;
+            println!("ok gsettings");
         }
         "pubs" => {
             for p in node.pubs()? {

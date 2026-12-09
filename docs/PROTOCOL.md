@@ -154,6 +154,8 @@ to know its own feed has been fetched (see Restore).
 have DMs for it (or right after sending one), we send our latest DM message.
 The peer verifies it (signature, author = connection key, decryptable by it,
 addressed to it, author not blocked) and adds the author as a correspondent.
+0.6: also group introductions passed on by another member (author ≠
+connection key, `GroupMsg` only; see "Group chats").
 
 ### Peer management
 
@@ -253,6 +255,14 @@ GroupPlain = { from: [u8;32], group_id: [u8;16], epoch: u32, body: GroupBody }
 GroupBody  = 0 Text(String) | 1 Create { name, salt: [u8;16], members: Vec<feed> }
            | 2 AddMembers(Vec<feed>) | 3 RemoveMembers(Vec<feed>)
            | 4 Rename(String) | 5 Leave
+           // 0.6 (appended; never reorder)
+           | 6 Promote(Vec<feed>) | 7 Demote(Vec<feed>) | 8 TransferOwnership(feed)
+           | 9 SetDescription(String) | 10 SetPhoto(Option<ChatMedia>)
+           | 11 SetSettings(GroupSettings) | 12 Welcome(GroupSnapshot)
+GroupSettings = { members_can_add: bool, members_can_edit: bool, admins_only_send: bool }
+GroupSnapshot = { founder: feed, salt: [u8;16], name, members: Vec<feed>, owner: feed,
+                  admins: Vec<feed>, description, photo: Option<ChatMedia>,
+                  settings: GroupSettings, epoch: u32 }
 group_id   = blake3("hop/group/1/id" ‖ admin ‖ salt)[..16]   // salt random
 ```
 
@@ -262,17 +272,82 @@ group_id   = blake3("hop/group/1/id" ‖ admin ‖ salt)[..16]   // salt random
   Readers trial-decrypt. `from` must equal the containing message's author.
 - Membership is a pure function of the group's messages, replayed in
   `(ts, author, seq)` order: `Create` must come first and its author is the
-  admin (`group_id` must match the admin and salt, so nobody can forge a
-  `Create` for someone else's group); only the admin, while a member, may add,
-  remove or rename; any member may `Leave`. Invalid events are ignored.
+  founder (`group_id` must match the founder and salt, so nobody can forge a
+  `Create` for someone else's group). Invalid events are ignored.
+- 0.5 rules: only the founder, while a member, may add, remove or rename;
+  any member may `Leave`.
+- 0.6 roles (a superset; with no 0.6 bodies a group replays exactly as on
+  0.5). The **owner** starts as the founder; **admins** are members the
+  owner promoted, ordered by promotion. Owner or admin = "admin" below.
+  - `AddMembers`: admins, or every member if `members_can_add`.
+  - `RemoveMembers`: admins; only the owner removes admins; nobody removes
+    the owner (entries that are not allowed are skipped, the rest apply).
+  - `Rename`, `SetDescription` (≤ 300 chars, `""` clears), `SetPhoto`:
+    admins, or every member if `members_can_edit`.
+  - `Promote`: owner only, members only. `Demote`: the owner demotes any
+    admin; an admin may demote only themselves.
+  - `TransferOwnership(m)`: owner only, `m` a member; the old owner becomes
+    the longest-serving admin.
+  - `SetSettings`: admins only.
+  - `Leave` (or removal) also drops admin rights. When the owner leaves, the
+    longest-serving admin becomes owner; with no admins, the earliest-joined
+    remaining member.
+  - Announcement mode (`admins_only_send`): `Text` and version-2 chat
+    *messages* count only from admins; reactions, edits and unsends from any
+    member still count.
+  - `SetPhoto` carries a `ChatMedia` (kind 0, image): the photo is an
+    encrypted chat-media blob of the blob protocol, its key only inside the
+    sealed message, so only members can read it (pubs and other peers see
+    an opaque blob). Members fetch and pin it once replay makes it the
+    group's photo; `preview` (≤ 1200 bytes) is a thumbnail shown meanwhile.
+- **Welcome** (0.6): someone added later cannot open the founding `Create`
+  or anything sealed before they joined. So the adder first publishes
+  `Welcome(snapshot)` — the group as the adder sees it before the addition,
+  sealed for the new members only — and then `AddMembers` (sealed for
+  everyone, as in 0.5). Valid only if `group_id(founder, salt)` matches, the
+  sender, the owner and every admin are in `members`, and the usual limits
+  hold. In replay a `Welcome` is used only by a reader who has no state yet
+  or is not a member at that point (it was removed or left and is being
+  added back): the state is replaced by the snapshot, and replay continues
+  (the `AddMembers` that follows makes them a member). Everyone else ignores
+  it, and it is never shown in a timeline. Members added by a 0.5 phone get
+  no `Welcome` and, as on 0.5, cannot see the group.
+- **Older apps.** 0.5 and older decode `GroupPlain` with the 0.5 enum; a 0.6
+  body is an unknown variant, so `open` returns nothing and the message is
+  kept as valid but unreadable `GroupMsg` content: stored, relayed, the
+  chain continues, the group and the connection are unaffected, and nothing
+  is shown (`compat_chat.rs` pins this against the frozen decoder). They
+  keep applying the 0.5 rules to the 0.5 bodies: only the founder is admin
+  to them, so adds, removals and renames by other admins (and texts from
+  people only such an admin added) are ignored on 0.5 phones, and
+  announcement mode is not enforced there. The 0.6 app says so in group
+  info ("Members need Hop 0.6 to see admin changes") whenever `uses_06`.
 - The `RemoveMembers` message is still wrapped for the removed members (so
   they learn it); nothing after it is. Text from non-members is ignored.
 - Delivery: every member adds all members of its groups to its replication
   set (priority with DM correspondents). The sender also pushes the message
   with the existing `DmNotify` frame to members who do not replicate it; the
-  receiver accepts a `DmNotify` whose content is a group message it can open.
-  A member added later therefore also learns about the group from the first
-  message wrapped for it.
+  receiver accepts a `DmNotify` whose content is a group message it can open,
+  and starts replicating its author.
+- 0.6 delivery to people just added (the fix for "added but can't see it"):
+  - **Introductions by any member.** On a new connection, a node sends the
+    peer, for every group both are in, the message that made the peer a
+    member (the founder's `Create` or the latest `AddMembers` naming it) if
+    the peer's `Hello` does not list its author, at most 8 per connection.
+    The receiver accepts a forwarded `DmNotify` (author ≠ connection peer)
+    only for `GroupMsg` content it can open, from an author it has not
+    blocked, and starts replicating the author, where the rest of the group
+    is. So a member added while the adder is offline hears of the group
+    from whichever member reaches it first. 0.5 nodes drop forwarded hints
+    (they require author = peer).
+  - **Keep reaching.** Members of my groups whose acknowledged head of my
+    feed (`feed_acks`) is below my latest group message there (from the last
+    7 days) are dial candidates right after DM recipients, whatever covers
+    their feed, with back-off capped at 2 min, until they hold it.
+  - Limitation: if the new member and every member who could introduce
+    them are never online at the same time, they hear of the group only
+    once one is. Pubs cannot help: they cannot open group messages and so
+    cannot tell who was added.
 - Name ≤ 64 chars, text ≤ 2000 chars, member lists ≤ 32.
 
 ## 0.4 chat bodies

@@ -19,6 +19,10 @@ const URGENT_EXTRA: usize = 2;
 const FAST_ROTATE_TICKS: u32 = 4;
 /// Pubs are pinned: redialed with back-off, but never waiting longer than this.
 pub(crate) const PUB_BACKOFF_MAX: Duration = Duration::from_secs(30);
+/// Group members behind on my group messages are redialed at least this often.
+pub(crate) const GROUP_BACKOFF_MAX: Duration = Duration::from_secs(120);
+/// How far back a group message of mine keeps me reaching for its members.
+const GROUP_REACH_WINDOW: Duration = Duration::from_secs(7 * 24 * 3600);
 
 impl Shared {
     pub(crate) async fn accept_loop(self: Arc<Self>) {
@@ -126,6 +130,15 @@ impl Shared {
         for pk in store.dm_recipients().unwrap_or_default() {
             push(pk, &mut out);
         }
+        // 0.6: group members who may not hold my latest group message (for
+        // example added while offline): reach them directly, whatever covers
+        // their feed, until they have it.
+        let since = hop_proto::now_ms().saturating_sub(GROUP_REACH_WINDOW.as_millis() as i64);
+        let behind = store.group_members_behind(since).unwrap_or_default();
+        for pk in &behind {
+            push(*pk, &mut out);
+        }
+        *lock(&self.group_behind) = behind.into_iter().collect();
         let hops = store.hops().unwrap_or_default();
         // Nobody connected replicates my feed, so my posts cannot leave this
         // node: reach out to followers I know of.
@@ -212,6 +225,8 @@ impl Shared {
     fn record_failure(&self, pk: PublicKey) {
         let cap = if self.pinned().contains(&pk) {
             self.cfg.backoff_max.min(PUB_BACKOFF_MAX)
+        } else if lock(&self.group_behind).contains(&pk) {
+            self.cfg.backoff_max.min(GROUP_BACKOFF_MAX)
         } else {
             self.cfg.backoff_max
         };

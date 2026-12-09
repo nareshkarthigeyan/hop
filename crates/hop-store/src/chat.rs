@@ -327,7 +327,7 @@ fn chat_peers_tx(conn: &Connection, me: &PublicKey) -> Result<HashSet<PublicKey>
         let Ok(gid) = <GroupId>::try_from(g.as_slice()) else {
             continue;
         };
-        if let Some(s) = crate::groups::state_of(conn, &gid)?
+        if let Some(s) = crate::groups::state_of(conn, &gid, me)?
             && s.members.contains(me)
         {
             out.extend(s.members.into_iter().filter(|m| m != me));
@@ -411,9 +411,14 @@ impl Store {
             ChatKey::Group(gid) => {
                 let events = load_events(&self.conn, gid)?;
                 let chats = load_chat_items(&self.conn, key)?;
-                let keys: Vec<(i64, PublicKey, u64)> =
-                    chats.iter().map(|c| (c.ts, c.author, c.seq)).collect();
-                let (_, accepted, accepted_chats) = replay_full(gid, &events, &keys);
+                let keys: Vec<crate::groups::ChatSlot> = chats
+                    .iter()
+                    .map(|c| {
+                        let message = matches!(c.kind, EntryKind::Chat(ChatBody::Message(_)));
+                        (c.ts, c.author, c.seq, message)
+                    })
+                    .collect();
+                let (_, accepted, accepted_chats) = replay_full(gid, &events, &keys, &self.my_pk);
                 let mut out = Vec::with_capacity(accepted.len() + accepted_chats.len());
                 for i in accepted {
                     let e = &events[i];

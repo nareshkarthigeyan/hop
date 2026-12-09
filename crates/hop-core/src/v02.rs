@@ -50,6 +50,20 @@ impl HopNode {
         // 0.4: the resolved timeline (edits, unsends, attachments).
         let preview = self.preview_of(ctx, &hop_store::ChatKey::Group(*gid))?;
         let (last_text, last_ts) = (preview.last_text, preview.last_ts);
+        let me = &self.inner.me;
+        let my_role = if !s.is_member(me) {
+            GroupRole::None
+        } else if s.owner == *me {
+            GroupRole::Owner
+        } else if s.is_admin(me) {
+            GroupRole::Admin
+        } else {
+            GroupRole::Member
+        };
+        let added_by = match ctx.store.group_added_by(gid, me)? {
+            Some(by) if by != *me => Some(ctx.profile(&by)?),
+            _ => None,
+        };
         Ok(GroupView {
             id: hex(gid),
             name: s.name.clone(),
@@ -58,11 +72,30 @@ impl HopNode {
                 .iter()
                 .map(|m| ctx.profile(m))
                 .collect::<Result<_, _>>()?,
-            admin: s.admin.to_feed_id(),
+            admin: s.owner.to_feed_id(),
             last_text,
             last_ts,
             unread: preview.unread,
-            i_am_member: s.members.contains(&self.inner.me),
+            i_am_member: s.is_member(me),
+            admins: s.admins.iter().map(|a| a.to_feed_id()).collect(),
+            my_role,
+            description: s.description.clone(),
+            photo: s.photo.as_ref().map(|p| GroupPhotoView {
+                hash: hex(&p.hash),
+                preview: p.preview.clone(),
+                width: p.width,
+                height: p.height,
+            }),
+            settings: GroupSettingsView {
+                members_can_add: s.settings.members_can_add,
+                members_can_edit: s.settings.members_can_edit,
+                admins_only_send: s.settings.admins_only_send,
+            },
+            can_send: s.can_send(me),
+            can_add: s.can_add(me),
+            can_edit: s.can_edit(me),
+            uses_06: s.uses_06,
+            added_by,
         })
     }
 
@@ -131,11 +164,33 @@ impl HopNode {
         Ok((gid, s))
     }
 
-    fn require_admin(&self, s: &GroupState) -> Result<(), HopError> {
-        if s.admin != self.inner.me || !s.members.contains(&self.inner.me) {
-            return Err(HopError::invalid("only the group's admin can do that"));
+    /// The group, if I am in it and `allowed` says I may do this.
+    fn my_group_for(
+        &self,
+        group_id: &str,
+        allowed: impl Fn(&GroupState, &PublicKey) -> bool,
+        refusal: &str,
+    ) -> Result<(GroupId, GroupState), HopError> {
+        let (gid, s) = self.my_group(group_id)?;
+        if !s.is_member(&self.inner.me) {
+            return Err(HopError::invalid("you are not a member of this group"));
         }
-        Ok(())
+        if !allowed(&s, &self.inner.me) {
+            return Err(HopError::invalid(refusal));
+        }
+        Ok((gid, s))
+    }
+
+    /// Feed ids that are current members of `s` (besides me), deduplicated.
+    fn members_of(&self, s: &GroupState, list: &[String]) -> Result<Vec<PublicKey>, HopError> {
+        let mut out = Vec::new();
+        for m in list {
+            let pk = parse_feed(m)?;
+            if pk != self.inner.me && s.is_member(&pk) && !out.contains(&pk) {
+                out.push(pk);
+            }
+        }
+        Ok(out)
     }
 
     fn group_view_by_id(&self, gid: &GroupId) -> Result<GroupView, HopError> {
@@ -467,8 +522,11 @@ impl HopNode {
     }
 
     pub fn group_add(&self, group_id: String, members: Vec<String>) -> Result<(), HopError> {
-        let (gid, s) = self.my_group(&group_id)?;
-        self.require_admin(&s)?;
+        let (gid, s) = self.my_group_for(
+            &group_id,
+            GroupState::can_add,
+            "only admins can add members to this group",
+        )?;
         let new: Vec<PublicKey> = self
             .check_members(&members)?
             .into_iter()
@@ -480,6 +538,14 @@ impl HopNode {
         if s.members.len() + new.len() > MAX_GROUP_MEMBERS {
             return Err(HopError::invalid("a group has at most 32 members"));
         }
+        // 0.6: first the group as I see it, for the new members only (they
+        // cannot open the founding Create), then the 0.5 AddMembers for all.
+        self.send_group(
+            gid,
+            s.epoch,
+            GroupBody::Welcome(Box::new(s.snapshot())),
+            &new,
+        )?;
         let mut to = s.members.clone();
         to.extend(new.iter().copied());
         self.send_group(gid, s.epoch, GroupBody::AddMembers(new), &to)?;
@@ -488,14 +554,16 @@ impl HopNode {
 
     /// Removes members. They get this message (so they know) but nothing after it.
     pub fn group_remove(&self, group_id: String, members: Vec<String>) -> Result<(), HopError> {
-        let (gid, s) = self.my_group(&group_id)?;
-        self.require_admin(&s)?;
-        let mut gone = Vec::new();
-        for m in &members {
-            let pk = parse_feed(m)?;
-            if pk != self.inner.me && s.members.contains(&pk) && !gone.contains(&pk) {
-                gone.push(pk);
-            }
+        let (gid, s) = self.my_group_for(
+            &group_id,
+            GroupState::is_admin,
+            "only admins can remove members",
+        )?;
+        let gone = self.members_of(&s, &members)?;
+        if gone.iter().any(|g| !s.can_remove(&self.inner.me, g)) {
+            return Err(HopError::invalid(
+                "only the owner can remove admins, and nobody can remove the owner",
+            ));
         }
         if gone.is_empty() {
             return Ok(());
@@ -505,8 +573,11 @@ impl HopNode {
     }
 
     pub fn group_rename(&self, group_id: String, name: String) -> Result<(), HopError> {
-        let (gid, s) = self.my_group(&group_id)?;
-        self.require_admin(&s)?;
+        let (gid, s) = self.my_group_for(
+            &group_id,
+            GroupState::can_edit,
+            "only admins can edit this group",
+        )?;
         self.send_group(
             gid,
             s.epoch,
@@ -522,6 +593,134 @@ impl HopNode {
             return Ok(());
         }
         self.send_group(gid, s.epoch, GroupBody::Leave, &s.members)?;
+        Ok(())
+    }
+
+    // ------------------------------------------------------------- 0.6 roles and info
+
+    /// Owner only: makes members admins.
+    pub fn group_promote(&self, group_id: String, members: Vec<String>) -> Result<(), HopError> {
+        let (gid, s) = self.my_group_for(
+            &group_id,
+            |s, me| s.owner == *me,
+            "only the owner can make admins",
+        )?;
+        let list: Vec<PublicKey> = self
+            .members_of(&s, &members)?
+            .into_iter()
+            .filter(|m| !s.admins.contains(m))
+            .collect();
+        if list.is_empty() {
+            return Ok(());
+        }
+        self.send_group(gid, s.epoch, GroupBody::Promote(list), &s.members)?;
+        Ok(())
+    }
+
+    /// The owner demotes admins; an admin may step down (demote themselves).
+    pub fn group_demote(&self, group_id: String, members: Vec<String>) -> Result<(), HopError> {
+        let (gid, s) =
+            self.my_group_for(&group_id, GroupState::is_admin, "only admins can do that")?;
+        let me = self.inner.me;
+        let mut list = Vec::new();
+        for m in &members {
+            let pk = parse_feed(m)?;
+            if s.admins.contains(&pk) && !list.contains(&pk) {
+                if s.owner != me && pk != me {
+                    return Err(HopError::invalid("only the owner can remove other admins"));
+                }
+                list.push(pk);
+            }
+        }
+        if list.is_empty() {
+            return Ok(());
+        }
+        self.send_group(gid, s.epoch, GroupBody::Demote(list), &s.members)?;
+        Ok(())
+    }
+
+    /// Owner only: makes another member the owner. I stay an admin.
+    pub fn group_transfer_ownership(&self, group_id: String, to: String) -> Result<(), HopError> {
+        let (gid, s) = self.my_group_for(
+            &group_id,
+            |s, me| s.owner == *me,
+            "only the owner can hand the group over",
+        )?;
+        let to = parse_feed(&to)?;
+        if to == self.inner.me || !s.is_member(&to) {
+            return Err(HopError::invalid("the new owner must be another member"));
+        }
+        self.send_group(gid, s.epoch, GroupBody::TransferOwnership(to), &s.members)?;
+        Ok(())
+    }
+
+    /// Sets the description (empty clears it), up to 300 characters.
+    pub fn group_set_description(
+        &self,
+        group_id: String,
+        description: String,
+    ) -> Result<(), HopError> {
+        let (gid, s) = self.my_group_for(
+            &group_id,
+            GroupState::can_edit,
+            "only admins can edit this group",
+        )?;
+        let d = description.trim().to_string();
+        if d == s.description {
+            return Ok(());
+        }
+        self.send_group(gid, s.epoch, GroupBody::SetDescription(d), &s.members)?;
+        Ok(())
+    }
+
+    /// Sets (or with `None` removes) the group photo: a square image (WebP,
+    /// JPEG or PNG, at most ~200 KiB) with a tiny `preview`. It is encrypted
+    /// like a chat photo, so only members can see it.
+    pub fn group_set_photo(
+        &self,
+        group_id: String,
+        photo: Option<crate::chat::ChatMediaInput>,
+    ) -> Result<(), HopError> {
+        let (gid, s) = self.my_group_for(
+            &group_id,
+            GroupState::can_edit,
+            "only admins can edit this group",
+        )?;
+        let media = match photo {
+            Some(p) => {
+                if p.kind != hop_proto::chat::MEDIA_IMAGE {
+                    return Err(HopError::invalid("a group photo must be an image"));
+                }
+                Some(self.seal_attachment(&p)?)
+            }
+            None if s.photo.is_none() => return Ok(()),
+            None => None,
+        };
+        self.send_group(gid, s.epoch, GroupBody::SetPhoto(media), &s.members)?;
+        Ok(())
+    }
+
+    /// Admins only: who may add members and edit the group, and announcement
+    /// mode (only admins send).
+    pub fn group_set_settings(
+        &self,
+        group_id: String,
+        settings: GroupSettingsView,
+    ) -> Result<(), HopError> {
+        let (gid, s) = self.my_group_for(
+            &group_id,
+            GroupState::is_admin,
+            "only admins can change the settings",
+        )?;
+        let new = group::GroupSettings {
+            members_can_add: settings.members_can_add,
+            members_can_edit: settings.members_can_edit,
+            admins_only_send: settings.admins_only_send,
+        };
+        if new == s.settings {
+            return Ok(());
+        }
+        self.send_group(gid, s.epoch, GroupBody::SetSettings(new), &s.members)?;
         Ok(())
     }
 
@@ -583,10 +782,11 @@ impl HopNode {
         group_id: String,
         text: String,
     ) -> Result<GroupMessageView, HopError> {
-        let (gid, s) = self.my_group(&group_id)?;
-        if !s.members.contains(&self.inner.me) {
-            return Err(HopError::invalid("you are not a member of this group"));
-        }
+        let (gid, s) = self.my_group_for(
+            &group_id,
+            GroupState::can_send,
+            "only admins can send messages",
+        )?;
         let text = text.trim().to_string();
         let msg = self.send_group(gid, s.epoch, GroupBody::Text(text.clone()), &s.members)?;
         let store = self.store();

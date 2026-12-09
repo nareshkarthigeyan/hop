@@ -129,6 +129,8 @@ pub(crate) struct Shared {
     pub backoff: Mutex<HashMap<PublicKey, Backoff>>,
     pub dialing: Mutex<HashSet<PublicKey>>,
     pub urgent: Mutex<Vec<PublicKey>>,
+    /// 0.6: group members behind on my group messages (dialer; shorter back-off).
+    pub(crate) group_behind: Mutex<HashSet<PublicKey>>,
     pub dial_notify: Notify,
     pub cancel: CancellationToken,
     pub next_conn_id: AtomicU64,
@@ -197,6 +199,7 @@ impl Shared {
             backoff: Mutex::new(HashMap::new()),
             dialing: Mutex::new(HashSet::new()),
             urgent: Mutex::new(Vec::new()),
+            group_behind: Mutex::new(HashSet::new()),
             dial_notify: Notify::new(),
             cancel: CancellationToken::new(),
             next_conn_id: AtomicU64::new(1),
@@ -644,36 +647,48 @@ impl Shared {
     }
 
     /// A DM hint: if it is a valid DM to me from an unblocked author, start
-    /// replicating the author.
+    /// replicating the author. 0.6: a group message may also be passed on by
+    /// someone other than its author (another member introducing me to a
+    /// group I was added to); the signature proves the author, and I must be
+    /// able to open it.
     pub fn handle_dm_notify(&self, remote: PublicKey, raw: &[u8]) {
         let Ok(msg) = Message::decode(raw) else {
             return;
         };
-        if msg.author != remote || self.wants_feed(&remote) {
+        let author = msg.author;
+        let forwarded = author != remote;
+        if author == self.me
+            || (forwarded && !matches!(msg.content, Content::GroupMsg { .. }))
+            || self.wants_feed(&author)
+        {
             return;
         }
         let added = {
             let mut store = self.store();
-            if store.is_blocked(&remote).unwrap_or(true) {
+            if store.is_blocked(&author).unwrap_or(true) {
                 return;
             }
             let readable = match &msg.content {
-                Content::Dm { envelope } => match dm::open_any(store.identity(), &remote, envelope)
+                Content::Dm { envelope } => match dm::open_any(store.identity(), &author, envelope)
                 {
                     Some(dm::Opened::Text(o)) => o.to == self.me,
                     Some(dm::Opened::Chat(o)) => o.to == self.me,
                     None => false,
                 },
-                // A group message wrapped for me: the sender added me to a group.
+                // A group message wrapped for me: someone added me to a group.
                 Content::GroupMsg { envelope } => {
-                    hop_proto::group::open_any(store.identity(), &remote, envelope).is_some()
+                    hop_proto::group::open_any(store.identity(), &author, envelope).is_some()
                 }
                 _ => false,
             };
-            readable && store.add_correspondent(&remote).unwrap_or(false)
+            readable && store.add_correspondent(&author).unwrap_or(false)
         };
         if added {
-            tracing::debug!("new DM correspondent {remote:?}");
+            if forwarded {
+                tracing::debug!("group introduced by {remote:?}: now replicating {author:?}");
+            } else {
+                tracing::debug!("new DM correspondent {author:?}");
+            }
             self.refresh_set();
         }
     }

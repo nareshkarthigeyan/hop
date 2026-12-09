@@ -293,12 +293,64 @@ pub struct GroupView {
     pub name: String,
     /// Current members (admin first).
     pub members: Vec<ProfileView>,
-    /// Feed id of the admin (creator).
+    /// Feed id of the owner (the founder until ownership moves). Kept under
+    /// its 0.3 name.
     pub admin: String,
     pub last_text: Option<String>,
     pub last_ts: Option<i64>,
     pub unread: u32,
     pub i_am_member: bool,
+    /// 0.6: feed ids of the admins besides the owner, longest-serving first.
+    pub admins: Vec<String>,
+    /// 0.6: my role ("none" once I left or was removed).
+    pub my_role: GroupRole,
+    /// 0.6: empty when unset.
+    pub description: String,
+    /// 0.6: the group photo, if set.
+    pub photo: Option<GroupPhotoView>,
+    pub settings: GroupSettingsView,
+    /// What I may do now.
+    pub can_send: bool,
+    pub can_add: bool,
+    pub can_edit: bool,
+    /// Roles, info or settings only Hop 0.6 understands are in use: members
+    /// on older apps see this group differently (only the founder as admin).
+    pub uses_06: bool,
+    /// Who added me (the author of the message that made me a member).
+    pub added_by: Option<ProfileView>,
+}
+
+/// 0.6: my place in a group.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum GroupRole {
+    Owner,
+    Admin,
+    Member,
+    /// Not a member (left or removed).
+    None,
+}
+
+/// 0.6: a group photo. The full image is an encrypted chat attachment:
+/// read it with `chat_media(hash)` and fetch it with `fetch_chat_media(hash)`
+/// (`ImageReady { hash }` follows). `preview` is a tiny inline image that is
+/// always there.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct GroupPhotoView {
+    pub hash: String,
+    pub preview: Vec<u8>,
+    pub width: u16,
+    pub height: u16,
+}
+
+/// 0.6: group settings. The defaults are a 0.5 group.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, uniffi::Record)]
+pub struct GroupSettingsView {
+    /// Everyone may add members (otherwise admins only).
+    pub members_can_add: bool,
+    /// Everyone may change the name, photo and description.
+    pub members_can_edit: bool,
+    /// Announcement mode: only admins may send messages.
+    pub admins_only_send: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]

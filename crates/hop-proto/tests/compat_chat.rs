@@ -540,3 +540,68 @@ proptest! {
         }
     }
 }
+
+/// 0.6 group management bodies (roles, info, settings, welcomes) are appended
+/// variants of the version-1 body. 0.3-0.5 apps decode the plaintext with
+/// the frozen enum above, fail on the unknown variant and get `None`: the
+/// message is skipped quietly (the containing feed message is still valid,
+/// stored and relayed), while 0.5 bodies sent by 0.6 read exactly as before.
+#[test]
+fn group_management_bodies_are_skipped_quietly_by_05() {
+    use hop_proto::group::{GroupBody, GroupPlain, GroupSettings, GroupSnapshot};
+    let a = Identity::generate();
+    let b = Identity::generate();
+    let salt = [3; 16];
+    let gid = group::group_id(&a.public(), &salt);
+    let photo = media(MEDIA_IMAGE);
+    let new_bodies = vec![
+        GroupBody::Promote(vec![b.public()]),
+        GroupBody::Demote(vec![b.public()]),
+        GroupBody::TransferOwnership(b.public()),
+        GroupBody::SetDescription("Plot 4".into()),
+        GroupBody::SetPhoto(Some(photo.clone())),
+        GroupBody::SetPhoto(None),
+        GroupBody::SetSettings(GroupSettings {
+            members_can_add: true,
+            members_can_edit: true,
+            admins_only_send: true,
+        }),
+        GroupBody::Welcome(Box::new(GroupSnapshot {
+            founder: a.public(),
+            salt,
+            name: "Allotment".into(),
+            members: vec![a.public()],
+            owner: a.public(),
+            admins: vec![],
+            description: String::new(),
+            photo: Some(photo),
+            settings: GroupSettings::default(),
+            epoch: 1,
+        })),
+    ];
+    for body in new_bodies {
+        let p = GroupPlain {
+            from: a.public(),
+            group_id: gid,
+            epoch: 1,
+            body,
+        };
+        let env = group::seal(&a, &[a.public(), b.public()], &p).unwrap();
+        assert_eq!(group::open(&b, &a.public(), &env), Some(p.clone()));
+        assert!(v03::group::open(&b, &a.public(), &env).is_none(), "{p:?}");
+        // The outer message is ordinary group content, valid for every version.
+        let m = Message::create(&a, 1, None, 1, Content::GroupMsg { envelope: env }).unwrap();
+        assert!(Message::decode(&m.raw).is_ok());
+    }
+    let old = GroupPlain {
+        from: a.public(),
+        group_id: gid,
+        epoch: 1,
+        body: GroupBody::AddMembers(vec![b.public()]),
+    };
+    let env = group::seal(&a, &[a.public(), b.public()], &old).unwrap();
+    assert_eq!(
+        v03::group::open(&b, &a.public(), &env).unwrap().body,
+        v03::group::GroupBody::AddMembers(vec![b.public()])
+    );
+}

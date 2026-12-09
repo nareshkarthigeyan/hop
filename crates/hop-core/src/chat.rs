@@ -308,6 +308,28 @@ pub(crate) fn describe_event(
         GroupBody::RemoveMembers(l) => format!("{who} removed {}", names(l)?),
         GroupBody::Rename(n) => format!("{who} renamed the group to \u{201c}{n}\u{201d}"),
         GroupBody::Leave => format!("{who} left"),
+        // 0.6 roles, info and settings.
+        GroupBody::Promote(l) => {
+            let s = if l.len() == 1 { "an admin" } else { "admins" };
+            format!("{who} made {} {s}", names(l)?)
+        }
+        GroupBody::Demote(l) if l.len() == 1 && l[0] == *author => {
+            format!("{who} is no longer an admin")
+        }
+        GroupBody::Demote(l) => format!("{who} removed {} as admin", names(l)?),
+        GroupBody::TransferOwnership(to) => {
+            format!("{who} made {} the owner", names(std::slice::from_ref(to))?)
+        }
+        GroupBody::SetDescription(d) if d.is_empty() => format!("{who} removed the description"),
+        GroupBody::SetDescription(_) => format!("{who} changed the description"),
+        GroupBody::SetPhoto(Some(_)) => format!("{who} changed the group photo"),
+        GroupBody::SetPhoto(None) => format!("{who} removed the group photo"),
+        GroupBody::SetSettings(s) if s.admins_only_send => {
+            format!("{who} changed the settings: only admins can send messages")
+        }
+        GroupBody::SetSettings(_) => format!("{who} changed the group settings"),
+        // Never in a timeline (replay uses it as a starting point).
+        GroupBody::Welcome(w) => format!("{who} shared \u{201c}{}\u{201d}", w.name),
     })
 }
 
@@ -604,6 +626,10 @@ impl HopNode {
                 if !s.members.contains(&self.inner.me) {
                     return Err(HopError::invalid("you are not a member of this group"));
                 }
+                // 0.6 announcement mode: reactions, edits and unsends still go.
+                if matches!(body, ChatBody::Message(_)) && !s.can_send(&self.inner.me) {
+                    return Err(HopError::invalid("only admins can send messages"));
+                }
                 let mut to = vec![self.inner.me];
                 to.extend(s.members.iter().copied().filter(|p| *p != self.inner.me));
                 let plain = GroupChatPlain {
@@ -665,7 +691,7 @@ impl HopNode {
         v.pop().ok_or(HopError::NotFound)
     }
 
-    fn seal_attachment(&self, m: &ChatMediaInput) -> Result<ChatMedia, HopError> {
+    pub(crate) fn seal_attachment(&self, m: &ChatMediaInput) -> Result<ChatMedia, HopError> {
         if m.data.is_empty() || m.data.len() > MAX_MEDIA_PLAIN_BYTES {
             return Err(HopError::invalid("attachments must be at most 200 KiB"));
         }

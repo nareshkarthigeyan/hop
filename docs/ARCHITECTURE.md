@@ -250,12 +250,28 @@ NotificationGroup { id /* newest member's id */, kind, priority, actors: Vec<Pro
 
 // Group chats
 fn create_group(name: String, members: Vec<String>) -> GroupView   // members within my 2 hops (or correspondents), not blocked; ≤ 31 + me
-fn group_add(group_id, members: Vec<String>)  fn group_remove(group_id, members: Vec<String>)   // admin only
-fn group_rename(group_id, name)  /* admin only */  fn leave_group(group_id)
+fn group_add(group_id, members: Vec<String>)  fn group_remove(group_id, members: Vec<String>)   // admins (0.6; see below)
+fn group_rename(group_id, name)  /* admins */  fn leave_group(group_id)   // the owner leaving hands the group on (PROTOCOL.md)
 fn groups() -> Vec<GroupView>                          // current and former groups, most recent first
 fn group_messages(group_id, limit: u32) -> Vec<GroupMessageView>   // oldest first; marks read
 fn send_group_message(group_id, text) -> GroupMessageView
-GroupView { id, name, members: Vec<ProfileView>, admin: String /* feed id */, last_text: Option<String>, last_ts: Option<i64>, unread: u32, i_am_member: bool }
+GroupView { id, name, members: Vec<ProfileView> /* join order */, admin: String /* feed id of the owner */, last_text: Option<String>, last_ts: Option<i64>, unread: u32, i_am_member: bool,
+            // 0.6
+            admins: Vec<String> /* besides the owner, longest-serving first */, my_role: GroupRole { Owner, Admin, Member, None },
+            description: String, photo: Option<GroupPhotoView>, settings: GroupSettingsView,
+            can_send: bool, can_add: bool, can_edit: bool, uses_06: bool /* roles/info/settings in use: 0.5 apps see it differently */,
+            added_by: Option<ProfileView> /* who added me */ }
+// 0.6 roles, info and settings (each is a group message; see PROTOCOL.md "Group chats")
+fn group_promote(group_id, members: Vec<String>)            // owner only
+fn group_demote(group_id, members: Vec<String>)             // owner; an admin may demote only themselves
+fn group_transfer_ownership(group_id, to: String)           // owner only; the old owner stays an admin
+fn group_set_description(group_id, description: String)     // ≤ 300 chars, "" clears; admins (everyone if members_can_edit)
+fn group_set_photo(group_id, photo: Option<ChatMediaInput>) // kind 0 (image); encrypted like a chat photo
+fn group_set_settings(group_id, settings: GroupSettingsView) // admins only
+GroupPhotoView { hash: String /* chat_media(hash) / fetch_chat_media(hash) */, preview: Vec<u8> /* tiny inline image */, width: u16, height: u16 }
+GroupSettingsView { members_can_add: bool, members_can_edit: bool, admins_only_send: bool /* announcement mode */ }
+// Permissions: group_add needs can_add, group_remove an admin (only the owner removes admins; nobody removes the owner),
+// group_rename can_edit, send_group_message / chat_send of a message can_send (reactions, edits and unsends always go).
 GroupMessageView { id, author: ProfileView, from_me, text: Option<String>, event: Option<String> /* "Maya added Kenji", "You created the group “x”", "Kenji left" */, ts }
 
 // Calls (1:1)

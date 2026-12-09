@@ -333,6 +333,11 @@ struct MediaResult {
     group_join_time: Duration,
     /// From creation until every member read every message.
     group_time: Duration,
+    /// 0.6: members added after the group started (one per group, by its
+    /// founder) and how many of them joined and read the welcome message.
+    late_added: usize,
+    late_ok: usize,
+    late_time: Duration,
 }
 
 /// Polls `f` every 10 ms until it returns true or `timeout` passes.
@@ -504,7 +509,66 @@ fn media_phase(
             }
         }
     }
+    // 0.6: one member added later per group. They cannot open the founding
+    // Create, so they must start from the Welcome (and be told of the group
+    // by whoever reaches them first), then read what is said after.
+    let t_late = Instant::now();
+    let mut late = Vec::new();
+    for (gid, members) in groups.iter_mut() {
+        // The founder (still the owner: nobody left).
+        let Some(admin) = members.iter().copied().find(|m| {
+            let me = sim.keys[*m].to_feed_id();
+            sim.nodes[*m]
+                .groups()
+                .map(|v| v.iter().any(|g| &g.id == gid && g.admin == me))
+                .unwrap_or(false)
+        }) else {
+            continue;
+        };
+        let Some(&newcomer) = sim.model.follows[admin]
+            .iter()
+            .find(|f| !members.contains(*f))
+        else {
+            continue;
+        };
+        sim.nodes[admin]
+            .group_add(gid.clone(), vec![sim.keys[newcomer].to_feed_id()])
+            .with_context(|| format!("group_add by node {admin} in {gid}"))?;
+        let text = format!("welcome {newcomer} to {gid}");
+        sim.nodes[admin]
+            .send_group_message(gid.clone(), text.clone())
+            .with_context(|| format!("send_group_message by node {admin} in {gid}"))?;
+        for m in members.iter() {
+            sim.model.group_peers[*m].insert(newcomer);
+            sim.model.group_peers[newcomer].insert(*m);
+        }
+        members.insert(newcomer);
+        late.push((gid.clone(), newcomer, text));
+    }
+    let late_reads = |sim: &Sim| -> usize {
+        late.iter()
+            .filter(|(gid, m, text)| {
+                let node = &sim.nodes[*m];
+                node.groups()
+                    .map(|v| v.iter().any(|g| &g.id == gid && g.i_am_member))
+                    .unwrap_or(false)
+                    && node
+                        .group_messages(gid.clone(), 200)
+                        .map(|v| v.iter().any(|x| x.text.as_deref() == Some(text)))
+                        .unwrap_or(false)
+            })
+            .count()
+    };
+    let (_, late_time) = poll(timeout, || late_reads(sim) == late.len());
+    let late_ok = late_reads(sim);
     Ok(MediaResult {
+        late_added: late.len(),
+        late_ok,
+        late_time: if late_ok == late.len() {
+            late_time
+        } else {
+            t_late.elapsed()
+        },
         images: images.len(),
         image_bytes,
         needed_bytes,
@@ -724,7 +788,8 @@ pub fn run(args: &SimArgs) -> Result<()> {
         && media.fetched_ok == media.expected_fetches
         && media.hop2_downloads == 0
         && media.group_reads == media.group_expected
-        && media.group_leaks == 0;
+        && media.group_leaks == 0
+        && media.late_ok == media.late_added;
 
     if args.markdown {
         println!(
@@ -791,6 +856,12 @@ pub fn run(args: &SimArgs) -> Result<()> {
             media.group_time.as_secs_f64(),
             media.group_leaks
         );
+        println!(
+            "Added later: {}/{} joined and read in {:.2}s.\n",
+            media.late_ok,
+            media.late_added,
+            media.late_time.as_secs_f64()
+        );
     } else {
         println!(
             "nodes={n} edges={edges} avg_set={avg_set:.1} dms={}/{} dm_leaks={dm_leaks}",
@@ -831,6 +902,12 @@ pub fn run(args: &SimArgs) -> Result<()> {
             media.group_expected,
             media.group_leaks,
             media.group_time.as_secs_f64()
+        );
+        println!(
+            "late_added={} late_ok={} late_time={:.2}s",
+            media.late_added,
+            media.late_ok,
+            media.late_time.as_secs_f64()
         );
         println!("{}", if all_ok { "PASS" } else { "FAIL" });
     }

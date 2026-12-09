@@ -19,6 +19,12 @@
 //! carries a [`GroupChatPlain`] (replies, reactions, edits, unsends, media,
 //! shared posts) with the same crypto. 0.3 apps fail the version check and
 //! skip version-2 messages without error.
+//!
+//! 0.6 appends roles, group info and settings to [`GroupBody`] (variants 6
+//! and up). 0.5 and older fail to decode such a plaintext (unknown enum
+//! variant), so `open` returns `None` for it: the message stays valid feed
+//! content, is stored and relayed, and is simply not shown; the group, its
+//! membership and the connection are untouched.
 
 use chacha20poly1305::ChaCha20Poly1305;
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
@@ -28,7 +34,7 @@ use sha2::Sha256;
 use zeroize::Zeroizing;
 
 use crate::ProtoError;
-use crate::chat::ChatBody;
+use crate::chat::{ChatBody, ChatMedia, MEDIA_IMAGE};
 use crate::keys::{Identity, PublicKey, random_bytes, x25519_public};
 use crate::message::bad_chars;
 
@@ -40,6 +46,8 @@ const SLOT: usize = 48;
 pub const MAX_GROUP_MEMBERS: usize = 32;
 pub const MAX_GROUP_NAME_CHARS: usize = 64;
 pub const MAX_GROUP_TEXT_CHARS: usize = 2000;
+/// 0.6: group description.
+pub const MAX_GROUP_DESCRIPTION_CHARS: usize = 300;
 
 pub type GroupId = [u8; 16];
 
@@ -58,6 +66,57 @@ pub enum GroupBody {
     RemoveMembers(Vec<PublicKey>),
     Rename(String),
     Leave,
+    // 0.6 (variants 6..): older apps cannot decode these and skip them.
+    /// Owner only: makes members admins.
+    Promote(Vec<PublicKey>),
+    /// The owner demotes admins; an admin may demote only themselves.
+    Demote(Vec<PublicKey>),
+    /// Owner only: hands ownership to another member. The old owner stays
+    /// an admin.
+    TransferOwnership(PublicKey),
+    /// Admins (or everyone, see [`GroupSettings`]): sets the description
+    /// (empty clears it).
+    SetDescription(String),
+    /// Admins (or everyone): sets or clears the group photo, an encrypted
+    /// chat-media blob whose key only travels inside this sealed message.
+    SetPhoto(Option<ChatMedia>),
+    /// Admins only: who may add members and edit the group, and whether only
+    /// admins may send messages (announcement mode).
+    SetSettings(GroupSettings),
+    /// Sent just before `AddMembers`, sealed for the new members only: the
+    /// group as the adder sees it. Someone added later cannot open the
+    /// founding `Create` (it was sealed before they were in), so this is
+    /// where their copy of the group starts.
+    Welcome(Box<GroupSnapshot>),
+}
+
+/// 0.6: the state of a group, handed to people joining it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GroupSnapshot {
+    pub founder: PublicKey,
+    /// The founding salt: with `founder` it must give the group id.
+    pub salt: [u8; 16],
+    pub name: String,
+    /// Members before the new ones are added, in join order.
+    pub members: Vec<PublicKey>,
+    pub owner: PublicKey,
+    pub admins: Vec<PublicKey>,
+    pub description: String,
+    pub photo: Option<ChatMedia>,
+    pub settings: GroupSettings,
+    pub epoch: u32,
+}
+
+/// 0.6 group settings. The default is a 0.5 group: only admins add and
+/// edit, everyone sends.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct GroupSettings {
+    /// Every member may add members (otherwise admins only).
+    pub members_can_add: bool,
+    /// Every member may change the name, photo and description.
+    pub members_can_edit: bool,
+    /// Announcement mode: only admins may send messages.
+    pub admins_only_send: bool,
 }
 
 /// The encrypted plaintext. `from` must equal the containing message's author.
@@ -138,6 +197,54 @@ impl GroupPlain {
                 }
             }
             GroupBody::Leave => {}
+            GroupBody::Promote(m) | GroupBody::Demote(m) => {
+                if m.is_empty() || m.len() > MAX_GROUP_MEMBERS {
+                    return bad("bad member list");
+                }
+            }
+            GroupBody::TransferOwnership(_) | GroupBody::SetSettings(_) => {}
+            GroupBody::SetDescription(d) => {
+                if d.chars().count() > MAX_GROUP_DESCRIPTION_CHARS || bad_chars(d) {
+                    return bad("bad group description");
+                }
+            }
+            GroupBody::SetPhoto(Some(m)) => {
+                if m.kind != MEDIA_IMAGE {
+                    return bad("a group photo must be an image");
+                }
+                m.validate()?;
+            }
+            GroupBody::SetPhoto(None) => {}
+            GroupBody::Welcome(w) => {
+                if group_id(&w.founder, &w.salt) != self.group_id {
+                    return bad("group id does not match its founder");
+                }
+                if !name_ok(&w.name) {
+                    return bad("bad group name");
+                }
+                if w.members.is_empty()
+                    || w.members.len() > MAX_GROUP_MEMBERS
+                    || w.admins.len() > MAX_GROUP_MEMBERS
+                    || !w.members.contains(&self.from)
+                    || !w.members.contains(&w.owner)
+                    || w.admins
+                        .iter()
+                        .any(|a| !w.members.contains(a) || *a == w.owner)
+                {
+                    return bad("bad group snapshot");
+                }
+                if w.description.chars().count() > MAX_GROUP_DESCRIPTION_CHARS
+                    || bad_chars(&w.description)
+                {
+                    return bad("bad group description");
+                }
+                if let Some(m) = &w.photo {
+                    if m.kind != MEDIA_IMAGE {
+                        return bad("a group photo must be an image");
+                    }
+                    m.validate()?;
+                }
+            }
         }
         Ok(())
     }
@@ -507,6 +614,147 @@ mod tests {
         assert!(seal_chat(&a, &[a.public()], &forged).is_err());
     }
 
+    fn photo() -> ChatMedia {
+        ChatMedia {
+            kind: MEDIA_IMAGE,
+            hash: [3; 32],
+            size: 40_000,
+            key: [4; 32],
+            mime: crate::message::MIME_WEBP,
+            width: 512,
+            height: 512,
+            duration_ms: 0,
+            preview: vec![1; 900],
+        }
+    }
+
+    /// Every 0.6 body, valid.
+    fn bodies_06(m: PublicKey) -> Vec<GroupBody> {
+        vec![
+            GroupBody::Promote(vec![m]),
+            GroupBody::Demote(vec![m]),
+            GroupBody::TransferOwnership(m),
+            GroupBody::SetDescription(
+                "Plots 4 and 5. Gate code in the shed.\nBring gloves.".into(),
+            ),
+            GroupBody::SetDescription(String::new()),
+            GroupBody::SetPhoto(Some(photo())),
+            GroupBody::SetPhoto(None),
+            GroupBody::SetSettings(GroupSettings {
+                members_can_add: true,
+                members_can_edit: false,
+                admins_only_send: true,
+            }),
+        ]
+    }
+
+    fn welcome(from: &Identity, m: PublicKey) -> GroupPlain {
+        GroupPlain {
+            from: from.public(),
+            group_id: group_id(&m, &[8; 16]),
+            epoch: 4,
+            body: GroupBody::Welcome(Box::new(GroupSnapshot {
+                founder: m,
+                salt: [8; 16],
+                name: "Allotment".into(),
+                members: vec![m, from.public()],
+                owner: from.public(),
+                admins: vec![m],
+                description: "Plot 4".into(),
+                photo: Some(photo()),
+                settings: GroupSettings::default(),
+                epoch: 4,
+            })),
+        }
+    }
+
+    #[test]
+    fn welcome_round_trip_and_checks() {
+        let a = Identity::generate();
+        let b = Identity::generate();
+        let m = PublicKey([9; 32]);
+        let w = welcome(&a, m);
+        let env = seal(&a, &[a.public(), b.public()], &w).unwrap();
+        assert_eq!(open(&b, &a.public(), &env).unwrap(), w);
+        assert_eq!(postcard::to_allocvec(&w.body).unwrap()[0], 12);
+        let edit = |f: &dyn Fn(&mut GroupSnapshot)| {
+            let mut x = w.clone();
+            if let GroupBody::Welcome(s) = &mut x.body {
+                f(s);
+            }
+            x.validate()
+        };
+        assert!(edit(&|_| {}).is_ok());
+        assert!(edit(&|s| s.salt = [1; 16]).is_err()); // not this group
+        assert!(edit(&|s| s.members.retain(|p| *p != a.public())).is_err()); // sender outside
+        assert!(edit(&|s| s.owner = PublicKey([1; 32])).is_err());
+        assert!(edit(&|s| s.admins.push(PublicKey([1; 32]))).is_err());
+        assert!(edit(&|s| s.name = String::new()).is_err());
+        assert!(edit(&|s| s.members = (0..33).map(|i| PublicKey([i; 32])).collect()).is_err());
+    }
+
+    #[test]
+    fn management_bodies_round_trip() {
+        let a = Identity::generate();
+        let b = Identity::generate();
+        let gid = group_id(&a.public(), &[1; 16]);
+        for body in bodies_06(b.public()) {
+            let p = GroupPlain {
+                from: a.public(),
+                group_id: gid,
+                epoch: 2,
+                body,
+            };
+            let env = seal(&a, &[a.public(), b.public()], &p).unwrap();
+            assert_eq!(open(&b, &a.public(), &env).unwrap(), p);
+        }
+    }
+
+    #[test]
+    fn management_limits() {
+        let a = Identity::generate();
+        let gid = group_id(&a.public(), &[1; 16]);
+        let mut p = text(&a, gid, "x");
+        for bad in [
+            GroupBody::Promote(vec![]),
+            GroupBody::Demote((0..33).map(|i| PublicKey([i; 32])).collect()),
+            GroupBody::SetDescription("x".repeat(MAX_GROUP_DESCRIPTION_CHARS + 1)),
+            GroupBody::SetDescription("bell\u{7}".into()),
+            GroupBody::SetPhoto(Some(ChatMedia {
+                kind: crate::chat::MEDIA_VOICE,
+                duration_ms: 1000,
+                preview: vec![],
+                ..photo()
+            })),
+            GroupBody::SetPhoto(Some(ChatMedia {
+                preview: vec![0; 5000],
+                ..photo()
+            })),
+            GroupBody::SetPhoto(Some(ChatMedia {
+                width: 0,
+                ..photo()
+            })),
+        ] {
+            p.body = bad.clone();
+            assert!(p.validate().is_err(), "{bad:?}");
+            assert!(seal(&a, &[a.public()], &p).is_err());
+        }
+        p.body = GroupBody::SetDescription("x".repeat(MAX_GROUP_DESCRIPTION_CHARS));
+        assert!(p.validate().is_ok());
+    }
+
+    /// Variant tags are the wire format: 0.5 bodies keep theirs, 0.6 bodies
+    /// come after them.
+    #[test]
+    fn body_tags_are_stable() {
+        let m = PublicKey([9; 32]);
+        let tag = |b: &GroupBody| postcard::to_allocvec(b).unwrap()[0];
+        assert_eq!(tag(&GroupBody::Text("x".into())), 0);
+        assert_eq!(tag(&GroupBody::Leave), 5);
+        let tags: Vec<u8> = bodies_06(m).iter().map(tag).collect();
+        assert_eq!(tags, vec![6, 7, 8, 9, 9, 10, 10, 11]);
+    }
+
     proptest! {
         #[test]
         fn open_never_panics(bytes in proptest::collection::vec(any::<u8>(), 0..2000)) {
@@ -524,6 +772,27 @@ mod tests {
                 env[i] = v;
             }
             let _ = open(&a, &a.public(), &env);
+        }
+
+        /// Arbitrary plaintext bytes never panic the body decoder, and what
+        /// decodes re-encodes to the same bytes.
+        #[test]
+        fn body_decoder_is_canonical(bytes in proptest::collection::vec(any::<u8>(), 0..300)) {
+            if let Ok((b, rest)) = postcard::take_from_bytes::<GroupBody>(&bytes) {
+                let used = bytes.len() - rest.len();
+                prop_assert_eq!(postcard::to_allocvec(&b).unwrap(), bytes[..used].to_vec());
+            }
+        }
+
+        #[test]
+        fn settings_round_trip(add in any::<bool>(), edit in any::<bool>(), announce in any::<bool>()) {
+            let b = GroupBody::SetSettings(GroupSettings {
+                members_can_add: add,
+                members_can_edit: edit,
+                admins_only_send: announce,
+            });
+            let bytes = postcard::to_allocvec(&b).unwrap();
+            prop_assert_eq!(postcard::from_bytes::<GroupBody>(&bytes).unwrap(), b);
         }
     }
 }

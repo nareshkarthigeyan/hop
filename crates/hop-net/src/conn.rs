@@ -2,7 +2,7 @@
 //! sends Hellos, answers and live pushes. The two never wait on each other,
 //! so a slow peer can never deadlock us.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
@@ -23,6 +23,8 @@ const MAX_ROUNDS: u32 = 8;
 const ROUND_WINDOW: Duration = Duration::from_secs(10);
 /// Past the cap, pending re-Hellos are coalesced and sent at most this often.
 const REHELLO_DEBOUNCE: Duration = Duration::from_millis(500);
+/// Group introductions passed on per connection (0.6).
+const MAX_JOIN_HINTS: usize = 8;
 
 pub(crate) async fn read_frame(recv: &mut RecvStream) -> Result<Option<Frame>, String> {
     let mut len = [0u8; 4];
@@ -179,8 +181,8 @@ impl Writer {
                 .filter(|(inviter, _)| *inviter == self.peer.remote)
                 .map(|(_, n)| n)
                 .collect();
-            let wants_me = self.peer.wants().contains_key(&me);
-            let hints: Vec<Vec<u8>> = if wants_me {
+            let wanted: HashSet<PublicKey> = self.peer.wants().keys().copied().collect();
+            let mut hints: Vec<Vec<u8>> = if wanted.contains(&me) {
                 Vec::new()
             } else {
                 let dm = store
@@ -190,6 +192,16 @@ impl Writer {
                 let group = store.my_group_msg_for(&self.peer.remote).ok().flatten();
                 dm.into_iter().chain(group).collect()
             };
+            // 0.6: introduce the peer to groups it was added to whose adder's
+            // feed it does not replicate yet (the adder may be offline).
+            for raw in store
+                .group_join_hints(&self.peer.remote, &wanted, MAX_JOIN_HINTS)
+                .unwrap_or_default()
+            {
+                if !hints.contains(&raw) {
+                    hints.push(raw);
+                }
+            }
             (pending, hints)
         };
         for nonce in pending {
