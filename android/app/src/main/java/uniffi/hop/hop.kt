@@ -817,11 +817,15 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_post_photo(
     ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_profile_grid(
+    ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_rename_photo_album(
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_set_default_album(
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_set_photo_album(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_set_profile_grid(
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_unarchive_post(
     ): Int
@@ -1064,11 +1068,15 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_hop_core_fn_method_hopnode_post_photo(`ptr`: Long,`text`: RustBuffer.ByValue,`images`: RustBuffer.ByValue,`quiet`: Byte,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_hop_core_fn_method_hopnode_profile_grid(`ptr`: Long,`feed`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_hop_core_fn_method_hopnode_rename_photo_album(`ptr`: Long,`from`: RustBuffer.ByValue,`to`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Unit
     external fun uniffi_hop_core_fn_method_hopnode_set_default_album(`ptr`: Long,`album`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Unit
     external fun uniffi_hop_core_fn_method_hopnode_set_photo_album(`ptr`: Long,`id`: RustBuffer.ByValue,`album`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_hop_core_fn_method_hopnode_set_profile_grid(`ptr`: Long,`style`: Byte,uniffi_out_err: Pointer, 
     ): Unit
     external fun uniffi_hop_core_fn_method_hopnode_unarchive_post(`ptr`: Long,`id`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Unit
@@ -1416,6 +1424,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_hop_core_checksum_method_hopnode_post_photo() and 0xFFFF) != 62815) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_profile_grid() and 0xFFFF) != 4508) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_rename_photo_album() and 0xFFFF) != 44366) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1423,6 +1434,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_set_photo_album() and 0xFFFF) != 21121) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_set_profile_grid() and 0xFFFF) != 56280) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_unarchive_post() and 0xFFFF) != 61509) {
@@ -2290,6 +2304,11 @@ public interface HopNodeInterface {
     fun `postPhoto`(`text`: kotlin.String, `images`: List<ImageInput>, `quiet`: kotlin.Boolean): PostView
     
     /**
+     * The media grid layout `feed` chose for others, if they published one.
+     */
+    fun `profileGrid`(`feed`: kotlin.String): kotlin.UByte?
+    
+    /**
      * Renames my album `from` to `to`, relabelling each of its photos. An
      * album that already has that name takes them in.
      */
@@ -2306,6 +2325,13 @@ public interface HopNodeInterface {
      * takes it out of its album when `album` is `None` or blank.
      */
     fun `setPhotoAlbum`(`id`: kotlin.String, `album`: kotlin.String?)
+    
+    /**
+     * Chooses how my media grid is laid out when others open my profile (an
+     * app-defined code: 0 portrait, 1 square, 2 large, 3 original).
+     * Publishes only when it changes.
+     */
+    fun `setProfileGrid`(`style`: kotlin.UByte)
     
     fun `unarchivePost`(`id`: kotlin.String)
     
@@ -2935,6 +2961,24 @@ open class HopNode: Disposable, AutoCloseable, HopNodeInterface
 
     
     /**
+     * The media grid layout `feed` chose for others, if they published one.
+     */
+    @Throws(HopException::class)override fun `profileGrid`(`feed`: kotlin.String): kotlin.UByte? {
+            return FfiConverterOptionalUByte.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_profile_grid(
+        it,
+        
+        FfiConverterString.lower(`feed`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * Renames my album `from` to `to`, relabelling each of its photos. An
      * album that already has that name takes them in.
      */
@@ -2984,6 +3028,25 @@ open class HopNode: Disposable, AutoCloseable, HopNodeInterface
         
         FfiConverterString.lower(`id`),
         FfiConverterOptionalString.lower(`album`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Chooses how my media grid is laid out when others open my profile (an
+     * app-defined code: 0 portrait, 1 square, 2 large, 3 original).
+     * Publishes only when it changes.
+     */
+    @Throws(HopException::class)override fun `setProfileGrid`(`style`: kotlin.UByte)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_set_profile_grid(
+        it,
+        
+        FfiConverterUByte.lower(`style`),_status)
 }
     }
     

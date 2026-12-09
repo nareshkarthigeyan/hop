@@ -232,6 +232,14 @@ pub enum Content {
     ProfileAlbum {
         album: String,
     },
+    // feed: the photo grid layout others see (extension variant 10).
+    /// How the author's media grid is laid out when others look at their
+    /// profile. `style` is an app-defined code (0 portrait, 1 square, 2 large,
+    /// 3 original); readers that don't know a code use their own default. The
+    /// author's latest one (highest seq) wins.
+    ProfileGrid {
+        style: u8,
+    },
 }
 
 /// Most pubs a `PubDirectory` lists.
@@ -338,6 +346,10 @@ enum Ext {
     DefaultAlbum {
         album: String,
     },
+    // feed: the photo grid layout others see.
+    Grid {
+        style: u8,
+    },
 }
 
 /// Stable small integer for indexing (`messages.kind` column).
@@ -364,6 +376,7 @@ pub enum ContentKind {
     Photo = 17,        // feed
     PhotoAlbum = 18,   // feed
     ProfileAlbum = 19, // feed
+    ProfileGrid = 20,  // feed
 }
 
 // feed: poll limits.
@@ -526,6 +539,7 @@ impl Content {
             Content::Photo { .. } => ContentKind::Photo,
             Content::PhotoAlbum { .. } => ContentKind::PhotoAlbum,
             Content::ProfileAlbum { .. } => ContentKind::ProfileAlbum,
+            Content::ProfileGrid { .. } => ContentKind::ProfileGrid,
         }
     }
 
@@ -705,6 +719,9 @@ impl Content {
             Content::ProfileAlbum { album } => WireContent::Dm {
                 envelope: ext_envelope(&Ext::DefaultAlbum { album })?,
             },
+            Content::ProfileGrid { style } => WireContent::Dm {
+                envelope: ext_envelope(&Ext::Grid { style })?,
+            },
         })
     }
 
@@ -805,6 +822,7 @@ impl Content {
             Ext::Photo { post, quiet } => Content::Photo { post, quiet },
             Ext::Album { post, album } => Content::PhotoAlbum { post, album },
             Ext::DefaultAlbum { album } => Content::ProfileAlbum { album },
+            Ext::Grid { style } => Content::ProfileGrid { style },
         };
         c.validate().ok()?;
         match c.to_wire() {
@@ -1276,6 +1294,20 @@ mod tests {
             album: " padded".into(),
         };
         assert!(Message::create(&id, 1, None, 1, bad).is_err());
+    }
+
+    // feed: the photo grid layout others see.
+    proptest::proptest! {
+        #[test]
+        fn profile_grid_roundtrips_as_an_extension(style in proptest::prelude::any::<u8>()) {
+            let id = Identity::generate();
+            let c = Content::ProfileGrid { style };
+            let m = Message::create(&id, 1, None, 1, c.clone()).unwrap();
+            let is_ext = matches!(c.to_wire().unwrap(), WireContent::Dm { ref envelope } if envelope[0] == EXT_TAG);
+            proptest::prop_assert!(is_ext);
+            proptest::prop_assert_eq!(Message::decode(&m.raw).unwrap().content, c);
+            proptest::prop_assert_eq!(m.content.kind(), ContentKind::ProfileGrid);
+        }
     }
 
     // feed: photo posts.

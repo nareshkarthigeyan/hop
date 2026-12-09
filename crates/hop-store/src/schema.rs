@@ -309,4 +309,16 @@ CREATE INDEX polls_author ON polls (author);
 CREATE INDEX poll_votes_voter ON poll_votes (voter);
 "#,
     ),
+    // feed: the media grid layout others see on a profile (an app-defined
+    // code). `seq` is the author's latest such message, so the newest one wins.
+    (
+        11,
+        r#"
+CREATE TABLE profile_grids (
+    feed  BLOB PRIMARY KEY,
+    seq   INTEGER NOT NULL,
+    style INTEGER NOT NULL
+) WITHOUT ROWID;
+"#,
+    ),
 ];

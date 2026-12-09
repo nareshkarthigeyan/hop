@@ -377,6 +377,8 @@ fn rename_photo_album(from: String, to: String)                       // relabel
 fn delete_photo_album(name: String)                                   // photos stay, outside any album
 fn photo_albums(feed: String) -> Vec<AlbumView { name, count }>       // newest photo's album first
 fn album_photos(feed: String, album: String, limit: u32, before_ts: Option<i64>) -> Vec<PostView>
+fn set_profile_grid(style: u8)                                        // how others see my media grid; publishes only on change
+fn profile_grid(feed: String) -> Option<u8>                           // feed's choice; None = not published (use the default)
 fn archive_post(id: String)                  // my own live post; hides it from profiles, timelines, search on phones that understand it
 fn unarchive_post(id: String)                // brings it back
 fn archived_posts(limit: u32, before_ts: Option<i64>) -> Vec<PostView>   // mine, newest first; the other lists never include them

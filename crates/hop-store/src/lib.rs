@@ -285,7 +285,7 @@ impl Store {
     /// Messages stored as opaque `Dm` content by an older version (0.1 kept
     /// 0.2 extension content it could not read) are indexed once now.
     fn reindex_extensions(&mut self) -> Result<()> {
-        // v4 (feed): 0.4 polls. v5 (feed): photo archive. v6: photo posts. v7: photo albums. v8: default album. Each key is its own
+        // v4 (feed): 0.4 polls. v5 (feed): photo archive. v6: photo posts. v7: photo albums. v8: default album. v9: grid layout. Each key is its own
         // pass, because a database that already ran v4 may hold archive
         // messages an older version stored as opaque `Dm`. Running again is
         // harmless: only rows still stored as opaque `Dm` are read.
@@ -293,7 +293,8 @@ impl Store {
         self.reindex_extensions_once("reindexed_ext_v5")?;
         self.reindex_extensions_once("reindexed_ext_v6")?;
         self.reindex_extensions_once("reindexed_ext_v7")?;
-        self.reindex_extensions_once("reindexed_ext_v8")
+        self.reindex_extensions_once("reindexed_ext_v8")?;
+        self.reindex_extensions_once("reindexed_ext_v9")
     }
 
     fn reindex_extensions_once(&mut self, key: &str) -> Result<()> {

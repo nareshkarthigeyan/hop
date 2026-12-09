@@ -401,6 +401,8 @@ fn v04_archive_contents() -> Vec<Content> {
         Content::ProfileAlbum {
             album: String::new(),
         },
+        Content::ProfileGrid { style: 0 },
+        Content::ProfileGrid { style: 3 },
     ]
 }
 

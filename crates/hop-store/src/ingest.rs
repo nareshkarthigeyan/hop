@@ -428,6 +428,15 @@ pub(crate) fn index_content(
                 params![a, seq, album],
             )?;
         }
+        // feed: the media grid layout others see. The author's latest one wins.
+        Content::ProfileGrid { style } => {
+            tx.execute(
+                "INSERT INTO profile_grids (feed, seq, style) VALUES (?1, ?2, ?3)
+                 ON CONFLICT(feed) DO UPDATE SET seq = excluded.seq, style = excluded.style
+                 WHERE excluded.seq > profile_grids.seq",
+                params![a, seq, *style as i64],
+            )?;
+        }
         // feed: photo archive. Only the post's own author can hide it, and the
         // author's latest message (highest seq) decides.
         Content::Archive { post, archived } => {

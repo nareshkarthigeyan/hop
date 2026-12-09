@@ -1321,6 +1321,56 @@ fn photos(s: &mut Store, a: &mut Author, n: usize) -> Vec<Hash> {
         .collect()
 }
 
+// feed: the media grid layout others see.
+#[test]
+fn the_profile_grid_is_the_authors_latest_choice() {
+    let (_, mut s) = store();
+    let mut a = Author::new();
+    assert_eq!(s.profile_grid(&a.pk()).unwrap(), None);
+    let early = a.next(Content::ProfileGrid { style: 1 });
+    let late = a.next(Content::ProfileGrid { style: 3 });
+    // The later choice wins, and replaying the earlier one changes nothing.
+    s.ingest(&early.raw).unwrap();
+    s.ingest(&late.raw).unwrap();
+    s.ingest(&early.raw).unwrap();
+    assert_eq!(s.profile_grid(&a.pk()).unwrap(), Some(3));
+    // Someone else can't set it for them.
+    let mut mallory = Author::new();
+    s.ingest(&mallory.next(Content::ProfileGrid { style: 2 }).raw)
+        .unwrap();
+    assert_eq!(s.profile_grid(&a.pk()).unwrap(), Some(3));
+    assert_eq!(s.profile_grid(&mallory.pk()).unwrap(), Some(2));
+    // A newer one replaces it; unknown codes are kept for newer apps.
+    s.ingest(&a.next(Content::ProfileGrid { style: 200 }).raw)
+        .unwrap();
+    assert_eq!(s.profile_grid(&a.pk()).unwrap(), Some(200));
+}
+
+#[test]
+fn a_grid_layout_stored_by_an_older_version_is_indexed_after_an_upgrade() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("db.sqlite");
+    let me = Identity::generate();
+    let mut a = Author::new();
+    {
+        let mut s = Store::open(&path, me.clone()).unwrap();
+        s.ingest(&a.next(Content::ProfileGrid { style: 2 }).raw)
+            .unwrap();
+        assert_eq!(s.profile_grid(&a.pk()).unwrap(), Some(2));
+        // Back to what a version without grid layouts left behind.
+        s.conn
+            .execute_batch(
+                "UPDATE messages SET kind = 10 WHERE seq = 1;
+                 DELETE FROM profile_grids;
+                 DELETE FROM meta WHERE key = 'reindexed_ext_v9';",
+            )
+            .unwrap();
+        assert_eq!(s.profile_grid(&a.pk()).unwrap(), None);
+    }
+    let s = Store::open(&path, me).unwrap();
+    assert_eq!(s.profile_grid(&a.pk()).unwrap(), Some(2));
+}
+
 #[test]
 fn the_default_album_is_the_authors_latest_choice_and_must_exist() {
     let (_, mut s) = store();

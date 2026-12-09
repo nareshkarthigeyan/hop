@@ -596,6 +596,26 @@ all photos; renaming the default album through the app moves the default
 with it. Older versions keep it as opaque content; after an upgrade the
 store indexes the messages it kept (`reindexed_ext_v8`).
 
+## Media grid layout
+
+How the author's media grid is laid out when someone else opens their
+profile. Extension variant 10:
+
+```
+Ext = …
+    | 10 Grid { style: u8 }
+```
+
+`style` is an app-defined code: 0 portrait (3 columns, 3:4), 1 square
+(3 columns), 2 large (2 columns, 4:5), 3 original (3 columns, each photo's own
+shape). Any value is accepted and stored; a reader that doesn't know a code
+uses its own default. The author's **highest-seq** `Grid` wins
+(`profile_grids.seq`); another feed's message sets only its own. The app
+publishes it only when the author changes the layout (or once, when a layout
+chosen before this version differs from the default). Older versions keep it
+as opaque content; after an upgrade the store indexes the messages it kept
+(`reindexed_ext_v9`).
+
 ## Photo archive
 
 Hides one of the author's own posts everywhere that understands it, and

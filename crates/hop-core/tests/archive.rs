@@ -238,6 +238,21 @@ fn albums_replicate_and_can_be_renamed_and_deleted() {
         "B opens A's photos on Art"
     );
 
+    // The grid layout others see: published once per change, and it replicates.
+    assert_eq!(b.profile_grid(a.feed_id()).unwrap(), None);
+    a.set_profile_grid(2).unwrap();
+    let head = a.head_seq(&a.public_key());
+    a.set_profile_grid(2).unwrap();
+    assert_eq!(
+        a.head_seq(&a.public_key()),
+        head,
+        "no new message when it doesn't change"
+    );
+    assert!(
+        wait_until(T, || b.profile_grid(a.feed_id()).unwrap() == Some(2)).is_some(),
+        "B lays out A's grid as A chose"
+    );
+
     a.rename_photo_album("Art".into(), "Paintings".into())
         .unwrap();
     let renamed = vec![("Paintings".to_string(), 2), ("Photography".to_string(), 1)];

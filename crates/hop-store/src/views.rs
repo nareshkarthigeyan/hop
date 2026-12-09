@@ -209,6 +209,20 @@ impl Store {
             .optional()?)
     }
 
+    /// The media grid layout `feed` chose for others (an app-defined code),
+    /// if they published one.
+    pub fn profile_grid(&self, feed: &PublicKey) -> Result<Option<u8>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT style FROM profile_grids WHERE feed = ?1",
+                [&feed.0[..]],
+                |r| r.get::<_, i64>(0),
+            )
+            .optional()?
+            .and_then(|s| u8::try_from(s).ok()))
+    }
+
     /// `feed`'s albums with their photo counts, the one with the newest photo
     /// first. Archived and deleted photos don't count.
     pub fn photo_albums(&self, feed: &PublicKey, limit: u32) -> Result<Vec<(String, u32)>> {

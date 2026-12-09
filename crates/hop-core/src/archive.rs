@@ -139,6 +139,22 @@ impl HopNode {
         Ok(self.store().default_album(&pk)?)
     }
 
+    /// Chooses how my media grid is laid out when others open my profile (an
+    /// app-defined code: 0 portrait, 1 square, 2 large, 3 original).
+    /// Publishes only when it changes.
+    pub fn set_profile_grid(&self, style: u8) -> Result<(), HopError> {
+        if self.store().profile_grid(&self.inner.me)? != Some(style) {
+            self.publish(Content::ProfileGrid { style })?;
+        }
+        Ok(())
+    }
+
+    /// The media grid layout `feed` chose for others, if they published one.
+    pub fn profile_grid(&self, feed: String) -> Result<Option<u8>, HopError> {
+        let pk = parse_feed(&feed)?;
+        Ok(self.store().profile_grid(&pk)?)
+    }
+
     /// `feed`'s albums, the one with the newest photo first.
     pub fn photo_albums(&self, feed: String) -> Result<Vec<AlbumView>, HopError> {
         let pk = parse_feed(&feed)?;
