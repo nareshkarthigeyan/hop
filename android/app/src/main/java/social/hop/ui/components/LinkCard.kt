@@ -1,5 +1,6 @@
 package social.hop.ui.components
 
+import androidx.compose.runtime.DisposableEffect
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.core.Animatable
@@ -184,8 +185,9 @@ private fun FadeImage(bitmap: ImageBitmap, modifier: Modifier) {
 // ---- YouTube -----------------------------------------------------------------------
 
 /**
- * Thumbnail with a play button and the title. Tapping plays the video in the app, on the Watch
- * screen, with all of YouTube's controls, fullscreen and picture-in-picture.
+ * Thumbnail with a play button and the title. Tapping plays the video right here in the card, with
+ * Hop's own controls; their fullscreen button moves it to the Watch screen (fullscreen and
+ * picture-in-picture) at the same moment. Only one video plays in place at a time.
  */
 @Composable
 private fun YouTubeCard(kind: LinkKind.YouTubeVideo, modifier: Modifier) {
@@ -194,11 +196,21 @@ private fun YouTubeCard(kind: LinkKind.YouTubeVideo, modifier: Modifier) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val haptics = rememberHaptics()
     val meta by produceState<PageMeta?>(container.links.cachedMeta(kind.url), kind.url) { value = container.links.meta(kind) }
+    val key = remember(kind.url) { "${kind.id}@${System.identityHashCode(Any())}" }
+    val current by social.hop.ui.video.InlinePlayback.current.collectAsStateWithLifecycle()
+    val playing = current == key
+    // Scrolled away or closed: this card's player goes, and with it the claim to be the one playing.
+    DisposableEffect(key) { onDispose { social.hop.ui.video.InlinePlayback.current.compareAndSet(key, null) } }
+    val openInYouTube = {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(kind.watch)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { context.startActivity(intent) }
+        Unit
+    }
 
     Column(
         modifier
             .fillMaxWidth()
-            .clip(CardShape)
+            .then(if (playing) Modifier else Modifier.clip(CardShape))
             .background(c.background)
             .border(1.dp, c.hairline, CardShape)
             .testTag("link-card-youtube"),
@@ -210,13 +222,24 @@ private fun YouTubeCard(kind: LinkKind.YouTubeVideo, modifier: Modifier) {
                 .background(Color.Black),
             contentAlignment = Alignment.Center,
         ) {
+            if (playing) {
+                social.hop.ui.video.InlineYouTube(
+                    kind,
+                    Modifier.fillMaxSize(),
+                    onFullscreen = { at ->
+                        social.hop.ui.video.InlinePlayback.current.value = null
+                        context.startActivity(social.hop.ui.video.WatchActivity.intent(context, kind.id, at))
+                    },
+                    onOpenInYouTube = openInYouTube,
+                )
+            } else {
             LinkPicture(kind.thumbnail, Modifier.fillMaxSize())
             Box(
                 Modifier
                     .fillMaxSize()
                     .clickable(remember { MutableInteractionSource() }, ripple(color = Color.White), role = Role.Button) {
                         haptics.tick()
-                        context.startActivity(social.hop.ui.video.WatchActivity.intent(context, kind.id, kind.startSeconds))
+                        social.hop.ui.video.InlinePlayback.current.value = key
                     }
                     .semantics { contentDescription = "Play video" }
                     .testTag("youtube-play"),
@@ -229,6 +252,7 @@ private fun YouTubeCard(kind: LinkKind.YouTubeVideo, modifier: Modifier) {
                     Icon(HopIcons.Play, null, Modifier.size(26.dp).padding(start = 2.dp), tint = Color.White)
                 }
             }
+            }
         }
         Row(Modifier.fillMaxWidth().padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -239,10 +263,7 @@ private fun YouTubeCard(kind: LinkKind.YouTubeVideo, modifier: Modifier) {
                 Modifier
                     .heightIn(min = 40.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .clickable(role = Role.Button) {
-                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(kind.watch)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        runCatching { context.startActivity(intent) }
-                    }
+                    .clickable(role = Role.Button) { openInYouTube() }
                     .padding(horizontal = 8.dp)
                     .testTag("open-in-youtube"),
                 verticalAlignment = Alignment.CenterVertically,

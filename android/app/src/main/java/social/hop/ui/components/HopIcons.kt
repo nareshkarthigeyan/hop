@@ -108,5 +108,10 @@ object HopIcons {
     val Play = icon("play", "M8.5 5.8v12.4L18.5 12z", filled = true, stroke = 1.2f)
     val Warning = icon("warning", "M12 4.5 20.2 19H3.8z", "M12 10v4.2", "M12 16.6v.01", stroke = 1.7f)
     val External = icon("external", "M13.5 4.5h6v6", "M19.5 4.5 11 13", "M17.5 14v4.5a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1v-11a1 1 0 0 1 1-1H10")
+    // Video player.
+    val Pause = icon("pause", "M8 5.8h2.6v12.4H8z", "M13.4 5.8H16v12.4h-2.6z", filled = true, stroke = 1.2f)
+    val Replay = icon("replay", "M5.2 12a6.8 6.8 0 1 0 2-4.8", "M5 4.6v3.6h3.6")
+    val Muted = icon("muted", "M4.5 9.5h3l4.5-4v13l-4.5-4h-3z", "M15.5 9.5l5 5", "M20.5 9.5l-5 5")
+    val Fullscreen = icon("fullscreen", "M4.5 9V4.5H9", "M15 4.5h4.5V9", "M19.5 15v4.5H15", "M9 19.5H4.5V15")
     val Shield = icon("shield", "M12 3.8 18.8 6.5v5c0 4.2-2.9 7.3-6.8 8.7-3.9-1.4-6.8-4.5-6.8-8.7v-5z")
 }
