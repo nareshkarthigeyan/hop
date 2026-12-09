@@ -96,7 +96,7 @@ object MessageNotifications {
             open,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val notification = NotificationCompat.Builder(context, HopNotifier.CHANNEL_MESSAGES)
+        val notification = NotificationCompat.Builder(context, HopNotifier.messagesChannel(context))
             .setSmallIcon(R.drawable.ic_stat_hop)
             .setColor(0xFFFF5B2E.toInt())
             .setStyle(style)

@@ -27,9 +27,13 @@ fun ringPlan(ringerMode: Int, vibrateWhenRinging: Boolean, dndAllowsCalls: Boole
     else -> RingPlan(sound = true, vibrate = vibrateWhenRinging)
 }
 
-/** The phone's own ringtone and a gentle vibration while a call is coming in. */
+/**
+ * The chosen ringtone (Hop's 8-bit "Quest" unless changed in Settings → Notifications → Sounds,
+ * or the phone's own) and a gentle vibration while a call is coming in.
+ */
 class Ringer(private val context: Context) {
     private var ringtone: Ringtone? = null
+    private var player: android.media.MediaPlayer? = null
     private var vibrator: Vibrator? = null
 
     @Synchronized
@@ -37,9 +41,14 @@ class Ringer(private val context: Context) {
         stop()
         val am = context.getSystemService(AudioManager::class.java)
         val plan = ringPlan(am?.ringerMode ?: AudioManager.RINGER_MODE_NORMAL, vibrateWhenRinging(), dndAllowsCalls())
-        if (plan.sound) {
+        val hop = social.hop.sound.HopSounds.sound(context, social.hop.sound.HopSounds.Kind.Ringtone)
+        if (plan.sound && hop?.res != null) {
+            player = social.hop.sound.HopSounds.player(context, hop.res, AudioAttributes.USAGE_NOTIFICATION_RINGTONE, looping = true)
+        }
+        if (plan.sound && player == null) {
+            val uri = social.hop.sound.HopSounds.pickedRingtone(context) ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
             ringtone = runCatching {
-                RingtoneManager.getRingtone(context, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE))?.apply {
+                RingtoneManager.getRingtone(context, uri)?.apply {
                     audioAttributes = AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
                         .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
@@ -67,6 +76,8 @@ class Ringer(private val context: Context) {
     fun stop() {
         runCatching { ringtone?.stop() }
         ringtone = null
+        player?.let { runCatching { it.stop() }; runCatching { it.release() } }
+        player = null
         runCatching { vibrator?.cancel() }
         vibrator = null
     }

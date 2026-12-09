@@ -87,7 +87,7 @@ class HopNotifier(private val context: Context, private val container: AppContai
             if (postId != null) activityUp[postId] = id
             post(
                 id = id,
-                channel = CHANNEL_REPLIES,
+                channel = repliesChannel(context),
                 title = "${n.actor.name} $verb",
                 text = n.post?.text ?: "",
                 route = n.post?.let { "thread/${android.net.Uri.encode(it.id)}" } ?: "notifications",
@@ -177,24 +177,47 @@ class HopNotifier(private val context: Context, private val container: AppContai
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setAutoCancel(true)
             .setContentIntent(pending)
-            .setCategory(if (channel == CHANNEL_MESSAGES) NotificationCompat.CATEGORY_MESSAGE else NotificationCompat.CATEGORY_SOCIAL)
+            .setCategory(if (channel == messagesChannel(context)) NotificationCompat.CATEGORY_MESSAGE else NotificationCompat.CATEGORY_SOCIAL)
             .build()
         runCatching { NotificationManagerCompat.from(context).notify(id, notification) }
     }
 
     companion object {
-        const val CHANNEL_MESSAGES = "messages"
-        const val CHANNEL_REPLIES = "replies"
+        private const val CHANNEL_MESSAGES = "messages"
+        private const val CHANNEL_REPLIES = "replies"
         const val CHANNEL_SYNC = "sync"
+
+        /**
+         * A channel's sound is fixed once Android has it, so each notification sound gets its
+         * own message and reply channels ("messages_chime", …); choosing another sound swaps them.
+         */
+        private fun soundKey(context: Context): String =
+            social.hop.sound.HopSounds.chosen(context, social.hop.sound.HopSounds.Kind.Notification).filter { it.isLetterOrDigit() }
+
+        fun messagesChannel(context: Context) = "${CHANNEL_MESSAGES}_${soundKey(context)}"
+        fun repliesChannel(context: Context) = "${CHANNEL_REPLIES}_${soundKey(context)}"
 
         fun createChannels(context: Context) {
             val nm = context.getSystemService(NotificationManager::class.java) ?: return
+            val messages = messagesChannel(context)
+            val replies = repliesChannel(context)
+            // Drop the channels of earlier sounds (and the 0.4 ones without a sound in their id).
+            nm.notificationChannels
+                .filter { (it.id.startsWith(CHANNEL_MESSAGES) || it.id.startsWith(CHANNEL_REPLIES)) && it.id != messages && it.id != replies }
+                .forEach { runCatching { nm.deleteNotificationChannel(it.id) } }
+            val sound = social.hop.sound.HopSounds.sound(context, social.hop.sound.HopSounds.Kind.Notification)
+            fun NotificationChannel.withSound(usage: Int) = apply {
+                val uri = sound?.res?.let { social.hop.sound.HopSounds.uri(context, it) } ?: return@apply
+                setSound(uri, android.media.AudioAttributes.Builder().setUsage(usage).setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+            }
             nm.createNotificationChannels(
                 listOf(
-                    NotificationChannel(CHANNEL_MESSAGES, context.getString(R.string.channel_messages), NotificationManager.IMPORTANCE_HIGH)
-                        .apply { description = context.getString(R.string.channel_messages_desc) },
-                    NotificationChannel(CHANNEL_REPLIES, context.getString(R.string.channel_replies), NotificationManager.IMPORTANCE_DEFAULT)
-                        .apply { description = context.getString(R.string.channel_replies_desc) },
+                    NotificationChannel(messages, context.getString(R.string.channel_messages), NotificationManager.IMPORTANCE_HIGH)
+                        .apply { description = context.getString(R.string.channel_messages_desc) }
+                        .withSound(android.media.AudioAttributes.USAGE_NOTIFICATION_COMMUNICATION_INSTANT),
+                    NotificationChannel(replies, context.getString(R.string.channel_replies), NotificationManager.IMPORTANCE_DEFAULT)
+                        .apply { description = context.getString(R.string.channel_replies_desc) }
+                        .withSound(android.media.AudioAttributes.USAGE_NOTIFICATION),
                     NotificationChannel(CHANNEL_SYNC, context.getString(R.string.channel_sync), NotificationManager.IMPORTANCE_MIN)
                         .apply { description = context.getString(R.string.channel_sync_desc); setShowBadge(false) },
                 ),

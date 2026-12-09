@@ -10,7 +10,7 @@ package social.hop.ui.settings
 enum class SettingsSection(val key: String, val title: String, val summary: String) {
     Account("account", "Account", "Profile and backup words"),
     Privacy("privacy", "Privacy & safety", "Read receipts, link previews, blocked accounts, muted words"),
-    Notifications("notifications", "Notifications", "Permission, incoming calls, muted chats"),
+    Notifications("notifications", "Notifications", "Permission, calls, sounds, muted chats"),
     Appearance("appearance", "Appearance", "Theme and colours"),
     Network("network", "Network & data", "Sync, pubs, reach, storage"),
     About("about", "About & support", "Version, credits, licences"),
@@ -79,6 +79,7 @@ object SettingsIndex {
         SettingsEntry("blocked", "Blocked accounts", SettingsSection.Privacy, listOf("block", "people", "unblock")),
         // Notifications
         SettingsEntry("notifications", "Notifications", SettingsSection.Notifications, listOf("permission", "alerts", "messages", "replies", "mentions"), gates = setOf(SettingsGate.Api33)),
+        SettingsEntry("sounds", "Sounds", SettingsSection.Notifications, listOf("ringtone", "ringback", "notification sound", "8-bit", "tone", "ring")),
         SettingsEntry("incoming-calls", "Incoming calls", SettingsSection.Notifications, listOf("full screen", "lock screen", "ring", "calls"), gates = setOf(SettingsGate.Api34)),
         SettingsEntry("muted-chats", "Muted chats", SettingsSection.Notifications, listOf("mute", "silence", "chat", "messages")),
         // Appearance

@@ -282,6 +282,8 @@ private fun NotificationSettings() {
             }
         }
 
+        SoundSettings()
+
         SettingsHeader("Chats")
         SettingsActionRow("Muted chats", "Mute or unmute a chat from its menu in Messages.", Modifier.testTag("settings-muted-chats")) {
             Text(if (muted.isEmpty()) "None" else muted.size.toString(), style = HopTheme.type.callout.copy(fontFeatureSettings = "tnum"), color = HopTheme.colors.secondary)
