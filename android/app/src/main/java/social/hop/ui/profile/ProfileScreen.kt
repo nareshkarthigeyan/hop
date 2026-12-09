@@ -1,6 +1,9 @@
 package social.hop.ui.profile
 
 import social.hop.ui.tabSwipe
+import social.hop.ui.awaitSidewaysSwipe
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.size
@@ -37,7 +40,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.SpanStyle
@@ -91,7 +93,8 @@ import social.hop.util.Format
 import social.hop.util.rememberHaptics
 
 /** Photos is the first tab, so a profile opens on the photo grid. Then Posts, Replies, Likes. */
-private const val PHOTOS_TAB = 0
+private const val POSTS_TAB = 0
+private const val PHOTOS_TAB = 1
 
 data class ProfileState(
     val profile: Profile? = null,
@@ -123,6 +126,11 @@ class ProfileViewModel(container: AppContainer, private val feedArg: String?) : 
     private val _album = MutableStateFlow<String?>(null)
     /** The album being shown; null shows every photo. */
     val album = _album.asStateFlow()
+    private val _defaultAlbum = MutableStateFlow<String?>(null)
+    /** The album this person chose for others to see first (null: all photos). */
+    val defaultAlbum = _defaultAlbum.asStateFlow()
+    /** Someone else's profile opens on their default album once; after that, the viewer's choice stands. */
+    private var openedDefault = false
     private val _choices = MutableStateFlow<List<Post>?>(null)
     /** My photos to choose from when making an album (null until loaded). */
     val choices = _choices.asStateFlow()
@@ -145,8 +153,8 @@ class ProfileViewModel(container: AppContainer, private val feedArg: String?) : 
     val replies = PostPager(viewModelScope) { l, b -> backend.repliesBy(requireFeed(), l, b) }
     val likes = PostPager(viewModelScope) { l, b -> backend.likesBy(requireFeed(), l, b) }
 
-    // Same order as the tabs: Photos, Posts, Replies, Likes.
-    override fun pagers() = listOf(photos, posts, replies, likes)
+    // Same order as the tabs: Posts, Photos, Replies, Likes.
+    override fun pagers() = listOf(posts, photos, replies, likes)
 
     private fun requireFeed(): String = feed ?: error("profile not loaded")
 
@@ -173,7 +181,7 @@ class ProfileViewModel(container: AppContainer, private val feedArg: String?) : 
                 ProfileState(profile = p, me = me, networkSize = network, loading = false)
             }.onSuccess { s ->
                 _state.value = s
-                photos.start()
+                posts.start() // the first tab
                 refreshAlbums()
             }.onFailure { e ->
                 if (!silent) _state.update { it.copy(loading = false, error = e.friendly()) }
@@ -183,11 +191,25 @@ class ProfileViewModel(container: AppContainer, private val feedArg: String?) : 
 
     fun startTab(i: Int) = pagers()[i].start()
 
+    /** The list shown under tab [i]. */
+    fun tabPager(i: Int): PostPager = pagers()[i]
+
     private fun refreshAlbums() {
         val f = feed ?: return
         viewModelScope.launch {
             val list = runCatching { backend.photoAlbums(f) }.getOrDefault(emptyList())
+            val first = runCatching { backend.defaultAlbum(f) }.getOrNull()?.takeIf { d -> list.any { it.name == d } }
             _albums.value = list
+            _defaultAlbum.value = first
+            // Visitors start on the album the owner chose; the owner always starts on all photos.
+            if (!openedDefault && _state.value.profile?.isMe == false) {
+                openedDefault = true
+                if (first != null && _album.value == null && !_archivedView.value) {
+                    _album.value = first
+                    photos.retry()
+                    return@launch
+                }
+            }
             // The album I was looking at is gone (renamed, deleted, emptied): back to every photo.
             if (_album.value != null && list.none { it.name == _album.value }) {
                 _album.value = null
@@ -252,9 +274,22 @@ class ProfileViewModel(container: AppContainer, private val feedArg: String?) : 
             runCatching { backend.renamePhotoAlbum(from, to) }
                 .onSuccess {
                     if (_album.value == from) _album.value = to
+                    if (_defaultAlbum.value == from) _defaultAlbum.value = to
                     refreshAlbums()
                     photos.retry()
                     container.toast("Renamed to “$to”")
+                }
+                .onFailure { e -> container.toast(e.friendly()) }
+        }
+    }
+
+    /** Makes [name] the album others see first on my profile, or all photos again when null. */
+    fun setDefaultAlbum(name: String?) {
+        viewModelScope.launch {
+            runCatching { backend.setDefaultAlbum(name) }
+                .onSuccess {
+                    _defaultAlbum.value = name
+                    container.toast(if (name != null) "Others now see “$name” first" else "Others now see all your photos first")
                 }
                 .onFailure { e -> container.toast(e.friendly()) }
         }
@@ -289,7 +324,7 @@ class ProfileViewModel(container: AppContainer, private val feedArg: String?) : 
             runCatching { backend.archivePost(post.id) }
                 .onSuccess {
                     photos.remove(post.id)
-                    container.toast("Archived. It disappears from friends' phones as they sync.")
+                    container.toast("Archived. Updated Hop apps hide it as they sync; anyone who already has it may still see it.")
                     load(silent = true)
                 }
                 .onFailure { e -> container.toast(e.friendly()) }
@@ -350,7 +385,7 @@ fun ProfileScreen(feed: String?, sharedKey: String?, isTab: Boolean = false) {
     val nav = LocalNavigator.current
     val actions = rememberPostActions(vm)
     var tab by rememberSaveable { mutableIntStateOf(0) }
-    val pager = listOf(vm.photos, vm.posts, vm.replies, vm.likes)[tab]
+    val pager = vm.tabPager(tab)
     val pagedRaw by pager.state.collectAsStateWithLifecycle()
     // On a tab switch the collected state keeps the previous tab's list for a frame,
     // which would be drawn as a grid: only ever show posts with images there.
@@ -365,6 +400,7 @@ fun ProfileScreen(feed: String?, sharedKey: String?, isTab: Boolean = false) {
     val archivedView by vm.archivedView.collectAsStateWithLifecycle()
     val gridStyle by social.hop.ui.common.LocalAppContainer.current.photoGrid.collectAsStateWithLifecycle()
     val albums by vm.albums.collectAsStateWithLifecycle()
+    val defaultAlbum by vm.defaultAlbum.collectAsStateWithLifecycle()
     val album by vm.album.collectAsStateWithLifecycle()
     val choices by vm.choices.collectAsStateWithLifecycle()
     var newAlbum by remember { mutableStateOf(false) }          // asking for a name
@@ -401,16 +437,6 @@ fun ProfileScreen(feed: String?, sharedKey: String?, isTab: Boolean = false) {
             showDivider = list.firstVisibleItemIndex > 0,
             actions = {
                 if (p?.isMe == true) {
-                    // The pencil edits the profile (same tag the tests and e2e drivers use); + asks what to share.
-                    HopIconButton(HopIcons.Pen, "Edit profile", { nav.go(Routes.EDIT_PROFILE) }, modifier = Modifier.testTag("edit-profile"))
-                    var addMenu by remember { mutableStateOf(false) }
-                    Box {
-                        HopIconButton(HopIcons.Plus, "New", { addMenu = true }, modifier = Modifier.testTag("new-photo"))
-                        HopMenu(addMenu, { addMenu = false }) {
-                            HopMenuItem("Photo", HopIcons.Photo) { addMenu = false; nav.go(Routes.NEW_PHOTO) }
-                            HopMenuItem("Post", HopIcons.Pen) { addMenu = false; nav.compose() }
-                        }
-                    }
                     HopIconButton(HopIcons.Qr, "Invite", { nav.go(Routes.INVITE) })
                     Box {
                         HopIconButton(HopIcons.Settings, "Settings", { nav.go(Routes.SETTINGS) }, modifier = Modifier.testTag("open-settings"))
@@ -435,24 +461,24 @@ fun ProfileScreen(feed: String?, sharedKey: String?, isTab: Boolean = false) {
         val pageIndex = pageNames.indexOf(album).coerceAtLeast(0)
         val swipePages = tab == PHOTOS_TAB && !archivedView && albums.isNotEmpty()
         val pages = androidx.compose.runtime.rememberUpdatedState(pageIndex to pageNames)
+        // Sideways drags move between album pages. Past the first or last page the drag is left alone, so
+        // the tab swipe (Messages before Profile) takes it, as the Home pager does past Network.
         val swipe = if (swipePages) {
             Modifier.pointerInput(Unit) {
-                var dx = 0f
                 val threshold = 72.dp.toPx()
-                detectHorizontalDragGestures(
-                    onDragStart = { dx = 0f },
-                    onDragCancel = { dx = 0f },
-                    onDragEnd = {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val forward = awaitSidewaysSwipe(down.id, viewConfiguration.touchSlop, threshold, wants = { fwd ->
                         val (i, names) = pages.value
-                        val to = swipeTarget(i, dx, threshold, names.size)
-                        if (to != i) {
-                            haptics.select()
-                            vm.selectAlbum(names[to])
-                        }
-                        dx = 0f
-                    },
-                    onHorizontalDrag = { _, d -> dx += d },
-                )
+                        if (fwd) i < names.lastIndex else i > 0
+                    }) ?: return@awaitEachGesture
+                    val (i, names) = pages.value
+                    val to = (if (forward) i + 1 else i - 1).coerceIn(0, names.lastIndex)
+                    if (to != i) {
+                        haptics.select()
+                        vm.selectAlbum(names[to])
+                    }
+                }
             }
         } else {
             Modifier
@@ -482,21 +508,20 @@ fun ProfileScreen(feed: String?, sharedKey: String?, isTab: Boolean = false) {
                             onFollow = { haptics.tick(); vm.toggleFollow() },
                             onMessage = { nav.chat(p.feed) },
                             onCall = { startCall(p, false) },
+                            onEdit = { nav.go(Routes.EDIT_PROFILE) },
                             onFollowing = { nav.follows(p.feed, "following") },
                             onFollowers = { nav.follows(p.feed, "followers") },
-                            onPosts = { haptics.select(); tab = 1; vm.startTab(1) },
-                            onPhotos = { haptics.select(); tab = PHOTOS_TAB; vm.startTab(PHOTOS_TAB) },
-                            onAvatar = { nav.go(Routes.EDIT_PROFILE) },
                         )
                     }
                     stickyHeader("tabs") {
-                        HopTabs(listOf("Photos", "Posts", "Replies", "Likes"), tab, onSelect = { haptics.select(); if (isTab) swipeState.pick(Routes.ME, it); tab = it; vm.startTab(it) })
+                        HopTabs(listOf("Posts", "Photos", "Replies", "Likes"), tab, onSelect = { haptics.select(); if (isTab) swipeState.pick(Routes.ME, it); tab = it; vm.startTab(it) })
                     }
                     if (swipePages) {
                         // The album's name shows only on an album page; "All" has no title. Dots show how many pages there are.
                         item("album-page") { AlbumPageHeader(pages = pageNames.size, index = pageIndex, title = album) }
                     }
-                    if (tab == PHOTOS_TAB) {
+                    // Photo tools (layout, new photo, albums, archive) are for your own profile only.
+                    if (tab == PHOTOS_TAB && p.isMe) {
                         item("photo-tools") {
                             Row(Modifier.fillMaxWidth().padding(horizontal = Space.page), verticalAlignment = Alignment.CenterVertically) {
                                 var menu by remember { mutableStateOf(false) }
@@ -516,13 +541,30 @@ fun ProfileScreen(feed: String?, sharedKey: String?, isTab: Boolean = false) {
                                 }
                                 Spacer(Modifier.weight(1f))
                                 if (p.isMe && album != null && !archivedView) {
+                                    var albumMenu by remember { mutableStateOf(false) }
+                                    val isFirst = album == defaultAlbum
+                                    Box {
+                                        Row(
+                                            Modifier.clickable { haptics.select(); albumMenu = true }.padding(vertical = 12.dp, horizontal = 8.dp).testTag("album-menu"),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text("Album", style = HopTheme.type.label, color = c.secondary)
+                                            Icon(HopIcons.Chevron, null, Modifier.padding(start = 4.dp).size(14.dp).rotate(90f), tint = c.secondary)
+                                        }
+                                        HopMenu(albumMenu, { albumMenu = false }) {
+                                            HopMenuItem(if (isFirst) "Shown first to others" else "Show first to others", if (isFirst) HopIcons.Check else null) {
+                                                albumMenu = false
+                                                vm.setDefaultAlbum(if (isFirst) null else album)
+                                            }
+                                            HopMenuItem("Rename", null) { albumMenu = false; renameAlbum = true }
+                                            HopMenuItem("Delete album", null, destructive = true) { albumMenu = false; deleteAlbumConfirm = true }
+                                        }
+                                    }
+                                }
+                                if (p.isMe && !archivedView) {
                                     Text(
-                                        "Rename", style = HopTheme.type.label, color = c.secondary,
-                                        modifier = Modifier.clickable { renameAlbum = true }.padding(vertical = 12.dp, horizontal = 8.dp).testTag("album-rename"),
-                                    )
-                                    Text(
-                                        "Delete album", style = HopTheme.type.label, color = c.danger,
-                                        modifier = Modifier.clickable { deleteAlbumConfirm = true }.padding(vertical = 12.dp, horizontal = 8.dp).testTag("album-delete"),
+                                        "New photo", style = HopTheme.type.label, color = c.accent,
+                                        modifier = Modifier.clickable { haptics.select(); nav.go(Routes.NEW_PHOTO) }.padding(vertical = 12.dp, horizontal = 8.dp).testTag("new-photo"),
                                     )
                                 }
                                 if (p.isMe && album == null && !archivedView && albums.size < social.hop.data.model.Limits.ALBUMS_MAX) {
@@ -548,17 +590,17 @@ fun ProfileScreen(feed: String?, sharedKey: String?, isTab: Boolean = false) {
                     EmptyState(
                         title = when (tab) {
                             PHOTOS_TAB -> if (archivedView) "Nothing archived" else "No photos yet"
-                            1 -> "No posts yet"
+                            POSTS_TAB -> "No posts yet"
                             2 -> "No replies yet"
                             else -> "No likes yet"
                         },
                         body = when (tab) {
                             PHOTOS_TAB -> when {
-                                archivedView -> "Photos you archive wait here, hidden from everyone else. Only you can see this list."
+                                archivedView -> "Photos you archive wait here. Updated Hop apps hide them from your profile; older apps, and copies people already have, may still show them."
                                 p.isMe -> "Photos you share show up here as a grid, and travel to your followers as their phones meet yours."
                                 else -> "$who shared any photos that have reached your phone."
                             }
-                            1 -> if (p.isMe) "Your first post will travel to your followers the next time their phones meet yours." else "$who posted anything that has reached your phone."
+                            POSTS_TAB -> if (p.isMe) "Your first post will travel to your followers the next time their phones meet yours." else "$who posted anything that has reached your phone."
                             2 -> "$who replied to anyone yet."
                             else -> "$who liked anything yet."
                         },
@@ -666,118 +708,76 @@ private fun ProfileHeader(
     onFollow: () -> Unit,
     onMessage: () -> Unit,
     onCall: () -> Unit,
+    onEdit: () -> Unit,
     onFollowing: () -> Unit,
     onFollowers: () -> Unit,
-    onPosts: () -> Unit,
-    onPhotos: () -> Unit,
-    onAvatar: () -> Unit,
 ) {
     val c = HopTheme.colors
     val haptics = rememberHaptics()
     var reachSheet by remember { mutableStateOf(false) }
     if (reachSheet && me != null) ReachSheet(p, me, networkSize, onDismiss = { reachSheet = false })
-    Column(Modifier.fillMaxWidth().padding(horizontal = Space.page).padding(top = Space.s, bottom = Space.l)) {
-        // Who: a big avatar, and the name set large beside it.
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            ProfilePhoto(p, sharedKey, onAvatar)
-            Spacer(Modifier.width(Space.m))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    p.name,
-                    style = HopTheme.type.display,
-                    color = c.text,
-                    maxLines = 2,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                    modifier = Modifier.testTag("profile-name"),
-                )
-                Text("@${p.handle}", style = HopTheme.type.callout, color = c.secondary, maxLines = 1, modifier = Modifier.padding(top = 2.dp))
-                if (p.displayName != null && p.displayName != p.generatedName) {
-                    Text("Also known as ${p.generatedName}", style = HopTheme.type.caption, color = c.tertiary, maxLines = 1, modifier = Modifier.padding(top = 2.dp))
-                }
-                Row(
-                    Modifier.padding(top = Space.s),
-                    horizontalArrangement = Arrangement.spacedBy(Space.s),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (me != null && !p.blocked && (p.isMe || p.hop != null)) {
-                        HopBadge(
-                            p.hop ?: 0,
-                            label = if (p.isMe) "Your reach" else null,
-                            onClick = { haptics.select(); reachSheet = true },
-                            modifier = Modifier.testTag("hops-chip"),
-                        )
-                    } else if (!p.isMe) {
-                        HopBadge(p.hop)
-                    }
-                    if (p.followsMe && !p.isMe) {
-                        Text(
-                            "Follows you",
-                            style = HopTheme.type.caption.copy(fontWeight = FontWeight.Medium),
-                            color = c.secondary,
-                            modifier = Modifier.background(c.raised, RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
-                        )
+    Column(Modifier.fillMaxWidth()) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = Space.page).padding(top = 8.dp, bottom = Space.l)) {
+        Row(verticalAlignment = Alignment.Top) {
+            Avatar(p, 80.dp, Modifier.shared(sharedKey), contentDescription = p.name)
+            Spacer(Modifier.weight(1f))
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.s), modifier = Modifier.padding(top = 8.dp)) {
+                when {
+                    p.isMe -> PillButton("Edit profile", onEdit, style = ButtonStyle.Outline, small = true, modifier = Modifier.testTag("edit-profile"))
+                    p.blocked -> Unit
+                    else -> {
+                        if (p.reachable) {
+                            Box(
+                                Modifier
+                                    .size(36.dp)
+                                    .border(1.dp, c.hairline, CircleShape)
+                                    .clip(CircleShape)
+                                    .clickable(onClick = onCall)
+                                    .semantics { contentDescription = "Call ${p.name}" }
+                                    .testTag("call-button"),
+                                contentAlignment = Alignment.Center,
+                            ) { Icon(HopIcons.Phone, null, Modifier.size(18.dp), tint = c.text) }
+                            PillButton("Message", onMessage, style = ButtonStyle.Outline, small = true, modifier = Modifier.testTag("message-button"))
+                        }
+                        FollowButton(p.iFollow, onFollow, followsYou = p.followsMe, modifier = Modifier.testTag("follow-button"))
                     }
                 }
             }
         }
-
-        // About: the bio, three lines with an inline "More".
-        p.bio?.takeIf { it.isNotBlank() }?.let { bio ->
-            var expanded by remember(bio) { mutableStateOf(false) }
-            var clipped by remember(bio) { mutableStateOf(false) }
-            Spacer(Modifier.height(Space.l))
-            Text(
-                bio,
-                style = HopTheme.type.body,
-                color = c.text,
-                maxLines = if (expanded) Int.MAX_VALUE else 3,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                onTextLayout = { if (!expanded) clipped = it.hasVisualOverflow },
-                modifier = Modifier.testTag("profile-bio"),
-            )
-            if (clipped || expanded) {
+        Spacer(Modifier.height(Space.m))
+        Text(p.name, style = HopTheme.type.title, color = c.text)
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
+            Text("@${p.handle}", style = HopTheme.type.callout, color = c.secondary)
+            if (p.followsMe && !p.isMe) {
+                Spacer(Modifier.width(8.dp))
                 Text(
-                    if (expanded) "Less" else "More",
-                    style = HopTheme.type.label,
+                    "Follows you",
+                    style = HopTheme.type.caption.copy(fontWeight = FontWeight.Medium),
                     color = c.secondary,
-                    modifier = Modifier.clickable(remember { MutableInteractionSource() }, null) { expanded = !expanded }.padding(vertical = 4.dp),
+                    modifier = Modifier.background(c.raised, RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
                 )
             }
         }
-
-        // Numbers: one quiet strip ruled with hairlines.
-        Spacer(Modifier.height(Space.l))
-        Hairline()
-        Row(Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Min)) {
-            StatCell(p.photosCount, if (p.photosCount == 1) "Photo" else "Photos", onPhotos, Modifier.weight(1f).testTag("stat-photos"))
-            Box(Modifier.width(1.dp).fillMaxHeight().padding(vertical = 10.dp).background(c.hairline))
-            StatCell(p.textPostsCount, if (p.textPostsCount == 1) "Post" else "Posts", onPosts, Modifier.weight(1f).testTag("stat-posts"))
-            Box(Modifier.width(1.dp).fillMaxHeight().padding(vertical = 10.dp).background(c.hairline))
-            StatCell(p.followersCount, if (p.followersCount == 1) "Follower" else "Followers", onFollowers, Modifier.weight(1f))
-            Box(Modifier.width(1.dp).fillMaxHeight().padding(vertical = 10.dp).background(c.hairline))
-            StatCell(p.followingCount, "Following", onFollowing, Modifier.weight(1f))
+        if (p.displayName != null && p.displayName != p.generatedName) {
+            Text("Also known as ${p.generatedName}", style = HopTheme.type.caption, color = c.tertiary, modifier = Modifier.padding(top = 2.dp))
         }
-        Hairline()
-
-        // Actions on someone else's profile. On mine, editing is the pencil and sharing is + in the top bar.
-        if (!p.isMe) Spacer(Modifier.height(Space.l))
-        when {
-            p.isMe || p.blocked -> Unit
-            else -> Row(horizontalArrangement = Arrangement.spacedBy(Space.s), verticalAlignment = Alignment.CenterVertically) {
-                FollowButton(p.iFollow, onFollow, followsYou = p.followsMe, modifier = Modifier.testTag("follow-button"))
-                if (p.reachable) {
-                    PillButton("Message", onMessage, style = ButtonStyle.Outline, modifier = Modifier.testTag("message-button"))
-                    Box(
-                        Modifier
-                            .size(40.dp)
-                            .border(1.dp, c.hairline, CircleShape)
-                            .clip(CircleShape)
-                            .clickable(onClick = onCall)
-                            .semantics { contentDescription = "Call ${p.name}" }
-                            .testTag("call-button"),
-                        contentAlignment = Alignment.Center,
-                    ) { Icon(HopIcons.Phone, null, Modifier.size(18.dp), tint = c.text) }
-                }
+        p.bio?.let {
+            Spacer(Modifier.height(Space.m))
+            Text(it, style = HopTheme.type.body, color = c.text)
+        }
+        Spacer(Modifier.height(Space.m))
+        Row(horizontalArrangement = Arrangement.spacedBy(Space.l), verticalAlignment = Alignment.CenterVertically) {
+            Count(p.followingCount, "Following", onFollowing)
+            Count(p.followersCount, if (p.followersCount == 1) "Follower" else "Followers", onFollowers)
+            if (me != null && !p.blocked && (p.isMe || p.hop != null)) {
+                HopBadge(
+                    p.hop ?: 0,
+                    label = if (p.isMe) "Your reach" else null,
+                    onClick = { haptics.select(); reachSheet = true },
+                    modifier = Modifier.testTag("hops-chip"),
+                )
+            } else if (!p.isMe) {
+                HopBadge(p.hop)
             }
         }
         if (p.blocked) {
@@ -786,52 +786,22 @@ private fun ProfileHeader(
         }
     }
     Hairline()
-}
-
-/** Outer size of the profile photo, ring included. */
-private val PROFILE_PHOTO = 88.dp
-
-/** The profile photo, with a hairline ring. On my own profile a small camera badge says it can be changed. */
-@Composable
-private fun ProfilePhoto(p: Profile, sharedKey: String?, onChange: () -> Unit) {
-    val c = HopTheme.colors
-    Box(Modifier.size(PROFILE_PHOTO)) {
-        Box(
-            Modifier
-                .fillMaxSize()
-                .border(1.dp, c.hairline, CircleShape)
-                .padding(4.dp)
-                .clip(CircleShape)
-                .then(if (p.isMe) Modifier.clickable(onClick = onChange).testTag("profile-avatar") else Modifier),
-        ) {
-            Avatar(p, PROFILE_PHOTO - 8.dp, Modifier.shared(sharedKey), contentDescription = if (p.isMe) "Change your photo" else p.name)
-        }
-        if (p.isMe) {
-            Box(
-                Modifier
-                    .align(Alignment.BottomEnd)
-                    .size(26.dp)
-                    .background(c.background, CircleShape)
-                    .border(1.dp, c.hairline, CircleShape)
-                    .clip(CircleShape)
-                    .clickable(onClick = onChange)
-                    .semantics { contentDescription = "Change your photo" },
-                contentAlignment = Alignment.Center,
-            ) { Icon(HopIcons.Camera, null, Modifier.size(14.dp), tint = c.text) }
-        }
     }
 }
 
-/** A count over its label, in one cell of the stats strip. */
 @Composable
-private fun StatCell(n: Int, label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = modifier.clickable(remember { MutableInteractionSource() }, null, onClick = onClick).padding(vertical = 12.dp),
-    ) {
-        Text(Format.count(n, showZero = true), style = HopTheme.type.title.copy(fontFeatureSettings = "tnum"), color = HopTheme.colors.text)
-        Text(label, style = HopTheme.type.caption, color = HopTheme.colors.secondary, modifier = Modifier.padding(top = 2.dp))
-    }
+private fun Count(n: Int, label: String, onClick: () -> Unit) {
+    Text(
+        buildAnnotatedString {
+            withStyle(SpanStyle(color = HopTheme.colors.text, fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum")) {
+                append(Format.count(n, showZero = true))
+            }
+            append(" $label")
+        },
+        style = HopTheme.type.callout,
+        color = HopTheme.colors.secondary,
+        modifier = Modifier.clickable(remember { MutableInteractionSource() }, null, onClick = onClick).padding(vertical = 4.dp),
+    )
 }
 
 @Composable

@@ -159,7 +159,7 @@ fun AlbumPhotoChooser(name: String, photos: List<Post>?, onDismiss: () -> Unit, 
 private fun ChoosableTile(post: Post, selected: Boolean, modifier: Modifier, onToggle: () -> Unit) {
     val first = post.images.firstOrNull() ?: return
     Box(modifier.aspectRatio(1f)) {
-        ImageTile(first, Modifier.matchParentSize(), 0) { onToggle() }
+        ImageTile(first, Modifier.matchParentSize(), 0, protect = true) { onToggle() }
         Box(Modifier.matchParentSize().clickable(onClick = onToggle).testTag("choose-${post.id}"))
         Box(
             Modifier

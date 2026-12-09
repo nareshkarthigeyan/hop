@@ -148,8 +148,15 @@ fun Modifier.tabSwipe(route: String, inner: Int = 0): Modifier {
  * as wide as it is tall) and not taken by a child (a list scrolling, a row that scrolls sideways): otherwise
  * it is left alone, so a slightly diagonal flick still scrolls the list. A claimed drag counts when it ends
  * at least [threshold] px from where it started: true for a swipe to the left (next stop), false for right.
+ * [wants] says whether this handler takes a drag in that direction; if not, the drag is left unconsumed
+ * for a handler further out (the photo albums hand their first and last edges to the tab swipe).
  */
-internal suspend fun AwaitPointerEventScope.awaitSidewaysSwipe(pointer: PointerId, slop: Float, threshold: Float): Boolean? {
+internal suspend fun AwaitPointerEventScope.awaitSidewaysSwipe(
+    pointer: PointerId,
+    slop: Float,
+    threshold: Float,
+    wants: (forward: Boolean) -> Boolean = { true },
+): Boolean? {
     var total = Offset.Zero
     var claimed = false
     while (true) {
@@ -159,7 +166,8 @@ internal suspend fun AwaitPointerEventScope.awaitSidewaysSwipe(pointer: PointerI
         if (!claimed && change.isConsumed) return null // a child took this drag
         total += change.positionChange()
         if (!claimed && total.getDistance() > slop) {
-            if (!SwipeOrder.isSideways(total.x, total.y)) return null
+            // Not sideways, or a direction this handler has no page for: leave it to the list or the parent.
+            if (!SwipeOrder.isSideways(total.x, total.y) || !wants(total.x < 0)) return null
             claimed = true
         }
         if (claimed) change.consume()

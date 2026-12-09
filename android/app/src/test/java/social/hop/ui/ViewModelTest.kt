@@ -192,11 +192,11 @@ class ViewModelTest {
         assertTrue(vm.state.value.profile!!.iFollow)
         advanceUntilIdle()
         assertEquals(1, vm.state.value.profile!!.hop)
-        // A profile opens on Photos; Posts load when that tab is selected.
-        assertFalse(vm.photos.state.value.loading)
+        // A profile opens on Posts; Photos load when that tab is selected.
+        assertTrue(vm.posts.state.value.items.isNotEmpty())
         vm.startTab(1)
         advanceUntilIdle()
-        assertTrue(vm.posts.state.value.items.isNotEmpty())
+        assertFalse(vm.photos.state.value.loading)
         // Photos and posts are listed apart.
         assertTrue(vm.posts.state.value.items.none { it.isPhoto })
         assertTrue(vm.photos.state.value.items.all { it.isPhoto })
