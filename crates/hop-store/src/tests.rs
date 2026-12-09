@@ -1272,11 +1272,24 @@ fn only_the_author_can_mark_their_post_as_a_photo() {
     s.ingest(&p.raw).unwrap();
     s.ingest(&plain.raw).unwrap();
     assert!(!s.post_is_photo(&p.id).unwrap());
-    s.ingest(&mallory.next(Content::Photo { post: p.id }).raw)
-        .unwrap();
+    s.ingest(
+        &mallory
+            .next(Content::Photo {
+                post: p.id,
+                quiet: false,
+            })
+            .raw,
+    )
+    .unwrap();
     assert!(!s.post_is_photo(&p.id).unwrap(), "not Mallory's post");
-    s.ingest(&a.next(Content::Photo { post: p.id }).raw)
-        .unwrap();
+    s.ingest(
+        &a.next(Content::Photo {
+            post: p.id,
+            quiet: false,
+        })
+        .raw,
+    )
+    .unwrap();
     assert!(s.post_is_photo(&p.id).unwrap());
     assert!(!s.post_is_photo(&plain.id).unwrap());
 }
@@ -1295,11 +1308,53 @@ fn photos(s: &mut Store, a: &mut Author, n: usize) -> Vec<Hash> {
         .map(|i| {
             let p = a.next(post(&format!("photo {i}")));
             s.ingest(&p.raw).unwrap();
-            s.ingest(&a.next(Content::Photo { post: p.id }).raw)
-                .unwrap();
+            s.ingest(
+                &a.next(Content::Photo {
+                    post: p.id,
+                    quiet: false,
+                })
+                .raw,
+            )
+            .unwrap();
             p.id
         })
         .collect()
+}
+
+#[test]
+fn the_default_album_is_the_authors_latest_choice_and_must_exist() {
+    let (_, mut s) = store();
+    let mut a = Author::new();
+    let ids = photos(&mut s, &mut a, 2);
+    s.ingest(&a.next(album_of(ids[0], "Art")).raw).unwrap();
+    assert_eq!(s.default_album(&a.pk()).unwrap(), None);
+    let early = a.next(Content::ProfileAlbum {
+        album: "Gone".into(),
+    });
+    let late = a.next(Content::ProfileAlbum {
+        album: "Art".into(),
+    });
+    // The later choice wins.
+    s.ingest(&early.raw).unwrap();
+    assert_eq!(
+        s.default_album(&a.pk()).unwrap(),
+        None,
+        "no album called Gone"
+    );
+    s.ingest(&late.raw).unwrap();
+    assert_eq!(s.default_album(&a.pk()).unwrap().as_deref(), Some("Art"));
+    // Someone else can't set it for them.
+    let mut mallory = Author::new();
+    s.ingest(
+        &mallory
+            .next(Content::ProfileAlbum { album: "x".into() })
+            .raw,
+    )
+    .unwrap();
+    assert_eq!(s.default_album(&a.pk()).unwrap().as_deref(), Some("Art"));
+    // Emptying the album falls back to all photos.
+    s.ingest(&a.next(album_of(ids[0], "")).raw).unwrap();
+    assert_eq!(s.default_album(&a.pk()).unwrap(), None);
 }
 
 #[test]

@@ -106,6 +106,8 @@ data class PhotoPostState(
     /** The album to put the photo in (blank for none), and the ones I already have. */
     val album: String = "",
     val albums: List<String> = emptyList(),
+    /** Profile only: not in followers' Home. */
+    val quiet: Boolean = false,
     val sharing: Boolean = false,
     val shared: Boolean = false,
 ) {
@@ -132,6 +134,7 @@ class PhotoPostViewModel(private val container: AppContainer) : ViewModel() {
     fun remove(key: Long) = _state.update { s -> s.copy(picked = s.picked.filterNot { it.key == key }) }
     fun ratio(r: PhotoRatio) = _state.update { it.copy(ratio = r) }
     fun caption(v: String) = _state.update { it.copy(caption = v.take(Limits.POST_MAX_CHARS)) }
+    fun quiet(on: Boolean) = _state.update { it.copy(quiet = on) }
     fun album(v: String) = _state.update { it.copy(album = v.replace("\n", "").take(Limits.ALBUM_NAME_MAX)) }
     fun toast(msg: String) = container.toast(msg)
 
@@ -144,7 +147,7 @@ class PhotoPostViewModel(private val container: AppContainer) : ViewModel() {
                 val inputs: List<ImageInput> = withContext(Dispatchers.Default) {
                     s.picked.map { ImageCodec.postImage(PhotoCrop.apply(it.bitmap, s.ratio.value)) }
                 }
-                container.backend.postPhoto(s.caption.trim(), inputs)
+                container.backend.postPhoto(s.caption.trim(), inputs, s.quiet)
             }
                 .onSuccess { post ->
                     val album = social.hop.ui.profile.cleanAlbumName(s.album)
@@ -246,6 +249,14 @@ fun PhotoPostScreen() {
                         }
                     }
                 }
+                Hairline()
+                social.hop.ui.settings.SettingsSwitchRow(
+                    "Share quietly",
+                    "Only on your profile, not in your followers' Home. They still see it on your profile, or with Home set to Photos.",
+                    checked = state.quiet,
+                    tag = "photo-quiet",
+                    onChange = vm::quiet,
+                )
                 if (state.caption.length > Limits.POST_MAX_CHARS * 0.8) {
                     Text(
                         "${Limits.POST_MAX_CHARS - state.caption.length}",

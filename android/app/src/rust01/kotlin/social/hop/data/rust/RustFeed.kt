@@ -18,6 +18,10 @@ internal object RustFeed {
 
     fun deletePhotoAlbum(n: HopNode, name: String): Unit = throw HopException.Unavailable("Albums need a newer Hop core.")
 
+    fun setDefaultAlbum(n: HopNode, album: String?): Unit = throw HopException.Unavailable("Albums need a newer Hop core.")
+
+    fun defaultAlbum(n: HopNode, feed: String): String? = null
+
     fun photoAlbums(n: HopNode, feed: String): List<social.hop.data.model.PhotoAlbum> = emptyList()
 
     fun albumPhotos(n: HopNode, feed: String, album: String, limit: Int, beforeTs: Long?): List<Post> = emptyList()

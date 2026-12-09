@@ -275,4 +275,23 @@ ALTER TABLE posts ADD COLUMN album TEXT NOT NULL DEFAULT '';
 ALTER TABLE posts ADD COLUMN album_seq INTEGER NOT NULL DEFAULT 0;
 "#,
     ),
+    // feed: the album others see first on a profile ('' = all photos). `seq`
+    // is the author's latest such message, so the newest one wins.
+    (
+        8,
+        r#"
+CREATE TABLE default_albums (
+    feed  BLOB PRIMARY KEY,
+    seq   INTEGER NOT NULL,
+    album TEXT NOT NULL
+) WITHOUT ROWID;
+"#,
+    ),
+    // feed: quiet photos (on the profile, not in followers' home timelines).
+    (
+        9,
+        r#"
+ALTER TABLE posts ADD COLUMN quiet INTEGER NOT NULL DEFAULT 0;
+"#,
+    ),
 ];

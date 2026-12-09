@@ -404,10 +404,10 @@ pub(crate) fn index_content(
         // feed: 0.4 polls.
         Content::Poll { .. } | Content::PollVote { .. } => crate::polls::index(tx, msg)?,
         // feed: photo posts. Only the post's own author can mark it.
-        Content::Photo { post } => {
+        Content::Photo { post, quiet } => {
             tx.execute(
-                "UPDATE posts SET photo = 1 WHERE id = ?1 AND author = ?2",
-                params![&post.0[..], a],
+                "UPDATE posts SET photo = 1, quiet = ?3 WHERE id = ?1 AND author = ?2",
+                params![&post.0[..], a, *quiet as i64],
             )?;
         }
         // feed: photo albums. Only the post's own author can label it, and the
@@ -417,6 +417,15 @@ pub(crate) fn index_content(
                 "UPDATE posts SET album = ?1, album_seq = ?2
                  WHERE id = ?3 AND author = ?4 AND album_seq < ?2",
                 params![album, seq, &post.0[..], a],
+            )?;
+        }
+        // feed: the album others see first. The author's latest one wins.
+        Content::ProfileAlbum { album } => {
+            tx.execute(
+                "INSERT INTO default_albums (feed, seq, album) VALUES (?1, ?2, ?3)
+                 ON CONFLICT(feed) DO UPDATE SET seq = excluded.seq, album = excluded.album
+                 WHERE excluded.seq > default_albums.seq",
+                params![a, seq, album],
             )?;
         }
         // feed: photo archive. Only the post's own author can hide it, and the

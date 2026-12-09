@@ -106,8 +106,14 @@ fn photos_are_marked_and_attached_images_are_not() {
         height: 4,
         mime: "image/webp".into(),
     };
-    assert!(a.post_photo("no pictures".into(), vec![]).is_err());
-    let photo = a.post_photo("sunset".into(), vec![img()]).unwrap();
+    assert!(a.post_photo("no pictures".into(), vec![], false).is_err());
+    let photo = a.post_photo("sunset".into(), vec![img()], false).unwrap();
+    let mut quiet_img = img();
+    quiet_img.data.push(9); // a different image
+    let quiet = a
+        .post_photo("just for my profile".into(), vec![quiet_img], true)
+        .unwrap();
+    assert!(quiet.is_photo && quiet.is_quiet && !photo.is_quiet);
     let attached = a
         .post_with_images("text with a picture".into(), None, None, vec![img()])
         .unwrap();
@@ -124,7 +130,17 @@ fn photos_are_marked_and_attached_images_are_not() {
         wait_until(T, || seen(&photo.id).is_some_and(|p| p.is_photo)).is_some(),
         "B sees a photo"
     );
-    assert!(seen(&attached.id).is_some_and(|p| !p.is_photo));
+    assert!(
+        wait_until(T, || seen(&quiet.id)
+            .is_some_and(|p| p.is_photo && p.is_quiet))
+        .is_some(),
+        "B knows the quiet photo is quiet"
+    );
+    // The attached-pictures post may replicate after the photo: wait for it too.
+    assert!(
+        wait_until(T, || seen(&attached.id).is_some_and(|p| !p.is_photo)).is_some(),
+        "B sees a post with pictures, not a photo"
+    );
 }
 
 #[test]
@@ -157,6 +173,7 @@ fn albums_replicate_and_can_be_renamed_and_deleted() {
                 height: 4,
                 mime: "image/webp".into(),
             }],
+            false,
         )
         .unwrap()
     };
@@ -206,6 +223,21 @@ fn albums_replicate_and_can_be_renamed_and_deleted() {
         2
     );
 
+    // The album others see first: only an album that exists, and it replicates.
+    assert_eq!(
+        b.default_album(a.feed_id()).unwrap(),
+        None,
+        "all photos until chosen"
+    );
+    assert!(a.set_default_album(Some("Nope".into())).is_err());
+    a.set_default_album(Some("Art".into())).unwrap();
+    assert!(
+        wait_until(T, || b.default_album(a.feed_id()).unwrap().as_deref()
+            == Some("Art"))
+        .is_some(),
+        "B opens A's photos on Art"
+    );
+
     a.rename_photo_album("Art".into(), "Paintings".into())
         .unwrap();
     let renamed = vec![("Paintings".to_string(), 2), ("Photography".to_string(), 1)];
@@ -222,9 +254,20 @@ fn albums_replicate_and_can_be_renamed_and_deleted() {
         .is_some()
     );
     let _ = renamed;
+    assert!(
+        wait_until(T, || b.default_album(a.feed_id()).unwrap().as_deref()
+            == Some("Paintings"))
+        .is_some(),
+        "the default follows a rename"
+    );
 
     a.delete_photo_album("Paintings".into()).unwrap();
     assert!(wait_until(T, || names(&b) == vec![("Photography".to_string(), 1)]).is_some());
+    assert_eq!(
+        b.default_album(a.feed_id()).unwrap(),
+        None,
+        "a deleted default falls back to all"
+    );
     // The photos themselves are still on the profile.
     assert_eq!(
         b.posts_by(a.feed_id(), 50, None)
@@ -263,6 +306,7 @@ fn a_person_can_have_at_most_twelve_albums() {
                 height: 4,
                 mime: "image/webp".into(),
             }],
+            false,
         )
         .unwrap()
     };

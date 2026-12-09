@@ -123,6 +123,8 @@ data class Post(
     val poll: Poll? = null, // feed
     /** Shared with the photo flow (not a text post with pictures attached): shown as a photo card and listed under Photos. */
     val isPhoto: Boolean = false,
+    /** A photo shared quietly: on the author's profile, left out of Home unless it's filtered to photos. */
+    val isQuiet: Boolean = false,
     /** The album the author put this photo in, if any. */
     val album: String? = null,
 ) {

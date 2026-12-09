@@ -116,6 +116,7 @@ impl<'a> Ctx<'a> {
                 self.poll(&row.id)? // feed
             },
             is_photo: !row.deleted && self.store.post_is_photo(&row.id)?,
+            is_quiet: !row.deleted && self.store.post_is_quiet(&row.id)?,
             album: Some(self.store.post_album(&row.id)?).filter(|a| !a.is_empty()),
         })
     }

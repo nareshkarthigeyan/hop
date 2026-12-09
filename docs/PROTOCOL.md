@@ -541,8 +541,12 @@ from the same author (extension variant 7):
 
 ```
 Ext = …
-    | 7 Photo { post: [u8;32] /* id of the author's post above */ }
+    | 7 Photo { post: [u8;32] /* id of the author's post above */, quiet: bool }
 ```
+
+A `quiet` photo goes on the author's profile but readers leave it out of
+home timelines (the Android app still shows it when Home is filtered to
+photos). Older versions show it like any post with images.
 
 The marker only says "present this as a photo". It does not change the
 post, and a post with images but no marker is a text post with pictures
@@ -575,6 +579,22 @@ with the newest photo first, and an author's phone refuses a 13th.
 **Older versions** keep `Album` as opaque content, like the other extensions,
 and show the photos as ordinary posts with images; after an upgrade the store
 indexes the labels it kept (`reindexed_ext_v7`).
+
+## Default album
+
+The album others see first on the author's profile. Extension variant 9:
+
+```
+Ext = …
+    | 9 DefaultAlbum { album: String /* "" = all photos */ }
+```
+
+Same limits as an album name. The author's **highest-seq** `DefaultAlbum`
+wins (`default_albums.seq`); another feed's message sets only its own. An
+album that no longer exists (renamed away, deleted, emptied) falls back to
+all photos; renaming the default album through the app moves the default
+with it. Older versions keep it as opaque content; after an upgrade the
+store indexes the messages it kept (`reindexed_ext_v8`).
 
 ## Photo archive
 

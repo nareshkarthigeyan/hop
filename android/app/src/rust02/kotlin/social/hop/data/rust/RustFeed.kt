@@ -31,6 +31,10 @@ internal object RustFeed {
 
     fun deletePhotoAlbum(n: HopNode, name: String) = n.deletePhotoAlbum(name)
 
+    fun setDefaultAlbum(n: HopNode, album: String?) = n.setDefaultAlbum(album)
+
+    fun defaultAlbum(n: HopNode, feed: String): String? = n.defaultAlbum(feed)
+
     fun photoAlbums(n: HopNode, feed: String): List<social.hop.data.model.PhotoAlbum> =
         n.photoAlbums(feed).map { social.hop.data.model.PhotoAlbum(it.name, it.count.toInt()) }
 

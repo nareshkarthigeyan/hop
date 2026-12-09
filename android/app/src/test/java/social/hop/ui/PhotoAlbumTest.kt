@@ -45,12 +45,20 @@ class PhotoAlbumTest {
         assertEquals(setOf(one.id, two.id), b.albumPhotos(me, "Art", 20, null).map { it.id }.toSet())
         assertEquals("Art", b.albumPhotos(me, "Art", 20, null).first().album)
 
+        // The album others see first: only one that exists; it follows a rename and goes with a delete.
+        assertNull(b.defaultAlbum(me))
+        assertTrue(runCatching { b.setDefaultAlbum("Nope") }.isFailure)
+        b.setDefaultAlbum("Art")
+        assertEquals("Art", b.defaultAlbum(me))
+
         b.renamePhotoAlbum("Art", "Paintings")
+        assertEquals("Paintings", b.defaultAlbum(me))
         assertTrue(b.photoAlbums(me).none { it.name == "Art" })
         assertEquals(2, b.albumPhotos(me, "Paintings", 20, null).size)
 
         b.deletePhotoAlbum("Paintings")
         assertTrue(b.photoAlbums(me).none { it.name == "Paintings" })
+        assertNull(b.defaultAlbum(me))
         // The photos themselves stay on the profile.
         val ids = b.postsBy(me, 50, null).map { it.id }
         assertTrue(one.id in ids && two.id in ids && three.id in ids)

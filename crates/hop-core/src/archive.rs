@@ -91,9 +91,15 @@ impl HopNode {
         if to.is_empty() {
             return Err(HopError::invalid("an album needs a name"));
         }
+        let was_default =
+            self.store().default_album(&self.inner.me)?.as_deref() == Some(from.as_str());
         let ids = self.store().album_post_ids(&self.inner.me, &from)?;
         for id in ids {
             self.label_photo(&id.to_msg_id(), &to)?;
+        }
+        // The album others see first follows its new name.
+        if was_default {
+            self.set_default_album(Some(to))?;
         }
         Ok(())
     }
@@ -105,6 +111,32 @@ impl HopNode {
             self.label_photo(&id.to_msg_id(), "")?;
         }
         Ok(())
+    }
+
+    /// Chooses the album others see first on my profile; `None` or blank
+    /// means all photos. Publishes only when it changes.
+    pub fn set_default_album(&self, album: Option<String>) -> Result<(), HopError> {
+        let name = album.unwrap_or_default().trim().to_string();
+        let mine = self.inner.me;
+        if !name.is_empty()
+            && !self
+                .store()
+                .photo_albums(&mine, 200)?
+                .iter()
+                .any(|(n, _)| *n == name)
+        {
+            return Err(HopError::invalid("no album by that name"));
+        }
+        if self.store().default_album(&mine)?.unwrap_or_default() != name {
+            self.publish(Content::ProfileAlbum { album: name })?;
+        }
+        Ok(())
+    }
+
+    /// The album `feed` chose for others to see first, if it still exists.
+    pub fn default_album(&self, feed: String) -> Result<Option<String>, HopError> {
+        let pk = parse_feed(&feed)?;
+        Ok(self.store().default_album(&pk)?)
     }
 
     /// `feed`'s albums, the one with the newest photo first.
@@ -135,13 +167,21 @@ impl HopNode {
     /// Shares 1 to 4 photos with a caption. It is an ordinary post with images
     /// (every version shows it) followed by a `Photo` marker that tells newer
     /// versions to present it as a photo card and list it under Photos.
-    pub fn post_photo(&self, text: String, images: Vec<ImageInput>) -> Result<PostView, HopError> {
+    /// With `quiet`, it goes on my profile but not into followers' home
+    /// timelines (they still see it on my profile, or with a photos filter).
+    pub fn post_photo(
+        &self,
+        text: String,
+        images: Vec<ImageInput>,
+        quiet: bool,
+    ) -> Result<PostView, HopError> {
         if images.is_empty() {
             return Err(HopError::invalid("a photo post needs at least one photo"));
         }
         let post = self.post_with_images(text, None, None, images)?;
         self.publish(Content::Photo {
             post: parse_msg(&post.id)?,
+            quiet,
         })?;
         let store = self.store();
         let blobs = self.blobs();

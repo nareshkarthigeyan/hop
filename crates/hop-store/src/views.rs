@@ -193,6 +193,22 @@ impl Store {
             .unwrap_or_default())
     }
 
+    /// The album `feed` chose for others to see first, if it still exists
+    /// (some live, un-archived photo of theirs carries the name).
+    pub fn default_album(&self, feed: &PublicKey) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT d.album FROM default_albums d
+                 WHERE d.feed = ?1 AND d.album <> '' AND EXISTS (
+                    SELECT 1 FROM posts p WHERE p.author = d.feed AND p.photo = 1
+                    AND p.album = d.album AND p.deleted = 0 AND p.archived = 0)",
+                [&feed.0[..]],
+                |r| r.get::<_, String>(0),
+            )
+            .optional()?)
+    }
+
     /// `feed`'s albums with their photo counts, the one with the newest photo
     /// first. Archived and deleted photos don't count.
     pub fn photo_albums(&self, feed: &PublicKey, limit: u32) -> Result<Vec<(String, u32)>> {
@@ -247,6 +263,17 @@ impl Store {
         Ok(self
             .conn
             .query_row("SELECT photo FROM posts WHERE id = ?1", [&id.0[..]], |r| {
+                r.get::<_, i64>(0)
+            })
+            .optional()?
+            == Some(1))
+    }
+
+    /// Whether the author shared photo `id` quietly (profile only, not home timelines).
+    pub fn post_is_quiet(&self, id: &MsgId) -> Result<bool> {
+        Ok(self
+            .conn
+            .query_row("SELECT quiet FROM posts WHERE id = ?1", [&id.0[..]], |r| {
                 r.get::<_, i64>(0)
             })
             .optional()?

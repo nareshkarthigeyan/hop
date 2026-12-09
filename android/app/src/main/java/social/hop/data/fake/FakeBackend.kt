@@ -93,6 +93,8 @@ class FakeBackend(
         val images: List<ImgRec> = emptyList(),
         /** Shared with the photo flow. */
         var photo: Boolean = false,
+        /** Shared quietly (profile only). */
+        var quiet: Boolean = false,
         /** The album the author put the photo in ("" for none). */
         var album: String = "",
     )
@@ -516,6 +518,7 @@ class FakeBackend(
             root = p.replyTo?.let { rootOf(p) },
             poll = pollLocked(p), // feed
             isPhoto = p.photo && p.text != null,
+            isQuiet = p.photo && p.quiet && p.text != null,
             album = p.album.ifEmpty { null },
         )
     }
@@ -1309,11 +1312,11 @@ class FakeBackend(
 
     // ---- photo archive (feed) ----
 
-    override suspend fun postPhoto(text: String, images: List<ImageInput>): Post {
+    override suspend fun postPhoto(text: String, images: List<ImageInput>, quiet: Boolean): Post {
         if (images.isEmpty()) throw HopException.Invalid("A photo post needs at least one photo")
         val created = postWithImages(text, null, null, images)
-        io { postsById[created.id]?.photo = true }
-        return created.copy(isPhoto = true)
+        io { postsById[created.id]?.let { it.photo = true; it.quiet = quiet } }
+        return created.copy(isPhoto = true, isQuiet = quiet)
     }
 
     override suspend fun setPhotoAlbum(id: MsgId, album: String?) {
@@ -1330,10 +1333,27 @@ class FakeBackend(
         emit(HopEvent.TimelineChanged)
     }
 
+    private val defaultAlbums = HashMap<FeedId, String>()
+
+    override suspend fun setDefaultAlbum(album: String?) {
+        val name = album.orEmpty().trim()
+        io {
+            if (name.isNotEmpty() && name !in albumNamesLocked(requireMe())) throw HopException.Invalid("No album by that name")
+            defaultAlbums[requireMe()] = name
+        }
+    }
+
+    override suspend fun defaultAlbum(feed: FeedId): String? = io {
+        defaultAlbums[feed]?.takeIf { it.isNotEmpty() && it in albumNamesLocked(feed) }
+    }
+
     override suspend fun renamePhotoAlbum(from: String, to: String) {
         val target = to.trim()
         if (target.isEmpty()) throw HopException.Invalid("An album needs a name")
-        io { posts.filter { it.author == requireMe() && it.photo && it.album == from.trim() }.forEach { it.album = target } }
+        io {
+            posts.filter { it.author == requireMe() && it.photo && it.album == from.trim() }.forEach { it.album = target }
+            if (defaultAlbums[requireMe()] == from.trim()) defaultAlbums[requireMe()] = target
+        }
         emit(HopEvent.TimelineChanged)
     }
 

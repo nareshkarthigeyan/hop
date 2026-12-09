@@ -275,8 +275,11 @@ interface HopBackend {
     suspend fun unarchivePost(id: MsgId): Unit =
         throw social.hop.data.model.HopException.Invalid("Archiving isn't supported here")
 
-    /** Shares 1 to 4 photos with a caption as a photo post (shown as a photo card and listed under Photos). */
-    suspend fun postPhoto(text: String, images: List<ImageInput>): Post =
+    /**
+     * Shares 1 to 4 photos with a caption as a photo post (shown as a photo card and listed under Photos).
+     * A [quiet] photo goes on my profile but not into followers' Home.
+     */
+    suspend fun postPhoto(text: String, images: List<ImageInput>, quiet: Boolean = false): Post =
         throw social.hop.data.model.HopException.Invalid("Photo posts aren't supported here")
 
     // ---- photo albums (feed) ----
@@ -292,6 +295,13 @@ interface HopBackend {
     /** Deletes my album: its photos stay on my profile, outside any album. */
     suspend fun deletePhotoAlbum(name: String): Unit =
         throw social.hop.data.model.HopException.Invalid("Albums aren't supported here")
+
+    /** Chooses the album others see first on my profile; null or blank means all photos. */
+    suspend fun setDefaultAlbum(album: String?): Unit =
+        throw social.hop.data.model.HopException.Invalid("Albums aren't supported here")
+
+    /** The album [feed] chose for others to see first, if it still exists. */
+    suspend fun defaultAlbum(feed: FeedId): String? = null
 
     /** [feed]'s albums, the one with the newest photo first. */
     suspend fun photoAlbums(feed: FeedId): List<social.hop.data.model.PhotoAlbum> = emptyList()

@@ -130,6 +130,9 @@ pub struct PostView {
     /// Shared as a photo (the photo flow), not a text post with pictures
     /// attached. Photos are shown as photo cards. // feed
     pub is_photo: bool,
+    /// A photo shared quietly: on the author's profile, left out of home
+    /// timelines unless the reader asked for photos. // feed
+    pub is_quiet: bool,
     /// The album the author put this photo in, if any. // feed
     pub album: Option<String>,
 }

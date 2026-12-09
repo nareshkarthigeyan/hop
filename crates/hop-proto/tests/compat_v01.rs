@@ -377,7 +377,8 @@ fn v04_poll_contents() -> Vec<Content> {
 fn v04_archive_contents() -> Vec<Content> {
     let post = Hash::of(b"archived post id");
     vec![
-        Content::Photo { post },
+        Content::Photo { post, quiet: false },
+        Content::Photo { post, quiet: true },
         Content::PhotoAlbum {
             post,
             album: "Photography".into(),
@@ -393,6 +394,12 @@ fn v04_archive_contents() -> Vec<Content> {
         Content::Archive {
             post,
             archived: false,
+        },
+        Content::ProfileAlbum {
+            album: "Photography".into(),
+        },
+        Content::ProfileAlbum {
+            album: String::new(),
         },
     ]
 }

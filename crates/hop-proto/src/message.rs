@@ -210,9 +210,11 @@ pub enum Content {
     /// photo: shared with the photo flow rather than a text post that has
     /// pictures attached. The post itself is an ordinary post that every
     /// version shows; this only tells readers that understand it how to
-    /// present it. Only its author's message counts.
+    /// present it. Only its author's message counts. A `quiet` photo goes on
+    /// the author's profile but not into followers' home timelines.
     Photo {
         post: MsgId,
+        quiet: bool,
     },
     // feed: photo albums (extension variant 8).
     /// Puts the author's photo `post` in the album called `album`, or takes
@@ -221,6 +223,13 @@ pub enum Content {
     /// author's photos carry its name; renaming one relabels its photos.
     PhotoAlbum {
         post: MsgId,
+        album: String,
+    },
+    // feed: the album others see first (extension variant 9).
+    /// The album that opens first when someone else looks at the author's
+    /// photos; empty means all photos. The author's latest one (highest seq)
+    /// wins. An album that no longer exists falls back to all photos.
+    ProfileAlbum {
         album: String,
     },
 }
@@ -318,10 +327,15 @@ enum Ext {
     // feed: photo posts.
     Photo {
         post: MsgId,
+        quiet: bool,
     },
     // feed: photo albums.
     Album {
         post: MsgId,
+        album: String,
+    },
+    // feed: the album others see first.
+    DefaultAlbum {
         album: String,
     },
 }
@@ -344,11 +358,12 @@ pub enum ContentKind {
     Invite = 11,
     GroupMsg = 12,
     PubDirectory = 13,
-    Poll = 14,       // feed
-    PollVote = 15,   // feed
-    Archive = 16,    // feed
-    Photo = 17,      // feed
-    PhotoAlbum = 18, // feed
+    Poll = 14,         // feed
+    PollVote = 15,     // feed
+    Archive = 16,      // feed
+    Photo = 17,        // feed
+    PhotoAlbum = 18,   // feed
+    ProfileAlbum = 19, // feed
 }
 
 // feed: poll limits.
@@ -510,6 +525,7 @@ impl Content {
             Content::Archive { .. } => ContentKind::Archive,
             Content::Photo { .. } => ContentKind::Photo,
             Content::PhotoAlbum { .. } => ContentKind::PhotoAlbum,
+            Content::ProfileAlbum { .. } => ContentKind::ProfileAlbum,
         }
     }
 
@@ -591,6 +607,7 @@ impl Content {
                 Ok(())
             }
             Content::PhotoAlbum { album, .. } => validate_album(album),
+            Content::ProfileAlbum { album } => validate_album(album),
             _ => Ok(()),
         }
     }
@@ -679,11 +696,14 @@ impl Content {
             Content::Archive { post, archived } => WireContent::Dm {
                 envelope: ext_envelope(&Ext::Archive { post, archived })?,
             },
-            Content::Photo { post } => WireContent::Dm {
-                envelope: ext_envelope(&Ext::Photo { post })?,
+            Content::Photo { post, quiet } => WireContent::Dm {
+                envelope: ext_envelope(&Ext::Photo { post, quiet })?,
             },
             Content::PhotoAlbum { post, album } => WireContent::Dm {
                 envelope: ext_envelope(&Ext::Album { post, album })?,
+            },
+            Content::ProfileAlbum { album } => WireContent::Dm {
+                envelope: ext_envelope(&Ext::DefaultAlbum { album })?,
             },
         })
     }
@@ -782,8 +802,9 @@ impl Content {
             },
             Ext::PollVote { poll, choice } => Content::PollVote { poll, choice },
             Ext::Archive { post, archived } => Content::Archive { post, archived },
-            Ext::Photo { post } => Content::Photo { post },
+            Ext::Photo { post, quiet } => Content::Photo { post, quiet },
             Ext::Album { post, album } => Content::PhotoAlbum { post, album },
+            Ext::DefaultAlbum { album } => Content::ProfileAlbum { album },
         };
         c.validate().ok()?;
         match c.to_wire() {
@@ -1238,12 +1259,32 @@ mod tests {
         assert!(!ok(album("nul\0")));
     }
 
+    // feed: the album others see first.
+    #[test]
+    fn default_album_roundtrips_as_an_extension_and_is_validated() {
+        let id = Identity::generate();
+        for name in ["Travel", ""] {
+            let c = Content::ProfileAlbum { album: name.into() };
+            let m = Message::create(&id, 1, None, 1, c.clone()).unwrap();
+            assert!(
+                matches!(c.to_wire().unwrap(), WireContent::Dm { ref envelope } if envelope[0] == EXT_TAG)
+            );
+            assert_eq!(Message::decode(&m.raw).unwrap().content, c);
+            assert_eq!(m.content.kind(), ContentKind::ProfileAlbum);
+        }
+        let bad = Content::ProfileAlbum {
+            album: " padded".into(),
+        };
+        assert!(Message::create(&id, 1, None, 1, bad).is_err());
+    }
+
     // feed: photo posts.
     #[test]
     fn photo_marker_roundtrips_as_an_extension() {
         let id = Identity::generate();
         let c = Content::Photo {
             post: Hash::of(b"p"),
+            quiet: true,
         };
         let m = Message::create(&id, 1, None, 1, c.clone()).unwrap();
         assert!(

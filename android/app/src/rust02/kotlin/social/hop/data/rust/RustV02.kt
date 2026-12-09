@@ -93,6 +93,7 @@ internal object RustV02 {
         root = v.root,
         poll = RustFeed.poll(v), // feed
         isPhoto = v.isPhoto,
+        isQuiet = v.isQuiet,
         album = v.album,
     )
 
@@ -110,8 +111,8 @@ internal object RustV02 {
             images.map { CoreImageInput(it.data, it.preview, it.width.toUShort(), it.height.toUShort(), it.mime) },
         ).toApp()
 
-    fun postPhoto(n: HopNode, text: String, images: List<ImageInput>): Post =
-        n.postPhoto(text, images.map { CoreImageInput(it.data, it.preview, it.width.toUShort(), it.height.toUShort(), it.mime) }).toApp()
+    fun postPhoto(n: HopNode, text: String, images: List<ImageInput>, quiet: Boolean): Post =
+        n.postPhoto(text, images.map { CoreImageInput(it.data, it.preview, it.width.toUShort(), it.height.toUShort(), it.mime) }, quiet).toApp()
 
     fun image(n: HopNode, hash: String): ByteArray? = n.image(hash)
     fun fetchImage(n: HopNode, hash: String) = n.fetchImage(hash)
