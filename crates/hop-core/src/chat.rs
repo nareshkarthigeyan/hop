@@ -295,7 +295,16 @@ pub(crate) fn describe_event(
     let names = |list: &[PublicKey]| -> Result<String, HopError> {
         let v: Vec<String> = list
             .iter()
-            .map(|p| ctx.profile(p).map(|v| short_name(&v)))
+            // Mid-sentence: "Maya added you", not "added You".
+            .map(|p| {
+                ctx.profile(p).map(|v| {
+                    if v.is_me {
+                        "you".into()
+                    } else {
+                        short_name(&v)
+                    }
+                })
+            })
             .collect::<Result<_, _>>()?;
         Ok(v.join(", "))
     };
