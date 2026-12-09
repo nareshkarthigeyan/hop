@@ -7,7 +7,7 @@ import java.net.URLDecoder
 sealed interface LinkKind {
     val url: String
 
-    /** A YouTube video: thumbnail, play button, inline privacy-enhanced embed. */
+    /** A YouTube video: thumbnail and play button; playing opens the in-app Watch screen with the privacy-enhanced embed. */
     data class YouTubeVideo(override val url: String, val id: String, val startSeconds: Int = 0) : LinkKind {
         val thumbnail: String get() = YouTube.thumbnail(id)
         val embed: String get() = YouTube.embed(id, startSeconds)
@@ -36,6 +36,9 @@ object YouTube {
     private val ID = Regex("^[A-Za-z0-9_-]{11}$")
     private val HOSTS = setOf("youtube.com", "youtube-nocookie.com")
     private val PATH_FORMS = setOf("shorts", "embed", "live", "v", "e")
+
+    /** [raw] if it is a well-formed video id (11 letters, digits, - or _), else null. */
+    fun cleanId(raw: String?): String? = raw?.trim()?.takeIf { ID.matches(it) }
 
     /** The video id in [url], or null if it isn't a YouTube video link. */
     fun id(url: String): String? = parse(url)?.first
@@ -75,7 +78,7 @@ object YouTube {
 
     /** The privacy-enhanced player: no cookies until the viewer plays. */
     fun embed(id: String, start: Int = 0) =
-        "https://www.youtube-nocookie.com/embed/$id?autoplay=1&playsinline=1&rel=0" + if (start > 0) "&start=$start" else ""
+        "https://www.youtube-nocookie.com/embed/$id?autoplay=1&playsinline=1&rel=0&fs=1&controls=1" + if (start > 0) "&start=$start" else ""
 
     fun watch(id: String, start: Int = 0) = "https://www.youtube.com/watch?v=$id" + if (start > 0) "&t=${start}s" else ""
 
