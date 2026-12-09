@@ -354,6 +354,7 @@ private fun NavGraphBuilder.graph() {
     screen(Routes.NEW_PHOTO) { ComposeScreen(replyTo = null, quote = null, draft = null, startInMedia = true) }
     screen(Routes.NEW_MESSAGE) { NewMessageScreen() }
     screen(Routes.GUIDELINES) { GuidelinesScreen() }
+    screen(Routes.BACKUP_WORDS) { social.hop.ui.backup.BackupWordsScreen() }
     screen(Routes.STORAGE) { social.hop.ui.settings.StorageScreen() }
     screen(Routes.NEW_GROUP) { social.hop.ui.messages.NewGroupScreen() }
     screen(Routes.GROUP, listOf(navArgument("id") { type = NavType.StringType })) { social.hop.ui.messages.GroupChatScreen(it.arguments!!.getString("id")!!) }
@@ -506,22 +507,29 @@ private fun BottomBar(route: String?, state: RootState, nav: Navigator) {
     }
 }
 
+/**
+ * Asks for the notification permission once per install, on Home, for anyone who never saw
+ * the onboarding step (an update from an older version, a restore). The "asked" flag lives in
+ * DataStore, so a restart never asks again; after that only a tap (the Home checklist,
+ * Settings) asks.
+ */
 @Composable
 private fun NotificationPermissionOnce(active: Boolean) {
-    if (Build.VERSION.SDK_INT < 33) return
+    if (Build.VERSION.SDK_INT < social.hop.data.NotificationAsk.RUNTIME_SDK) return
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     val container = LocalAppContainer.current
     LaunchedEffect(active) {
-        if (active && container.context != null && !asked) {
-            asked = true
-            val granted = androidx.core.content.ContextCompat.checkSelfPermission(container.context, Manifest.permission.POST_NOTIFICATIONS) ==
-                android.content.pm.PackageManager.PERMISSION_GRANTED
-            if (!granted) launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        val context = container.context ?: return@LaunchedEffect
+        if (!active) return@LaunchedEffect
+        val granted = androidx.core.content.ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        val asked = runCatching { container.starter.current().notificationsAsked }.getOrDefault(true)
+        if (social.hop.data.NotificationAsk.shouldAutoAsk(Build.VERSION.SDK_INT, granted, asked)) {
+            runCatching { container.starter.setNotificationsAsked(prompted = true) }
+            launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
 }
-
-private var asked = false
 
 /** "Block @x?" from a post's ⋯ menu: the same promise as blocking from their profile. */
 @Composable

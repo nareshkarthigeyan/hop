@@ -89,25 +89,38 @@ class ScreenshotTest {
             .first { it.images.isNotEmpty() && it.replyTo == null && it.repostedBy == null && (!network || it.author.hop == 2) }
     }
 
+    /** The new onboarding, step by step: welcome, profile, first friend (choices, my code), celebration, guidelines. */
     @Test
-    fun guidelines() {
+    fun onboarding() {
         start(onboarded = false)
         waitTag("create-identity")
+        rule.mainClock.advanceTimeBy(1_500)
+        shot("19_welcome")
         rule.onNodeWithTag("create-identity").performClick()
-        waitTag("reveal-continue")
-        rule.mainClock.advanceTimeBy(4_000)
-        rule.onNodeWithTag("reveal-continue").performClick()
-        waitTag("guidelines")
-        rule.mainClock.advanceTimeBy(3_500)
-        shot("20_guidelines_1")
-        rule.onNodeWithTag("guidelines-next").performClick()
-        rule.mainClock.advanceTimeBy(1_400)
-        shot("21_guidelines_2_mid")
-        rule.mainClock.advanceTimeBy(3_000)
-        shot("22_guidelines_2")
-        rule.onNodeWithTag("guidelines-next").performClick()
-        rule.mainClock.advanceTimeBy(3_500)
-        shot("23_guidelines_3")
+        waitTag("onboard-profile-continue")
+        rule.mainClock.advanceTimeBy(2_000)
+        shot("20_profile")
+        rule.onNodeWithTag("onboard-profile-continue").performClick()
+        waitTag("friend-show-code")
+        rule.mainClock.advanceTimeBy(600)
+        shot("21_first_friend")
+        rule.onNodeWithTag("friend-show-code").performClick()
+        waitTag("invite-qr")
+        rule.mainClock.advanceTimeBy(600)
+        shot("22_my_code")
+        rule.onNodeWithTag("friend-other-ways").performScrollTo().performClick()
+        waitTag("friend-paste")
+        rule.onNodeWithTag("friend-paste").performClick()
+        waitTag("demo-invite")
+        rule.onNodeWithTag("demo-invite").performClick()
+        rule.onNodeWithTag("invite-connect").performClick()
+        waitTag("friend-made-continue")
+        rule.mainClock.advanceTimeBy(2_000)
+        shot("23_friend_made")
+        rule.onNodeWithTag("friend-made-continue").performClick()
+        waitTag("guidelines-done")
+        rule.mainClock.advanceTimeBy(600)
+        shot("24_guidelines")
     }
 
     @Test

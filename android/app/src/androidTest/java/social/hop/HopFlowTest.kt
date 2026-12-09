@@ -43,7 +43,16 @@ class HopFlowTest {
     fun setUp() {
         backend = FakeBackend()
         val container = AppContainer(null, backend, MemoryPrefs(), isDemo = true)
-        rule.setContent { HopRoot(container, reducedMotion = true) }
+        rule.setContent {
+            androidx.compose.runtime.CompositionLocalProvider(
+                social.hop.ui.common.LocalTestImageSource provides social.hop.ui.common.TestImageSource { n ->
+                    List(n) {
+                        val bytes = social.hop.data.fake.FakeImages.png(social.hop.data.fake.FakeImages.Scene.entries[0], 400, 400, it)
+                        android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    }
+                },
+            ) { HopRoot(container, reducedMotion = true) }
+        }
     }
 
     private fun waitForTag(tag: String, timeout: Long = 10_000) =
@@ -56,27 +65,33 @@ class HopFlowTest {
         node.config.getOrElseNullable(SemanticsProperties.TestTag) { null }?.startsWith(prefix) == true
     }
 
-    /** The community guidelines: three beats, Next, Next, then the one button. */
+    /** Get started, then the profile step left as it is (generated name, drawn avatar). */
+    private fun startAndKeepProfile() {
+        waitForTag("create-identity")
+        rule.onNodeWithTag("create-identity").performClick()
+        waitForTag("onboard-profile-continue")
+        rule.onNodeWithTag("onboard-profile-continue").performClick()
+    }
+
+    /** The guidelines card, the last step: one button. */
     private fun passGuidelines() {
         waitForTag("guidelines")
-        rule.onNodeWithText("Every post is signed").assertExists()
-        rule.onNodeWithTag("guidelines-next").performClick()
-        waitForText("Posts travel two hops")
-        rule.onNodeWithTag("guidelines-next").performClick()
-        waitForTag("guidelines-done")
-        rule.onNodeWithText("Be good to each other").assertExists()
+        rule.onNodeWithText("Three things to know").assertExists()
         rule.onNodeWithTag("guidelines-done").performClick()
     }
 
+    /** First friend from a pasted invite: the celebration, then on. */
     private fun onboard() {
-        waitForTag("create-identity")
-        rule.onNodeWithTag("create-identity").performClick()
-        waitForTag("reveal-continue")
-        rule.onNodeWithTag("reveal-continue").performClick()
-        passGuidelines()
+        startAndKeepProfile()
+        waitForTag("friend-paste")
+        rule.onNodeWithTag("friend-paste").performClick()
         waitForTag("demo-invite")
         rule.onNodeWithTag("demo-invite").performClick()
         rule.onNodeWithTag("invite-connect").performClick()
+        waitForTag("friend-made-continue")
+        waitForText("are now friends")
+        rule.onNodeWithTag("friend-made-continue").performClick()
+        passGuidelines()
         waitForTag("compose-fab", 15_000)
     }
 
@@ -138,15 +153,31 @@ class HopFlowTest {
 
     @Test
     fun skippingTheInviteLandsOnAnEmptyHome() {
-        waitForTag("create-identity")
-        rule.onNodeWithTag("create-identity").performClick()
-        waitForTag("reveal-continue")
-        rule.onNodeWithTag("reveal-continue").performClick()
-        passGuidelines()
+        startAndKeepProfile()
         waitForTag("skip-invite")
         rule.onNodeWithTag("skip-invite").performClick()
+        passGuidelines()
         waitForTag("compose-fab")
         rule.onNodeWithText("Friends").assertExistsCompat()
+        // The starter checklist is on Home, with the friend item still to do.
+        waitForTag("starter-card")
+        rule.onNodeWithText("of 5 done", substring = true).assertExistsCompat()
+    }
+
+    @Test
+    fun theProfilePhotoIsKeptWhenTheNameIsLeftBlank() {
+        waitForTag("create-identity")
+        rule.onNodeWithTag("create-identity").performClick()
+        waitForTag("onboard-choose-photo")
+        rule.onNodeWithTag("onboard-choose-photo").performClick()
+        waitForTag("crop-use")
+        rule.onNodeWithTag("crop-use").performClick()
+        rule.waitUntil(10_000) { rule.onAllNodes(hasTestTag("crop-use")).fetchSemanticsNodes().isEmpty() }
+        rule.onNodeWithTag("onboard-profile-continue").performClick()
+        waitForTag("skip-invite")
+        val me = runBlocking { backend.me() }
+        assertTrue("photo saved", me.avatarImage != null)
+        assertEquals(null, me.displayName)
     }
 
     private fun androidx.compose.ui.test.SemanticsNodeInteraction.assertExistsCompat() = assertExists()

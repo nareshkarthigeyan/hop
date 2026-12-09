@@ -105,23 +105,67 @@ def tab(dev, name):
     dev.tap(tag=f"tab-{name}")
 
 
-def onboard(dev, accept_code=None, invite_instead=False):
+def finish_onboarding(dev, shot=None):
+    """After the friend step: allow notifications (and the system dialog), skip the battery
+    prompt, then the guidelines card. Each permission step only shows while still needed."""
+    for _ in range(4):
+        root = dev.dump()
+        if dev.find_all(root, tag="perm-notifications"):
+            dev.tap(tag="perm-allow")
+            # Android's own dialog (API 33+).
+            try:
+                dev.tap(tag="permission_allow_button", timeout=10)
+            except TimeoutError:
+                pass
+        elif dev.find_all(root, tag="perm-battery"):
+            dev.tap(tag="perm-not-now")
+        elif dev.find_all(root, tag="guidelines-done"):
+            if shot:
+                shot(dev, f"00-{dev.name.lower()}-guidelines")
+            dev.tap(tag="guidelines-done")
+            break
+        else:
+            time.sleep(1)
+    dev.wait(tag="compose-fab", timeout=60)
+    # The Home starter checklist would push posts down the screen: close it, as a person might.
+    try:
+        dev.wait(tag="starter-card", timeout=8)
+    except TimeoutError:
+        return
+    if shot:
+        shot(dev, f"00-{dev.name.lower()}-starter")
+    dev.tap(tag="starter-dismiss")
+
+
+def onboard(dev, accept_code=None, invite_instead=False, shot=None):
+    """0.6 onboarding: welcome → name and photo → first friend → permissions → guidelines.
+
+    With invite_instead, "Show my code" is opened and the code is kept in dev.invite_code.
+    Returns the generated name."""
     dev.launch()
     dev.tap(tag="create-identity", timeout=60)
-    name = dev.wait(tag="reveal-name", timeout=30)
-    time.sleep(2.5)  # let the name finish typing itself
-    name = dev.find(tag="reveal-name").get("text").replace(" |", "").strip()
-    dev.tap(tag="reveal-continue")
+    name = dev.wait(tag="reveal-name", timeout=30).get("text").strip()
+    dev.tap(tag="onboard-profile-continue")
     dev.wait(tag="skip-invite", timeout=30)
+    dev.invite_code = None
     if accept_code:
+        dev.tap(tag="friend-paste")
         dev.type_into("invite-input", accept_code)
         dev.key("KEYCODE_BACK")  # hide the keyboard
         dev.tap(tag="invite-connect")
-        dev.wait(tag="compose-fab", timeout=60)
+        dev.wait(tag="friend-made-title", timeout=60)
+        if shot:
+            shot(dev, f"00-{dev.name.lower()}-friend-made")
+        dev.tap(tag="friend-made-continue")
     elif invite_instead:
-        dev.tap(tag="invite-instead")
+        dev.tap(tag="friend-show-code")
+        dev.invite_code = dev.wait(tag="invite-code", timeout=60).get("text")
+        if shot:
+            shot(dev, f"00-{dev.name.lower()}-my-code")
+        dev.tap(tag="skip-invite")
     else:
         dev.tap(tag="skip-invite")
+    finish_onboarding(dev, shot)
     return name
 
 
@@ -153,7 +197,7 @@ class Scenario:
     @step("A onboards and creates an invite")
     def a_onboards(self):
         self.name_a = onboard(self.a, invite_instead=True)
-        code = self.a.wait(tag="invite-code", timeout=60).get("text")
+        code = self.a.invite_code or ""
         assert code.startswith("hop1."), code
         self.code = code
         shot(self.a, "01-a-invite")

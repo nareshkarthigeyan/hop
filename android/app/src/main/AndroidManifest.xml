@@ -59,6 +59,15 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="hop" />
             </intent-filter>
+            <!-- The web invite page (https://nareshkarthigeyan.github.io/hop/i/#hop1.<payload>), when the
+                 person picks Hop to open it. The page itself also opens hop://invite/… -->
+            <!-- Not autoVerify: Digital Asset Links would have to live at the domain root, outside this repo. -->
+            <intent-filter tools:ignore="AppLinkWarning">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="nareshkarthigeyan.github.io" android:pathPrefix="/hop/i" />
+            </intent-filter>
             <!-- growth: text, links and pictures shared to Hop: post them or send them in a chat.
                  An invite message shared from a chat app still opens the invite screen. -->
             <intent-filter android:label="@string/share_target">

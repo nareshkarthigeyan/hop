@@ -25,6 +25,8 @@ object Routes {
     const val NEW_PHOTO = "newPhoto"
     const val NEW_MESSAGE = "newMessage"
     const val GUIDELINES = "guidelines"
+    /** Save your backup words: show them, then check three. */
+    const val BACKUP_WORDS = "backupWords"
     const val STORAGE = "storage"
     const val NEW_GROUP = "newGroup"
     const val GROUP = "group/{id}"

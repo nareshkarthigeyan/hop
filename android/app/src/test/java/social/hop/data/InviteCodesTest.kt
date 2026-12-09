@@ -26,4 +26,13 @@ class InviteCodesTest {
     }
 
     @Test fun normalizeFallsBackToTrimmedInput() = assertEquals("hop2.nope", InviteCodes.normalize("  hop2.nope "))
+
+    @Test fun recognisesTheWebInviteLink() {
+        val web = InviteCodes.webLink(code)
+        assertEquals(true, InviteCodes.isWebLink(web))
+        assertEquals(code, InviteCodes.find(web))
+        assertEquals(false, InviteCodes.isWebLink("https://nareshkarthigeyan.github.io/hop/"))
+        assertEquals(false, InviteCodes.isWebLink("https://example.com/hop/i/#$code"))
+        assertEquals(false, InviteCodes.isWebLink(null))
+    }
 }

@@ -234,29 +234,16 @@ fun AcceptInviteForm(
     val haptics = rememberHaptics()
     // growth: camera permission is asked for here, so a refusal gets an explanation and a way out.
     var cameraDenied by remember { mutableStateOf(false) }
-    val scan = rememberLauncherForActivityResult(ScanContract()) { result ->
-        if (result.contents == null && result.originalIntent?.hasExtra(Intents.Scan.MISSING_CAMERA_PERMISSION) == true) {
-            cameraDenied = true
-        }
-        result.contents?.let { scanned ->
+    val scan = rememberInviteScanner(
+        onScanned = { scanned ->
             // Not a Hop code: still try it, so the core explains what's wrong with it.
             val code = InviteCodes.find(scanned)
             if (code == null) haptics.reject() else haptics.tick()
             onInput(code ?: scanned)
             onAccept(code ?: scanned)
-        }
-    }
-    fun launchScan() = scan.launch(
-        ScanOptions()
-            .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-            .setPrompt("Point at a friend's Hop invite code")
-            .setBeepEnabled(false)
-            .setOrientationLocked(true),
+        },
+        onCameraDenied = { cameraDenied = it },
     )
-    val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        cameraDenied = !granted
-        if (granted) launchScan()
-    }
     Column(modifier.fillMaxWidth()) {
         Box(
             Modifier
@@ -283,19 +270,48 @@ fun AcceptInviteForm(
         }
         Spacer(Modifier.height(Space.m))
         Row(horizontalArrangement = Arrangement.spacedBy(Space.s), verticalAlignment = Alignment.CenterVertically) {
-            PillButton("Scan", {
-                if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-                    launchScan()
-                } else {
-                    cameraPermission.launch(Manifest.permission.CAMERA)
-                }
-            }, style = ButtonStyle.Outline, leading = HopIcons.Scan, small = true, modifier = Modifier.testTag("invite-scan"))
+            PillButton("Scan", scan, style = ButtonStyle.Outline, leading = HopIcons.Scan, small = true, modifier = Modifier.testTag("invite-scan"))
             PillButton("Paste", {
                 clipboard.getText()?.text?.let { onInput(InviteCodes.find(it) ?: it.trim()) }
             }, style = ButtonStyle.Outline, leading = HopIcons.Paste, small = true)
             Spacer(Modifier.weight(1f))
             if (accepting) HopLoader(width = 36.dp)
             PillButton("Connect", { onAccept(input) }, style = ButtonStyle.Accent, enabled = input.isNotBlank() && !accepting, small = true, modifier = Modifier.testTag("invite-connect"))
+        }
+    }
+}
+
+/**
+ * The invite QR scanner with its camera permission: returns what to call to scan.
+ * [onScanned] gets the raw text; [onCameraDenied] reports whether the camera was refused.
+ */
+@Composable
+fun rememberInviteScanner(onScanned: (String) -> Unit, onCameraDenied: (Boolean) -> Unit = {}): () -> Unit {
+    val context = LocalContext.current
+    val scanned by androidx.compose.runtime.rememberUpdatedState(onScanned)
+    val denied by androidx.compose.runtime.rememberUpdatedState(onCameraDenied)
+    val scan = rememberLauncherForActivityResult(ScanContract()) { result ->
+        if (result.contents == null && result.originalIntent?.hasExtra(Intents.Scan.MISSING_CAMERA_PERMISSION) == true) {
+            denied(true)
+        }
+        result.contents?.let { scanned(it) }
+    }
+    fun launchScan() = scan.launch(
+        ScanOptions()
+            .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+            .setPrompt("Point at a friend's Hop invite code")
+            .setBeepEnabled(false)
+            .setOrientationLocked(true),
+    )
+    val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        denied(!granted)
+        if (granted) launchScan()
+    }
+    return {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            launchScan()
+        } else {
+            cameraPermission.launch(Manifest.permission.CAMERA)
         }
     }
 }
@@ -338,7 +354,7 @@ fun QrCode(text: String, modifier: Modifier = Modifier) {
 // ---- growth: camera permission ----------------------------------------------
 
 @Composable
-private fun CameraDeniedNote(onOpenSettings: () -> Unit) {
+internal fun CameraDeniedNote(onOpenSettings: () -> Unit) {
     val c = HopTheme.colors
     Column(Modifier.fillMaxWidth().padding(top = Space.s).testTag("invite-camera-denied")) {
         Text(
@@ -355,7 +371,7 @@ private fun CameraDeniedNote(onOpenSettings: () -> Unit) {
     }
 }
 
-private fun openAppSettings(context: Context) {
+internal fun openAppSettings(context: Context) {
     runCatching {
         context.startActivity(
             Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))

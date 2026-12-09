@@ -87,6 +87,8 @@ class MainActivity : ComponentActivity() {
         }
         val invite = when {
             intent.action == Intent.ACTION_VIEW && intent.data?.scheme == "hop" -> intent.dataString
+            // The web invite link (…github.io/hop/i/#hop1…) when Android offers Hop to open it.
+            intent.action == Intent.ACTION_VIEW && InviteCodes.isWebLink(intent.dataString) -> intent.dataString
             intent.action == Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)
             else -> return null
         }

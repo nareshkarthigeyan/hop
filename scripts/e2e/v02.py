@@ -58,33 +58,8 @@ step = tp.step
 # --------------------------------------------------------------------- helpers
 
 def onboard(dev, accept_code=None, invite_instead=False):
-    """0.2 onboarding: welcome → name reveal → guidelines (4 beats) → invite."""
-    dev.launch()
-    dev.tap(tag="create-identity", timeout=60)
-    dev.wait(tag="reveal-name", timeout=30)
-    time.sleep(2.5)
-    name = dev.find(tag="reveal-name").get("text").replace(" |", "").strip()
-    dev.tap(tag="reveal-continue")
-    dev.wait(tag="guidelines", timeout=30)
-    pages = 0
-    while dev.find(tag="guidelines-done") is None:
-        dev.tap(tag="guidelines-next")
-        pages += 1
-        time.sleep(0.8)
-        assert pages < 10, "guidelines never ended"
-    shot(dev, f"00-{dev.name.lower()}-guidelines-last")
-    dev.tap(tag="guidelines-done")
-    dev.wait(tag="skip-invite", timeout=30)
-    if accept_code:
-        dev.type_into("invite-input", accept_code)
-        dev.key("KEYCODE_BACK")
-        dev.tap(tag="invite-connect")
-        dev.wait(tag="compose-fab", timeout=60)
-    elif invite_instead:
-        dev.tap(tag="invite-instead")
-    else:
-        dev.tap(tag="skip-invite")
-    return name, pages + 1
+    """0.6 onboarding (two_phones.onboard, with screenshots). Returns (name, guideline pages)."""
+    return tp.onboard(dev, accept_code=accept_code, invite_instead=invite_instead, shot=shot), 1
 
 
 def go_home(dev):
@@ -280,7 +255,7 @@ class V02:
     @step("1b A onboards (incl. guidelines) and makes an invite")
     def a_onboards(self):
         self.name_a, pages = onboard(self.a, invite_instead=True)
-        code = self.a.wait(tag="invite-code", timeout=60).get("text")
+        code = self.a.invite_code or ""
         assert code.startswith("hop1."), code
         self.code = code
         shot(self.a, "01-a-invite")

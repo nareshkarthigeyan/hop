@@ -152,7 +152,7 @@ private fun AccountSettings() {
 
 /** Shown before and beside the backup words, wherever they can be seen or copied. */
 @Composable
-private fun BackupWarning() {
+internal fun BackupWarning() {
     SettingsWarningCard(
         title = "These words are your account",
         body = "Anyone with them can post, message and call as you, forever. Hop can't reset or recover them. " +
@@ -163,7 +163,7 @@ private fun BackupWarning() {
 
 /** The 24 words, masked and blurred until tapped. */
 @Composable
-private fun WordGrid(words: List<String>, revealed: Boolean, onReveal: () -> Unit) {
+internal fun WordGrid(words: List<String>, revealed: Boolean, onReveal: () -> Unit) {
     val c = HopTheme.colors
     Box(
         Modifier

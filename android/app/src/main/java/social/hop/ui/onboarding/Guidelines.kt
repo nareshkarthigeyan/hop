@@ -6,6 +6,10 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.semantics.heading
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -328,4 +332,97 @@ private fun DrawScope.drawSettled(t: Float, secondary: Color, hairline: Color, a
         drawCircle(hairline, 2.dp.toPx(), center + Offset(r2 * cos(a).toFloat(), r2 * sin(a).toFloat()))
     }
     drawCircle(accent.copy(alpha = 0.9f), 4.dp.toPx(), center)
+}
+
+private class Rule(val title: String, val line: String)
+
+private val rules = listOf(
+    Rule("Posts are signed and lasting", "Deleting hides a post, but copies can stay on phones that already have it."),
+    Rule("They travel two hops", "To your friends, and on to their friends. Write as if they're all in the room."),
+    Rule("Be good to each other", "Be kind and disagree well. Messages stay sealed between you."),
+)
+
+/**
+ * How Hop works, in one short card: the last step of onboarding. The longer,
+ * animated version ([Guidelines]) stays in Settings → How Hop works.
+ */
+@Composable
+fun GuidelinesCard(onDone: () -> Unit, modifier: Modifier = Modifier, onMore: (() -> Unit)? = null) {
+    val c = HopTheme.colors
+    Column(modifier.fillMaxWidth().testTag("guidelines")) {
+        Text("Three things to know", style = HopTheme.type.display, color = c.text, modifier = Modifier.semantics { heading() })
+        Spacer(Modifier.height(Space.s))
+        Text("Hop has no company in the middle, so a few things work differently.", style = HopTheme.type.bodyLarge, color = c.secondary)
+        Spacer(Modifier.height(Space.xl))
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .border(1.dp, c.hairline, RoundedCornerShape(18.dp))
+                .padding(vertical = Space.s),
+        ) {
+            rules.forEachIndexed { i, rule ->
+                if (i > 0) social.hop.ui.components.Hairline(Modifier.padding(start = 56.dp))
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = Space.l, vertical = Space.m)
+                        .semantics(mergeDescendants = true) {},
+                ) {
+                    Box(Modifier.padding(top = 2.dp).size(24.dp), contentAlignment = Alignment.Center) {
+                        Canvas(Modifier.size(24.dp)) { drawRuleMark(i, c.text, c.accent, c.hairline) }
+                    }
+                    Spacer(Modifier.width(Space.l))
+                    Column(Modifier.weight(1f)) {
+                        Text(rule.title, style = HopTheme.type.label, color = c.text)
+                        Spacer(Modifier.height(2.dp))
+                        Text(rule.line, style = HopTheme.type.callout, color = c.secondary)
+                    }
+                }
+            }
+        }
+        if (onMore != null) {
+            Spacer(Modifier.height(Space.m))
+            Text(
+                "More about how Hop works",
+                style = HopTheme.type.label,
+                color = c.secondary,
+                modifier = Modifier
+                    .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onMore)
+                    .padding(vertical = Space.s)
+                    .testTag("guidelines-more"),
+            )
+        }
+    }
+}
+
+/** Tiny marks for the three rules: a chain link, two hops, a heart-ish pair of dots. */
+private fun DrawScope.drawRuleMark(i: Int, ink: Color, accent: Color, hairline: Color) {
+    val s = size.minDimension
+    val stroke = Stroke(1.6.dp.toPx(), cap = StrokeCap.Round)
+    when (i) {
+        0 -> {
+            // Two linked squares: signed and chained.
+            val w = s * 0.42f
+            drawRoundRect(ink, Offset(s * 0.08f, s * 0.29f), Size(w, w), CornerRadius(s * 0.1f), style = stroke)
+            drawRoundRect(ink, Offset(s * 0.5f, s * 0.29f), Size(w, w), CornerRadius(s * 0.1f), style = stroke)
+            drawCircle(accent, s * 0.07f, Offset(s * 0.5f, s * 0.5f))
+        }
+        1 -> {
+            val y = s * 0.78f
+            val xs = listOf(s * 0.1f, s * 0.5f, s * 0.9f)
+            for (k in 0 until 2) {
+                val path = Path().apply {
+                    moveTo(xs[k], y)
+                    quadraticTo((xs[k] + xs[k + 1]) / 2f, y - s * 0.75f, xs[k + 1], y)
+                }
+                drawPath(path, hairline, style = Stroke(1.4.dp.toPx(), cap = StrokeCap.Round))
+            }
+            xs.forEachIndexed { k, x -> drawCircle(if (k == 2) accent else ink, s * 0.08f, Offset(x, y)) }
+        }
+        else -> {
+            drawCircle(ink, s * 0.16f, Offset(s * 0.34f, s * 0.5f), style = stroke)
+            drawCircle(ink, s * 0.16f, Offset(s * 0.66f, s * 0.5f), style = stroke)
+            drawCircle(accent, s * 0.06f, Offset(s * 0.5f, s * 0.5f))
+        }
+    }
 }

@@ -175,6 +175,10 @@ class AppContainer(
         context?.let { social.hop.data.SharedPrefsEmojiRecents(it) } ?: social.hop.data.MemoryEmojiRecents()
     }
 
+    /** First-run memory: permission prompts already shown, a pending invite, the Home checklist. */
+    val starter: social.hop.data.StarterPrefs =
+        context?.let { social.hop.data.StarterPrefs.persistent(it) } ?: social.hop.data.StarterPrefs.inMemory()
+
     // chat: per-chat mute and pin, kept on this phone.
     val chatPrefs: social.hop.data.ChatPrefs by lazy {
         context?.let { social.hop.data.DataStoreChatPrefs(it, scope) } ?: social.hop.data.MemoryChatPrefs()

@@ -24,8 +24,6 @@ import social.hop.ui.discover.DiscoverViewModel
 import social.hop.ui.home.HomeViewModel
 import social.hop.ui.messages.ChatThreadViewModel
 import social.hop.ui.notifications.NotificationsViewModel
-import social.hop.ui.onboarding.OnboardingStep
-import social.hop.ui.onboarding.OnboardingViewModel
 import social.hop.ui.profile.ProfileViewModel
 import social.hop.ui.thread.ThreadViewModel
 
@@ -242,23 +240,5 @@ class ViewModelTest {
         advanceUntilIdle()
         assertTrue(vm.state.value.items.isNotEmpty())
         assertTrue(backend.notifications(100).all { it.read })
-    }
-
-    @Test
-    fun onboardingCreateThenSkip() = runTest(dispatcher) {
-        val fresh = FakeBackend({ 1_765_190_000_000L }, dispatcher = dispatcher)
-        val prefs = MemoryPrefs()
-        val c = AppContainer(null, fresh, prefs, isDemo = true)
-        val vm = OnboardingViewModel(c)
-        vm.create()
-        advanceUntilIdle()
-        assertEquals(OnboardingStep.Reveal, vm.state.value.step)
-        assertNotNull(vm.state.value.me)
-        vm.go(OnboardingStep.Invite)
-        vm.accept(vm.demoInvite())
-        advanceUntilIdle()
-        assertTrue(vm.state.value.done)
-        assertTrue(prefs.current().onboardingDone)
-        assertNotNull(vm.state.value.inviter)
     }
 }

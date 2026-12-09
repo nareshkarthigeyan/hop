@@ -168,6 +168,7 @@ fun HomeScreen() {
     val followingList = rememberLazyListState()
     val networkList = rememberLazyListState()
     val reach by vm.reach.collectAsStateWithLifecycle()
+    val starter = hopViewModel { StarterViewModel(it) }
 
     // A swipe back from Explore arrives on Network, not Following.
     val swipe = LocalAppContainer.current.tabSwipe
@@ -238,6 +239,8 @@ fun HomeScreen() {
                         onTrailFinished = vm::trailFinished,
                         testTag = "home-following",
                         fold = true,
+                        // The starter checklist (or the backup card) scrolls with the posts.
+                        header = { item("starter", contentType = "starter") { StarterArea(starter) } },
                         empty = {
                             EmptyState(
                                 title = "Quiet in here",

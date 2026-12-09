@@ -31,6 +31,9 @@ object InviteCodes {
      */
     fun webLink(code: String): String = "$WEB/i/#$code"
 
+    /** True for a link to the web invite page (the code itself is in the fragment). */
+    fun isWebLink(url: String?): Boolean = url != null && (url.startsWith("$WEB/i/") || url.startsWith("$WEB/i#"))
+
     /** The text sent through the share sheet. Pasting all of it into Hop works too. */
     fun shareMessage(code: String, name: String?): String = buildString {
         append(if (name != null) "$name invited you to Hop" else "Join me on Hop")
