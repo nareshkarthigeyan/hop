@@ -1,5 +1,7 @@
 package social.hop.ui.notifications
 
+import social.hop.ui.tabSwipe
+import social.hop.ui.Routes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -124,12 +126,22 @@ fun NotificationsScreen() {
     val vm = hopViewModel { NotificationsViewModel(it) }
     val state by vm.state.collectAsStateWithLifecycle()
     val nav = LocalNavigator.current
-    Column(Modifier.fillMaxSize().background(HopTheme.colors.background)) {
+    // Opening this tab starts on All from the bar; swiping into it opens All or Mentions, whichever comes next.
+    val swipeState = social.hop.ui.common.LocalAppContainer.current.tabSwipe
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        swipeState.notificationFilter.collect { i ->
+            if (i != null) {
+                vm.setFilter(NotificationFilter.entries[i.coerceIn(0, NotificationFilter.entries.lastIndex)])
+                swipeState.notificationFilter.value = null
+            }
+        }
+    }
+    Column(Modifier.fillMaxSize().background(HopTheme.colors.background).tabSwipe(Routes.NOTIFICATIONS, state.filter.ordinal)) {
         HopTopBar("Notifications", showDivider = false)
         HopTabs(
             tabs = listOf("All", "Mentions"),
             selected = state.filter.ordinal,
-            onSelect = { vm.setFilter(NotificationFilter.entries[it]) },
+            onSelect = { swipeState.pick(Routes.NOTIFICATIONS, it); vm.setFilter(NotificationFilter.entries[it]) },
             modifier = Modifier.testTag("notification-filter"),
         )
         when {

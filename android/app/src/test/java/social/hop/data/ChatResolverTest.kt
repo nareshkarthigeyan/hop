@@ -112,7 +112,8 @@ class ChatResolverTest {
         val edited = items.first { it.id == reply.id }
         assertEquals("Sure thing", edited.text)
         assertTrue(edited.edited)
-        assertEquals(ChatTick.Delivered, edited.tick)
+        // Read receipts are on by default (0.4.1), so after a while the demo reads it.
+        assertEquals(ChatTick.Seen, edited.tick)
         b.chatUnsend(maya, reply.id)
         items = b.chatMessages(maya, 100)
         assertTrue(items.first { it.id == reply.id }.removed)

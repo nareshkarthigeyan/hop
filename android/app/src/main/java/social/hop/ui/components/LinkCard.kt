@@ -1,16 +1,7 @@
 package social.hop.ui.components
 
-import android.annotation.SuppressLint
 import android.content.Intent
-import android.graphics.Color as AndroidColor
 import android.net.Uri
-import android.webkit.CookieManager
-import android.webkit.PermissionRequest
-import android.webkit.WebChromeClient
-import android.webkit.WebResourceRequest
-import android.webkit.WebSettings
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -37,14 +28,11 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,8 +40,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -61,10 +47,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import social.hop.links.LinkKind
@@ -202,9 +184,8 @@ private fun FadeImage(bitmap: ImageBitmap, modifier: Modifier) {
 // ---- YouTube -----------------------------------------------------------------------
 
 /**
- * Thumbnail with a play button and the title. Tapping plays the video in the
- * card through youtube-nocookie.com; playback stops when the card scrolls
- * mostly out of view, the screen goes to the background or leaves.
+ * Thumbnail with a play button and the title. Tapping plays the video in the app, on the Watch
+ * screen, with all of YouTube's controls, fullscreen and picture-in-picture.
  */
 @Composable
 private fun YouTubeCard(kind: LinkKind.YouTubeVideo, modifier: Modifier) {
@@ -213,15 +194,6 @@ private fun YouTubeCard(kind: LinkKind.YouTubeVideo, modifier: Modifier) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val haptics = rememberHaptics()
     val meta by produceState<PageMeta?>(container.links.cachedMeta(kind.url), kind.url) { value = container.links.meta(kind) }
-    var playing by remember(kind.id) { mutableStateOf(false) }
-
-    // Stop when the app or screen pauses, and when the card leaves composition.
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(lifecycle) {
-        val observer = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_PAUSE) playing = false }
-        lifecycle.addObserver(observer)
-        onDispose { lifecycle.removeObserver(observer); playing = false }
-    }
 
     Column(
         modifier
@@ -235,35 +207,26 @@ private fun YouTubeCard(kind: LinkKind.YouTubeVideo, modifier: Modifier) {
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
-                .background(Color.Black)
-                .onGloballyPositioned { coords ->
-                    // Stop once less than a third of the player is on screen.
-                    val h = coords.size.height
-                    if (playing && h > 0 && coords.boundsInWindow().height < h / 3f) playing = false
-                },
+                .background(Color.Black),
             contentAlignment = Alignment.Center,
         ) {
-            if (playing) {
-                YouTubePlayer(kind)
-            } else {
-                LinkPicture(kind.thumbnail, Modifier.fillMaxSize())
+            LinkPicture(kind.thumbnail, Modifier.fillMaxSize())
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .clickable(remember { MutableInteractionSource() }, ripple(color = Color.White), role = Role.Button) {
+                        haptics.tick()
+                        context.startActivity(social.hop.ui.video.WatchActivity.intent(context, kind.id, kind.startSeconds))
+                    }
+                    .semantics { contentDescription = "Play video" }
+                    .testTag("youtube-play"),
+                contentAlignment = Alignment.Center,
+            ) {
                 Box(
-                    Modifier
-                        .fillMaxSize()
-                        .clickable(remember { MutableInteractionSource() }, ripple(color = Color.White), role = Role.Button) {
-                            haptics.tick()
-                            playing = true
-                        }
-                        .semantics { contentDescription = "Play video" }
-                        .testTag("youtube-play"),
+                    Modifier.size(56.dp).background(Color.Black.copy(alpha = 0.62f), CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Box(
-                        Modifier.size(56.dp).background(Color.Black.copy(alpha = 0.62f), CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(HopIcons.Play, null, Modifier.size(26.dp).padding(start = 2.dp), tint = Color.White)
-                    }
+                    Icon(HopIcons.Play, null, Modifier.size(26.dp).padding(start = 2.dp), tint = Color.White)
                 }
             }
         }
@@ -277,7 +240,6 @@ private fun YouTubeCard(kind: LinkKind.YouTubeVideo, modifier: Modifier) {
                     .heightIn(min = 40.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .clickable(role = Role.Button) {
-                        playing = false
                         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(kind.watch)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         runCatching { context.startActivity(intent) }
                     }
@@ -291,59 +253,6 @@ private fun YouTubeCard(kind: LinkKind.YouTubeVideo, modifier: Modifier) {
             }
         }
     }
-}
-
-/**
- * The privacy-enhanced YouTube player in a WebView of its own: JavaScript on for
- * this WebView only, no file or content access, no third-party cookies, no
- * permissions, and any navigation away from the player goes to the in-app
- * browser instead. The embed is framed in a page "from" https://social.hop
- * (the app id) because YouTube refuses embeds that send no referrer.
- */
-@SuppressLint("SetJavaScriptEnabled")
-@Composable
-private fun YouTubePlayer(kind: LinkKind.YouTubeVideo) {
-    val nav = LocalNavigator.current
-    val scope = rememberCoroutineScope()
-    AndroidView(
-        factory = { ctx ->
-            WebView(ctx).apply {
-                setBackgroundColor(AndroidColor.BLACK)
-                settings.javaScriptEnabled = true
-                settings.domStorageEnabled = true
-                settings.mediaPlaybackRequiresUserGesture = false
-                settings.allowFileAccess = false
-                settings.allowContentAccess = false
-                settings.setGeolocationEnabled(false)
-                settings.setSupportMultipleWindows(false)
-                settings.javaScriptCanOpenWindowsAutomatically = false
-                settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
-                webChromeClient = object : WebChromeClient() {
-                    override fun onPermissionRequest(request: PermissionRequest) = request.deny()
-                }
-                webViewClient = object : WebViewClient() {
-                    override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                        if (!request.isForMainFrame) return false
-                        val target = request.url.toString()
-                        if (target.startsWith("https://") || target.startsWith("http://")) scope.launch { nav.browser(target) }
-                        return true
-                    }
-                }
-                val html = """<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
-                    <style>html,body{margin:0;height:100%;background:#000;overflow:hidden}iframe{border:0;width:100%;height:100%}</style></head>
-                    <body><iframe src="${kind.embed}" allow="autoplay; encrypted-media; picture-in-picture" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe></body></html>"""
-                loadDataWithBaseURL("https://social.hop/", html, "text/html", "utf-8", null)
-            }
-        },
-        onRelease = { wv ->
-            wv.stopLoading()
-            wv.loadUrl("about:blank")
-            wv.onPause()
-            wv.destroy()
-        },
-        modifier = Modifier.fillMaxSize().testTag("youtube-player"),
-    )
 }
 
 // ---- setting ---------------------------------------------------------------------

@@ -336,8 +336,9 @@ Hello.flags & 2 = HELLO_FLAG_RECEIPTS  // "I understand Seen"
 
 0.3.x ignores unknown Hello flag bits but would drop the connection on an
 unknown frame, so `Seen` is only sent to peers whose Hello set the flag, and
-waits in memory for the next connection otherwise. Receipts are off by default
-and mutual (off: none sent, none shown). Private chats only.
+waits in memory for the next connection otherwise. Receipts are on by default
+(from 0.4.1; 0.4.0 had them off) and mutual (off: none sent, none shown).
+Private chats only.
 
 ## Blob transfer `hop/blob/1`
 

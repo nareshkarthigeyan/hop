@@ -366,13 +366,16 @@ private fun isTab(e: NavBackStackEntry) = e.destination.route in Routes.tabs
 private fun isCompose(e: NavBackStackEntry) = e.destination.route == Routes.COMPOSE
 
 private fun enter(s: AnimatedContentTransitionScope<NavBackStackEntry>): EnterTransition = when {
-    isTab(s.targetState) && (isTab(s.initialState) || s.initialState.destination.route == Routes.SPLASH || s.initialState.destination.route == Routes.ONBOARDING) -> fadeIn(tween(200))
+    // Between tabs (a tap on the bar, or a sideways swipe) nothing animates: a cross-fade builds and draws both
+    // screens at once under a changing transparency, which a mid-range phone cannot do at 60 frames a second.
+    isTab(s.targetState) && isTab(s.initialState) -> EnterTransition.None
+    isTab(s.targetState) && (s.initialState.destination.route == Routes.SPLASH || s.initialState.destination.route == Routes.ONBOARDING) -> fadeIn(tween(200))
     isCompose(s.targetState) -> slideInVertically(tween(DURATION)) { it / 3 } + fadeIn(tween(DURATION))
     else -> slideInHorizontally(tween(DURATION)) { it } + fadeIn(tween(120))
 }
 
 private fun exit(s: AnimatedContentTransitionScope<NavBackStackEntry>): ExitTransition = when {
-    isTab(s.targetState) && isTab(s.initialState) -> fadeOut(tween(150))
+    isTab(s.targetState) && isTab(s.initialState) -> ExitTransition.None
     isCompose(s.targetState) -> fadeOut(tween(DURATION))
     else -> slideOutHorizontally(tween(DURATION)) { -it / 4 } + fadeOut(tween(DURATION))
 }
@@ -407,6 +410,12 @@ private fun Splash() {
 private fun BottomBar(route: String?, state: RootState, nav: Navigator) {
     val c = HopTheme.colors
     val haptics = rememberHaptics()
+    val swipe = LocalAppContainer.current.tabSwipe
+    // Tapping a tab opens its first page, not wherever a swipe left it.
+    fun open(r: String) {
+        swipe.reset(r)
+        nav.tab(r)
+    }
     Column(Modifier.fillMaxWidth().background(c.background).navigationBarsPadding()) {
         Hairline()
         Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -419,7 +428,7 @@ private fun BottomBar(route: String?, state: RootState, nav: Navigator) {
                         .fillMaxSize()
                         .clickable(remember { MutableInteractionSource() }, null, role = Role.Tab) {
                             if (!selected) haptics.select()
-                            nav.tab(r)
+                            open(r)
                         }
                         .semantics { contentDescription = label }
                         .testTag("tab-$r"),
@@ -437,7 +446,7 @@ private fun BottomBar(route: String?, state: RootState, nav: Navigator) {
                 Modifier
                     .weight(1f)
                     .fillMaxSize()
-                    .clickable(remember { MutableInteractionSource() }, null, role = Role.Tab) { haptics.select(); nav.tab(Routes.ME) }
+                    .clickable(remember { MutableInteractionSource() }, null, role = Role.Tab) { haptics.select(); open(Routes.ME) }
                     .semantics { contentDescription = "Your profile" }
                     .testTag("tab-me"),
                 contentAlignment = Alignment.Center,

@@ -27,9 +27,9 @@ import social.hop.ui.common.hopViewModel
 import social.hop.ui.theme.HopTheme
 import social.hop.ui.theme.Space
 
-/** The "Seen" read-receipts setting (kept by the core; off by default). */
+/** The "Seen" read-receipts setting (kept by the core; on by default from 0.4.1). */
 class ChatSettingsViewModel(private val container: AppContainer) : ViewModel() {
-    private val _seen = MutableStateFlow(false)
+    private val _seen = MutableStateFlow(true)
     val seen = _seen.asStateFlow()
 
     init {

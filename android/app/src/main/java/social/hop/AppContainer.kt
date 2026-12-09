@@ -62,6 +62,8 @@ class AppContainer(
     val images = ImageStore(backend, scope).also { it.start() }
     // links: link cards' metadata and pictures, and display names for @mentions.
     val links = social.hop.links.LinkPreviews(context, prefs, scope)
+    /** Pages to open when a sideways swipe arrives at Home or Messages (see ui/SwipeTabs.kt). */
+    val tabSwipe = social.hop.ui.TabSwipe()
     /** Whether photos block screenshots (Settings → Privacy). On until the saved choice says otherwise. */
     val blockPhotoScreenshots: kotlinx.coroutines.flow.StateFlow<Boolean> =
         prefs.settings.map { it.blockPhotoScreenshots }.stateIn(scope, kotlinx.coroutines.flow.SharingStarted.Eagerly, true)

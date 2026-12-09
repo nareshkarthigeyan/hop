@@ -1,5 +1,7 @@
 package social.hop.ui.home
 
+import social.hop.ui.common.LocalAppContainer
+import social.hop.ui.tabSwipeAtEdges
 import androidx.compose.foundation.background
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -134,6 +136,17 @@ fun HomeScreen() {
     val networkList = rememberLazyListState()
     val reach by vm.reach.collectAsStateWithLifecycle()
 
+    // A swipe back from Explore arrives on Network, not Following.
+    val swipe = LocalAppContainer.current.tabSwipe
+    LaunchedEffect(Unit) {
+        swipe.homePage.collect { p ->
+            if (p != null) {
+                pager.scrollToPage(p.coerceIn(0, 1))
+                swipe.homePage.value = null
+            }
+        }
+    }
+
     // Your new post lands at the top: scroll there once it's in the list (a list
     // keeps its anchor item in view when rows are inserted above it).
     val postedInList = justPosted != null && following.items.any { it.id == justPosted }
@@ -158,6 +171,7 @@ fun HomeScreen() {
             selected = pager.currentPage,
             onSelect = {
                 haptics.select()
+                swipe.pick(Routes.HOME, it)
                 if (pager.currentPage == it) {
                     scope.launch { (if (it == 0) followingList else networkList).animateScrollToItem(0) }
                 } else {
@@ -169,7 +183,7 @@ fun HomeScreen() {
         AnimatedVisibility(visible = reach != null) {
             reach?.let { ReachBanner(it, onInvite = { nav.go(Routes.INVITE) }) }
         }
-        Box(Modifier.weight(1f)) {
+        Box(Modifier.weight(1f).tabSwipeAtEdges { pager.currentPage }) {
             HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { it }) { page ->
                 if (page == 0) {
                     PostList(

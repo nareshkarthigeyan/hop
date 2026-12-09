@@ -74,6 +74,20 @@
             </intent-filter>
         </activity>
 
+        <!-- A YouTube video played in the app: its own screen so the web view's video draws properly.
+             It runs in a task of its own, so its picture-in-picture window never takes Hop's screens with it
+             or leaves a second Hop in Recents, and handles rotation and theme changes without restarting. -->
+        <activity
+            android:name=".ui.video.WatchActivity"
+            android:exported="false"
+            android:taskAffinity="${applicationId}.watch"
+            android:launchMode="singleTask"
+            android:autoRemoveFromRecents="true"
+            android:supportsPictureInPicture="true"
+            android:resizeableActivity="true"
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|keyboardHidden|uiMode|density|locale|layoutDirection"
+            android:theme="@style/Theme.Hop" />
+
         <!-- Portrait-locked scanner from zxing-android-embedded. -->
         <activity
             android:name="com.journeyapps.barcodescanner.CaptureActivity"

@@ -184,16 +184,18 @@ fn ticks_and_read_receipts() {
         .is_some(),
         "two ticks once B holds it"
     );
-    // Receipts are off by default: B opening the chat sends nothing.
-    assert!(!a.read_receipts() && !b.read_receipts());
+    // Receipts are on by default (from 0.4.1). With B's off, B opening the
+    // chat sends nothing.
+    assert!(a.read_receipts() && b.read_receipts());
+    b.set_read_receipts(false).unwrap();
+    assert!(!b.read_receipts());
     assert!(wait_until(T, || find(&items(&b, &to_a), &m.id).is_some()).is_some());
     std::thread::sleep(std::time::Duration::from_secs(1));
     assert_eq!(
         find(&items(&a, &to_b), &m.id).unwrap().tick,
         Some(ChatTick::Delivered)
     );
-    // Both turn them on; B reads a new message: A sees "Seen".
-    a.set_read_receipts(true).unwrap();
+    // B turns them back on and reads a new message: A sees "Seen".
     b.set_read_receipts(true).unwrap();
     let m2 = a.chat_send(to_b.clone(), text("seen?")).unwrap();
     assert!(wait_until(T, || find(&items(&b, &to_a), &m2.id).is_some()).is_some());

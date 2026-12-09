@@ -1,5 +1,7 @@
 package social.hop.ui.messages
 
+import social.hop.ui.common.LocalAppContainer
+import social.hop.ui.tabSwipe
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -183,7 +185,17 @@ fun MessagesScreen() {
         vm.load(silent = true)
         onPauseOrDispose { }
     }
-    Column(Modifier.fillMaxSize().background(HopTheme.colors.background)) {
+    // Sideways swipes walk All, DMs, Groups, and then on to the next tab; arriving here opens the right one.
+    val swipe = LocalAppContainer.current.tabSwipe
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        swipe.inboxTab.collect { i ->
+            if (i != null) {
+                vm.selectTab(InboxTab.entries[i.coerceIn(0, InboxTab.entries.lastIndex)])
+                swipe.inboxTab.value = null
+            }
+        }
+    }
+    Column(Modifier.fillMaxSize().background(HopTheme.colors.background).tabSwipe(Routes.MESSAGES, state.tab.ordinal)) {
         HopTopBar("Messages", actions = {
             HopIconButton(HopIcons.People, "New group", { nav.go(Routes.NEW_GROUP) }, modifier = Modifier.testTag("new-group"))
             HopIconButton(HopIcons.Pen, "New message", { nav.go(Routes.NEW_MESSAGE) })
@@ -197,7 +209,7 @@ fun MessagesScreen() {
                         HopTabs(
                             InboxTab.entries.map { it.label },
                             state.tab.ordinal,
-                            onSelect = { haptics.select(); vm.selectTab(InboxTab.entries[it]) },
+                            onSelect = { haptics.select(); swipe.pick(Routes.MESSAGES, it); vm.selectTab(InboxTab.entries[it]) },
                             tags = InboxTab.entries.map { it.tag },
                         )
                     }

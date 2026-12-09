@@ -1,5 +1,7 @@
 package social.hop.ui.discover
 
+import social.hop.ui.tabSwipe
+import social.hop.ui.Routes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -173,6 +175,8 @@ fun DiscoverScreen(initialQuery: String? = null, showBack: Boolean = false) {
             Hairline()
         }
         val results = state.results
+        // On the Explore tab (not the full-screen search) a sideways swipe moves to the next tab.
+        androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().then(if (showBack) Modifier else Modifier.tabSwipe(Routes.DISCOVER))) {
         when {
             state.query.isNotBlank() -> SearchResultsList(state, results, actions, onPerson = { nav.profile(it.feed) }, onFollow = vm::follow)
             state.loading -> CenteredLoader()
@@ -221,6 +225,7 @@ fun DiscoverScreen(initialQuery: String? = null, showBack: Boolean = false) {
                     item("end") { Spacer(Modifier.height(32.dp)) }
                 }
             }
+        }
         }
     }
 }
