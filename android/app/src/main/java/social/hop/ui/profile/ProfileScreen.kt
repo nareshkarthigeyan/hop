@@ -535,7 +535,22 @@ fun ProfileScreen(feed: String?, sharedKey: String?, isTab: Boolean = false) {
             }
         }
     }
-    Column(Modifier.fillMaxSize().background(c.background).then(if (isTab) Modifier.tabSwipe(Routes.ME) else Modifier)) {
+    // A tapped grid tile opens the media as a feed, starting at that tile (its row key; null: the grid shows).
+    var feedAt by rememberSaveable { mutableStateOf<String?>(null) }
+    val mediaState by vm.photos.state.collectAsStateWithLifecycle()
+    val feedFrom = feedAt
+    if (feedFrom != null && state.profile != null) {
+        ProfileMediaFeed(
+            title = if (archivedView) "Archived" else state.profile?.name,
+            state = mediaState,
+            startKey = feedFrom,
+            actions = actions,
+            onBack = { feedAt = null },
+            onRefresh = vm.photos::refresh,
+            onLoadMore = vm.photos::loadMore,
+            onRetry = vm.photos::retry,
+        )
+    } else Column(Modifier.fillMaxSize().background(c.background).then(if (isTab) Modifier.tabSwipe(Routes.ME) else Modifier)) {
         val p = state.profile
         HopTopBar(
             title = if (list.firstVisibleItemIndex > 0) p?.name else null,
@@ -606,7 +621,7 @@ fun ProfileScreen(feed: String?, sharedKey: String?, isTab: Boolean = false) {
                 gridRow = { row ->
                     PhotoGridRow(
                         row, gridStyle,
-                        onOpen = { nav.thread(it.id) },
+                        onOpen = { feedAt = it.rowKey },
                         onManage = if (p.isMe) ({ post -> manage = post }) else null,
                         onLike = if (archivedView) null else actions.like,
                     )

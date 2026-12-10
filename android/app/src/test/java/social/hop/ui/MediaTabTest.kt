@@ -14,6 +14,7 @@ import social.hop.ui.profile.GridSync
 import social.hop.ui.profile.isProfilePost
 import social.hop.ui.profile.loadArchivePage
 import social.hop.ui.profile.loadMediaPage
+import social.hop.ui.profile.mediaFeedStart
 
 class MediaTabTest {
     private val maya = TestData.person("maya")
@@ -46,6 +47,15 @@ class MediaTabTest {
         )
         val page = loadArchivePage(maya.feed, 20, null) { limit, before -> all.filter { before == null || it.cursorTs < before }.take(limit) }
         assertEquals(listOf("photo", "pictured"), page.map { it.id })
+    }
+
+    @Test
+    fun aTappedTileOpensTheFeedAtThatTile() {
+        val items = listOf("a", "b", "c").mapIndexed { i, id -> TestData.post(id, maya, 10L - i).copy(images = listOf(img(i)), isPhoto = true) }
+        assertEquals(1, mediaFeedStart(items, "b"))
+        assertEquals(2, mediaFeedStart(items, items[2].rowKey))
+        // Gone in the meantime (deleted, archived): the top of the feed.
+        assertEquals(0, mediaFeedStart(items, "zz"))
     }
 
     @Test
