@@ -328,6 +328,18 @@ class RustBackend(
 
     // ---- growth: network health --------------------------------------------
 
+    // account: delete account.
+    override suspend fun checkBackupWords(words: String): Boolean = call { checkMnemonic(words) }
+
+    override suspend fun deleteAccount(words: String, waitSecs: Int): social.hop.data.model.AccountDeletion = openLock.withLock {
+        val n = node ?: throw HopException.Unavailable("Hop hasn't started yet.")
+        val done = withContext(io) { guard { RustAccount.delete(n, words, waitSecs) } }
+        // The core stopped the node and removed its files: drop it so nothing touches it again.
+        node = null
+        withContext(io) { runCatching { n.close() } }
+        done
+    }
+
     override suspend fun karma(feed: FeedId): social.hop.data.model.Karma = call { RustKarma.karma(this, feed) }
     override suspend fun karmaMany(feeds: List<FeedId>): List<social.hop.data.model.KarmaBrief> =
         if (feeds.isEmpty()) emptyList() else call { RustKarma.karmaMany(this, feeds) }

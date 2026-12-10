@@ -404,6 +404,19 @@ interface HopBackend {
     /** When I last nudged [feed], if ever. */
     suspend fun lastNudgeSent(feed: FeedId): Long? = null
 
+    // ---- account: delete account (docs/ARCHITECTURE.md) --------------------------
+
+    /** Whether [words] are this identity's 24 backup words (case and spacing don't matter). */
+    suspend fun checkBackupWords(words: String): Boolean =
+        social.hop.data.model.BackupWords.normalise(words) == social.hop.data.model.BackupWords.normalise(exportMnemonic())
+
+    /**
+     * Withdraws everything I published (posts, reposts, likes, profile, follows), waits up to
+     * [waitSecs] for connected peers to take it, and removes the identity, database and images.
+     * The backend has no identity afterwards.
+     */
+    suspend fun deleteAccount(words: String, waitSecs: Int): social.hop.data.model.AccountDeletion = needs06()
+
     // ---- karma ----------------------------------------------------------------
 
     /** [feed]'s karma as computed on this phone (exact for me, partial for far feeds). */

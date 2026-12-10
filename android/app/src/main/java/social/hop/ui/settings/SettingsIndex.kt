@@ -8,7 +8,7 @@ package social.hop.ui.settings
  * When you add a row to a sub-screen, add an [SettingsEntry] for it here too.
  */
 enum class SettingsSection(val key: String, val title: String, val summary: String) {
-    Account("account", "Account", "Profile and backup words"),
+    Account("account", "Account", "Profile, backup words, delete account"),
     Privacy("privacy", "Privacy & safety", "Read receipts, link previews, blocked accounts, muted words"),
     Notifications("notifications", "Notifications", "Permission, calls, sounds, muted chats"),
     Appearance("appearance", "Appearance", "Theme and colours"),
@@ -69,6 +69,7 @@ object SettingsIndex {
         SettingsEntry("edit-profile", "Edit profile", SettingsSection.Account, listOf("name", "photo", "avatar", "bio", "picture")),
         SettingsEntry("backup-words", "Show backup words", SettingsSection.Account, listOf("recovery", "phrase", "mnemonic", "24 words", "key", "backup", "seed", "restore")),
         SettingsEntry("handle", "Handle", SettingsSection.Account, listOf("username", "@")),
+        SettingsEntry("delete-account", "Delete account", SettingsSection.Account, listOf("remove", "erase", "close", "deactivate", "data deletion", "leave hop"), route = SettingsRoutes.DELETE_ACCOUNT),
         // Privacy & safety
         SettingsEntry("read-receipts", "Read receipts", SettingsSection.Privacy, listOf("seen", "ticks", "chat", "messages")),
         SettingsEntry("typing-indicator", "Send typing indicator", SettingsSection.Privacy, listOf("typing", "chat", "messages")),
@@ -150,4 +151,7 @@ object SettingsRoutes {
 
     /** Everyone in Credits, when there are more than fit on the About screen. */
     const val CONTRIBUTORS = "settingsContributors"
+
+    /** account: Account → Delete account. */
+    const val DELETE_ACCOUNT = "settingsDeleteAccount"
 }

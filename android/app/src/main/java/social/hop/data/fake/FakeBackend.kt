@@ -383,6 +383,33 @@ class FakeBackend(
 
     override suspend fun exportMnemonic(): String = io { requireMe(); mnemonic!! }
 
+    // account: delete account. Withdraws my posts, reposts, likes, profile and follows the way
+    // the core does, then forgets the identity (the demo network keeps everyone else).
+    override suspend fun deleteAccount(words: String, waitSecs: Int): social.hop.data.model.AccountDeletion {
+        val done = io {
+            val m = requireMe()
+            if (social.hop.data.model.BackupWords.normalise(words) != mnemonic) {
+                throw HopException.Invalid("Those aren't the backup words of this account.")
+            }
+            var deleted = 0
+            for (p in posts) if (p.author == m && p.text != null) { p.text = null; deleted++ }
+            deleted += reposts.count { it.by == m }
+            reposts.removeAll { it.by == m }
+            val liked = likes.count { it.by == m }
+            likes.removeAll { it.by == m }
+            val following = follows[m].orEmpty().filter { it != m }
+            follows[m]?.clear()
+            users[m]?.let { it.displayName = null; it.bio = null; it.avatar = null }
+            me = null
+            mnemonic = null
+            online = false
+            social.hop.data.model.AccountDeletion(deleted, liked, following.size, peersReached = following.size, wiped = true)
+        }
+        emit(HopEvent.TimelineChanged)
+        emit(HopEvent.StatusChanged)
+        return done
+    }
+
     // ---- Writing ----------------------------------------------------------------
 
     override suspend fun post(text: String, replyTo: MsgId?, quote: MsgId?): Post {

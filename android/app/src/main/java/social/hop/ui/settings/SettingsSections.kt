@@ -167,6 +167,14 @@ private fun AccountSettings() {
             }
         }
         SettingsFootnote("Your node id and other technical details are in Advanced.", Modifier.padding(top = Space.m))
+
+        // account: delete account.
+        SettingsHeader("Delete account")
+        SettingsDestructiveRow(
+            "Delete account",
+            "Deletes your posts, unfollows everyone and erases Hop from this phone",
+            tag = "settings-delete-account",
+        ) { nav.go(SettingsRoutes.DELETE_ACCOUNT) }
     }
 }
 
