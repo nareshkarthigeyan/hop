@@ -49,6 +49,8 @@ object HopIcons {
     val Repost = icon("repost", "M4.5 10V8.6a2.1 2.1 0 0 1 2.1-2.1H18", "M15.3 3.8 18 6.5l-2.7 2.7", "M19.5 14v1.4a2.1 2.1 0 0 1-2.1 2.1H6", "M8.7 20.2 6 17.5l2.7-2.7")
     val Heart = icon("heart", HEART)
     val HeartFilled = icon("heart.fill", HEART, filled = true)
+    /** chat: forward a message (an arrow bending on to the right). */
+    val Forward = icon("forward", "M14 5.5 19.5 11 14 16.5", "M19.5 11H10a5.5 5.5 0 0 0-5.5 5.5v2")
     val Share = icon("share", "M12 14.5V4", "M8.2 7.6 12 3.8l3.8 3.8", "M5.5 12.5v5.6a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2v-5.6")
     val Back = icon("back", "M14.5 5.5 8 12l6.5 6.5")
     val Close = icon("close", "M6.5 6.5l11 11", "M17.5 6.5l-11 11")

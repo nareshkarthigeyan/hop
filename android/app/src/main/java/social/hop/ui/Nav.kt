@@ -62,6 +62,9 @@ object Routes {
     fun groupAdd(id: String) = "groupAdd/${Uri.encode(id)}"
 
     // chat: pick a chat to send a post to.
+    /** chat: forward message {id} of chat {chat} to other chats. */
+    const val FORWARD = "forward/{chat}/{id}"
+    fun forward(chat: String, id: String) = "forward/${Uri.encode(chat)}/${Uri.encode(id)}"
     const val SHARE_TO_CHAT = "shareToChat/{post}"
     fun shareToChat(post: String) = "shareToChat/${Uri.encode(post)}"
 

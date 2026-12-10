@@ -233,6 +233,14 @@ data class ReplySummary(
 
 // ---- Groups ------------------------------------------------------------------
 
+/** chat: how I came to be out of a group. */
+enum class GroupExit {
+    Left,
+    Removed,
+    /** Not in it as far as this phone knows (never added). */
+    Out,
+}
+
 data class Group(
     val id: String,
     val name: String,
@@ -256,6 +264,10 @@ data class Group(
     val uses06: Boolean = false,
     /** Who added me, if someone did. */
     val addedBy: Profile? = null,
+    /** chat: why I'm out of the group (null while I'm in it). The chat stays, read-only, until deleted. */
+    val exit: GroupExit? = if (iAmMember) null else GroupExit.Left,
+    /** chat: the admin who removed me ([exit] is [GroupExit.Removed]). */
+    val removedBy: Profile? = null,
 ) {
     val owner: FeedId get() = admin
     val isAdmin: Boolean get() = myRole == GroupRole.Owner || myRole == GroupRole.Admin

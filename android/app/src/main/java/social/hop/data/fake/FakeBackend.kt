@@ -145,6 +145,8 @@ class FakeBackend(
         var settings = social.hop.data.model.GroupSettings()
         var uses06 = false
         var addedBy: FeedId? = null
+        /** chat: the admin who removed me, if one did. */
+        var removedBy: FeedId? = null
 
         fun isAdmin(f: FeedId) = f in members && (f == admin || f in admins)
 
@@ -1067,6 +1069,12 @@ class FakeBackend(
             canEdit = member && (admin || g.settings.membersCanEdit),
             uses06 = g.uses06,
             addedBy = g.addedBy?.takeIf { it != m }?.let(::profileLocked),
+            exit = when {
+                member -> null
+                g.removedBy != null -> social.hop.data.model.GroupExit.Removed
+                else -> social.hop.data.model.GroupExit.Left
+            },
+            removedBy = g.removedBy?.takeIf { !member }?.let(::profileLocked),
         )
     }
 
@@ -1165,6 +1173,28 @@ class FakeBackend(
             g.messages += GroupMsgRec(nextId("g"), m, null, "You left", clock())
             g.drop(m)
             g.left = true
+        }
+        emit(HopEvent.GroupsChanged(groupId))
+    }
+
+    override suspend fun deleteGroupChat(groupId: String) {
+        io {
+            val g = requireGroup(groupId)
+            if (requireMe() in g.members && !g.left) throw HopException.Invalid("Leave the group before deleting it")
+            groupRecs.remove(groupId)
+            chatExtras.remove(groupId)
+        }
+        emit(HopEvent.GroupsChanged(groupId))
+    }
+
+    /** Test hook: an admin removes me from a group. */
+    fun simulateRemovedFrom(groupId: String, bySlug: String) {
+        synchronized(lock) {
+            val g = requireGroup(groupId)
+            val by = feed(bySlug)
+            g.messages += GroupMsgRec(nextId("g"), by, null, "${shortName(by)} removed you", clock())
+            g.drop(requireMe())
+            g.removedBy = by
         }
         emit(HopEvent.GroupsChanged(groupId))
     }
@@ -1712,6 +1742,8 @@ class FakeBackend(
     // resolved with the same rules as the core (ChatResolver).
 
     private val chatExtras = HashMap<String, MutableList<social.hop.data.ChatResolver.Entry>>()
+    /** People the app hides in chats (its local block list), like the core's `set_chat_hidden`. */
+    private var chatHidden: Set<FeedId> = emptySet()
     private val chatMediaBytes = HashMap<String, ByteArray>()
     private var chatSeq = 0L
     private var readReceiptsOn = true
@@ -1802,7 +1834,7 @@ class FakeBackend(
     }
 
     private fun chatItemsLocked(chat: String): List<social.hop.data.model.ChatItem> {
-        val resolved = social.hop.data.ChatResolver.resolve(chatEntriesLocked(chat)).filter { it.author !in blocked }
+        val resolved = social.hop.data.ChatResolver.resolve(chatEntriesLocked(chat)).filter { it.author !in blocked && it.author !in chatHidden }
         val byId = resolved.associateBy { it.id }
         return resolved.map { r ->
             social.hop.data.model.ChatItem(
@@ -1820,13 +1852,14 @@ class FakeBackend(
                 sharedPost = r.sharedPost?.let { sp -> sp.copy(author = profileLocked(sp.author.feed), inNetwork = hopOf(sp.author.feed) != null, held = sp.id in postsById) },
                 edited = r.edited,
                 removed = r.removed,
-                reactions = r.reactions.filter { it.first !in blocked }.map { (who, e) -> social.hop.data.model.ChatReaction(e, profileLocked(who)) },
+                reactions = r.reactions.filter { it.first !in blocked && it.first !in chatHidden }.map { (who, e) -> social.hop.data.model.ChatReaction(e, profileLocked(who)) },
                 tick = chatTickLocked(chat, r),
                 seenBy = seenByLocked(chat, r),
                 nudge = r.nudge,
                 jam = r.jam?.let { j ->
                     social.hop.data.model.JamInvite(chat, j.room, j.title, profileLocked(j.host), j.ended || j.room in jamEnded, jam?.room == j.room)
                 },
+                forwarded = r.forwarded,
             )
         }
     }
@@ -1944,6 +1977,38 @@ class FakeBackend(
         emitChat(chat)
     }
 
+    override suspend fun chatForward(chat: String, messageId: String, to: List<String>): List<social.hop.data.model.ChatForwardResult> {
+        val (item, targets) = io {
+            val item = chatItemLocked(chat, messageId)
+            if (!social.hop.data.ChatForward.canForward(item)) throw HopException.Invalid("Only messages can be forwarded")
+            if (item.media.any { it.hash !in chatMediaBytes }) throw HopException.Invalid("Download the photo or voice message before forwarding it")
+            val targets = to.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+            if (targets.isEmpty()) throw HopException.Invalid("Pick a chat to forward to")
+            if (targets.size > social.hop.data.ChatForward.MAX_TARGETS) throw HopException.Invalid("Forward to at most ${social.hop.data.ChatForward.MAX_TARGETS} chats at once")
+            item to targets
+        }
+        return targets.map { target ->
+            val sent = runCatching {
+                val m = io { requireMe() }
+                val id = if (item.media.isEmpty() && item.sharedPost == null) {
+                    chatSend(target, social.hop.data.model.ChatSend(item.text.orEmpty())).id
+                } else {
+                    io {
+                        requireChatMemberLocked(target)
+                        addChatEntryLocked(target, m, social.hop.data.ChatResolver.Body.Message(item.text.orEmpty(), null, item.media, item.sharedPost))
+                    }
+                }
+                io { addChatEntryLocked(target, m, social.hop.data.ChatResolver.Body.Forwarded(id)) }
+                emitChat(target)
+            }
+            social.hop.data.model.ChatForwardResult(target, sent.exceptionOrNull()?.let { it.message ?: "Couldn't send" })
+        }
+    }
+
+    override suspend fun setChatHidden(feeds: Set<FeedId>) {
+        io { chatHidden = feeds.toSet() }
+    }
+
     override suspend fun chatMedia(hash: String): ByteArray? = io { chatMediaBytes[hash] }
 
     override suspend fun fetchChatMedia(hash: String) {
@@ -1952,7 +2017,7 @@ class FakeBackend(
 
     override suspend fun chatPreviews(): List<social.hop.data.model.ChatPreview> = io {
         requireMe()
-        val ids = (chats.keys + chatExtras.keys.filter { !social.hop.data.model.ChatIds.isGroup(it) }).filter { it !in blocked }.distinct() + groupRecs.keys
+        val ids = (chats.keys + chatExtras.keys.filter { !social.hop.data.model.ChatIds.isGroup(it) }).filter { it !in blocked && it !in chatHidden }.distinct() + groupRecs.keys
         ids.mapNotNull { chat ->
             val items = chatItemsLocked(chat)
             val last = items.lastOrNull() ?: return@mapNotNull null

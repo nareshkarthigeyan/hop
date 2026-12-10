@@ -87,7 +87,8 @@ import social.hop.ui.theme.Space
 data class GroupInfoState(
     val group: Group? = null,
     val loaded: Boolean = false,
-    val left: Boolean = false,
+    /** The chat was deleted from this phone: the screen goes back to Messages. */
+    val deleted: Boolean = false,
     /** A picked photo waiting to be cropped. */
     val cropping: Bitmap? = null,
     val savingPhoto: Boolean = false,
@@ -100,7 +101,7 @@ class GroupInfoViewModel(private val container: AppContainer, private val id: St
     init {
         load()
         viewModelScope.launch {
-            container.backend.events.filter { (it is HopEvent.GroupsChanged && it.groupId == id) || it is HopEvent.ProfilesChanged }.collect { load() }
+            container.backend.events.filter { (it is HopEvent.GroupsChanged && (it.groupId == id || it.groupId.isEmpty())) || it is HopEvent.ProfilesChanged }.collect { load() }
         }
     }
 
@@ -124,11 +125,22 @@ class GroupInfoViewModel(private val container: AppContainer, private val id: St
     fun setSettings(s: GroupSettings) = act { container.backend.groupSetSettings(id, s) }
     fun removePhoto() = act("Photo removed") { container.backend.groupSetPhoto(id, null) }
 
-    /** Leaves; an owner may first hand the group to [heir]. */
-    fun leave(heir: Profile? = null) = act {
+    /** Leaves; an owner may first hand the group to [heir]. The chat and its history stay, read-only. */
+    fun leave(heir: Profile? = null) = act("You left the group") {
         if (heir != null) container.backend.groupTransferOwnership(id, heir.feed)
         container.backend.leaveGroup(id)
-        _state.update { it.copy(left = true) }
+    }
+
+    /** Deletes the chat from this phone (only once I'm out of the group). */
+    fun delete() = viewModelScope.launch {
+        runCatching { container.backend.deleteGroupChat(id) }
+            .onSuccess {
+                container.chatPrefs.setPinned(id, false)
+                container.chatPrefs.setMuted(id, false)
+                container.toast("Chat deleted")
+                _state.update { it.copy(deleted = true) }
+            }
+            .onFailure { e -> container.toast(e.friendly()) }
     }
 
     fun cropPhoto(bitmap: Bitmap) = _state.update { it.copy(cropping = bitmap) }
@@ -166,8 +178,8 @@ fun GroupInfoScreen(id: String) {
     val state by vm.state.collectAsStateWithLifecycle()
     val nav = LocalNavigator.current
     val c = HopTheme.colors
-    LaunchedEffect(state.left) {
-        if (state.left) nav.controller.popBackStack(Routes.MESSAGES, inclusive = false)
+    LaunchedEffect(state.deleted) {
+        if (state.deleted) nav.controller.popBackStack(Routes.MESSAGES, inclusive = false)
     }
     val pickers = rememberImagePickers(maxEdge = 1600, onImages = { it.firstOrNull()?.let(vm::cropPhoto) }, onError = vm::toast)
     state.cropping?.let { bmp ->
@@ -186,6 +198,7 @@ fun GroupInfoScreen(id: String) {
     var sheetFor by remember { mutableStateOf<Profile?>(null) }
     var photoSheet by remember { mutableStateOf(false) }
     var leaving by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize().background(c.background).imePadding().testTag("group-info-screen")) {
         HopTopBar("Group info", onBack = nav::back)
@@ -325,7 +338,15 @@ fun GroupInfoScreen(id: String) {
                         Text("Leave group", style = HopTheme.type.headline, color = c.danger)
                     }
                 } else {
-                    Text("You're no longer in this group.", style = HopTheme.type.callout, color = c.secondary, modifier = Modifier.padding(Space.page))
+                    Text(exitNote(g), style = HopTheme.type.callout, color = c.secondary, modifier = Modifier.padding(horizontal = Space.page, vertical = Space.m).testTag("group-exit-note"))
+                    Row(
+                        Modifier.fillMaxWidth().clickable { deleting = true }.padding(Space.page).testTag("delete-chat"),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(HopIcons.Trash, null, Modifier.size(20.dp), tint = c.danger)
+                        Spacer(Modifier.width(Space.m))
+                        Text("Delete chat", style = HopTheme.type.headline, color = c.danger)
+                    }
                 }
                 Spacer(Modifier.height(Space.xxl))
             }
@@ -353,6 +374,9 @@ fun GroupInfoScreen(id: String) {
         }
         if (leaving) {
             LeaveSheet(g, onDismiss = { leaving = false }) { heir -> leaving = false; vm.leave(heir) }
+        }
+        if (deleting) {
+            DeleteChatSheet(g.name, onDismiss = { deleting = false }) { deleting = false; vm.delete() }
         }
     }
 }
@@ -467,6 +491,32 @@ private fun MemberSheet(
     }
 }
 
+/** chat: what a group I'm out of says instead of the composer, and in its info. */
+internal fun exitNote(g: Group): String = when (g.exit) {
+    social.hop.data.model.GroupExit.Removed -> g.removedBy?.let { "${it.name.substringBefore(' ')} removed you from this group." } ?: "You were removed from this group."
+    social.hop.data.model.GroupExit.Out -> "You're not in this group."
+    else -> "You left this group."
+}
+
+/** chat: confirms deleting a group's chat from this phone. */
+@Composable
+internal fun DeleteChatSheet(name: String, onDismiss: () -> Unit, onDelete: () -> Unit) {
+    val c = HopTheme.colors
+    HopSheet(onDismiss = onDismiss, tag = "delete-chat-sheet") {
+        Text("Delete “$name”?", style = HopTheme.type.headline, color = c.text)
+        Text(
+            "Its messages, photos and voice messages are removed from this phone. This can't be undone. Others in the group keep theirs.",
+            style = HopTheme.type.callout,
+            color = c.secondary,
+            modifier = Modifier.padding(top = Space.xs, bottom = Space.m),
+        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+            PillButton("Delete", onDelete, small = true, style = ButtonStyle.Ink, modifier = Modifier.testTag("delete-chat-confirm"))
+            PillButton("Cancel", onDismiss, small = true, style = ButtonStyle.Outline)
+        }
+    }
+}
+
 /** Leaving; an owner hands the group to someone first (the longest-serving admin by default). */
 @Composable
 private fun LeaveSheet(g: Group, onDismiss: () -> Unit, onLeave: (heir: Profile?) -> Unit) {
@@ -477,7 +527,7 @@ private fun LeaveSheet(g: Group, onDismiss: () -> Unit, onLeave: (heir: Profile?
     HopSheet(onDismiss = onDismiss, tag = "leave-sheet") {
         Text("Leave “${g.name}”?", style = HopTheme.type.headline, color = c.text)
         Text(
-            "You'll stop getting messages. Others in the group will see that you left.",
+            "You'll stop getting messages. Others in the group will see that you left. The chat stays here until you delete it.",
             style = HopTheme.type.callout,
             color = c.secondary,
             modifier = Modifier.padding(top = Space.xs, bottom = Space.m),

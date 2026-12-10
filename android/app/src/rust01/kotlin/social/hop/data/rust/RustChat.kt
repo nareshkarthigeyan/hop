@@ -17,6 +17,8 @@ internal object RustChat {
     fun react(n: HopNode, chat: String, id: String, emoji: String): Unit = old()
     fun edit(n: HopNode, chat: String, id: String, text: String): Unit = old()
     fun unsend(n: HopNode, chat: String, id: String): Unit = old()
+    fun forward(n: HopNode, chat: String, id: String, to: List<String>): List<social.hop.data.model.ChatForwardResult> = old()
+    fun setHidden(n: HopNode, feeds: Set<String>) {}
     fun media(n: HopNode, hash: String): ByteArray? = null
     fun fetchMedia(n: HopNode, hash: String) {}
     fun previews(n: HopNode): List<ChatPreview> = emptyList()

@@ -404,6 +404,8 @@ data class GroupChatState(
     val group: Group? = null,
     val loading: Boolean = true,
     val error: String? = null,
+    /** Deleted from this phone: the screen goes back to Messages. */
+    val deleted: Boolean = false,
 )
 
 /** The group itself (name, members); the timeline is [ChatThreadViewModel]. */
@@ -414,7 +416,21 @@ class GroupChatViewModel(private val container: AppContainer, private val id: St
     init {
         load()
         viewModelScope.launch {
-            container.backend.events.filter { (it is HopEvent.GroupsChanged && it.groupId == id) || it is HopEvent.ProfilesChanged }.collect { load() }
+            container.backend.events.filter { (it is HopEvent.GroupsChanged && (it.groupId == id || it.groupId.isEmpty())) || it is HopEvent.ProfilesChanged }.collect { load() }
+        }
+    }
+
+    /** Deletes the chat of a group I'm no longer in, from this phone. */
+    fun delete() {
+        viewModelScope.launch {
+            runCatching { container.backend.deleteGroupChat(id) }
+                .onSuccess {
+                    container.chatPrefs.setPinned(id, false)
+                    container.chatPrefs.setMuted(id, false)
+                    container.toast("Chat deleted")
+                    _state.update { it.copy(deleted = true) }
+                }
+                .onFailure { e -> container.toast(e.friendly()) }
         }
     }
 
@@ -436,6 +452,10 @@ fun GroupChatScreen(id: String) {
     val nav = LocalNavigator.current
     val c = HopTheme.colors
     val startGroupCall = social.hop.ui.call.rememberGroupCallStarter()
+    var deleting by remember { mutableStateOf(false) }
+    LaunchedEffect(state.deleted) {
+        if (state.deleted) nav.controller.popBackStack(Routes.MESSAGES, inclusive = false)
+    }
 
     Column(Modifier.fillMaxSize().background(c.background).imePadding().testTag("group-chat")) {
         if (ts.searchOpen) {
@@ -455,10 +475,22 @@ fun GroupChatScreen(id: String) {
                 members = state.group?.members.orEmpty(),
                 intro = { GroupIntro(state.group!!) },
                 footer = when {
+                    // chat: out of the group, the history stays, read-only; deleting it is a separate step.
                     state.group?.iAmMember == false -> {
                         {
                             Hairline()
-                            Text("You left this group.", style = HopTheme.type.callout, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(Space.l))
+                            Column(
+                                Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = Space.l, vertical = Space.m).testTag("group-read-only"),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Text(exitNote(state.group!!), style = HopTheme.type.callout, color = c.secondary, textAlign = TextAlign.Center)
+                                Text(
+                                    "Delete chat",
+                                    style = HopTheme.type.label,
+                                    color = c.danger,
+                                    modifier = Modifier.padding(top = Space.xs).clip(RoundedCornerShape(50)).clickable { deleting = true }.padding(horizontal = 12.dp, vertical = 6.dp).testTag("group-delete-chat"),
+                                )
+                            }
                         }
                     }
                     // 0.6 announcement mode: only admins write; everyone can still react.
@@ -478,6 +510,9 @@ fun GroupChatScreen(id: String) {
                 },
             )
         }
+    }
+    if (deleting) {
+        state.group?.let { g -> DeleteChatSheet(g.name, onDismiss = { deleting = false }) { deleting = false; vm.delete() } }
     }
 }
 

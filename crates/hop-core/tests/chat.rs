@@ -362,3 +362,230 @@ fn group_read_receipts_and_unread_total() {
     assert_eq!(info.seen.len(), 2);
     assert!(info.waiting.is_empty());
 }
+
+/// The inbox line of `chat` on `n`: its last text.
+fn preview_text(n: &HopNode, chat: &str) -> Option<String> {
+    n.chat_previews()
+        .unwrap()
+        .into_iter()
+        .find(|p| p.chat == chat)
+        .and_then(|p| p.last_text)
+}
+
+/// The newest row of the thread, as the inbox would summarize it.
+fn thread_last_text(n: &HopNode, chat: &str) -> Option<String> {
+    items(n, chat)
+        .last()
+        .map(|i| i.event.clone().or(i.text.clone()).unwrap_or_default())
+}
+
+/// The reported bug: the inbox showed a group message the group's thread did
+/// not. The inbox line and the thread must come from the same visible items:
+/// a member added later, the people the app hides (its local block list) and
+/// annotations arriving after a message never make them disagree.
+#[test]
+fn group_inbox_line_and_thread_always_agree() {
+    let mut net = Net::new();
+    let (a, b) = pair(&mut net);
+    let c = node(&mut net);
+    c.follow(a.feed_id()).unwrap();
+    a.follow(c.feed_id()).unwrap();
+    assert!(wait_until(T, || holds(&a, &c) && holds(&c, &a)).is_some());
+    let g = a.create_group("Later".into(), vec![b.feed_id()]).unwrap();
+    let first = a.chat_send(g.id.clone(), text("first")).unwrap();
+    assert!(wait_until(T, || find(&items(&b, &g.id), &first.id).is_some()).is_some());
+
+    // C joins after B's thread loaded, then writes.
+    a.group_add(g.id.clone(), vec![c.feed_id()]).unwrap();
+    assert!(
+        wait_until(T, || c
+            .groups()
+            .unwrap()
+            .iter()
+            .any(|x| x.id == g.id && x.i_am_member))
+        .is_some()
+    );
+    let from_c = c
+        .chat_send(g.id.clone(), text("from the new member"))
+        .unwrap();
+    assert!(
+        wait_until(T, || find(&items(&b, &g.id), &from_c.id).is_some()).is_some(),
+        "the new member's message reaches the thread"
+    );
+    assert_eq!(
+        preview_text(&b, &g.id).as_deref(),
+        Some("from the new member")
+    );
+    assert_eq!(preview_text(&b, &g.id), thread_last_text(&b, &g.id));
+
+    // A reaction (an annotation, not a row) leaves both on the message.
+    a.chat_react(g.id.clone(), from_c.id.clone(), "👍".into())
+        .unwrap();
+    assert!(
+        wait_until(T, || find(&items(&b, &g.id), &from_c.id)
+            .is_some_and(|i| i.reactions.len() == 1))
+        .is_some()
+    );
+    assert_eq!(preview_text(&b, &g.id), thread_last_text(&b, &g.id));
+
+    // B's app hides C (a local block): C's message leaves the thread and the
+    // inbox line alike, and does not count as unread.
+    b.set_chat_hidden(vec![c.feed_id()]);
+    assert!(find(&items(&b, &g.id), &from_c.id).is_none());
+    assert_ne!(
+        preview_text(&b, &g.id).as_deref(),
+        Some("from the new member")
+    );
+    assert_eq!(preview_text(&b, &g.id), thread_last_text(&b, &g.id));
+    b.set_chat_hidden(vec![]);
+    assert_eq!(preview_text(&b, &g.id), thread_last_text(&b, &g.id));
+    assert_eq!(
+        preview_text(&b, &g.id).as_deref(),
+        Some("from the new member")
+    );
+}
+
+#[test]
+fn forwarding_text_photos_and_posts_to_chats_and_groups() {
+    let mut net = Net::new();
+    let (a, b) = pair(&mut net);
+    let c = node(&mut net);
+    c.follow(b.feed_id()).unwrap();
+    b.follow(c.feed_id()).unwrap();
+    assert!(wait_until(T, || holds(&b, &c) && holds(&c, &b)).is_some());
+    let g = b.create_group("Fwd".into(), vec![c.feed_id()]).unwrap();
+
+    // A sends B a link and a photo.
+    let link = a
+        .chat_send(b.feed_id(), text("https://example.com/a"))
+        .unwrap();
+    let photo = webp(30_000, 3);
+    let mut m = text("");
+    m.media = vec![ChatMediaInput {
+        kind: 0,
+        data: photo.clone(),
+        mime: "image/webp".into(),
+        width: 640,
+        height: 480,
+        duration_ms: 0,
+        preview: webp(200, 4),
+    }];
+    let pic = a.chat_send(b.feed_id(), m).unwrap();
+    let hash = pic.media[0].hash.clone();
+    assert!(wait_until(T, || find(&items(&b, &a.feed_id()), &link.id).is_some()).is_some());
+    // A photo not downloaded yet cannot be forwarded.
+    if b.chat_media(hash.clone()).is_none() {
+        assert!(
+            b.chat_forward(a.feed_id(), pic.id.clone(), vec![g.id.clone()])
+                .is_err()
+        );
+    }
+    assert!(wait_until(T, || b.chat_media(hash.clone()).is_some()).is_some());
+
+    // B forwards both to the group and to C privately.
+    for id in [&link.id, &pic.id] {
+        let r = b
+            .chat_forward(a.feed_id(), id.clone(), vec![g.id.clone(), c.feed_id()])
+            .unwrap();
+        assert_eq!(r.len(), 2);
+        assert!(r.iter().all(|x| x.error.is_none()), "{r:?}");
+    }
+    let mine = items(&b, &g.id);
+    let fwd_link = mine
+        .iter()
+        .find(|i| i.text.as_deref() == Some("https://example.com/a"))
+        .unwrap();
+    assert!(fwd_link.forwarded && fwd_link.from_me && fwd_link.reply.is_none());
+    for chat in [g.id.clone(), b.feed_id()] {
+        assert!(
+            wait_until(T, || {
+                let v = items(&c, &chat);
+                v.iter()
+                    .any(|i| i.forwarded && i.text.as_deref() == Some("https://example.com/a"))
+                    && v.iter()
+                        .any(|i| i.forwarded && i.media.first().is_some_and(|m| m.hash == hash))
+            })
+            .is_some(),
+            "C gets both forwards, labelled, in {chat}"
+        );
+    }
+    // The forwarded photo opens on C's phone (fetched from B).
+    assert!(
+        wait_until(T, || c.chat_media(hash.clone()).as_deref()
+            == Some(&photo[..]))
+        .is_some()
+    );
+
+    // Nothing that is not a message can be forwarded; neither can a removed one.
+    a.chat_unsend(b.feed_id(), link.id.clone()).unwrap();
+    assert!(
+        wait_until(T, || find(&items(&b, &a.feed_id()), &link.id)
+            .is_some_and(|i| i.removed))
+        .is_some()
+    );
+    assert!(
+        b.chat_forward(a.feed_id(), link.id.clone(), vec![c.feed_id()])
+            .is_err()
+    );
+    let event = items(&b, &g.id).first().unwrap().clone();
+    assert!(event.event.is_some());
+    assert!(
+        b.chat_forward(g.id.clone(), event.id, vec![c.feed_id()])
+            .is_err()
+    );
+    // A target that refuses does not stop the others.
+    let r = b
+        .chat_forward(a.feed_id(), pic.id.clone(), vec![b.feed_id(), c.feed_id()])
+        .unwrap();
+    assert!(r[0].error.is_some() && r[1].error.is_none());
+}
+
+#[test]
+fn leaving_or_being_removed_keeps_the_history_until_deleted() {
+    let mut net = Net::new();
+    let (a, b) = pair(&mut net);
+    let c = node(&mut net);
+    c.follow(a.feed_id()).unwrap();
+    a.follow(c.feed_id()).unwrap();
+    assert!(wait_until(T, || holds(&a, &c) && holds(&c, &a)).is_some());
+    let g = a
+        .create_group("Keep".into(), vec![b.feed_id(), c.feed_id()])
+        .unwrap();
+    let hi = a.chat_send(g.id.clone(), text("keep me")).unwrap();
+    for n in [&b, &c] {
+        assert!(wait_until(T, || find(&items(n, &g.id), &hi.id).is_some()).is_some());
+    }
+    let view = |n: &HopNode| n.groups().unwrap().into_iter().find(|x| x.id == g.id);
+
+    // B leaves: still listed, marked, with its history, and read-only.
+    b.leave_group(g.id.clone()).unwrap();
+    let v = view(&b).unwrap();
+    assert!(!v.i_am_member && !v.can_send);
+    assert_eq!(v.exit, Some(hop_core::GroupExitKind::Left));
+    assert!(find(&items(&b, &g.id), &hi.id).is_some());
+    assert!(b.chat_previews().unwrap().iter().any(|p| p.chat == g.id));
+    assert!(b.chat_send(g.id.clone(), text("still here?")).is_err());
+
+    // C is removed by A: the same, and C knows who did it.
+    a.group_remove(g.id.clone(), vec![c.feed_id()]).unwrap();
+    assert!(
+        wait_until(T, || view(&c)
+            .is_some_and(|v| v.exit == Some(hop_core::GroupExitKind::Removed)))
+        .is_some()
+    );
+    let v = view(&c).unwrap();
+    assert_eq!(v.removed_by.unwrap().feed, a.feed_id());
+    assert!(find(&items(&c, &g.id), &hi.id).is_some());
+
+    // Members cannot delete; B can, and the group is gone from B's phone.
+    assert!(a.delete_group_chat(g.id.clone()).is_err());
+    b.delete_group_chat(g.id.clone()).unwrap();
+    assert!(view(&b).is_none());
+    assert!(!b.chat_previews().unwrap().iter().any(|p| p.chat == g.id));
+    assert!(items(&b, &g.id).is_empty());
+    // New messages in the group never reach B (sealed to members only).
+    let after = a.chat_send(g.id.clone(), text("after you left")).unwrap();
+    std::thread::sleep(std::time::Duration::from_secs(2));
+    assert!(find(&items(&b, &g.id), &after.id).is_none());
+    assert!(view(&b).is_none());
+}

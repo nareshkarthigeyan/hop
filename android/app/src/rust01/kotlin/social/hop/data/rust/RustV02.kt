@@ -68,6 +68,7 @@ internal object RustV02 {
     fun groupRemove(n: HopNode, groupId: String, members: List<FeedId>): Unit = old()
     fun groupRename(n: HopNode, groupId: String, name: String): Unit = old()
     fun leaveGroup(n: HopNode, groupId: String): Unit = old()
+    fun deleteGroupChat(n: HopNode, groupId: String): Unit = old()
     fun groups(n: HopNode): List<Group> = emptyList()
     fun groupMessages(n: HopNode, groupId: String, limit: Int): List<GroupMessage> = old()
     fun sendGroupMessage(n: HopNode, groupId: String, text: String): GroupMessage = old()

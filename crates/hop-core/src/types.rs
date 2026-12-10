@@ -322,6 +322,22 @@ pub struct GroupView {
     pub uses_06: bool,
     /// Who added me (the author of the message that made me a member).
     pub added_by: Option<ProfileView>,
+    /// 0.7: why I am out of the group (`None` while I am a member). The
+    /// chat and its history stay until `delete_group_chat`.
+    pub exit: Option<GroupExitKind>,
+    /// 0.7: the admin who removed me (`exit` is `Removed`).
+    pub removed_by: Option<ProfileView>,
+}
+
+/// 0.7: how I came to be out of a group.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum GroupExitKind {
+    /// I left.
+    Left,
+    /// An admin removed me.
+    Removed,
+    /// Not in it, as far as this phone knows (never added).
+    Out,
 }
 
 /// 0.6: my place in a group.
@@ -426,6 +442,8 @@ pub struct NodeStatus {
 pub enum HopEvent {
     TimelineChanged,
     NotificationsChanged,
+    /// A private chat changed. An empty `with_feed` means any chat may have
+    /// (events were missed): reload whatever chat is open.
     MessagesChanged {
         with_feed: String,
     },
@@ -438,6 +456,8 @@ pub enum HopEvent {
     ImageReady {
         hash: String,
     },
+    /// A group (or its chat) changed. An empty `group_id` means any group
+    /// may have (events were missed).
     GroupsChanged {
         group_id: String,
     },

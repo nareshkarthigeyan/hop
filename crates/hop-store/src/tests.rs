@@ -1802,3 +1802,134 @@ fn reindexes_nudges_stored_by_05() {
     assert_eq!(tl.len(), 1);
     assert!(tl[0].nudge);
 }
+
+/// chat: leaving (or being removed) keeps a group's history; "Delete chat"
+/// removes it, and a late copy of something from before the deletion does
+/// not bring it back. Being added back later does.
+#[test]
+fn leaving_keeps_the_chat_and_deleting_it_sticks() {
+    use hop_proto::group::{self, GroupBody, GroupPlain};
+    let mut admin = Author::new();
+    let mut b = Author::new();
+    let c = Author::new();
+    let mut d = Author::new();
+    let mut sa = Store::open_in_memory(admin.id.clone()).unwrap();
+    let mut sb = Store::open_in_memory(b.id.clone()).unwrap();
+    let mut sc = Store::open_in_memory(c.id.clone()).unwrap();
+    let salt = [5u8; 16];
+    let gid = group::group_id(&admin.pk(), &salt);
+    let send = |from: &mut Author, to: &[PublicKey], body: GroupBody| {
+        let p = GroupPlain {
+            from: from.pk(),
+            group_id: gid,
+            epoch: 0,
+            body,
+        };
+        from.next(Content::GroupMsg {
+            envelope: group::seal(&from.id, to, &p).unwrap(),
+        })
+    };
+    let (pa, pb, pc, pd) = (admin.pk(), b.pk(), c.pk(), d.pk());
+    let everyone = [pa, pb, pc, pd];
+    let create = send(
+        &mut admin,
+        &everyone,
+        GroupBody::Create {
+            name: "Walks".into(),
+            salt,
+            members: vec![b.pk(), c.pk(), d.pk()],
+        },
+    );
+    let hello = send(&mut admin, &everyone, GroupBody::Text("hello".into()));
+    let leave = send(&mut b, &everyone, GroupBody::Leave);
+    let remove = send(
+        &mut admin,
+        &[pa, pc, pd],
+        GroupBody::RemoveMembers(vec![pc]),
+    );
+    // Sent before B left, but B's phone only gets it after deleting the chat.
+    let late = send(&mut d, &everyone, GroupBody::Text("late copy".into()));
+    for st in [&mut sa, &mut sb, &mut sc] {
+        for m in [&create, &hello, &leave, &remove] {
+            st.ingest(&m.raw).unwrap();
+        }
+    }
+    sa.ingest(&late.raw).unwrap();
+
+    // Out of the group, with the history kept and the reason known.
+    assert_eq!(sb.group_exit(&gid).unwrap(), Some(GroupExit::Left));
+    assert_eq!(
+        sc.group_exit(&gid).unwrap(),
+        Some(GroupExit::Removed { by: admin.pk() })
+    );
+    assert_eq!(sa.group_exit(&gid).unwrap(), None);
+    let key = ChatKey::Group(gid);
+    assert!(
+        sb.chat_timeline(&key)
+            .unwrap()
+            .iter()
+            .any(|i| i.text.as_deref() == Some("hello"))
+    );
+    assert!(sc.group_ids().unwrap().contains(&gid));
+
+    // A member cannot delete; someone out of it can.
+    assert!(sa.delete_group_chat(&gid).is_err());
+    assert!(sb.delete_group_chat(&gid).unwrap());
+    assert!(sb.group_ids().unwrap().is_empty());
+    assert!(sb.chat_timeline(&key).unwrap().is_empty());
+    assert!(sb.group_state(&gid).unwrap().is_none());
+    // A late copy from before the deletion is not stored again.
+    let r = sb.ingest(&late.raw).unwrap();
+    assert_eq!(r.group, None);
+    assert!(sb.group_ids().unwrap().is_empty());
+
+    // Added back later: the group (from the welcome on) returns.
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    let snapshot = sa.group_state(&gid).unwrap().unwrap().snapshot();
+    let future = hop_proto::now_ms() + 60_000;
+    let at = |from: &mut Author, to: &[PublicKey], body: GroupBody, ts: i64| {
+        let p = GroupPlain {
+            from: from.pk(),
+            group_id: gid,
+            epoch: 0,
+            body,
+        };
+        from.seq += 1;
+        let m = Message::create(
+            &from.id,
+            from.seq,
+            from.prev,
+            ts,
+            Content::GroupMsg {
+                envelope: group::seal(&from.id, to, &p).unwrap(),
+            },
+        )
+        .unwrap();
+        from.prev = Some(m.id);
+        m
+    };
+    let welcome = at(
+        &mut admin,
+        &[pa, pb, pd],
+        GroupBody::Welcome(Box::new(snapshot)),
+        future,
+    );
+    let add = at(
+        &mut admin,
+        &[pa, pb, pd],
+        GroupBody::AddMembers(vec![pb]),
+        future + 1,
+    );
+    sb.ingest(&welcome.raw).unwrap();
+    sb.ingest(&add.raw).unwrap();
+    let s = sb.group_state(&gid).unwrap().unwrap();
+    assert!(s.is_member(&b.pk()));
+    assert_eq!(sb.group_exit(&gid).unwrap(), None);
+    // The old messages stay gone.
+    assert!(
+        !sb.chat_timeline(&key)
+            .unwrap()
+            .iter()
+            .any(|i| i.text.as_deref() == Some("hello"))
+    );
+}

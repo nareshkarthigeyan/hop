@@ -25,7 +25,7 @@ use ingest::{apply, head_tx, index_content, record_fork};
 pub use blobs::BlobStore;
 pub use chat::{Ack, ChatEntry, ChatKey, EntryKind, Receipt, ResolvedItem, Tick, resolve, tick};
 pub use graph::Hops;
-pub use groups::{GroupEvent, GroupState};
+pub use groups::{GroupEvent, GroupExit, GroupState};
 pub use polls::{PollRow, PollVoteRow}; // feed
 pub use rusqlite;
 

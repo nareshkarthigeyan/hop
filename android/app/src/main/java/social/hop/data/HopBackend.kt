@@ -139,7 +139,10 @@ interface HopBackend {
     suspend fun groupAdd(groupId: String, members: List<FeedId>)
     suspend fun groupRemove(groupId: String, members: List<FeedId>)
     suspend fun groupRename(groupId: String, name: String)
+    /** Leaves; the chat and its history stay on this phone, read-only, until [deleteGroupChat]. */
     suspend fun leaveGroup(groupId: String)
+    /** Deletes a group I'm no longer in from this phone (0.7). Fails while I'm a member. */
+    suspend fun deleteGroupChat(groupId: String): Unit = needs06()
     suspend fun groups(): List<Group>
     suspend fun groupMessages(groupId: String, limit: Int): List<GroupMessage>
     suspend fun sendGroupMessage(groupId: String, text: String): GroupMessage
@@ -235,6 +238,16 @@ interface HopBackend {
         throw social.hop.data.model.HopException.Invalid("Editing needs a newer version.")
     suspend fun chatUnsend(chat: String, messageId: String): Unit =
         throw social.hop.data.model.HopException.Invalid("Unsending needs a newer version.")
+
+    /**
+     * Forwards a message to other chats (0.7): its text, photos, voice note or shared post go out
+     * as a new message from me, labelled "Forwarded". One result per target, in order.
+     */
+    suspend fun chatForward(chat: String, messageId: String, to: List<String>): List<social.hop.data.model.ChatForwardResult> =
+        throw social.hop.data.model.HopException.Invalid("Forwarding needs a newer Hop core.")
+
+    /** People whose messages every chat view leaves out, on top of core blocks (the local block list). */
+    suspend fun setChatHidden(feeds: Set<FeedId>) {}
 
     /** Decrypted attachment bytes if on this phone. */
     suspend fun chatMedia(hash: String): ByteArray? = null

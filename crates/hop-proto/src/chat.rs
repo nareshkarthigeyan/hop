@@ -16,6 +16,7 @@
 //!           | 4 Nudge                                    // 0.6, private chats only
 //!           | 5 JamInvite(JamInvite)                     // jam: an invitation to a Jam room
 //!           | 6 JamEnded { room: [u8; 16] }               // jam: that room is over
+//!           | 7 Forwarded { target: MsgId }              // my message `target` is forwarded
 //! ChatMedia = { kind: u8 (0 image, 1 voice), hash: blake3(ciphertext), size: ciphertext
 //!               length, key: [u8;32], mime: u8, width, height, duration_ms, preview }
 //! media ciphertext = ChaCha20-Poly1305(key, nonce = 0, plain, aad = "hop/chat-media/1")
@@ -127,6 +128,13 @@ pub enum ChatBody {
     JamEnded {
         room: crate::jam::RoomId,
     },
+    /// 0.7: my message `target` (sent just before this, in the same chat)
+    /// is a forwarded copy, so it shows a "Forwarded" label. Kept apart from
+    /// the message so apps before 0.7 still read the message itself; they
+    /// fail to decode this variant and skip only the label.
+    Forwarded {
+        target: MsgId,
+    },
 }
 
 fn text_ok(t: &str) -> bool {
@@ -194,7 +202,10 @@ impl ChatBody {
                     return bad("bad edit");
                 }
             }
-            ChatBody::Unsend { .. } | ChatBody::Nudge | ChatBody::JamEnded { .. } => {}
+            ChatBody::Unsend { .. }
+            | ChatBody::Nudge
+            | ChatBody::JamEnded { .. }
+            | ChatBody::Forwarded { .. } => {}
             ChatBody::JamInvite(j) => j.validate()?,
         }
         Ok(())
@@ -353,6 +364,7 @@ mod tests {
                 token: [7; 16],
             }),
             ChatBody::JamEnded { room: [5; 16] },
+            ChatBody::Forwarded { target: h },
         ];
         for b in bodies {
             let enc = b.encode().unwrap();

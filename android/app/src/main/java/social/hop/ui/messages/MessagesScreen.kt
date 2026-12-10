@@ -127,7 +127,8 @@ data class MessagesState(
     /** chat: the line under a row's name ("You: …", "Aria: 🎤 Voice message 0:12", "Missed call"). */
     fun previewLine(row: Inbox): PreviewLine = when (row) {
         is Inbox.Direct -> InboxPreview.line(previews[row.chat], row.convo.lastText, group = false, call = calls[row.chat])
-        is Inbox.InGroup -> InboxPreview.line(previews[row.chat], row.group.lastText ?: "New group", group = true, call = calls[row.chat])
+        is Inbox.InGroup -> InboxPreview.exitLine(row.group.exit)
+            ?: InboxPreview.line(previews[row.chat], row.group.lastText ?: "New group", group = true, call = calls[row.chat])
     }
 
     /** The rows of the selected tab. */
@@ -138,7 +139,8 @@ data class MessagesState(
             val p = previews[c.peer.feed]
             Inbox.Direct(if (p == null) c else c.copy(lastText = p.lastText ?: c.lastText, lastTs = p.lastTs ?: c.lastTs, unread = p.unread))
         }
-        val inGroups = groups.filter { it.iAmMember }.map { g ->
+        // chat: groups I left or was removed from stay, marked and read-only, until I delete them.
+        val inGroups = groups.filter { InboxPreview.listed(it) }.map { g ->
             val p = previews[g.id]
             Inbox.InGroup(if (p == null) g else g.copy(lastText = p.lastText ?: g.lastText, lastTs = p.lastTs ?: g.lastTs, unread = p.unread))
         }
@@ -212,6 +214,20 @@ class MessagesViewModel(private val container: AppContainer) : ViewModel() {
 
     fun togglePin(chat: String) = container.chatPrefs.setPinned(chat, chat !in container.chatPrefs.pinned.value)
     fun toggleMute(chat: String) = container.chatPrefs.setMuted(chat, chat !in container.chatPrefs.muted.value)
+
+    /** chat: deletes a group I'm no longer in from this phone. */
+    fun deleteGroup(id: String) {
+        viewModelScope.launch {
+            runCatching { container.backend.deleteGroupChat(id) }
+                .onSuccess {
+                    container.chatPrefs.setPinned(id, false)
+                    container.chatPrefs.setMuted(id, false)
+                    _state.update { s -> s.copy(groups = s.groups.filterNot { it.id == id }) }
+                    container.toast("Chat deleted")
+                }
+                .onFailure { e -> container.toast(e.friendly()) }
+        }
+    }
 }
 
 @Composable
@@ -288,6 +304,7 @@ fun MessagesScreen() {
                             onOpen = { if (row is Inbox.Direct) nav.chat(row.chat) else nav.group(row.chat) },
                             onPin = { vm.togglePin(row.chat) },
                             onMute = { vm.toggleMute(row.chat) },
+                            onDelete = (row as? Inbox.InGroup)?.group?.takeIf { it.exit != null }?.let { g -> { vm.deleteGroup(g.id) } },
                         )
                     }
                 }
@@ -313,8 +330,20 @@ private fun PrivacyNote() {
 
 /** A chat in the list; long-press to pin or mute it. */
 @Composable
-private fun InboxRow(row: Inbox, pinned: Boolean, muted: Boolean, tick: ChatTick?, preview: PreviewLine, onOpen: () -> Unit, onPin: () -> Unit, onMute: () -> Unit) {
+private fun InboxRow(
+    row: Inbox,
+    pinned: Boolean,
+    muted: Boolean,
+    tick: ChatTick?,
+    preview: PreviewLine,
+    onOpen: () -> Unit,
+    onPin: () -> Unit,
+    onMute: () -> Unit,
+    /** chat: a group I'm out of can be deleted (after a confirmation). */
+    onDelete: (() -> Unit)? = null,
+) {
     var menu by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
     val haptics = social.hop.util.rememberHaptics()
     val c = HopTheme.colors
     val onLong = { haptics.longPress(); menu = true }
@@ -333,7 +362,13 @@ private fun InboxRow(row: Inbox, pinned: Boolean, muted: Boolean, tick: ChatTick
         social.hop.ui.components.HopMenu(menu, { menu = false }) {
             social.hop.ui.components.HopMenuItem(if (pinned) "Unpin" else "Pin to top", HopIcons.Pin) { menu = false; onPin() }
             social.hop.ui.components.HopMenuItem(if (muted) "Unmute" else "Mute notifications", HopIcons.BellOff) { menu = false; onMute() }
+            if (onDelete != null) {
+                social.hop.ui.components.HopMenuItem("Delete chat", HopIcons.Trash, destructive = true) { menu = false; confirmDelete = true }
+            }
         }
+    }
+    if (confirmDelete && onDelete != null && row is Inbox.InGroup) {
+        DeleteChatSheet(row.group.name, onDismiss = { confirmDelete = false }) { confirmDelete = false; onDelete() }
     }
 }
 

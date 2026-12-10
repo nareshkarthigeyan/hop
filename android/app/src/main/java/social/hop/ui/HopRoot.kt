@@ -362,6 +362,9 @@ private fun NavGraphBuilder.graph() {
     screen(Routes.GROUP_ADD, listOf(navArgument("id") { type = NavType.StringType })) { social.hop.ui.messages.GroupAddScreen(it.arguments!!.getString("id")!!) }
     // chat
     screen(Routes.SHARE_TO_CHAT, listOf(navArgument("post") { type = NavType.StringType })) { social.hop.ui.messages.ShareToChatScreen(it.arguments!!.getString("post")!!) }
+    screen(Routes.FORWARD, listOf(navArgument("chat") { type = NavType.StringType }, navArgument("id") { type = NavType.StringType })) {
+        social.hop.ui.messages.ForwardScreen(it.arguments!!.getString("chat")!!, it.arguments!!.getString("id")!!)
+    }
 
     screen(GrowthRoutes.SHARE) { social.hop.ui.share.ShareScreen() } // growth
     screen(GrowthRoutes.NETWORK) { social.hop.ui.network.NetworkScreen() } // growth

@@ -81,17 +81,39 @@ class FilteredBackend(
     override suspend fun messages(withFeed: FeedId, limit: Int): List<ChatMessage> =
         moderation.messages(withFeed, inner.messages(withFeed, limit))
 
+    /**
+     * chat: the core leaves locally blocked accounts out of every chat view itself (thread,
+     * inbox line, unread counts, group last message), so a group's inbox line can never show a
+     * message its thread hides. The list is memory-only in the core: it is sent before each read.
+     */
+    private suspend fun hideBlockedInChats() {
+        runCatching { inner.setChatHidden(local.state.value.blocked) }
+    }
+
     // chat: the 0.4 chat API hides locally blocked accounts the same way.
     override suspend fun chatMessages(chat: String, limit: Int): List<social.hop.data.model.ChatItem> {
         val m = moderation
         if (m.isBlocked(chat)) return emptyList()
+        hideBlockedInChats()
         return inner.chatMessages(chat, limit)
             .filterNot { m.isBlocked(it.author.feed) }
             .map { item -> item.copy(reactions = item.reactions.filterNot { m.isBlocked(it.author.feed) }) }
     }
 
-    override suspend fun chatPreviews(): List<social.hop.data.model.ChatPreview> =
-        moderation.let { m -> inner.chatPreviews().filterNot { m.isBlocked(it.chat) } }
+    override suspend fun chatPreviews(): List<social.hop.data.model.ChatPreview> {
+        hideBlockedInChats()
+        return moderation.let { m -> inner.chatPreviews().filterNot { m.isBlocked(it.chat) } }
+    }
+
+    override suspend fun chatUnreadTotal(exclude: Set<String>): Int {
+        hideBlockedInChats()
+        return inner.chatUnreadTotal(exclude + local.state.value.blocked)
+    }
+
+    override suspend fun groups(): List<social.hop.data.model.Group> {
+        hideBlockedInChats()
+        return inner.groups()
+    }
 
     companion object {
         const val MAX_ROUNDS = 5
