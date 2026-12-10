@@ -228,7 +228,7 @@ fun HomeScreen() {
         // A phone can keep Hop alive for days: look for updates again when Home comes back.
         val updates = social.hop.ui.common.LocalAppContainer.current.updates
         androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
-            if (social.hop.BuildConfig.UPDATER) updates.checkIfDue()
+            if (social.hop.Edition.updater) updates.checkIfDue()
             onPauseOrDispose { }
         }
         AnimatedVisibility(visible = reach != null) {

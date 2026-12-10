@@ -130,7 +130,7 @@ fun UpdateActions(state: UpdateState, onLater: (() -> Unit)?) {
     val c = HopTheme.colors
     LifecycleResumeEffect(state.phase) {
         // Back from "Install unknown apps": carry on if it was allowed.
-        if (social.hop.BuildConfig.UPDATER && state.phase == UpdateState.Phase.NeedsPermission && Installer.canInstall(context)) {
+        if (social.hop.Edition.updater && state.phase == UpdateState.Phase.NeedsPermission && Installer.canInstall(context)) {
             updates.permissionHandled()
             updates.update()
         }
@@ -157,7 +157,7 @@ fun UpdateActions(state: UpdateState, onLater: (() -> Unit)?) {
             )
             Spacer(Modifier.height(Space.s))
             Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                PillButton("Open settings", { if (social.hop.BuildConfig.UPDATER) runCatching { context.startActivity(Installer.unknownSourcesIntent(context)) } }, small = true, style = ButtonStyle.Ink, modifier = Modifier.testTag("update-allow"))
+                PillButton("Open settings", { if (social.hop.Edition.updater) runCatching { context.startActivity(Installer.unknownSourcesIntent(context)) } }, small = true, style = ButtonStyle.Ink, modifier = Modifier.testTag("update-allow"))
                 PillButton("Not now", updates::permissionHandled, small = true, style = ButtonStyle.Outline)
             }
         }
@@ -179,11 +179,11 @@ fun UpdateSettings() {
     val updates = LocalAppContainer.current.updates
     val state by updates.state.collectAsStateWithLifecycle()
     val c = HopTheme.colors
-    if (!social.hop.BuildConfig.UPDATER) {
+    if (!social.hop.Edition.updater) {
         Column(Modifier.fillMaxWidth().padding(horizontal = Space.page, vertical = 12.dp).testTag("settings-updates")) {
             Text("Version ${state.current}", style = HopTheme.type.headline, color = c.text)
             Text(
-                if (social.hop.BuildConfig.STORE == "play") "Updates come from Google Play" else "Updates come from F-Droid",
+                "Updates come from ${social.hop.Edition.updatesFrom ?: "F-Droid"}",
                 style = HopTheme.type.callout,
                 color = c.secondary,
                 modifier = Modifier.padding(top = 2.dp).testTag("update-status"),

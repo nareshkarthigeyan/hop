@@ -115,7 +115,7 @@ class AppContainer(
         runCatching { backend.setAutoDownloadNetwork(s.autoDownloadNetwork) }
         network?.let { runCatching { backend.setNetworkMetered(it.metered.value) } }
     }
-    /** In-app updates from GitHub Releases (never checked in F-Droid builds: BuildConfig.UPDATER). */
+    /** In-app updates from GitHub Releases (never checked in F-Droid builds: Edition.updater). */
     val updates: social.hop.update.UpdateManager = run {
         val store = updateStore ?: context?.let { social.hop.update.PrefsUpdateStore(it) } ?: social.hop.update.MemoryUpdateStore()
         val feed = social.hop.BuildConfig.UPDATE_FEED_URL
@@ -123,7 +123,7 @@ class AppContainer(
             ?: if (feed.isNotEmpty()) social.hop.update.UrlReleaseSource(feed)
             else social.hop.update.GitHubReleaseSource(social.hop.update.UpdateManager.REPO, store, clock)
         social.hop.update.UpdateManager(context, source, store, scope, social.hop.BuildConfig.VERSION_NAME, clock).also {
-            if (social.hop.BuildConfig.UPDATER && (context != null || releaseSource != null)) it.checkIfDue()
+            if (social.hop.Edition.updater && (context != null || releaseSource != null)) it.checkIfDue()
         }
     }
 
