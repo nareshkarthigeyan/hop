@@ -533,6 +533,10 @@ pub enum HopEvent {
         group_name: String,
         from: ProfileView,
     },
+    /// money lane (#94): a file transfer changed (progress, state); see `file_transfers`.
+    FileTransfer {
+        id: String,
+    },
 }
 
 #[uniffi::export(callback_interface)]

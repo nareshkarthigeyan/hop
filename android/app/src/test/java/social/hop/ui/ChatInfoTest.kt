@@ -52,17 +52,19 @@ class ChatInfoTest {
         assertTrue(s.photos.isEmpty() && s.links.isEmpty())
     }
 
-    @Test fun filesAndSplitsStayHiddenUntilTheyHaveContent() {
+    @Test fun filesAndSplitsShowEvenWhenEmpty() {
+        // money lane (#94, #95): both have real empty states (send a file, add an expense).
         val ctx = ChatInfoContext("@maya.ed25519", emptyList())
         val ids = ChatInfoTabs.visible(ctx).map { it.id }
-        assertEquals(listOf("media", "links", "lists"), ids)
+        assertEquals(listOf("media", "files", "links", "splits", "lists"), ids)
         assertEquals(listOf("media", "files", "links", "splits", "lists"), ChatInfoTabs.all.map { it.id })
     }
 
     @Test fun selectionFallsBackToTheFirstVisibleTab() {
         val visible = ChatInfoTabs.visible(ChatInfoContext("@maya.ed25519", emptyList()))
         assertEquals("media", ChatInfoTabs.selected(null, visible)?.id)
-        assertEquals("media", ChatInfoTabs.selected("splits", visible)?.id)
+        assertEquals("media", ChatInfoTabs.selected("gone", visible)?.id)
+        assertEquals("media", ChatInfoTabs.selected("splits", visible.filter { it.id != "splits" })?.id)
         assertEquals("links", ChatInfoTabs.selected("links", visible)?.id)
         assertNull(ChatInfoTabs.selected("links", emptyList()))
     }

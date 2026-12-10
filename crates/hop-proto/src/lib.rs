@@ -6,6 +6,7 @@ pub mod call;
 pub mod chat;
 pub mod dm;
 pub mod friend_keys; // profile
+pub mod file;
 pub mod group;
 pub mod group_link;
 pub mod invite;

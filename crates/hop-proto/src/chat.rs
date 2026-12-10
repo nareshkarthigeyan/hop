@@ -18,6 +18,7 @@
 //!           | 6 JamEnded { room: [u8; 16] }               // jam: that room is over
 //!           | 7 Forwarded { target: MsgId }              // my message `target` is forwarded
 //!           | 30..=49 App { target: MsgId, data }         // chat lane: an app record (see below)
+//!           | 60..=79 App { target: MsgId, data }         // money lane: an app record (same rules)
 //! ChatMedia = { kind: u8 (0 image, 1 voice), hash: blake3(ciphertext), size: ciphertext
 //!               length, key: [u8;32], mime: u8, width, height, duration_ms, preview }
 //! media ciphertext = ChaCha20-Poly1305(key, nonce = 0, plain, aad = "hop/chat-media/1")
@@ -82,6 +83,23 @@ pub const APP_KIND_MIN: u8 = 30;
 pub const APP_KIND_MAX: u8 = 49;
 /// Kinds up to this one are *card* kinds: they turn their target message into a card.
 pub const APP_CARD_MAX: u8 = 39;
+/// money lane (splits, files, check-ins, step challenges): a second block of app record kinds
+/// with the same rules, 60-69 cards and 70-79 records.
+pub const MONEY_KIND_MIN: u8 = 60;
+pub const MONEY_KIND_MAX: u8 = 79;
+pub const MONEY_CARD_MAX: u8 = 69;
+
+/// Is `kind` an app record kind (30-49 or 60-79)?
+pub fn is_app_kind(kind: u8) -> bool {
+    (APP_KIND_MIN..=APP_KIND_MAX).contains(&kind)
+        || (MONEY_KIND_MIN..=MONEY_KIND_MAX).contains(&kind)
+}
+
+/// Is `kind` a card kind (30-39 or 60-69)?
+pub fn is_card_kind(kind: u8) -> bool {
+    (APP_KIND_MIN..=APP_CARD_MAX).contains(&kind)
+        || (MONEY_KIND_MIN..=MONEY_CARD_MAX).contains(&kind)
+}
 /// Largest `AppRecord::data`.
 pub const MAX_APP_DATA: usize = 4096;
 
@@ -132,11 +150,11 @@ impl AppRecord {
 
     /// A card kind (30-39): turns its target message into a card.
     pub fn is_card(&self) -> bool {
-        self.kind <= APP_CARD_MAX
+        is_card_kind(self.kind)
     }
 
     pub fn validate(&self) -> Result<(), ProtoError> {
-        if !(APP_KIND_MIN..=APP_KIND_MAX).contains(&self.kind) {
+        if !is_app_kind(self.kind) {
             return Err(ProtoError::Invalid("bad app record kind".into()));
         }
         if self.data.len() > MAX_APP_DATA {
@@ -308,7 +326,7 @@ impl<'de> Deserialize<'de> for ChatBody {
                     7 => ChatBody::Forwarded {
                         target: v.newtype_variant()?,
                     },
-                    k if (u32::from(APP_KIND_MIN)..=u32::from(APP_KIND_MAX)).contains(&k) => {
+                    k if u8::try_from(k).is_ok_and(is_app_kind) => {
                         let (target, data): (MsgId, Vec<u8>) = v.newtype_variant()?;
                         // In range, so it fits a u8.
                         ChatBody::App(AppRecord {
@@ -721,7 +739,7 @@ mod tests {
     #[test]
     fn app_records_are_numbered_by_kind() {
         let h = Hash::of(b"t");
-        for kind in APP_KIND_MIN..=APP_KIND_MAX {
+        for kind in (APP_KIND_MIN..=APP_KIND_MAX).chain(MONEY_KIND_MIN..=MONEY_KIND_MAX) {
             let b = ChatBody::App(AppRecord {
                 kind,
                 target: h,
@@ -735,7 +753,7 @@ mod tests {
             assert_eq!(ChatBody::decode(&enc), Some(b));
         }
         // Numbers between the positional variants and the app range, and past it, are unknown.
-        for n in [8u8, 9, 29, 50, 127] {
+        for n in [8u8, 9, 29, 50, 59, 80, 127] {
             let mut enc = vec![n];
             enc.extend_from_slice(&h.0);
             enc.push(0);
@@ -791,11 +809,15 @@ mod tests {
             }
             .is_card()
         );
+        // money lane: 60-69 cards, 70-79 records, nothing in between.
+        assert!(is_card_kind(60) && is_card_kind(69) && !is_card_kind(70) && !is_card_kind(79));
+        assert!(is_app_kind(60) && is_app_kind(79) && !is_app_kind(59) && !is_app_kind(80));
+        assert!(!is_card_kind(50) && !is_app_kind(55));
     }
 
     proptest! {
         #[test]
-        fn app_records_roundtrip(kind in APP_KIND_MIN..=APP_KIND_MAX, t in any::<[u8; 32]>(), data in proptest::collection::vec(any::<u8>(), 0..300)) {
+        fn app_records_roundtrip(kind in prop_oneof![APP_KIND_MIN..=APP_KIND_MAX, MONEY_KIND_MIN..=MONEY_KIND_MAX], t in any::<[u8; 32]>(), data in proptest::collection::vec(any::<u8>(), 0..300)) {
             let b = ChatBody::App(AppRecord { kind, target: Hash(t), data });
             let enc = b.encode().unwrap();
             prop_assert_eq!(ChatBody::decode(&enc), Some(b));

@@ -162,6 +162,13 @@ fetched by the phone directly from the linked site when the person has them on
 (Settings → Privacy & safety), so that site sees the phone's IP address; the
 developer receives nothing.
 
+**Exchange rates**: for bill splits in more than one currency, Hop asks
+frankfurter.app (the European Central Bank's daily reference rates) for rates;
+only currency codes are sent ("from=INR"), never amounts, names or anything
+about the person. The phone caches them and works offline. It can be turned off
+in Settings → Privacy & safety → Exchange rates; then a cross-currency payment
+asks for the rate by hand.
+
 **Ephemeral processing**: calls (audio and video frames) are relayed only when
 a direct connection can't be made, and never stored.
 

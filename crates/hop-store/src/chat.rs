@@ -232,7 +232,7 @@ pub fn resolve(entries: Vec<ChatEntry>) -> Vec<ResolvedItem> {
                 {
                     let b = &mut base[i];
                     let message = !b.nudge && b.jam.is_none();
-                    if kind <= hop_proto::chat::APP_CARD_MAX
+                    if hop_proto::chat::is_card_kind(kind)
                         && b.app_card.is_none()
                         && b.author == n.author
                         && message

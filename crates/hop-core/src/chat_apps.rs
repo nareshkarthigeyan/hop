@@ -6,9 +6,7 @@
 //! arrives. What a record means (a move, a ticked item) is the app's to decide and check, so a
 //! phone can never be made to accept a move its own rules refuse.
 
-use hop_proto::chat::{
-    APP_CARD_MAX, APP_KIND_MAX, APP_KIND_MIN, AppRecord, ChatBody, MAX_APP_DATA,
-};
+use hop_proto::chat::{AppRecord, ChatBody, MAX_APP_DATA, is_app_kind, is_card_kind};
 use hop_proto::now_ms;
 use hop_store::ChatKey;
 
@@ -37,7 +35,7 @@ pub(crate) fn card_title(text: &str) -> &str {
 }
 
 fn check_kind(kind: u8, data: &[u8]) -> Result<(), HopError> {
-    if !(APP_KIND_MIN..=APP_KIND_MAX).contains(&kind) {
+    if !is_app_kind(kind) {
         return Err(HopError::invalid("unknown app record kind"));
     }
     if data.len() > MAX_APP_DATA {
@@ -58,7 +56,7 @@ impl HopNode {
         text: String,
         data: Vec<u8>,
     ) -> Result<ChatItemView, HopError> {
-        if kind > APP_CARD_MAX {
+        if !is_card_kind(kind) {
             return Err(HopError::invalid("not a card kind"));
         }
         check_kind(kind, &data)?;
@@ -99,7 +97,7 @@ impl HopNode {
     /// their newest nudge is always allowed while it is under [`WAR_WINDOW_MS`] old, at most one
     /// every [`WAR_REPLY_GAP_MS`] (nudge wars). Returns when it was sent.
     pub fn nudge_with(&self, feed: String, kind: u8, data: Vec<u8>) -> Result<i64, HopError> {
-        if kind <= APP_CARD_MAX {
+        if is_card_kind(kind) || kind >= hop_proto::chat::MONEY_KIND_MIN {
             return Err(HopError::invalid("not a nudge record kind"));
         }
         check_kind(kind, &data)?;

@@ -595,6 +595,9 @@ fun ChatThread(
     val admins = rememberChatAdmins(vm.chat)
     val myFeed = rememberMyFeed()
     var listFor by remember { mutableStateOf<String?>(null) }
+    // money lane (#95): expense and payment cards, and their sheets.
+    val moneyPeople = social.hop.ui.money.rememberMoneyPeople(vm.chat, state.items)
+    social.hop.ui.money.MoneySheets(vm.chat, state.items)
     // chat lane (#109): doodles (on a photo from the chat) and live canvases.
     var doodleBg by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
     var doodling by remember { mutableStateOf(false) }
@@ -697,8 +700,12 @@ fun ChatThread(
                                 val countdown = if (m.appCard == social.hop.data.model.ChatAppKind.COUNTDOWN) m.countdown(admins) else null
                                 val game = if (m.appCard == social.hop.data.model.ChatAppKind.GAME) m.game() else null
                                 val canvas = if (m.appCard == social.hop.data.model.ChatAppKind.CANVAS) m.canvasStrokes() else null
-                                val once = social.hop.data.ViewOnce.of(m)
-                                if (once != null) {
+                                if (moneyPeople.inFileBurst(m.id)) {
+                                    // money lane (#94): drawn in the grouped card of the files sent with it.
+                                } else if (social.hop.ui.money.moneyCardReads(m)) { // money lane (#95): expenses and payments
+                                    CardRow(m, vm.isGroup && !m.fromMe, cardLongPress) { social.hop.ui.money.MoneyCard(vm.chat, m, moneyPeople) }
+                                } else if (social.hop.data.ViewOnce.of(m) != null) {
+                                    val once = social.hop.data.ViewOnce.of(m)!!
                                     CardRow(m, vm.isGroup && !m.fromMe, cardLongPress) {
                                         ViewOnceCardFor(vm.chat, m, once, myFeed, names, if (vm.isGroup) members.count { !it.isMe } else 1)
                                     }
@@ -757,7 +764,8 @@ fun ChatThread(
         val cardCanvas = if (item.appCard == social.hop.data.model.ChatAppKind.CANVAS) item.canvasStrokes() else null
         // chat lane (#121): a view-once photo is never quoted, copied, forwarded or drawn on.
         val viewOnce = social.hop.data.ViewOnce.isViewOnce(item)
-        val isCard = cardList != null || cardCountdown != null || cardGame != null || cardCanvas != null || viewOnce
+        val cardMoney = social.hop.ui.money.moneyCardReads(item) // money lane (#95)
+        val isCard = cardList != null || cardCountdown != null || cardGame != null || cardCanvas != null || viewOnce || cardMoney
         MessageOverlay(
             target.copy(item = item),
             OverlayActions(
@@ -775,6 +783,7 @@ fun ChatThread(
             onDismiss = { overlay = null },
         ) {
             when {
+                cardMoney -> social.hop.ui.money.MoneyCard(vm.chat, item, moneyPeople)
                 cardList != null -> ListCard(vm.chat, item, cardList, names) {}
                 cardGame != null -> GameCardView(item, cardGame, myFeed, names) {}
                 cardCanvas != null -> CanvasCard(cardCanvas) {}
@@ -1382,9 +1391,9 @@ private fun ChatComposer(vm: ChatThreadViewModel, state: ChatThreadState, enable
     var plusAction by remember { mutableStateOf<PlusAction?>(null) }
     val plusAvailable = remember(vm.isGroup) {
         if (vm.isGroup) {
-            setOf(PlusAction.ViewOnce, PlusAction.Game, PlusAction.List, PlusAction.Countdown, PlusAction.Doodle, PlusAction.Canvas)
+            setOf(PlusAction.ViewOnce, PlusAction.Game, PlusAction.List, PlusAction.Countdown, PlusAction.Doodle, PlusAction.Canvas, PlusAction.Split)
         } else {
-            setOf(PlusAction.ViewOnce, PlusAction.Nudge, PlusAction.Game, PlusAction.List, PlusAction.Countdown, PlusAction.Doodle, PlusAction.Canvas)
+            setOf(PlusAction.ViewOnce, PlusAction.Nudge, PlusAction.Game, PlusAction.List, PlusAction.Countdown, PlusAction.Doodle, PlusAction.Canvas, PlusAction.Split, PlusAction.File)
         }
     }
     if (plusOpen) {
@@ -1418,6 +1427,8 @@ private fun ChatComposer(vm: ChatThreadViewModel, state: ChatThreadState, enable
             onDismiss = { plusAction = null },
         )
         PlusAction.Countdown -> CountdownEditor(vm.chat, null, onDismiss = { plusAction = null })
+        PlusAction.Split -> LaunchedEffect(Unit) { plusAction = null; social.hop.ui.money.MoneyOpen.request(social.hop.ui.money.MoneyOpen.Add(vm.chat)) } // money lane (#95)
+        PlusAction.File -> LaunchedEffect(Unit) { plusAction = null; social.hop.ui.money.MoneyOpen.request(social.hop.ui.money.MoneyOpen.Files(vm.chat)) } // money lane (#94): the Files screen
         PlusAction.Doodle -> DoodleStartSheet(
             onBlank = { plusAction = null; DoodleOpen.request(vm.chat, null) },
             onPhoto = { plusAction = null; doodlePicker.pick(1) },

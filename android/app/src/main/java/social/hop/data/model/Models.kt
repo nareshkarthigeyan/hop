@@ -412,6 +412,8 @@ sealed interface HopEvent {
     data class ChatApp(val chat: String, val fromFeed: FeedId, val kind: Int, val target: String, val data: String) : HopEvent
     /** profile (#68): [from] asked to join [groupId] (I'm an admin) through its link and waits for approval. */
     data class GroupJoinRequested(val groupId: String, val groupName: String, val from: Profile) : HopEvent
+    /** money lane (#94): file transfer [id] changed (progress or state); see `fileTransfers`. */
+    data class FileTransfer(val id: String) : HopEvent
 }
 
 /** Mirrors `HopError` from the core. */

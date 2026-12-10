@@ -78,6 +78,8 @@ pub(crate) struct Inner {
     /// account: the data directory (identity, database, blobs), for
     /// `delete_account`.
     pub(crate) dir: PathBuf,
+    /// money lane (#94): file transfers (offers I made, files I'm receiving).
+    pub(crate) files: Arc<crate::files::Files>,
 }
 
 impl Drop for Inner {
@@ -306,8 +308,10 @@ impl HopNode {
                 jam: Mutex::default(),
                 chat_hidden: Mutex::default(),
                 dir: dir.to_path_buf(),
+                files: crate::files::Files::open(dir.join("files")),
             }),
         });
+        node.inner.files.attach(&node.inner);
         // chat: delivery-tick sampler.
         HopNode::spawn_ack_task(&node.inner);
         // karma: remember my total off the caller's thread, so the first
@@ -736,6 +740,16 @@ impl HopNode {
                                     if let Some((_, h, size)) = rec.view_once() {
                                         chat_media.push((i.author, h, size));
                                     }
+                                    // money lane (#94): answers to file offers drive transfers.
+                                    if rec.kind == crate::files::ANSWER_KIND
+                                        && matches!(k, hop_store::ChatKey::Direct(_))
+                                    {
+                                        self.file_answer_on(
+                                            &i.author,
+                                            &rec.target.to_msg_id(),
+                                            &rec.data,
+                                        );
+                                    }
                                     out.push(self.chat_app_event(&i.author, k, rec));
                                 }
                             }
@@ -955,6 +969,7 @@ impl HopNode {
         }
         let pump = self.spawn_pump(&net);
         *lock(&self.inner.pump) = Some(pump);
+        self.files_started(&net); // money lane (#94)
         let task = self.spawn_pub_task(self.pub_task_every());
         if let Some(old) = lock(&self.inner.pub_task).replace(task) {
             old.abort();
@@ -983,6 +998,7 @@ impl HopNode {
         if let Some(p) = lock(&self.inner.pub_task).take() {
             p.abort();
         }
+        self.inner.files.halt();
         let net = lock(&self.inner.net).take();
         if let Some(net) = net {
             self.block_on(net.shutdown());

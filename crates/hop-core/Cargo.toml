@@ -19,6 +19,8 @@ tracing.workspace = true
 thiserror.workspace = true
 blake3.workspace = true
 serde_json = "1"
+# money lane (#94): compressing compressible files on the wire (per chunk).
+zstd = { version = "0.13", default-features = false }
 
 [target.'cfg(not(target_os = "android"))'.dependencies]
 # Desktop/server only (CLI and hop-pub refresh the default pubs list); both

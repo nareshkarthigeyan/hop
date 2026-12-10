@@ -59,6 +59,7 @@ internal object RustV02 {
         is CoreEvent.Typing -> HopEvent.Typing(e.chat, e.fromFeed)
         is CoreEvent.ChatApp -> HopEvent.ChatApp(e.chat, e.fromFeed, e.kind.toInt(), e.target, RustChat.appData(e.kind.toInt(), e.data))
         is CoreEvent.GroupJoinRequested -> HopEvent.GroupJoinRequested(e.groupId, e.groupName, e.from.toApp()) // profile (#68)
+        is CoreEvent.FileTransfer -> HopEvent.FileTransfer(e.id) // money lane (#94)
     }
 
     private fun CoreCallState.toApp(): CallState = when (this) {

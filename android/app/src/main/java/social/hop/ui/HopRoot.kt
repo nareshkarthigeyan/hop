@@ -383,6 +383,7 @@ private fun NavGraphBuilder.graph() {
     screen(Routes.GUIDELINES) { GuidelinesScreen() }
     screen(Routes.BACKUP_WORDS) { social.hop.ui.backup.BackupWordsScreen() }
     screen(Routes.STORAGE) { social.hop.ui.settings.StorageScreen() }
+    screen(Routes.MONEY) { social.hop.ui.money.MoneyScreen() } // money lane (#95)
     screen(Routes.NEW_GROUP) { social.hop.ui.messages.NewGroupScreen() }
     screen(Routes.GROUP, listOf(navArgument("id") { type = NavType.StringType })) { social.hop.ui.messages.GroupChatScreen(it.arguments!!.getString("id")!!) }
     screen(Routes.GROUP_INFO, listOf(navArgument("id") { type = NavType.StringType })) { social.hop.ui.messages.GroupInfoScreen(it.arguments!!.getString("id")!!) }

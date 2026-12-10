@@ -12,6 +12,7 @@ mod blob;
 pub mod call;
 mod conn;
 mod dialer;
+pub mod file;
 pub mod jam;
 pub mod presence;
 mod shared;
@@ -30,6 +31,7 @@ use tokio::task::JoinHandle;
 
 pub use blob::BlobStatsSnapshot;
 pub use call::{CallInfo, CallPhase, CallStatsSnapshot, MediaSink};
+pub use file::{FileConn, FileFetchError, FileSource};
 pub use iroh;
 pub use shared::StatsSnapshot;
 
@@ -222,6 +224,8 @@ impl Net {
             hop_proto::call::ALPN.to_vec(),
             // calls: group-call presence (0.4)
             hop_proto::call::PRESENCE_ALPN.to_vec(),
+            // money lane (#94): direct file transfer between friends
+            hop_proto::file::ALPN.to_vec(),
         ];
         // jam: listen and watch together; hop/jam/2 (0.7) is preferred over hop/jam/1.
         if !cfg.jam_v1_only {

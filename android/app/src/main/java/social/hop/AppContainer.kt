@@ -106,6 +106,8 @@ class AppContainer(
                 meter.metered.collect { m -> if (session.opened) runCatching { backend.setNetworkMetered(m) } }
             }
         }
+        // money lane (#94): finishes downloads and resumes transfers after a restart.
+        if (context != null) social.hop.ui.files.FileTransfers.of(this)
     }
 
     /** Pushes the image cache limit, auto-download choice and network cost to an open node. */

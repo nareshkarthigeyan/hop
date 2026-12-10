@@ -770,7 +770,7 @@ class FakeBackend(
     }
 
     override suspend fun chatCardSend(chat: String, kind: Int, text: String, data: String): social.hop.data.model.ChatItem {
-        if (kind !in 30..social.hop.data.model.ChatAppKind.CARD_MAX) throw HopException.Invalid("Not a card kind")
+        if (!social.hop.data.model.ChatAppKind.isCard(kind)) throw HopException.Invalid("Not a card kind")
         if (data.toByteArray().size > social.hop.data.model.ChatAppKind.MAX_DATA) throw HopException.Invalid("That's too large to send in a chat")
         if (text.isBlank()) throw HopException.Invalid("A card needs a line of text")
         val id = if (social.hop.data.model.ChatIds.isGroup(chat)) sendGroupMessage(chat, text.trim()).id else sendMessage(chat, text.trim()).id
@@ -783,7 +783,7 @@ class FakeBackend(
     }
 
     override suspend fun chatAppSend(chat: String, target: String, kind: Int, data: String) {
-        if (kind !in 30..49) throw HopException.Invalid("Unknown app record kind")
+        if (!social.hop.data.model.ChatAppKind.isApp(kind)) throw HopException.Invalid("Unknown app record kind")
         if (data.toByteArray().size > social.hop.data.model.ChatAppKind.MAX_DATA) throw HopException.Invalid("That's too large to send in a chat")
         io {
             requireChatMemberLocked(chat)

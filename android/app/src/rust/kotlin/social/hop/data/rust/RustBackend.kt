@@ -319,6 +319,23 @@ class RustBackend(
     override suspend fun viewOnceFetch(hash: String, size: Int, author: FeedId) = call { RustChat.viewOnceFetch(this, hash, size, author) }
     override suspend fun viewOnceOpen(hash: String, key: ByteArray): ByteArray? = call { RustChat.viewOnceOpen(this, hash, key) }
     override suspend fun viewOnceForget(hash: String) = call { RustChat.viewOnceForget(this, hash) }
+
+    // money lane (#94): direct file transfer
+    override suspend fun fileOffer(chat: FeedId, fd: Int, name: String, mime: String) =
+        if (RustFiles.AVAILABLE) call { RustFiles.offer(this, chat, fd, name, mime) } else super.fileOffer(chat, fd, name, mime)
+    override suspend fun filePeek(chat: FeedId, card: String) =
+        if (RustFiles.AVAILABLE) call { RustFiles.peek(this, chat, card) } else super.filePeek(chat, card)
+    override suspend fun fileAccept(chat: FeedId, card: String, fd: Int) =
+        if (RustFiles.AVAILABLE) call { RustFiles.accept(this, chat, card, fd) } else super.fileAccept(chat, card, fd)
+    override suspend fun fileDecline(chat: FeedId, card: String) =
+        if (RustFiles.AVAILABLE) call { RustFiles.decline(this, chat, card) } else super.fileDecline(chat, card)
+    override suspend fun fileReopen(id: String, fd: Int) =
+        if (RustFiles.AVAILABLE) call { RustFiles.reopen(this, id, fd) } else super.fileReopen(id, fd)
+    override suspend fun filePause(id: String) { if (RustFiles.AVAILABLE) call<Unit> { RustFiles.pause(this, id) } }
+    override suspend fun fileResume(id: String) { if (RustFiles.AVAILABLE) call<Unit> { RustFiles.resume(this, id) } }
+    override suspend fun fileCancel(id: String) { if (RustFiles.AVAILABLE) call<Unit> { RustFiles.cancel(this, id) } }
+    override suspend fun fileTransfers() = if (RustFiles.AVAILABLE) call { RustFiles.transfers(this) } else super.fileTransfers()
+    override suspend fun fileForget(id: String) { if (RustFiles.AVAILABLE) call<Unit> { RustFiles.forget(this, id) } }
     override suspend fun lastNudgeSent(feed: FeedId): Long? =
         if (RustFriends.AVAILABLE) call { RustFriends.lastNudgeSent(this, feed) } else super.lastNudgeSent(feed)
 
