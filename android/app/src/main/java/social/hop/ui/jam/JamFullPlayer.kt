@@ -227,79 +227,90 @@ internal fun JamFullPlayer(
                     .testTag("jam-player"),
             ) {
                 Header(m, j, bpm, onPeople = { selectTab(JamSheet.People) }, modifier = Modifier.onSizeChanged { headerPx = it.height.toFloat() })
-                // The stage: the video in video mode, else the listeners nodding along.
-                BoxWithConstraints(
-                    // The video sits under the header with the controls right under it (what's spare
-                    // goes below them); the stage takes all the room there is.
-                    (if (showsVideo) Modifier.weight(1f, fill = false) else Modifier.weight(1f))
-                        .fillMaxWidth()
-                        .padding(horizontal = if (showsVideo) 0.dp else lerp(16.dp, 24.dp, t)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (showsVideo) {
-                        // Edge to edge and 16:9 (narrower only if the full player is ever too short).
-                        val w = min(min(maxWidth, maxHeight * (16f / 9f)), 720.dp)
-                        JamVideoArea(
-                            player,
-                            JamSlot.Screen,
-                            active,
-                            Modifier
-                                .size(w, w * (9f / 16f))
-                                .clip(RoundedCornerShape(lerp(0.dp, 12.dp, t)))
-                                .testTag("jam-video"),
-                        )
-                        // No player yet (it starts with the first song, and never in screenshots): the thumbnail.
-                        if (player == null) {
-                            track?.let { rememberJamArt(it.videoId) }?.let { art ->
-                                androidx.compose.foundation.Image(
-                                    art,
-                                    null,
-                                    Modifier.size(w, w * (9f / 16f)).clip(RoundedCornerShape(lerp(0.dp, 12.dp, t))),
-                                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                                )
-                            }
-                        }
-                    } else {
-                        JamCrowd(
-                            j.members,
-                            Modifier.widthIn(max = 560.dp).fillMaxSize().semantics(mergeDescendants = true) {}.testTag("jam-stage"),
-                            bobbing = j.playing,
-                            bpm = bpm,
-                        )
-                    }
-                }
+                // The player block (stage, title, progress, controls, volume) is centred as one group
+                // between the header and the lower area, in both modes. In the split it fills that
+                // space exactly; as the lower area folds into the peek bar the room grows and the
+                // block glides to the middle of it with the same fraction, so nothing jumps.
                 Column(
-                    Modifier
-                        .widthIn(max = 640.dp)
-                        .align(Alignment.CenterHorizontally)
-                        .padding(horizontal = lerp(16.dp, 24.dp, t))
-                        .onSizeChanged { controlsPx = it.height.toFloat(); if (t < 0.01f) splitControlsPx = controlsPx },
+                    Modifier.weight(1f).fillMaxWidth(),
+                    verticalArrangement = Arrangement.Center,
                 ) {
-                    TitleRow(m, j, t, onAdd = { adding = true }, menu = menu, onMenu = { menu = it })
-                    Spacer(Modifier.height(lerp(4.dp, 14.dp, t)))
-                    Progress(m, j, player, now)
-                    TransportRow(m, j, t, onQueue = { selectTab(JamSheet.Queue) })
-                    if (!j.canControl) {
-                        Text(
-                            JamControl.hint(j),
-                            style = HopTheme.type.caption,
-                            color = c.tertiary,
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.fillMaxWidth().padding(top = 2.dp).testTag("jam-no-control"),
-                        )
+                    // The stage: the video in video mode, else the listeners nodding along. Both are
+                    // full width at 16:9, so switching modes moves nothing.
+                    BoxWithConstraints(
+                        Modifier.weight(1f, fill = false).fillMaxWidth(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        // Edge to edge and 16:9 (narrower only if the player is ever too short).
+                        val w = min(min(maxWidth, maxHeight * (16f / 9f)), 720.dp)
+                        if (showsVideo) {
+                            JamVideoArea(
+                                player,
+                                JamSlot.Screen,
+                                active,
+                                Modifier
+                                    .size(w, w * (9f / 16f))
+                                    .clip(RoundedCornerShape(lerp(0.dp, 12.dp, t)))
+                                    .testTag("jam-video"),
+                            )
+                            // No player yet (it starts with the first song, and never in screenshots): the thumbnail.
+                            if (player == null) {
+                                track?.let { rememberJamArt(it.videoId) }?.let { art ->
+                                    androidx.compose.foundation.Image(
+                                        art,
+                                        null,
+                                        Modifier.size(w, w * (9f / 16f)).clip(RoundedCornerShape(lerp(0.dp, 12.dp, t))),
+                                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                    )
+                                }
+                            }
+                        } else {
+                            JamCrowd(
+                                j.members,
+                                Modifier
+                                    .size(w, w * (9f / 16f))
+                                    .padding(horizontal = lerp(16.dp, 24.dp, t))
+                                    .widthIn(max = 560.dp)
+                                    .semantics(mergeDescendants = true) {}
+                                    .testTag("jam-stage"),
+                                bobbing = j.playing,
+                                bpm = bpm,
+                            )
+                        }
                     }
-                    // The volume grows in with the full player.
-                    Box(
+                    Column(
                         Modifier
-                            .fillMaxWidth()
-                            .height(lerp(0.dp, 46.dp, t))
-                            .clipToBounds()
-                            .graphicsLayer { alpha = ((t - 0.4f) / 0.6f).coerceIn(0f, 1f) },
-                        contentAlignment = Alignment.BottomCenter,
-                    ) { if (t > 0.01f) VolumeRow() }
-                    Spacer(Modifier.height(lerp(4.dp, 8.dp, t)))
+                            .widthIn(max = 640.dp)
+                            .align(Alignment.CenterHorizontally)
+                            .padding(horizontal = lerp(16.dp, 24.dp, t))
+                            .onSizeChanged { controlsPx = it.height.toFloat(); if (t < 0.01f) splitControlsPx = controlsPx },
+                    ) {
+                        TitleRow(m, j, t, onAdd = { adding = true }, menu = menu, onMenu = { menu = it })
+                        Spacer(Modifier.height(lerp(4.dp, 14.dp, t)))
+                        Progress(m, j, player, now)
+                        TransportRow(m, j, t, onQueue = { selectTab(JamSheet.Queue) })
+                        if (!j.canControl) {
+                            Text(
+                                JamControl.hint(j),
+                                style = HopTheme.type.caption,
+                                color = c.tertiary,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.fillMaxWidth().padding(top = 2.dp).testTag("jam-no-control"),
+                            )
+                        }
+                        // The volume grows in with the full player.
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .height(lerp(0.dp, 46.dp, t))
+                                .clipToBounds()
+                                .graphicsLayer { alpha = ((t - 0.4f) / 0.6f).coerceIn(0f, 1f) },
+                            contentAlignment = Alignment.BottomCenter,
+                        ) { if (t > 0.01f) VolumeRow() }
+                        Spacer(Modifier.height(lerp(4.dp, 8.dp, t)))
+                    }
                 }
             }
             LowerArea(
