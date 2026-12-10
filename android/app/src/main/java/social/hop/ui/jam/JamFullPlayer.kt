@@ -269,8 +269,8 @@ internal fun JamFullPlayer(
                                     JamSlot.Screen,
                                     active,
                                     Modifier
+                                        // Edge to edge: square corners, in the split, the full player and between.
                                         .size(w, w * (9f / 16f))
-                                        .clip(RoundedCornerShape(lerp(0.dp, 12.dp, t)))
                                         .testTag("jam-video"),
                                 )
                                 // No player yet (it starts with the first song, and never in screenshots): the thumbnail.
@@ -279,7 +279,7 @@ internal fun JamFullPlayer(
                                         androidx.compose.foundation.Image(
                                             art,
                                             null,
-                                            Modifier.size(w, w * (9f / 16f)).clip(RoundedCornerShape(lerp(0.dp, 12.dp, t))),
+                                            Modifier.size(w, w * (9f / 16f)),
                                             contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                                         )
                                     }
