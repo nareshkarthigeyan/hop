@@ -630,6 +630,8 @@ private fun Welcome(state: OnboardingState, onCreate: () -> Unit, onRestore: () 
                 if (state.busy) {
                     Spacer(Modifier.height(Space.m))
                     Text("Making your key. It stays on this phone.", style = HopTheme.type.callout, color = c.secondary, textAlign = TextAlign.Center)
+                    Spacer(Modifier.height(Space.m))
+                    social.hop.ui.components.HopLoader(Modifier.testTag("making-key-progress"))
                 }
                 if (state.ctx.hasInvite) {
                     Spacer(Modifier.height(Space.l))

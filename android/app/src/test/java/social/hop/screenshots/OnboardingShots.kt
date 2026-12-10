@@ -1,6 +1,9 @@
 package social.hop.screenshots
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
@@ -95,10 +98,24 @@ class OnboardingShots : ScreenshotTest() {
     @Test
     fun invite() = shots("invite") { WithApp(onboarded = true) { InviteScreen() } }
 
+    /** The end of an unanswered call as it settles: who, "No answer", and the lonely friend where the controls were. */
     @Test
-    fun callNoAnswer() = shots("call-no-answer", Frame.Component) {
-        CallEndedFigure(social.hop.call.CallUi("c1", friend, outgoing = true, state = social.hop.data.model.CallState.Ended("no answer"), video = false, cameraOn = false))
-    }
+    fun callNoAnswer() = shots("call-no-answer") { WithApp(onboarded = true) { _ ->
+        val call = social.hop.call.CallUi("c1", friend, outgoing = true, state = social.hop.data.model.CallState.Ended("no answer"), video = false, cameraOn = false)
+        androidx.compose.foundation.layout.Column(
+            androidx.compose.ui.Modifier.fillMaxSize(),
+            horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+        ) {
+            androidx.compose.foundation.layout.Spacer(androidx.compose.ui.Modifier.weight(0.7f))
+            social.hop.ui.avatar.Avatar(friend, 132.dp)
+            androidx.compose.foundation.layout.Spacer(androidx.compose.ui.Modifier.height(24.dp))
+            androidx.compose.material3.Text(friend.name, style = social.hop.ui.theme.HopTheme.type.display, color = social.hop.ui.theme.HopTheme.colors.text)
+            androidx.compose.material3.Text(social.hop.ui.call.callStatus(call, now), style = social.hop.ui.theme.HopTheme.type.bodyLarge, color = social.hop.ui.theme.HopTheme.colors.secondary)
+            androidx.compose.foundation.layout.Spacer(androidx.compose.ui.Modifier.weight(1f))
+            CallEndedFigure(call)
+            androidx.compose.foundation.layout.Spacer(androidx.compose.ui.Modifier.height(48.dp))
+        }
+    } }
 
     @Test
     fun backupIntro() = shots("backup-intro") { WithApp(onboarded = true) { social.hop.ui.backup.BackupWordsScreen() } }

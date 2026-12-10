@@ -50,7 +50,8 @@ fun MascotEmptyState(
         modifier.fillMaxWidth().padding(horizontal = Space.xxl, vertical = 40.dp).testTag("mascot-empty-${pose.name.lowercase()}"),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Mascot(pose, width = 168.dp, height = 112.dp, count = count)
+        // Heads about 96 dp across: big enough to carry a full-screen empty state.
+        Mascot(pose, width = 240.dp, height = 220.dp, count = count)
         Spacer(Modifier.height(Space.l))
         Text(title, style = HopTheme.type.title, color = HopTheme.colors.text, textAlign = TextAlign.Center)
         Spacer(Modifier.height(Space.s))

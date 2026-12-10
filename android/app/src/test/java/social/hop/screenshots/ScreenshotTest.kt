@@ -56,6 +56,9 @@ abstract class ScreenshotTest {
         shot("$name-dark", dark = true, frame = frame, content = content)
     }
 
+    /** The PNG [shot] wrote for [name]. */
+    protected fun outputFile(name: String): java.io.File = java.io.File("${outputDir()}/$name.png")
+
     @OptIn(ExperimentalRoborazziApi::class)
     private fun outputDir(): String = roborazziSystemPropertyOutputDirectory()
 }

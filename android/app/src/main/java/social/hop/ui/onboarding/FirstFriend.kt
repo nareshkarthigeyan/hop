@@ -99,6 +99,8 @@ internal fun FirstFriendStep(state: OnboardingState, vm: OnboardingViewModel) {
     LaunchedEffect(Unit) { vm.offerClipboard(runCatching { clipboard.getText()?.text }.getOrNull()) }
 
     Page(
+        // Choosing: the friend, the copy and the three ways sit centred above the pinned button.
+        centered = state.friendMode == FriendMode.Choose,
         content = {
             if (state.friendMode == FriendMode.Choose) {
                 // On their own for now: the empty place is where the first friend goes.
