@@ -97,6 +97,7 @@ fun SplitsContent(
     val group = ChatIds.isGroup(chat)
     Column(Modifier.fillMaxWidth().testTag("splits-panel")) {
         if (ledger.isEmpty) {
+            // TODO(lane/mascot): swap in the mascot empty state once lane/mascot merges.
             EmptyState(
                 "Split a bill",
                 "Add dinner, rent or a trip and Hop works out who owes whom. Only people in this chat see it, and nobody's balance is ever on a profile.",

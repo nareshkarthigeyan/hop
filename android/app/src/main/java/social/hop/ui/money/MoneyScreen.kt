@@ -230,8 +230,18 @@ fun MoneyContent(state: MoneyState, upi: String?, onUpi: () -> Unit, onFriend: (
             if (state.overall.isEmpty()) {
                 Text("You're all square", style = HopTheme.type.title.copy(fontWeight = FontWeight.SemiBold), color = c.text)
             } else {
-                state.overall.entries.forEachIndexed { i, (cur, net) ->
-                    Text(myStanding(net, cur), style = (if (i == 0) HopTheme.type.title else HopTheme.type.body).copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"), color = c.text)
+                if (state.overall.size == 1) {
+                    val (cur, net) = state.overall.entries.single()
+                    Text(myStanding(net, cur), style = HopTheme.type.title.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"), color = c.text)
+                } else {
+                    // Never added across currencies: one figure per currency, side by side.
+                    Text(
+                        state.overall.entries.joinToString("  ·  ") { (cur, net) -> currencyStanding(net, cur) },
+                        style = HopTheme.type.title.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
+                        color = c.text,
+                        modifier = Modifier.testTag("money-overall-currencies"),
+                    )
+                    Text("Each currency is kept separate, never converted or added.", style = HopTheme.type.caption, color = c.secondary)
                 }
             }
             Spacer(Modifier.height(Space.xs))
@@ -253,6 +263,7 @@ fun MoneyContent(state: MoneyState, upi: String?, onUpi: () -> Unit, onFriend: (
             Icon(HopIcons.Chevron, null, Modifier.size(18.dp), tint = c.tertiary)
         }
         if (state.friends.isEmpty() && state.groups.isEmpty()) {
+            // TODO(lane/mascot): swap in the mascot empty state once lane/mascot merges.
             EmptyState(
                 "No shared expenses yet",
                 "Split a bill from + in any chat. Your balance with each friend and group shows up here.",
@@ -271,6 +282,10 @@ fun MoneyContent(state: MoneyState, upi: String?, onUpi: () -> Unit, onFriend: (
         Spacer(Modifier.height(Space.xxl))
     }
 }
+
+/** "₹2,103 owed to you" / "$12.50 you owe": one currency's standing, figure first. */
+internal fun currencyStanding(net: Long, currency: String): String =
+    if (net > 0) "${Money.format(net, currency)} owed to you" else "${Money.format(-net, currency)} you owe"
 
 @Composable
 private fun MoneyRow(l: MoneyLine, onClick: () -> Unit) {

@@ -110,13 +110,33 @@ class MoneyShots : ScreenshotTest() {
         }
     } }
 
+    /** Opened from "Settle up": the top suggestion fills both people and the amount. */
     @Test
     fun settleUp() = shots("money-settle-up") { WithContainer {
+        Column(Modifier.fillMaxWidth().background(HopTheme.colors.surface).padding(16.dp)) {
+            SettleUpBody(group, items, ledger, people, MoneyOpen.Settle(group)) {}
+        }
+    } }
+
+    /** Paying someone who added a UPI ID: the Pay with UPI button. */
+    @Test
+    fun settleUpWithUpi() = shots("money-settle-up-upi") { WithContainer {
         val withUpi = items + card("e9", maya, MoneyKind.UPI, Splits.upiRecord("maya@okaxis"), t0)
         Column(Modifier.fillMaxWidth().background(HopTheme.colors.surface).padding(16.dp)) {
             SettleUpBody(group, withUpi, ledger, people, MoneyOpen.Settle(group, me.feed, maya.feed, 50_000L, "INR")) {}
         }
     } }
+
+    /** Tapping a person card: the chat's members and where each stands. */
+    @Test
+    fun memberPicker() = shots("money-member-picker") {
+        Column(Modifier.fillMaxWidth().background(HopTheme.colors.surface).padding(16.dp)) {
+            social.hop.ui.money.MemberPickerBody(
+                "Who paid?", people.members.map { it.feed }, people, ledger.balances["INR"].orEmpty(), "INR",
+                selected = me.feed, disabled = maya.feed, onPick = {},
+            )
+        }
+    }
 
     @Test
     fun moneyPage() = shots("money-page") {

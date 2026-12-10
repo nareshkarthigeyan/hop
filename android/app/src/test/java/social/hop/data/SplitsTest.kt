@@ -303,4 +303,16 @@ class MoneyTotalsTest {
         assertEquals(mapOf("INR" to -1_000L), totals.perGroup["%g"])
         assertEquals(mapOf("INR" to -500L), totals.overall)
     }
+
+    @Test
+    fun currenciesAreNeverAddedTogether() {
+        val (me, ana) = listOf("@me.ed25519", "@ana.ed25519")
+        val d = { a: Long, cur: String, payer: String -> ExpenseData(a, cur, "x", payer, 0, Split(SplitType.EQUAL, mapOf(me to 1L, ana to 1L))) }
+        val l = Ledger(listOf(Expense("a", me, 1, d(4_000, "INR", me), emptyList(), false), Expense("b", ana, 2, d(2_500, "USD", ana), emptyList(), false)), emptyList())
+        val totals = social.hop.ui.money.MoneyTotals.of(me, mapOf(ana to l))
+        assertEquals(mapOf("INR" to 2_000L, "USD" to -1_250L), totals.perFriend[ana])
+        assertEquals(mapOf("INR" to 2_000L, "USD" to -1_250L), totals.overall)
+        assertEquals("₹20 owed to you", social.hop.ui.money.currencyStanding(2_000, "INR"))
+        assertEquals("$12.50 you owe", social.hop.ui.money.currencyStanding(-1_250, "USD"))
+    }
 }

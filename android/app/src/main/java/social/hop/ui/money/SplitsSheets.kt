@@ -204,6 +204,7 @@ fun ExpenseEditorBody(chat: String, existing: Expense?, people: MoneyPeople, onD
     val values = remember { mutableStateMapOf<FeedId, String>() }
     var sending by remember { mutableStateOf(false) }
     var currencyOpen by remember { mutableStateOf(false) }
+    var pickingPayer by remember { mutableStateOf(false) }
     // Everyone who can be in it: the chat's people, plus anyone already on this expense.
     val everyone = remember(people, d0) {
         (people.members.map { it.feed } + (d0?.split?.weights?.keys ?: emptySet()) + listOfNotNull(d0?.payer)).distinct()
@@ -239,18 +240,7 @@ fun ExpenseEditorBody(chat: String, existing: Expense?, people: MoneyPeople, onD
                 Spacer(Modifier.width(Space.m))
                 val focus = remember { FocusRequester() }
                 LaunchedEffect(Unit) { if (existing == null) runCatching { focus.requestFocus() } }
-                Box(Modifier.weight(1f)) {
-                    if (amountText.isEmpty()) Text("0", style = amountStyle(), color = c.tertiary)
-                    BasicTextField(
-                        value = amountText,
-                        onValueChange = { v -> amountText = v.filter { it.isDigit() || it == '.' || it == ',' }.take(16) },
-                        singleLine = true,
-                        textStyle = amountStyle().copy(color = c.text),
-                        cursorBrush = SolidColor(c.accent),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
-                        modifier = Modifier.fillMaxWidth().focusRequester(focus).testTag("expense-amount"),
-                    )
-                }
+                AmountField(amountText, { amountText = it }, currency, "expense-amount", focus, showSymbol = false, modifier = Modifier.weight(1f))
             }
             if (currencyOpen) {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = Space.s), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -263,10 +253,7 @@ fun ExpenseEditorBody(chat: String, existing: Expense?, people: MoneyPeople, onD
             MoneyTextField(note, { note = it.take(Splits.NOTE_MAX) }, "What was it for?", "expense-note")
             Spacer(Modifier.height(Space.l))
 
-            SectionLabel("Paid by")
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                everyone.forEach { f -> Chip(people.name(f), f == payerNow, tag = "expense-payer") { payer = f } }
-            }
+            PaidByRow(payerNow, people) { pickingPayer = true }
             Spacer(Modifier.height(Space.l))
 
             SectionLabel("Split")
@@ -330,10 +317,57 @@ fun ExpenseEditorBody(chat: String, existing: Expense?, people: MoneyPeople, onD
             }
         }
     }
+    if (pickingPayer) {
+        MemberPicker(
+            title = "Who paid?",
+            candidates = everyone,
+            people = people,
+            balances = emptyMap(),
+            currency = currency,
+            selected = payerNow,
+            disabled = null,
+            onPick = { payer = it; pickingPayer = false },
+            onDismiss = { pickingPayer = false },
+        )
+    }
 }
 
 @Composable
 private fun amountStyle() = HopTheme.type.display.copy(fontSize = 40.sp, fontFeatureSettings = "tnum", fontWeight = FontWeight.SemiBold)
+
+/** A big amount, its placeholder ("₹0.00") on the same baseline as what's typed. */
+@Composable
+private fun AmountField(
+    text: String,
+    onText: (String) -> Unit,
+    currency: String,
+    tag: String,
+    focus: FocusRequester,
+    showSymbol: Boolean = true,
+    modifier: Modifier = Modifier,
+) {
+    val c = HopTheme.colors
+    val symbol = Money.symbol(currency).trim()
+    val zero = if (Money.digits(currency) == 0) "0" else "0." + "0".repeat(Money.digits(currency))
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        if (showSymbol) {
+            Text(symbol, style = amountStyle(), color = if (text.isEmpty()) c.tertiary else c.secondary)
+            Spacer(Modifier.width(6.dp))
+        }
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            if (text.isEmpty()) Text(if (showSymbol) zero else "$symbol$zero", style = amountStyle(), color = c.tertiary, maxLines = 1)
+            BasicTextField(
+                value = text,
+                onValueChange = { v -> onText(v.filter { it.isDigit() || it == '.' || it == ',' }.take(16)) },
+                singleLine = true,
+                textStyle = amountStyle().copy(color = c.text),
+                cursorBrush = SolidColor(c.accent),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
+                modifier = Modifier.fillMaxWidth().focusRequester(focus).testTag(tag),
+            )
+        }
+    }
+}
 
 @Composable
 internal fun SectionLabel(text: String) {
@@ -532,12 +566,25 @@ fun SettleUpBody(chat: String, items: List<ChatItem>, ledger: Ledger, people: Mo
         ledger.suggestions(chat !in noSimplify).sortedWith(compareBy({ it.from != me && it.to != me }, { -it.amount }))
     }
     val first = suggestions.firstOrNull { (ask.from == null || it.from == ask.from) && (ask.to == null || it.to == ask.to) } ?: suggestions.firstOrNull()
+    // With nothing suggested: me paying whoever I owe most here.
+    val iOweMost = remember(ledger, me) {
+        me?.let { m -> people.members.map { it.feed }.filter { it != m }.minByOrNull { o -> ledger.between(m, o)[Money.DEFAULT_CURRENCY] ?: 0L } }
+    }
     var from by remember { mutableStateOf(ask.from ?: first?.from ?: me) }
-    var to by remember { mutableStateOf(ask.to ?: first?.to ?: people.members.firstOrNull { it.feed != me }?.feed) }
+    var to by remember { mutableStateOf(ask.to ?: first?.to ?: iOweMost) }
     var currency by remember { mutableStateOf(ask.currency ?: first?.currency ?: Money.DEFAULT_CURRENCY) }
+    // What this pair owes in full: their suggestion, or what's directly between them.
+    fun fullFor(f: FeedId?, t: FeedId?, cur: String): Long? {
+        if (f == null || t == null || f == t) return null
+        suggestions.firstOrNull { it.from == f && it.to == t && it.currency == cur }?.let { return it.amount }
+        return ledger.between(t, f)[cur]?.takeIf { it > 0 }
+    }
+    val full = fullFor(from, to, currency)
     // Prefill only an amount that belongs to this pair (a suggestion for another pair would mislead).
-    val prefill = ask.amount ?: first?.takeIf { it.from == from && it.to == to && it.currency == currency }?.amount
+    val prefill = ask.amount ?: full
     var amountText by remember { mutableStateOf(prefill?.let { Money.plain(it, currency).removeSuffix(".00") } ?: "") }
+    var picking by remember { mutableStateOf<String?>(null) }
+    val amountFocus = remember { FocusRequester() }
     var sending by remember { mutableStateOf(false) }
     var paidWithUpi by remember { mutableStateOf(false) }
     val amount = Money.parse(amountText, currency)
@@ -578,30 +625,27 @@ fun SettleUpBody(chat: String, items: List<ChatItem>, ledger: Ledger, people: Mo
                 Text("Everyone's even here.", style = HopTheme.type.body, color = c.text)
             }
             Spacer(Modifier.height(Space.l))
-            SectionLabel("Who paid")
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                everyone.forEach { f -> Chip(people.name(f), f == from, tag = "settle-from") { from = f; if (to == f) to = null } }
-            }
+            PayerPayeeRow(
+                from, to, people,
+                onPickFrom = { picking = "from" },
+                onPickTo = { picking = "to" },
+                onSwap = {
+                    val f = from; from = to; to = f
+                    fullFor(from, to, currency)?.let { amountText = Money.plain(it, currency).removeSuffix(".00") }
+                },
+            )
             Spacer(Modifier.height(Space.m))
-            SectionLabel("To")
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                everyone.filter { it != from }.forEach { f -> Chip(people.name(f), f == to, tag = "settle-to") { to = f } }
-            }
-            Spacer(Modifier.height(Space.m))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(Money.symbol(currency).trim(), style = amountStyle(), color = c.secondary)
-                Spacer(Modifier.width(Space.s))
-                Box(Modifier.weight(1f)) {
-                    if (amountText.isEmpty()) Text("0", style = amountStyle(), color = c.tertiary)
-                    BasicTextField(
-                        value = amountText,
-                        onValueChange = { v -> amountText = v.filter { it.isDigit() || it == '.' || it == ',' }.take(16) },
-                        singleLine = true,
-                        textStyle = amountStyle().copy(color = c.text),
-                        cursorBrush = SolidColor(c.accent),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        modifier = Modifier.fillMaxWidth().testTag("settle-amount"),
-                    )
+            Spacer(Modifier.height(Space.s))
+            AmountField(amountText, { amountText = it }, currency, "settle-amount", amountFocus)
+            if (full != null) {
+                Row(Modifier.padding(top = Space.s), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Chip("Full amount ${Money.format(full, currency)}", amount == full, tag = "settle-full") {
+                        amountText = Money.plain(full, currency).removeSuffix(".00")
+                    }
+                    Chip("Part", amount != null && amount < full, tag = "settle-part") {
+                        amountText = ""
+                        runCatching { amountFocus.requestFocus() }
+                    }
                 }
             }
             if (from != null && to != null && from != me && to != me) {
@@ -650,5 +694,22 @@ fun SettleUpBody(chat: String, items: List<ChatItem>, ledger: Ledger, people: Mo
                 modifier = Modifier.fillMaxWidth().testTag("settle-record"),
             )
         }
+    }
+    picking?.let { side ->
+        MemberPicker(
+            title = if (side == "from") "Who paid?" else "Who got it?",
+            candidates = everyone,
+            people = people,
+            balances = ledger.balances[currency].orEmpty(),
+            currency = currency,
+            selected = if (side == "from") from else to,
+            disabled = if (side == "from") to else from,
+            onPick = { f ->
+                if (side == "from") from = f else to = f
+                fullFor(from, to, currency)?.let { amountText = Money.plain(it, currency).removeSuffix(".00") }
+                picking = null
+            },
+            onDismiss = { picking = null },
+        )
     }
 }
