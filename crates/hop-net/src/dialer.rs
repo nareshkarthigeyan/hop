@@ -68,7 +68,9 @@ impl Shared {
             a if a == hop_proto::call::PRESENCE_ALPN => {
                 return self.handle_presence_conn(conn).await;
             }
-            a if a == hop_proto::jam::ALPN => return self.handle_jam_conn(conn).await,
+            a if a == hop_proto::jam::ALPN || a == hop_proto::jam::ALPN_V2 => {
+                return self.handle_jam_conn(conn).await;
+            }
             _ => {
                 conn.close(1u32.into(), b"bad alpn");
                 return;

@@ -911,11 +911,17 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_jam_current(
     ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_jam_grant_control(
+    ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_jam_invite(
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_jam_join(
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_jam_leave(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_jam_make_host(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_jam_set_control(
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_jam_start(
     ): Int
@@ -1214,11 +1220,17 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_hop_core_fn_method_hopnode_jam_current(`ptr`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_hop_core_fn_method_hopnode_jam_grant_control(`ptr`: Long,`member`: RustBuffer.ByValue,`granted`: Byte,uniffi_out_err: Pointer, 
+    ): Unit
     external fun uniffi_hop_core_fn_method_hopnode_jam_invite(`ptr`: Long,`chat`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Unit
     external fun uniffi_hop_core_fn_method_hopnode_jam_join(`ptr`: Long,`chat`: RustBuffer.ByValue,`messageId`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_hop_core_fn_method_hopnode_jam_leave(`ptr`: Long,`endForEveryone`: Byte,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_hop_core_fn_method_hopnode_jam_make_host(`ptr`: Long,`member`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_hop_core_fn_method_hopnode_jam_set_control(`ptr`: Long,`mode`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Unit
     external fun uniffi_hop_core_fn_method_hopnode_jam_start(`ptr`: Long,`chat`: RustBuffer.ByValue,`title`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
@@ -1669,6 +1681,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_hop_core_checksum_method_hopnode_jam_current() and 0xFFFF) != 42658) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_jam_grant_control() and 0xFFFF) != 51920) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_jam_invite() and 0xFFFF) != 1255) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1676,6 +1691,12 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_jam_leave() and 0xFFFF) != 47483) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_jam_make_host() and 0xFFFF) != 28784) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_jam_set_control() and 0xFFFF) != 62549) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_jam_start() and 0xFFFF) != 23128) {
@@ -2729,6 +2750,12 @@ public interface HopNodeInterface {
     fun `jamCurrent`(): JamView?
     
     /**
+     * Hosting: gives `member` (a feed id) control, or takes it back. It counts
+     * while the control mode is `Chosen`.
+     */
+    fun `jamGrantControl`(`member`: kotlin.String, `granted`: kotlin.Boolean)
+    
+    /**
      * Posts the invite of the Jam I am in to another chat.
      */
     fun `jamInvite`(`chat`: kotlin.String)
@@ -2744,6 +2771,16 @@ public interface HopNodeInterface {
      * `end_for_everyone` (or when alone) ends it.
      */
     fun `jamLeave`(`endForEveryone`: kotlin.Boolean)
+    
+    /**
+     * Hosting: hands the host role to `member` (a feed id); I stay in the Jam.
+     */
+    fun `jamMakeHost`(`member`: kotlin.String)
+    
+    /**
+     * Hosting: who may play, pause, seek, skip and reorder.
+     */
+    fun `jamSetControl`(`mode`: JamControlMode)
     
     /**
      * Starts a Jam hosted on this phone and invites `chat` (a private chat or a group).
@@ -4125,6 +4162,25 @@ open class HopNode: Disposable, AutoCloseable, HopNodeInterface
 
     
     /**
+     * Hosting: gives `member` (a feed id) control, or takes it back. It counts
+     * while the control mode is `Chosen`.
+     */
+    @Throws(HopException::class)override fun `jamGrantControl`(`member`: kotlin.String, `granted`: kotlin.Boolean)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_jam_grant_control(
+        it,
+        
+        FfiConverterString.lower(`member`),
+        FfiConverterBoolean.lower(`granted`),_status)
+}
+    }
+    
+    
+
+    
+    /**
      * Posts the invite of the Jam I am in to another chat.
      */
     @Throws(HopException::class)override fun `jamInvite`(`chat`: kotlin.String)
@@ -4172,6 +4228,40 @@ open class HopNode: Disposable, AutoCloseable, HopNodeInterface
         it,
         
         FfiConverterBoolean.lower(`endForEveryone`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Hosting: hands the host role to `member` (a feed id); I stay in the Jam.
+     */
+    @Throws(HopException::class)override fun `jamMakeHost`(`member`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_jam_make_host(
+        it,
+        
+        FfiConverterString.lower(`member`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Hosting: who may play, pause, seek, skip and reorder.
+     */
+    @Throws(HopException::class)override fun `jamSetControl`(`mode`: JamControlMode)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_jam_set_control(
+        it,
+        
+        FfiConverterTypeJamControlMode.lower(`mode`),_status)
 }
     }
     
@@ -7126,6 +7216,21 @@ data class JamView (
      * False while finding a new host.
      */
     var `connected`: kotlin.Boolean
+    , 
+    /**
+     * Who may play, pause, seek, skip and reorder (a 0.6 host: everyone).
+     */
+    var `control`: JamControlMode
+    , 
+    /**
+     * Feed ids the host chose (counts while `control` is `Chosen`).
+     */
+    var `controllers`: List<kotlin.String>
+    , 
+    /**
+     * I may control the player now.
+     */
+    var `canControl`: kotlin.Boolean
     
 ){
     
@@ -7155,6 +7260,9 @@ public object FfiConverterTypeJamView: FfiConverterRustBuffer<JamView> {
             FfiConverterLong.read(buf),
             FfiConverterULong.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterTypeJamControlMode.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterBoolean.read(buf),
         )
     }
 
@@ -7171,7 +7279,10 @@ public object FfiConverterTypeJamView: FfiConverterRustBuffer<JamView> {
             FfiConverterULong.allocationSize(value.`positionMs`) +
             FfiConverterLong.allocationSize(value.`atMs`) +
             FfiConverterULong.allocationSize(value.`rev`) +
-            FfiConverterBoolean.allocationSize(value.`connected`)
+            FfiConverterBoolean.allocationSize(value.`connected`) +
+            FfiConverterTypeJamControlMode.allocationSize(value.`control`) +
+            FfiConverterSequenceString.allocationSize(value.`controllers`) +
+            FfiConverterBoolean.allocationSize(value.`canControl`)
     )
 
     override fun write(value: JamView, buf: ByteBuffer) {
@@ -7188,6 +7299,9 @@ public object FfiConverterTypeJamView: FfiConverterRustBuffer<JamView> {
             FfiConverterLong.write(value.`atMs`, buf)
             FfiConverterULong.write(value.`rev`, buf)
             FfiConverterBoolean.write(value.`connected`, buf)
+            FfiConverterTypeJamControlMode.write(value.`control`, buf)
+            FfiConverterSequenceString.write(value.`controllers`, buf)
+            FfiConverterBoolean.write(value.`canControl`, buf)
     }
 }
 
@@ -9625,6 +9739,47 @@ public object FfiConverterTypeJamCommand : FfiConverterRustBuffer<JamCommand>{
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
+
+
+
+/**
+ * Who may control a Jam's player besides the host.
+ */
+
+enum class JamControlMode {
+    
+    EVERYONE,
+    HOST_ONLY,
+    /**
+     * The host and the members it chose.
+     */
+    CHOSEN;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeJamControlMode: FfiConverterRustBuffer<JamControlMode> {
+    override fun read(buf: ByteBuffer) = try {
+        JamControlMode.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: JamControlMode) = 4UL
+
+    override fun write(value: JamControlMode, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
     }
 }
 

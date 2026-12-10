@@ -11,7 +11,7 @@ use std::collections::HashSet;
 
 use hop_net::jam::{JamEndReason, JamEvent, JamSnapshot};
 use hop_proto::chat::ChatBody;
-use hop_proto::jam::{self, ChatLine, Command, JamInvite, JamState, NewTrack, RoomId};
+use hop_proto::jam::{self, ChatLine, Command, ControlMode, JamInvite, JamState, NewTrack, RoomId};
 use hop_proto::keys::random_bytes;
 use hop_proto::{MsgId, PublicKey};
 use hop_store::ChatKey;
@@ -68,6 +68,41 @@ pub struct JamView {
     pub rev: u64,
     /// False while finding a new host.
     pub connected: bool,
+    /// Who may play, pause, seek, skip and reorder (a 0.6 host: everyone).
+    pub control: JamControlMode,
+    /// Feed ids the host chose (counts while `control` is `Chosen`).
+    pub controllers: Vec<String>,
+    /// I may control the player now.
+    pub can_control: bool,
+}
+
+/// Who may control a Jam's player besides the host.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum JamControlMode {
+    Everyone,
+    HostOnly,
+    /// The host and the members it chose.
+    Chosen,
+}
+
+impl From<ControlMode> for JamControlMode {
+    fn from(m: ControlMode) -> Self {
+        match m {
+            ControlMode::Everyone => JamControlMode::Everyone,
+            ControlMode::HostOnly => JamControlMode::HostOnly,
+            ControlMode::Chosen => JamControlMode::Chosen,
+        }
+    }
+}
+
+impl From<JamControlMode> for ControlMode {
+    fn from(m: JamControlMode) -> Self {
+        match m {
+            JamControlMode::Everyone => ControlMode::Everyone,
+            JamControlMode::HostOnly => ControlMode::HostOnly,
+            JamControlMode::Chosen => ControlMode::Chosen,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -210,6 +245,14 @@ impl HopNode {
             at_ms: s.at_ms,
             rev: s.rev,
             connected: snap.connected,
+            control: snap.control.mode.into(),
+            controllers: snap
+                .control
+                .allowed
+                .iter()
+                .map(|k| PublicKey(*k).to_feed_id())
+                .collect(),
+            can_control: snap.control.can_control(&self.inner.me.0, &snap.host.0),
         })
     }
 
@@ -503,6 +546,32 @@ impl HopNode {
 
     pub fn jam_command(&self, command: JamCommand) -> Result<(), HopError> {
         self.with_net(|n| n.jam_command(to_command(command)))
+            .ok_or_else(|| HopError::invalid("you are not in a Jam"))?
+            .map_err(net_err)
+    }
+
+    /// Hosting: who may play, pause, seek, skip and reorder.
+    pub fn jam_set_control(&self, mode: JamControlMode) -> Result<(), HopError> {
+        self.with_net(|n| n.jam_set_control(Some(mode.into()), None))
+            .ok_or_else(|| HopError::invalid("you are not in a Jam"))?
+            .map_err(net_err)
+    }
+
+    /// Hosting: gives `member` (a feed id) control, or takes it back. It counts
+    /// while the control mode is `Chosen`.
+    pub fn jam_grant_control(&self, member: String, granted: bool) -> Result<(), HopError> {
+        let who =
+            PublicKey::parse(member.trim()).map_err(|_| HopError::invalid("not a feed id"))?;
+        self.with_net(|n| n.jam_set_control(None, Some((who, granted))))
+            .ok_or_else(|| HopError::invalid("you are not in a Jam"))?
+            .map_err(net_err)
+    }
+
+    /// Hosting: hands the host role to `member` (a feed id); I stay in the Jam.
+    pub fn jam_make_host(&self, member: String) -> Result<(), HopError> {
+        let who =
+            PublicKey::parse(member.trim()).map_err(|_| HopError::invalid("not a feed id"))?;
+        self.with_net(|n| n.jam_make_host(who))
             .ok_or_else(|| HopError::invalid("you are not in a Jam"))?
             .map_err(net_err)
     }

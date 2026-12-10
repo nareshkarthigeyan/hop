@@ -23,6 +23,25 @@
 //! at `at_ms` on the host's clock, advancing in real time while `playing`.
 //! Members estimate the host's clock from Ping/Pong and seek when their player
 //! drifts from the timeline by more than [`DRIFT_MS`].
+//!
+//! ## `hop/jam/2` (0.7): who may control the player
+//!
+//! Frames are strict postcard (canonical, no trailing bytes), so a 0.6 phone
+//! can't skip a frame or field it doesn't know: it drops the link. New frames
+//! therefore travel only on links that negotiated [`ALPN_V2`]. A 0.7 phone
+//! offers `hop/jam/2` first and `hop/jam/1` second and serves both; a 0.6 phone
+//! offers and serves only `hop/jam/1`, and gets exactly the 0.6 frames. Every
+//! frame of `hop/jam/1` encodes the same on both.
+//!
+//! On a `hop/jam/2` link the host also sends [`Frame::Control`] (after the
+//! Welcome and on every change): whether everyone, only the host, or chosen
+//! members may play, pause, seek, skip and reorder ([`Control::permits`]). The
+//! host ignores commands from members without control. The default,
+//! [`ControlMode::Everyone`], is how 0.6 rooms work; a member of a 0.6 host
+//! assumes it. Handing the host role to someone ("make host") needs no new
+//! frame: the host moves them to the front of the member list (`Presence`) and
+//! leaves (`Leave`); everyone, a 0.6 phone included, then follows the usual
+//! hand-over to the first remaining member, and the old host rejoins.
 
 use serde::{Deserialize, Serialize};
 
@@ -30,6 +49,8 @@ use crate::ProtoError;
 use crate::message::bad_chars;
 
 pub const ALPN: &[u8] = b"hop/jam/1";
+/// `hop/jam/1` plus [`Frame::Control`] (0.7). Offered first; 0.6 phones only speak [`ALPN`].
+pub const ALPN_V2: &[u8] = b"hop/jam/2";
 /// Largest frame body (a Welcome with a full queue and recent chat fits).
 pub const MAX_FRAME: usize = 256 * 1024;
 /// People in one room, the host included.
@@ -383,6 +404,74 @@ impl Command {
     }
 }
 
+/// Who may control the shared player besides the host.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ControlMode {
+    /// Anyone in the room (0.6 rooms work this way).
+    #[default]
+    Everyone,
+    HostOnly,
+    /// The host and the members in [`Control::allowed`].
+    Chosen,
+}
+
+/// The host's control setting. `allowed` is kept while the mode is not
+/// `Chosen`, so switching back restores the host's picks.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Control {
+    pub mode: ControlMode,
+    pub allowed: Vec<[u8; 32]>,
+}
+
+impl Control {
+    pub fn validate(&self) -> Result<(), ProtoError> {
+        let a = &self.allowed;
+        if a.len() > MAX_MEMBERS || a.iter().enumerate().any(|(i, x)| a[..i].contains(x)) {
+            return Err(ProtoError::Invalid("bad control list".into()));
+        }
+        Ok(())
+    }
+
+    /// May `who` play, pause, seek, skip, reorder and remove in a room hosted by `host`?
+    pub fn can_control(&self, who: &[u8; 32], host: &[u8; 32]) -> bool {
+        who == host
+            || match self.mode {
+                ControlMode::Everyone => true,
+                ControlMode::HostOnly => false,
+                ControlMode::Chosen => self.allowed.contains(who),
+            }
+    }
+
+    /// Does the host apply `cmd` from `by`? Without control a member may still
+    /// add to the end of the queue, take out a track they added that is not
+    /// playing, and report the end of the current track (every player does).
+    pub fn permits(&self, cmd: &Command, state: &JamState, by: &[u8; 32], host: &[u8; 32]) -> bool {
+        if self.can_control(by, host) {
+            return true;
+        }
+        match cmd {
+            Command::Add { next, .. } => !next,
+            Command::Ended { .. } => true,
+            Command::Remove { item } => {
+                state.current != Some(*item)
+                    && state
+                        .queue
+                        .iter()
+                        .any(|t| t.id == *item && &t.added_by == by)
+            }
+            _ => false,
+        }
+    }
+
+    /// Grants or takes back control for `who`, keeping only people in `members`.
+    pub fn grant(&mut self, who: [u8; 32], on: bool, members: &[[u8; 32]]) {
+        self.allowed.retain(|a| members.contains(a) && *a != who);
+        if on && members.contains(&who) {
+            self.allowed.push(who);
+        }
+    }
+}
+
 /// A chat line. Members send one with `id`, `from` and `ts` zero; the host
 /// fills them in and sends it to everyone.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -451,6 +540,8 @@ pub enum Frame {
         t_ms: i64,
         host_ms: i64,
     },
+    /// `hop/jam/2` only, from the host: who may control the player.
+    Control(Control),
 }
 
 fn members_ok(m: &[[u8; 32]]) -> bool {
@@ -489,6 +580,7 @@ impl Frame {
             Frame::Presence { members } if !members_ok(members) => {
                 return bad("bad member list");
             }
+            Frame::Control(c) => c.validate()?,
             _ => {}
         }
         Ok(())
@@ -754,6 +846,10 @@ mod tests {
                 t_ms: 5,
                 host_ms: 1_700_000_000_000,
             },
+            Frame::Control(Control {
+                mode: ControlMode::Chosen,
+                allowed: vec![B],
+            }),
         ]
     }
 
@@ -865,6 +961,136 @@ mod tests {
         assert!(w.encode().unwrap().len() <= MAX_FRAME + 4);
     }
 
+    const H: [u8; 32] = [9; 32];
+
+    fn control_cmds() -> Vec<Command> {
+        vec![
+            Command::Play,
+            Command::Pause,
+            Command::Seek { position_ms: 1 },
+            Command::Next,
+            Command::Prev,
+            Command::Select { item: 1 },
+            Command::Move { item: 1, to: 0 },
+            Command::Add {
+                tracks: vec![nt("ccccccccccc")],
+                next: true,
+            },
+        ]
+    }
+
+    #[test]
+    fn control_everyone_is_the_default_and_lets_anyone_do_anything() {
+        let c = Control::default();
+        assert_eq!(c.mode, ControlMode::Everyone);
+        let mut s = JamState::default();
+        add(&mut s, &["aaaaaaaaaaa", "bbbbbbbbbbb"], 0);
+        for cmd in control_cmds() {
+            assert!(c.permits(&cmd, &s, &B, &H), "{cmd:?}");
+        }
+        assert!(c.permits(&Command::Remove { item: 0 }, &s, &B, &H));
+    }
+
+    #[test]
+    fn control_host_only() {
+        let c = Control {
+            mode: ControlMode::HostOnly,
+            allowed: vec![B],
+        };
+        let mut s = JamState::default();
+        // A added both tracks; 0 is playing.
+        add(&mut s, &["aaaaaaaaaaa", "bbbbbbbbbbb"], 0);
+        assert!(c.can_control(&H, &H));
+        assert!(!c.can_control(&B, &H), "the list only counts in Chosen");
+        for cmd in control_cmds() {
+            assert!(c.permits(&cmd, &s, &H, &H), "the host always may: {cmd:?}");
+            assert!(!c.permits(&cmd, &s, &B, &H), "{cmd:?}");
+        }
+        // Without control: append, report an end, remove my own track unless it plays.
+        let append = Command::Add {
+            tracks: vec![nt("ccccccccccc")],
+            next: false,
+        };
+        assert!(c.permits(&append, &s, &B, &H));
+        assert!(c.permits(&Command::Ended { item: 0 }, &s, &B, &H));
+        assert!(
+            !c.permits(&Command::Remove { item: 1 }, &s, &B, &H),
+            "A's track"
+        );
+        assert!(
+            c.permits(&Command::Remove { item: 1 }, &s, &A, &H),
+            "my own, not playing"
+        );
+        assert!(
+            !c.permits(&Command::Remove { item: 0 }, &s, &A, &H),
+            "my own, but playing"
+        );
+        assert!(!c.permits(&Command::Remove { item: 99 }, &s, &A, &H));
+    }
+
+    #[test]
+    fn control_chosen_people() {
+        let members = [H, A, B];
+        let mut c = Control {
+            mode: ControlMode::Chosen,
+            allowed: vec![],
+        };
+        c.grant(A, true, &members);
+        c.grant(A, true, &members);
+        assert_eq!(c.allowed, vec![A], "granting twice adds once");
+        assert!(c.can_control(&A, &H));
+        assert!(!c.can_control(&B, &H));
+        assert!(c.can_control(&H, &H));
+        c.grant([7; 32], true, &members);
+        assert_eq!(c.allowed, vec![A], "only people in the room");
+        c.grant(B, true, &members);
+        c.grant(A, false, &members);
+        assert_eq!(c.allowed, vec![B]);
+        // People who left are dropped from the list on the next change.
+        c.grant(H, false, &[H, A]);
+        assert!(c.allowed.is_empty());
+        // Switching modes keeps the picks for later.
+        c.grant(A, true, &members);
+        c.mode = ControlMode::Everyone;
+        assert!(c.can_control(&B, &H));
+        c.mode = ControlMode::Chosen;
+        assert!(c.can_control(&A, &H) && !c.can_control(&B, &H));
+        c.validate().unwrap();
+    }
+
+    #[test]
+    fn control_lists_are_bounded() {
+        let dup = Control {
+            mode: ControlMode::Chosen,
+            allowed: vec![A, A],
+        };
+        assert!(Frame::Control(dup).encode().is_err());
+        let many = Control {
+            mode: ControlMode::Chosen,
+            allowed: (0..=MAX_MEMBERS as u8).map(|i| [i; 32]).collect(),
+        };
+        assert!(Frame::Control(many).encode().is_err());
+    }
+
+    /// Whatever a member without control sends, the host's state stays as the
+    /// host left it, apart from appends, own removals and ends.
+    #[test]
+    fn a_member_without_control_cannot_move_the_player() {
+        let c = Control {
+            mode: ControlMode::HostOnly,
+            allowed: vec![],
+        };
+        let mut s = JamState::default();
+        add(&mut s, &["aaaaaaaaaaa", "bbbbbbbbbbb"], 0);
+        let before = s.clone();
+        for cmd in control_cmds() {
+            if c.permits(&cmd, &s, &B, &H) {
+                s.apply(&cmd, B, 10);
+            }
+        }
+        assert_eq!(s, before);
+    }
+
     proptest! {
         #[test]
         fn decode_never_panics(bytes in proptest::collection::vec(any::<u8>(), 0..800)) {
@@ -874,7 +1100,7 @@ mod tests {
         }
 
         #[test]
-        fn mutated_frames_never_panic(pick in 0usize..15, flips in proptest::collection::vec((any::<usize>(), any::<u8>()), 1..6)) {
+        fn mutated_frames_never_panic(pick in 0usize..16, flips in proptest::collection::vec((any::<usize>(), any::<u8>()), 1..6)) {
             let frames = sample_frames();
             let mut body = frames[pick % frames.len()].encode().unwrap()[4..].to_vec();
             for (p, v) in flips {
