@@ -179,6 +179,25 @@ fn albums_replicate_and_can_be_renamed_and_deleted() {
     };
     let (p1, p2, p3) = (shoot("one", 1), shoot("two", 2), shoot("three", 3));
     let plain = a.post("not a photo".into(), None, None).unwrap();
+    // A text post with pictures is media too, and can go in an album (#40).
+    let mut pic = webp.clone();
+    pic.push(9);
+    let pictured = a
+        .post_with_images(
+            "a post with a picture".into(),
+            None,
+            None,
+            vec![ImageInput {
+                data: pic,
+                preview: vec![1, 2, 3],
+                width: 4,
+                height: 4,
+                mime: "image/webp".into(),
+            }],
+        )
+        .unwrap();
+    a.set_photo_album(pictured.id.clone(), Some("Photography".into()))
+        .unwrap();
 
     a.set_photo_album(p1.id.clone(), Some("Art".into()))
         .unwrap();
@@ -189,7 +208,7 @@ fn albums_replicate_and_can_be_renamed_and_deleted() {
     assert!(
         a.set_photo_album(plain.id.clone(), Some("Art".into()))
             .is_err(),
-        "only photos"
+        "only media"
     );
     assert!(
         b.set_photo_album(p1.id.clone(), Some("Mine".into()))
@@ -209,7 +228,7 @@ fn albums_replicate_and_can_be_renamed_and_deleted() {
             .map(|x| (x.name, x.count))
             .collect()
     };
-    let want = vec![("Photography".to_string(), 1), ("Art".to_string(), 2)];
+    let want = vec![("Photography".to_string(), 2), ("Art".to_string(), 2)];
     assert_eq!(names(&a), want);
     assert!(
         wait_until(T, || names(&b) == want).is_some(),
@@ -277,7 +296,7 @@ fn albums_replicate_and_can_be_renamed_and_deleted() {
     );
 
     a.delete_photo_album("Paintings".into()).unwrap();
-    assert!(wait_until(T, || names(&b) == vec![("Photography".to_string(), 1)]).is_some());
+    assert!(wait_until(T, || names(&b) == vec![("Photography".to_string(), 2)]).is_some());
     assert_eq!(
         b.default_album(a.feed_id()).unwrap(),
         None,

@@ -529,7 +529,8 @@ fun ProfileScreen(feed: String?, sharedKey: String?, isTab: Boolean = false) {
                 gridRow = { row ->
                     PhotoGridRow(
                         row, gridStyle,
-                        onOpen = { feedAt = it.rowKey },
+                        // Media-flow posts open in the media feed; a picture from a text post opens that post (#40).
+                        onOpen = { if (it.isPhoto) feedAt = it.rowKey else nav.thread(it.id) },
                         onManage = if (p.isMe) ({ post -> manage = post }) else null,
                         onLike = actions.like,
                     )
@@ -604,7 +605,7 @@ fun ProfileScreen(feed: String?, sharedKey: String?, isTab: Boolean = false) {
                         },
                         body = when (tab) {
                             MEDIA_TAB -> when {
-                                p.isMe -> "What you share as media shows up here as a grid. Posts with pictures, and media shared quietly, stay under Posts."
+                                p.isMe -> "Your photos show up here as a grid: what you share as media, and the pictures in your posts."
                                 else -> "$who shared any media that has reached your phone."
                             }
                             POSTS_TAB -> if (p.isMe) "Your first post will travel to your followers the next time their phones meet yours." else "$who posted anything that has reached your phone."
@@ -623,8 +624,8 @@ fun ProfileScreen(feed: String?, sharedKey: String?, isTab: Boolean = false) {
         HopSheet({ manage = null }, tag = "photo-manage") {
             Text("Your post", style = HopTheme.type.title, color = c.text)
             Spacer(Modifier.height(Space.m))
-            // Albums hold posts shared as media; a text post with pictures can't go in one.
-            if (post.isPhoto) {
+            // Albums hold any media: posts shared as media, quiet photos and posts with pictures (#40).
+            if (post.images.isNotEmpty()) {
                 ManageRow(
                     when {
                         post.album == null -> "Add to album"

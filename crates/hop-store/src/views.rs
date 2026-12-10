@@ -201,7 +201,8 @@ impl Store {
             .query_row(
                 "SELECT d.album FROM default_albums d
                  WHERE d.feed = ?1 AND d.album <> '' AND EXISTS (
-                    SELECT 1 FROM posts p WHERE p.author = d.feed AND p.photo = 1
+                    SELECT 1 FROM posts p WHERE p.author = d.feed
+                    AND (p.photo = 1 OR EXISTS (SELECT 1 FROM post_images i WHERE i.post = p.id))
                     AND p.album = d.album AND p.deleted = 0 AND p.archived = 0)",
                 [&feed.0[..]],
                 |r| r.get::<_, String>(0),
@@ -228,7 +229,7 @@ impl Store {
     pub fn photo_albums(&self, feed: &PublicKey, limit: u32) -> Result<Vec<(String, u32)>> {
         let mut st = self.conn.prepare_cached(
             "SELECT album, COUNT(*) FROM posts
-             WHERE author = ?1 AND photo = 1 AND album <> '' AND deleted = 0 AND archived = 0
+             WHERE author = ?1 AND (photo = 1 OR EXISTS (SELECT 1 FROM post_images i WHERE i.post = posts.id)) AND album <> '' AND deleted = 0 AND archived = 0
              GROUP BY album ORDER BY MAX(sort_ts) DESC, album ASC LIMIT ?2",
         )?;
         let rows = st.query_map(params![&feed.0[..], lim(limit, 200)], |r| {
@@ -247,7 +248,7 @@ impl Store {
     ) -> Result<Vec<PostRow>> {
         let mut st = self.conn.prepare_cached(&format!(
             "SELECT {POST_COLS} FROM posts
-             WHERE author = ?1 AND photo = 1 AND album = ?2 AND deleted = 0 AND archived = 0
+             WHERE author = ?1 AND (photo = 1 OR EXISTS (SELECT 1 FROM post_images i WHERE i.post = posts.id)) AND album = ?2 AND deleted = 0 AND archived = 0
                AND sort_ts < ?3
              ORDER BY sort_ts DESC LIMIT ?4"
         ))?;
@@ -266,10 +267,21 @@ impl Store {
     /// My photos (live, not archived) in `album`, every one, for renaming or removing it.
     pub fn album_post_ids(&self, feed: &PublicKey, album: &str) -> Result<Vec<MsgId>> {
         let mut st = self.conn.prepare_cached(
-            "SELECT id FROM posts WHERE author = ?1 AND photo = 1 AND album = ?2 AND deleted = 0",
+            "SELECT id FROM posts WHERE author = ?1 AND (photo = 1 OR EXISTS (SELECT 1 FROM post_images i WHERE i.post = posts.id)) AND album = ?2 AND deleted = 0",
         )?;
         let rows = st.query_map(params![&feed.0[..], album], |r| col_hash(r, 0))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Whether post `id` carries media: shared as a photo, or a post with
+    /// pictures. Albums hold either (#40).
+    pub fn post_has_media(&self, id: &MsgId) -> Result<bool> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM posts WHERE id = ?1 AND photo = 1)
+                 OR EXISTS (SELECT 1 FROM post_images WHERE post = ?1)",
+            [&id.0[..]],
+            |r| r.get::<_, i64>(0),
+        )? != 0)
     }
 
     /// Whether the author marked post `id` as a photo.
@@ -489,7 +501,7 @@ impl Store {
         let posts_count =
             count("SELECT COUNT(*) FROM posts WHERE author = ?1 AND deleted = 0 AND archived = 0")?;
         let photos_count = count(
-            "SELECT COUNT(*) FROM posts WHERE author = ?1 AND deleted = 0 AND archived = 0 AND photo = 1",
+            "SELECT COUNT(*) FROM posts WHERE author = ?1 AND deleted = 0 AND archived = 0 AND (photo = 1 OR EXISTS (SELECT 1 FROM post_images i WHERE i.post = posts.id))",
         )?;
         let (display_name, bio, is_pub, avatar) = p.unwrap_or((None, None, 0, None));
         Ok(ProfileRow {

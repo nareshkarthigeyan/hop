@@ -231,9 +231,10 @@ class ViewModelTest {
         vm.startTab(1)
         advanceUntilIdle()
         assertFalse(vm.photos.state.value.loading)
-        // Media lists only what was shared as media, not quietly; everything else stays under Posts.
+        // Media lists all their media (#40): media-flow posts, quiet photos and posts with pictures; Posts has
+        // everything but the media-flow posts.
         assertTrue(vm.posts.state.value.items.none { it.isPhoto && !it.isQuiet })
-        assertTrue(vm.photos.state.value.items.all { it.isPhoto && !it.isQuiet && it.images.isNotEmpty() && it.author.feed == kenji })
+        assertTrue(vm.photos.state.value.items.all { it.images.isNotEmpty() && it.author.feed == kenji && it.repostedBy == null })
     }
 
     @Test

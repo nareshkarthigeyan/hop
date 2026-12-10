@@ -20,13 +20,19 @@ class FeedFilterTest {
     fun homeShowsEverythingButQuietPhotosPostsOnlyOrEveryPhoto() {
         assertEquals(listOf("t", "p"), all.filter(FeedFilter.Everything::keep).map { it.id })
         assertEquals(listOf("t"), all.filter(FeedFilter.Posts::keep).map { it.id })
-        assertEquals(listOf("p", "q"), all.filter(FeedFilter.Photos::keep).map { it.id })
+        assertEquals(listOf("p"), all.filter(FeedFilter.Photos::keep).map { it.id })
+    }
+
+    @Test
+    fun aQuietPhotoIsInNoFeedWhateverTheFilter() {
+        // #117: quiet keeps a photo out of Home (Friends and Network) under every filter; it lives on the profile.
+        for (f in FeedFilter.entries) assertFalse(f.name, f.keep(quiet))
     }
 
     @Test
     fun mediaAlsoShowsPostsWithPicturesAttached() {
         assertEquals("Media", FeedFilter.Photos.title)
-        assertEquals(listOf("p", "q", "i"), (all + pictured).filter(FeedFilter.Photos::keep).map { it.id })
+        assertEquals(listOf("p", "i"), (all + pictured).filter(FeedFilter.Photos::keep).map { it.id })
         assertTrue(FeedFilter.Posts.keep(pictured))
     }
 

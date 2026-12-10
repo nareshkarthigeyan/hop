@@ -1602,7 +1602,7 @@ class FakeBackend(
             val name = album.orEmpty().trim()
             if (name.length > Limits.ALBUM_NAME_MAX || name.contains('\n')) throw HopException.Invalid("Album names are up to ${Limits.ALBUM_NAME_MAX} characters")
             val p = postsById[id] ?: throw HopException.NotFound()
-            if (p.author != requireMe() || p.text == null || !p.photo) throw HopException.Invalid("You can only put your own photos in albums")
+            if (p.author != requireMe() || p.text == null || p.images.isEmpty()) throw HopException.Invalid("You can only put your own photos in albums")
             if (name.isNotEmpty() && albumNamesLocked(p.author).let { name !in it && it.size >= Limits.ALBUMS_MAX }) {
                 throw HopException.Invalid("At most ${Limits.ALBUMS_MAX} albums")
             }
@@ -1716,19 +1716,19 @@ class FakeBackend(
         val target = to.trim()
         if (target.isEmpty()) throw HopException.Invalid("An album needs a name")
         io {
-            posts.filter { it.author == requireMe() && it.photo && it.album == from.trim() }.forEach { it.album = target }
+            posts.filter { it.author == requireMe() && it.images.isNotEmpty() && it.album == from.trim() }.forEach { it.album = target }
             if (defaultAlbums[requireMe()] == from.trim()) defaultAlbums[requireMe()] = target
         }
         emit(HopEvent.TimelineChanged)
     }
 
     override suspend fun deletePhotoAlbum(name: String) {
-        io { posts.filter { it.author == requireMe() && it.photo && it.album == name.trim() }.forEach { it.album = "" } }
+        io { posts.filter { it.author == requireMe() && it.images.isNotEmpty() && it.album == name.trim() }.forEach { it.album = "" } }
         emit(HopEvent.TimelineChanged)
     }
 
     private fun albumPostsLocked(feed: FeedId) =
-        posts.filter { it.author == feed && it.photo && it.text != null && it.id !in archivedIds && it.album.isNotEmpty() }
+        posts.filter { it.author == feed && it.images.isNotEmpty() && it.text != null && it.id !in archivedIds && it.album.isNotEmpty() }
 
     private fun albumNamesLocked(feed: FeedId): Set<String> = albumPostsLocked(feed).mapTo(HashSet()) { it.album }
 

@@ -50,9 +50,10 @@ impl HopNode {
     fn label_photo(&self, id: &str, album: &str) -> Result<(), HopError> {
         let target = parse_msg(id)?;
         let row = self.store().post(&target)?;
-        let is_photo = self.store().post_is_photo(&target)?;
+        // Any of my media: shared as a photo, or a post with pictures (#40).
+        let has_media = self.store().post_has_media(&target)?;
         match row {
-            Some(r) if r.author == self.inner.me && !r.deleted && is_photo => {
+            Some(r) if r.author == self.inner.me && !r.deleted && has_media => {
                 if self.store().post_album(&target)? != album {
                     self.publish(Content::PhotoAlbum {
                         post: target,
@@ -62,7 +63,7 @@ impl HopNode {
                 Ok(())
             }
             _ => Err(HopError::invalid(
-                "you can only put your own photos in albums",
+                "you can only put your own media in albums",
             )),
         }
     }
