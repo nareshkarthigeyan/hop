@@ -118,7 +118,11 @@ fun PostList(
                     if (state.loadingMore) item("more") { CenteredLoader() }
                 }
                 gridColumns > 0 -> {
-                    items(state.items.chunked(gridColumns), key = { row -> row.first().rowKey }, contentType = { "grid" }) { row -> gridRow(row) }
+                    // Rows are keyed by position, not by their first post: a post arriving or leaving above moves
+                    // every later post to another row, and keys taken from posts would then all change at once,
+                    // recreating every row on screen (each tile starting over from its preview) mid-scroll.
+                    val rows = state.items.chunked(gridColumns)
+                    items(rows.size, key = { i -> "grid-row-$i" }, contentType = { "grid" }) { i -> gridRow(rows[i]) }
                     if (state.loadingMore) item("more") { CenteredLoader() }
                 }
                 else -> {

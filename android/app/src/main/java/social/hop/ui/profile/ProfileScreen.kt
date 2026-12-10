@@ -509,6 +509,16 @@ fun ProfileScreen(feed: String?, sharedKey: String?, isTab: Boolean = false) {
     var deleteConfirm by remember { mutableStateOf<Post?>(null) }
     // Whatever tab is showing (also after the screen is recreated) needs its list started.
     androidx.compose.runtime.LaunchedEffect(tab, state.profile?.feed) { if (state.profile != null) vm.startTab(tab) }
+    // The tabs share one list (the header scrolls with every tab). Switching tabs while scrolled past the header
+    // kept the old tab's scroll position, so the new tab opened somewhere in its middle or clamped at its end.
+    // Start it at its top instead, right under the pinned tab row.
+    var shownTab by remember { mutableIntStateOf(tab) }
+    androidx.compose.runtime.LaunchedEffect(tab) {
+        if (tab != shownTab) {
+            shownTab = tab
+            if (list.firstVisibleItemIndex >= 1) list.scrollToItem(1)
+        }
+    }
 
     // Swiping onto the Profile tab opens Posts; the bar opens the tab you last picked here.
     val swipeState = social.hop.ui.common.LocalAppContainer.current.tabSwipe
