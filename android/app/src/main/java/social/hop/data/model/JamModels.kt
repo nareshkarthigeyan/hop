@@ -37,9 +37,61 @@ data class Jam(
     val rev: Long,
     /** False while the room finds a new host. */
     val connected: Boolean,
+    /** Who may play, pause, seek, skip and reorder. A 0.6 host lets everyone. */
+    val control: JamControlMode = JamControlMode.Everyone,
+    /** Feeds the host chose (they count while [control] is [JamControlMode.Chosen]). */
+    val controllers: List<FeedId> = emptyList(),
+    /** I may control the player now (the core works it out). */
+    val canControl: Boolean = true,
 ) {
     val currentIndex: Int get() = queue.indexOfFirst { it.id == current }
     val currentTrack: JamTrack? get() = queue.firstOrNull { it.id == current }
+
+    /** May [member] control the player (what the member list shows)? */
+    fun canControl(member: FeedId): Boolean = JamControl.canControl(control, controllers, member, host.feed)
+
+    /** Would the host apply [cmd] from me? Commands it would ignore are not sent. */
+    fun allows(cmd: JamCommand): Boolean = canControl || JamControl.allowedWithoutControl(cmd, this)
+}
+
+/** Who may control a Jam's player besides the host. */
+enum class JamControlMode { Everyone, HostOnly, Chosen }
+
+/**
+ * The host's control rules: the same as the core's `Control::permits` (hop-proto `jam.rs`).
+ * Without control a member may still add to the end of the queue, take out a track they added
+ * that isn't playing, and report the end of a track.
+ */
+object JamControl {
+    fun canControl(mode: JamControlMode, controllers: Collection<FeedId>, who: FeedId, host: FeedId): Boolean =
+        who == host || when (mode) {
+            JamControlMode.Everyone -> true
+            JamControlMode.HostOnly -> false
+            JamControlMode.Chosen -> who in controllers
+        }
+
+    /** [cmd] from someone without control, in a room whose tracks were added as in [addedBy]. */
+    fun allowedWithoutControl(cmd: JamCommand, current: Int?, addedByMe: (Int) -> Boolean): Boolean = when (cmd) {
+        is JamCommand.Add -> !cmd.playNext
+        is JamCommand.Ended -> true
+        is JamCommand.Remove -> cmd.item != current && addedByMe(cmd.item)
+        else -> false
+    }
+
+    fun allowedWithoutControl(cmd: JamCommand, j: Jam): Boolean =
+        allowedWithoutControl(cmd, j.current) { id -> j.queue.any { it.id == id && it.addedBy.isMe } }
+
+    /** The chosen list after granting (or taking back) [who]'s control, keeping only [members]. */
+    fun grant(controllers: List<FeedId>, who: FeedId, on: Boolean, members: Collection<FeedId>): List<FeedId> {
+        val kept = controllers.filter { it in members && it != who }
+        return if (on && who in members) kept + who else kept
+    }
+
+    /** A short line for people without control. */
+    fun hint(j: Jam): String = when (j.control) {
+        JamControlMode.HostOnly -> "Only ${j.host.name} controls playback"
+        else -> "${j.host.name} hasn't given you control"
+    }
 }
 
 data class JamChatLine(

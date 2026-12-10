@@ -19,6 +19,9 @@ internal object RustJam {
     fun command(n: HopNode, c: JamCommand): Unit = old()
     fun chat(n: HopNode, text: String): Unit = old()
     fun leave(n: HopNode, end: Boolean) {}
+    fun setControl(n: HopNode, mode: social.hop.data.model.JamControlMode): Unit = old()
+    fun grantControl(n: HopNode, member: String, granted: Boolean): Unit = old()
+    fun makeHost(n: HopNode, member: String): Unit = old()
     fun current(n: HopNode): Jam? = null
     fun chatLog(n: HopNode): List<JamChatLine> = emptyList()
     fun event(e: Any): HopEvent? = null

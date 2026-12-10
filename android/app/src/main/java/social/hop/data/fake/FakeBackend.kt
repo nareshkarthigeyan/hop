@@ -2000,6 +2000,8 @@ class FakeBackend(
         val members: MutableList<FeedId>,
         var queue: social.hop.jam.JamQueue = social.hop.jam.JamQueue(),
         val chat_: MutableList<social.hop.data.model.JamChatLine> = ArrayList(),
+        var control: social.hop.data.model.JamControlMode = social.hop.data.model.JamControlMode.Everyone,
+        var controllers: List<FeedId> = emptyList(),
     )
 
     private var jam: JamRec? = null
@@ -2013,6 +2015,8 @@ class FakeBackend(
             members = j.members.map(::profileLocked),
             queue = q.tracks.map { social.hop.data.model.JamTrack(it.id, it.videoId, it.title, it.artist, it.durationMs, profileLocked(it.addedBy)) },
             current = q.current, playing = q.playing, positionMs = q.positionMs, atMs = q.atMs, rev = q.rev, connected = true,
+            control = j.control, controllers = j.controllers,
+            canControl = social.hop.data.model.JamControl.canControl(j.control, j.controllers, me ?: "", j.host),
         )
     }
 
@@ -2091,7 +2095,11 @@ class FakeBackend(
     override suspend fun jamCommand(command: social.hop.data.model.JamCommand) {
         io {
             val j = jam ?: throw HopException.Invalid("You're not in a Jam")
-            j.queue = j.queue.apply(command, requireMe(), clock())
+            val m = requireMe()
+            val ok = social.hop.data.model.JamControl.canControl(j.control, j.controllers, m, j.host) ||
+                social.hop.data.model.JamControl.allowedWithoutControl(command, j.queue.current) { id -> j.queue.tracks.any { it.id == id && it.addedBy == m } }
+            if (!ok) throw HopException.Invalid("Only people with control can do that")
+            j.queue = j.queue.apply(command, m, clock())
         }
         synchronized(lock) { emitJamLocked() }
     }
@@ -2133,6 +2141,41 @@ class FakeBackend(
         } ?: return
         emit(ended.first)
         emitChat(ended.second)
+    }
+
+    override suspend fun jamSetControl(mode: social.hop.data.model.JamControlMode) {
+        io {
+            val j = jam ?: throw HopException.Invalid("You're not in a Jam")
+            if (j.host != requireMe()) throw HopException.Invalid("Only the host can change that")
+            j.control = mode
+        }
+        synchronized(lock) { emitJamLocked() }
+    }
+
+    override suspend fun jamGrantControl(member: FeedId, granted: Boolean) {
+        io {
+            val j = jam ?: throw HopException.Invalid("You're not in a Jam")
+            if (j.host != requireMe()) throw HopException.Invalid("Only the host can change that")
+            if (member !in j.members) throw HopException.Invalid("They're not in the Jam")
+            j.controllers = social.hop.data.model.JamControl.grant(j.controllers, member, granted, j.members)
+        }
+        synchronized(lock) { emitJamLocked() }
+    }
+
+    override suspend fun jamMakeHost(member: FeedId) {
+        io {
+            val j = jam ?: throw HopException.Invalid("You're not in a Jam")
+            val m = requireMe()
+            if (j.host != m) throw HopException.Invalid("Only the host can do that")
+            if (member == m || member !in j.members) throw HopException.Invalid("They're not in the Jam")
+            // As in the core: the new host goes first, the old one rejoins last.
+            j.members.remove(member)
+            j.members.remove(m)
+            j.members.add(0, member)
+            j.members.add(m)
+            j.host = member
+        }
+        synchronized(lock) { emitJamLocked() }
     }
 
     override suspend fun jamCurrent(): social.hop.data.model.Jam? = io { jam?.let(::jamViewLocked) }
