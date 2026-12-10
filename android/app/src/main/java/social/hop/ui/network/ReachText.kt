@@ -68,11 +68,11 @@ object ReachText {
         if (following == 0) {
             return Explained(
                 "Nobody in your network yet",
-                "Hop spreads posts friend to friend. Follow someone or invite a friend, and their friends join your network too.",
+                "Hop spreads posts friend to friend. Add a friend or invite one, and their friends join your network too.",
             )
         }
         return Explained(
-            "${plural(following, "person", "people")} you follow, ${plural(friendsOfFriends, "friend of a friend", "friends of friends")}",
+            "${plural(following, "person", "people")} you've added, ${plural(friendsOfFriends, "friend of a friend", "friends of friends")}",
             "Your phone keeps a copy of their posts, and their phones keep copies of each other's. " +
                 "A post can hop from phone to phone through friends, so nobody needs a central server to see it.",
         )

@@ -183,7 +183,7 @@ fun NetworkScreen() {
                     h.friendsOfFriends,
                     modifier = Modifier.padding(horizontal = Space.page, vertical = Space.s),
                     diagramSize = 104.dp,
-                    caption = "Two hops: who you follow, and who they follow.",
+                    caption = "Two hops: your friends, and their friends.",
                 )
             }
             Text(reach.title, style = HopTheme.type.headline, color = c.text, modifier = Modifier.padding(horizontal = Space.page, vertical = Space.xs).testTag("network-reach"))

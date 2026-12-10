@@ -156,7 +156,7 @@ object KarmaRules {
         "Like" to "+1, first 20 a day",
         "Repost or quote" to "+1, first 5 a day",
         "Active day" to "+2, once a day you do any of the above",
-        "New friend" to "+10 when you follow each other, once per person",
+        "New friend" to "+10 when you become friends, once per person",
         "Friend you invited" to "+15 when someone joins with your invite and you're friends, first 3 a day",
         "Profile photo, name" to "+5 each, once",
     )

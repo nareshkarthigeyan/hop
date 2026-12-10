@@ -51,8 +51,8 @@ class ReachTextTest {
     }
 
     @Test fun reach() {
-        assertEquals("3 people you follow, 20 friends of friends", ReachText.reach(3, 20).title)
-        assertEquals("1 person you follow, 1 friend of a friend", ReachText.reach(1, 1).title)
+        assertEquals("3 people you've added, 20 friends of friends", ReachText.reach(3, 20).title)
+        assertEquals("1 person you've added, 1 friend of a friend", ReachText.reach(1, 1).title)
         assertEquals("Nobody in your network yet", ReachText.reach(0, 0).title)
         assertEquals("No one connected right now", ReachText.peers(0))
         assertEquals("1 connection right now", ReachText.peers(1))

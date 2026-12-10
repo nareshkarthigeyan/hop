@@ -186,7 +186,7 @@ fun DeleteAccountScreen() {
                     listOf(
                         "Every post, reply, quote and repost of yours is deleted, and your likes are taken back.",
                         "Your name, bio and photo are cleared.",
-                        "You unfollow everyone, so you are no one's friend any more.",
+                        "You leave every friendship, so you are no one's friend any more.",
                         "Hop sends all of this to the phones and pubs it can reach, for a few seconds.",
                         "Then your key, your messages and everything else Hop keeps on this phone are erased, and Hop starts over.",
                     ),

@@ -75,7 +75,7 @@ private val beats = listOf(
     Beat(
         "Posts travel two hops",
         listOf(
-            "Your posts go to the people who follow you, and on to the people who follow them.",
+            "Your posts go to your friends, and on to their friends.",
             "Write as if they're all in the room.",
         ),
     ),

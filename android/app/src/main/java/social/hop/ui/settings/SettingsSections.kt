@@ -172,7 +172,7 @@ private fun AccountSettings() {
         SettingsHeader("Delete account")
         SettingsDestructiveRow(
             "Delete account",
-            "Deletes your posts, unfollows everyone and erases Hop from this phone",
+            "Deletes your posts, removes all your friends and erases Hop from this phone",
             tag = "settings-delete-account",
         ) { nav.go(SettingsRoutes.DELETE_ACCOUNT) }
     }

@@ -775,8 +775,8 @@ private fun audienceLine(me: Profile?, replyTo: Post?): String {
     val n = me.followersCount
     return when (n) {
         0 -> "Signed on this phone. It travels when a friend's phone syncs with yours."
-        1 -> "Goes to your 1 follower first, then to their friends."
-        else -> "Goes to your $n followers first, then to their friends."
+        1 -> "Goes to your 1 friend first, then to their friends."
+        else -> "Goes to your $n friends first, then to their friends."
     }
 }
 

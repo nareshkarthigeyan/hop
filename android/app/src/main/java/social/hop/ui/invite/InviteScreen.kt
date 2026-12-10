@@ -163,7 +163,7 @@ fun InviteScreen() {
             Text("Bring a friend in", style = HopTheme.type.display, color = c.text, textAlign = TextAlign.Center)
             Spacer(Modifier.height(Space.s))
             Text(
-                "Hop has no sign-up server. Your friend installs Hop and scans this code, or you send them the invite. Your phones connect directly and follow each other.",
+                "Hop has no sign-up server. Your friend installs Hop and scans this code, or you send them the invite. Your phones connect directly and you become friends.",
                 style = HopTheme.type.callout,
                 color = c.secondary,
                 textAlign = TextAlign.Center,

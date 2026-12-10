@@ -228,7 +228,7 @@ internal fun MediaComposer(
             Hairline()
             social.hop.ui.settings.SettingsSwitchRow(
                 "Share quietly",
-                "Only on your profile, not in your followers' Home. They still see it on your profile, or with Home set to Media.",
+                "Only on your profile, not in your friends' Home. They still see it on your profile, or with Home set to Media.",
                 checked = state.quiet,
                 tag = "photo-quiet",
                 onChange = onQuiet,

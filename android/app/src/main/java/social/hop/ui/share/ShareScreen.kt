@@ -266,7 +266,7 @@ fun ShareScreen() {
                 ChoiceRow(
                     icon = HopIcons.Pen,
                     title = "New post",
-                    detail = if (payload.hasImages) "Post it with the pictures to everyone who follows you" else "Post it to everyone who follows you",
+                    detail = if (payload.hasImages) "Post it with the pictures to your friends" else "Post it to your friends",
                     tag = "share-post",
                 ) {
                     haptics.tick()

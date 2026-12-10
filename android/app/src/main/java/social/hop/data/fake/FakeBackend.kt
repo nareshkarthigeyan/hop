@@ -470,7 +470,7 @@ class FakeBackend(
     override suspend fun follow(feed: FeedId) {
         io {
             val m = requireMe()
-            if (feed == m) throw HopException.Invalid("You can't follow yourself")
+            if (feed == m) throw HopException.Invalid("You can't add yourself as a friend")
             if (feed !in users) throw HopException.NotFound()
             blocked.remove(feed)
             if (follows.getValue(m).add(feed)) followTs[m to feed] = clock()
