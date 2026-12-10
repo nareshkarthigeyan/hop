@@ -5,6 +5,7 @@ pub mod blob;
 pub mod call;
 pub mod chat;
 pub mod dm;
+pub mod friend_keys; // profile
 pub mod group;
 pub mod invite;
 pub mod jam;

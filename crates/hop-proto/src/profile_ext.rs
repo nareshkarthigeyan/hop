@@ -13,6 +13,8 @@
 //! | index | content | |
 //! |---|---|---|
 //! | 50 | [`crate::Content::ProfileLinks`] | public link list (#106) |
+//! | 51 | [`crate::Content::FriendKeys`] | epoch keys for friends (`crate::friend_keys`) |
+//! | 52 | [`crate::Content::Birthday`] | birthday sealed to friends (#101) |
 
 use serde::{Deserialize, Serialize};
 
@@ -21,6 +23,10 @@ use crate::message::bad_chars;
 
 /// `Content::ProfileLinks`.
 pub const EXT_PROFILE_LINKS: u32 = 50;
+/// `Content::FriendKeys`.
+pub const EXT_FRIEND_KEYS: u32 = 51;
+/// `Content::Birthday`.
+pub const EXT_BIRTHDAY: u32 = 52;
 /// The indices this module owns.
 pub const EXT_RANGE: std::ops::RangeInclusive<u32> = 50..=59;
 
@@ -92,6 +98,25 @@ pub fn validate_links(links: &[ProfileLink]) -> Result<(), ProtoError> {
 #[derive(Serialize, Deserialize)]
 pub(crate) struct LinksBody {
     pub links: Vec<ProfileLink>,
+}
+
+#[derive(Serialize, Deserialize)]
+pub(crate) struct FriendKeysBody {
+    pub envelope: Vec<u8>,
+}
+
+#[derive(Serialize, Deserialize)]
+pub(crate) struct BirthdayBody {
+    pub epoch: u32,
+    pub sealed: Vec<u8>,
+}
+
+/// A sealed payload's size: 1 byte up to what fits in a message.
+pub fn validate_sealed(bytes: &[u8]) -> Result<(), ProtoError> {
+    if bytes.is_empty() || bytes.len() > crate::message::MAX_ENVELOPE_BYTES - 16 {
+        return Err(ProtoError::Invalid("bad sealed size".into()));
+    }
+    Ok(())
 }
 
 /// `EXT_TAG ‖ varint(index) ‖ postcard(body)`.

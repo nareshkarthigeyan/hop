@@ -55,6 +55,9 @@ internal object DemoData {
         "kenji" to listOf("https://www.instagram.com/kenji.fog" to "", "https://kenjisato.photo" to ""),
     )
 
+    /** profile: demo birthdays, as days from today (friends only ever see each other's). */
+    val birthdayOffsets = listOf("priya" to 0, "theo" to 1, "maya" to 23, "ines" to 140)
+
     /** Who I follow right after joining the demo network. */
     val myFollows = listOf("maya", "theo", "fern", "priya", "jonas", "ines")
 

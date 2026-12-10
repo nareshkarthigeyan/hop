@@ -250,13 +250,23 @@ impl GroupPlain {
     }
 }
 
-fn wrap_key(dh: &[u8; 32], eph_pub: &[u8; 32], party_x: &[u8; 32]) -> Zeroizing<[u8; 32]> {
+/// The HKDF `info` of group slots. Other envelopes that reuse the layout
+/// (profile: friend key grants) pass their own, so a slot of one kind never
+/// opens as another.
+const GROUP_WRAP_INFO: &[u8] = b"hop/group/1/wrap";
+
+fn wrap_key(
+    dh: &[u8; 32],
+    eph_pub: &[u8; 32],
+    party_x: &[u8; 32],
+    info: &[u8],
+) -> Zeroizing<[u8; 32]> {
     let mut salt = [0u8; 64];
     salt[..32].copy_from_slice(eph_pub);
     salt[32..].copy_from_slice(party_x);
     let hk = Hkdf::<Sha256>::new(Some(&salt), dh);
     let mut okm = Zeroizing::new([0u8; 32]);
-    let _ = hk.expand(b"hop/group/1/wrap", okm.as_mut());
+    let _ = hk.expand(info, okm.as_mut());
     okm
 }
 
@@ -291,7 +301,7 @@ pub fn seal(
     let body_plain = Zeroizing::new(
         postcard::to_allocvec(plain).map_err(|e| ProtoError::Encoding(e.to_string()))?,
     );
-    seal_raw(recipients, VERSION, &body_plain)
+    seal_raw(recipients, VERSION, &body_plain, GROUP_WRAP_INFO)
 }
 
 /// Encrypts a 0.4 chat body for `recipients` (envelope version 2). 0.3 apps
@@ -310,17 +320,20 @@ pub fn seal_chat(
     let body_plain = Zeroizing::new(
         postcard::to_allocvec(plain).map_err(|e| ProtoError::Encoding(e.to_string()))?,
     );
-    let out = seal_raw(recipients, VERSION_CHAT, &body_plain)?;
+    let out = seal_raw(recipients, VERSION_CHAT, &body_plain, GROUP_WRAP_INFO)?;
     if out.len() > crate::message::MAX_ENVELOPE_BYTES - 16 {
         return Err(ProtoError::TooLarge);
     }
     Ok(out)
 }
 
-fn seal_raw(
+/// Seals `body_plain` for `recipients` in the group envelope layout. `info`
+/// separates the kinds of envelope that share the layout.
+pub(crate) fn seal_raw(
     recipients: &[PublicKey],
     version: u8,
     body_plain: &[u8],
+    info: &[u8],
 ) -> Result<Vec<u8>, ProtoError> {
     let mut parties: Vec<PublicKey> = Vec::new();
     for r in recipients {
@@ -345,7 +358,7 @@ fn seal_raw(
         if !dh.was_contributory() {
             return Err(ProtoError::Crypto("low-order key".into()));
         }
-        let k = wrap_key(dh.as_bytes(), &eph_pub, px.as_bytes());
+        let k = wrap_key(dh.as_bytes(), &eph_pub, px.as_bytes(), info);
         let ct = cipher(&k)?
             .encrypt(&nonce_from(&[0u8; 12])?, content_key.as_ref())
             .map_err(|_| ProtoError::Crypto("wrap".into()))?;
@@ -389,12 +402,17 @@ fn seal_raw(
 }
 
 /// Trial-decrypts the outer layer: the version byte and plaintext.
-fn open_raw(me: &Identity, envelope: &[u8]) -> Option<(u8, Zeroizing<Vec<u8>>)> {
+pub(crate) fn open_raw(
+    me: &Identity,
+    envelope: &[u8],
+    versions: &[u8],
+    info: &[u8],
+) -> Option<(u8, Zeroizing<Vec<u8>>)> {
     if envelope.len() < 2 + 32 {
         return None;
     }
     let version = envelope[0];
-    if version != VERSION && version != VERSION_CHAT {
+    if !versions.contains(&version) {
         return None;
     }
     let n = envelope[33] as usize;
@@ -412,7 +430,7 @@ fn open_raw(me: &Identity, envelope: &[u8]) -> Option<(u8, Zeroizing<Vec<u8>>)> 
     if !dh.was_contributory() {
         return None;
     }
-    let k = wrap_key(dh.as_bytes(), &eph_pub, my_x_pub.as_bytes());
+    let k = wrap_key(dh.as_bytes(), &eph_pub, my_x_pub.as_bytes(), info);
     let wrap = cipher(&k).ok()?;
     let zero = nonce_from(&[0u8; 12]).ok()?;
     let mut content_key = None;
@@ -460,7 +478,7 @@ pub fn open_chat(me: &Identity, author: &PublicKey, envelope: &[u8]) -> Option<G
 
 /// Opens either version. Never panics.
 pub fn open_any(me: &Identity, author: &PublicKey, envelope: &[u8]) -> Option<OpenedGroup> {
-    let (version, plain) = open_raw(me, envelope)?;
+    let (version, plain) = open_raw(me, envelope, &[VERSION, VERSION_CHAT], GROUP_WRAP_INFO)?;
     if version == VERSION {
         let (p, rest): (GroupPlain, &[u8]) = postcard::take_from_bytes(&plain).ok()?;
         if !rest.is_empty() || p.from != *author || p.validate().is_err() {

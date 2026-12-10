@@ -1644,6 +1644,40 @@ class FakeBackend(
         emit(HopEvent.ProfilesChanged(listOf(requireMe())))
     }
 
+    // profile: birthdays (#101). Demo friends' birthdays sit around today, so the banner and reminders show.
+    private val birthdays = HashMap<FeedId, social.hop.data.Birthday>()
+    private var demoBirthdaysSeeded = false
+
+    private fun seedBirthdaysLocked() {
+        if (demoBirthdaysSeeded) return
+        demoBirthdaysSeeded = true
+        val today = java.time.Instant.ofEpochMilli(clock()).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+        for ((slug, days) in DemoData.birthdayOffsets) {
+            val d = today.plusDays(days.toLong())
+            slugs[slug]?.let { birthdays[it] = social.hop.data.Birthday(d.dayOfMonth, d.monthValue) }
+        }
+    }
+
+    override suspend fun setBirthday(date: social.hop.data.Birthday?) {
+        io {
+            val me = requireMe()
+            if (date == null) birthdays.remove(me) else birthdays[me] = date
+        }
+        emit(HopEvent.ProfilesChanged(listOf(requireMe())))
+    }
+
+    override suspend fun birthday(feed: FeedId): social.hop.data.Birthday? = io {
+        seedBirthdaysLocked()
+        val me = me
+        if (feed != me && (me == null || !isFriendLocked(me, feed))) null else birthdays[feed]
+    }
+
+    override suspend fun friendBirthdays(): List<Pair<FeedId, social.hop.data.Birthday>> = io {
+        seedBirthdaysLocked()
+        val me = me ?: return@io emptyList()
+        birthdays.filterKeys { it != me && isFriendLocked(me, it) }.map { it.key to it.value }
+    }
+
     override suspend fun profileLinks(feed: FeedId): List<social.hop.data.ProfileLink> = io {
         profileLinks[feed] ?: DemoData.links[slugs.entries.firstOrNull { it.value == feed }?.key].orEmpty()
             .map { (url, title) -> social.hop.data.ProfileLink(url, title) }

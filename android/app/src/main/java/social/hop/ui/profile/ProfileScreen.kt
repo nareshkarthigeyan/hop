@@ -112,6 +112,8 @@ data class ProfileState(
     val declined: Boolean = false,
     /** profile: their links (#106). */
     val links: List<social.hop.data.ProfileLink> = emptyList(),
+    /** profile: their birthday (#101): mine, or a friend's who shares it. */
+    val birthday: social.hop.data.Birthday? = null,
 )
 
 class ProfileViewModel(container: AppContainer, private val feedArg: String?) : PostListViewModel(container) {
@@ -199,6 +201,7 @@ class ProfileViewModel(container: AppContainer, private val feedArg: String?) : 
                     declined = f in container.friendPrefs.declined.value,
                     // A failed read keeps the links already shown.
                     links = runCatching { backend.profileLinks(f) }.getOrNull() ?: _state.value.links.takeIf { _state.value.profile?.feed == f }.orEmpty(),
+                    birthday = runCatching { backend.birthday(f) }.getOrNull(),
                 )
             }.onSuccess { s ->
                 // Albums and the grid layout first, so a visitor's grid opens on the owner's album and layout.
@@ -545,6 +548,7 @@ fun ProfileScreen(feed: String?, sharedKey: String?, isTab: Boolean = false) {
                             onDecline = { haptics.select(); vm.declineRequest() },
                             onNudge = vm::nudge,
                             links = if (p.blocked) emptyList() else state.links,
+                            birthday = state.birthday.takeIf { !p.blocked },
                         )
                     }
                     stickyHeader("tabs") {
@@ -689,6 +693,7 @@ private fun ProfileHeader(
     onDecline: () -> Unit,
     onNudge: () -> Unit,
     links: List<social.hop.data.ProfileLink> = emptyList(),
+    birthday: social.hop.data.Birthday? = null,
 ) {
     val friendState = social.hop.data.FriendRules.state(p, if (friends.declined) setOf(p.feed) else emptySet())
     val c = HopTheme.colors
@@ -749,6 +754,11 @@ private fun ProfileHeader(
         p.bio?.let {
             Spacer(Modifier.height(Space.m))
             Text(it, style = HopTheme.type.body, color = c.text)
+        }
+        if (birthday != null) {
+            val repo = social.hop.ui.common.LocalAppContainer.current.birthdays
+            Spacer(Modifier.height(Space.s))
+            BirthdayLine(birthday, today = social.hop.data.BirthdayRules.isOn(birthday, repo.now().toLocalDate()))
         }
         if (links.isNotEmpty()) {
             val open = rememberLinkOpener()
@@ -817,6 +827,7 @@ private fun ManageRow(text: String, tag: String, destructive: Boolean = false, o
 }
 
 /** What the hops chip opens: the reach diagram with where this person sits, and why. */
+
 @Composable
 private fun ReachSheet(p: Profile, me: Profile, networkSize: Int, onDismiss: () -> Unit) {
     val c = HopTheme.colors

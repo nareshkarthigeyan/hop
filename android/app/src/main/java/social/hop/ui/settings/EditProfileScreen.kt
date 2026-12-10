@@ -238,6 +238,8 @@ fun EditProfileScreen() {
     val pickers = rememberImagePickers(maxEdge = 1024, onImages = { it.firstOrNull()?.let(vm::cropPhoto) }, onError = vm::toast)
     var discardAsk by remember { mutableStateOf(false) }
     var gridSheet by remember { mutableStateOf(false) }
+    var birthdaySheet by remember { mutableStateOf(false) }
+    if (birthdaySheet) social.hop.ui.profile.BirthdaySheet(onDismiss = { birthdaySheet = false })
     state.cropping?.let { bmp ->
         BackHandler(onBack = vm::cancelCrop)
         AvatarCrop(bmp, working = state.encoding, onCancel = vm::cancelCrop, onUse = vm::usePhoto)
@@ -274,6 +276,14 @@ fun EditProfileScreen() {
             SettingsNavRow("Links", social.hop.ui.profile.linksLine(state.links), tag = "profile-links-row") {
                 nav.go(ProfileRoutes.LINKS)
             }
+
+            SettingsHeader("Birthday")
+            val birthday by social.hop.ui.common.LocalAppContainer.current.birthdays.mine.collectAsStateWithLifecycle()
+            SettingsNavRow(
+                if (birthday == null) "Add your birthday" else "Birthday",
+                social.hop.ui.profile.birthdayLine(birthday),
+                tag = "profile-birthday-row",
+            ) { birthdaySheet = true }
 
             SettingsHeader("Privacy")
             SettingsSwitchRow(

@@ -1013,7 +1013,13 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_vote_poll(
     ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_birthday(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_friend_birthdays(
+    ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_profile_links(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_set_birthday(
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_set_profile_links(
     ): Int
@@ -1338,8 +1344,14 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_hop_core_fn_method_hopnode_vote_poll(`ptr`: Long,`postId`: RustBuffer.ByValue,`choice`: Byte,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_hop_core_fn_method_hopnode_birthday(`ptr`: Long,`feed`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_hop_core_fn_method_hopnode_friend_birthdays(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_hop_core_fn_method_hopnode_profile_links(`ptr`: Long,`feed`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_hop_core_fn_method_hopnode_set_birthday(`ptr`: Long,`date`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
     external fun uniffi_hop_core_fn_method_hopnode_set_profile_links(`ptr`: Long,`links`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Unit
     external fun uniffi_hop_core_fn_method_hopnode_auto_pubs_enabled(`ptr`: Long,uniffi_out_err: Pointer, 
@@ -1866,7 +1878,16 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_hop_core_checksum_method_hopnode_vote_poll() and 0xFFFF) != 42467) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_birthday() and 0xFFFF) != 65511) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_friend_birthdays() and 0xFFFF) != 50145) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_profile_links() and 0xFFFF) != 22941) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_set_birthday() and 0xFFFF) != 23856) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_set_profile_links() and 0xFFFF) != 32443) {
@@ -3017,9 +3038,26 @@ public interface HopNodeInterface {
     fun `votePoll`(`postId`: kotlin.String, `choice`: kotlin.UByte): PostView
     
     /**
+     * `feed`'s birthday: mine, or a current friend's who shares it.
+     */
+    fun `birthday`(`feed`: kotlin.String): BirthdayView?
+    
+    /**
+     * My current friends' birthdays, for reminders.
+     */
+    fun `friendBirthdays`(): List<FriendBirthdayView>
+    
+    /**
      * `feed`'s latest link list, in their order (empty if none).
      */
     fun `profileLinks`(`feed`: kotlin.String): List<ProfileLinkView>
+    
+    /**
+     * Shares my birthday (day and month) with my friends, or stops sharing
+     * it (`None`). Sealed so only my friends (mutual follows) can read it:
+     * never public, never friends of friends. Publishes only on change.
+     */
+    fun `setBirthday`(`date`: BirthdayView?)
     
     /**
      * Publishes my link list (#106): at most 10 links, each `https`, `http`,
@@ -5148,6 +5186,41 @@ open class HopNode: Disposable, AutoCloseable, HopNodeInterface
 
     
     /**
+     * `feed`'s birthday: mine, or a current friend's who shares it.
+     */
+    @Throws(HopException::class)override fun `birthday`(`feed`: kotlin.String): BirthdayView? {
+            return FfiConverterOptionalTypeBirthdayView.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_birthday(
+        it,
+        
+        FfiConverterString.lower(`feed`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * My current friends' birthdays, for reminders.
+     */
+    @Throws(HopException::class)override fun `friendBirthdays`(): List<FriendBirthdayView> {
+            return FfiConverterSequenceTypeFriendBirthdayView.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_friend_birthdays(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * `feed`'s latest link list, in their order (empty if none).
      */
     @Throws(HopException::class)override fun `profileLinks`(`feed`: kotlin.String): List<ProfileLinkView> {
@@ -5162,6 +5235,25 @@ open class HopNode: Disposable, AutoCloseable, HopNodeInterface
     }
     )
     }
+    
+
+    
+    /**
+     * Shares my birthday (day and month) with my friends, or stops sharing
+     * it (`None`). Sealed so only my friends (mutual follows) can read it:
+     * never public, never friends of friends. Publishes only on change.
+     */
+    @Throws(HopException::class)override fun `setBirthday`(`date`: BirthdayView?)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_set_birthday(
+        it,
+        
+        FfiConverterOptionalTypeBirthdayView.lower(`date`),_status)
+}
+    }
+    
     
 
     
@@ -5941,6 +6033,47 @@ public object FfiConverterTypeAlbumView: FfiConverterRustBuffer<AlbumView> {
     override fun write(value: AlbumView, buf: ByteBuffer) {
             FfiConverterString.write(value.`name`, buf)
             FfiConverterUInt.write(value.`count`, buf)
+    }
+}
+
+
+
+/**
+ * A day of the year (#101): never the year.
+ */
+data class BirthdayView (
+    var `day`: kotlin.UByte
+    , 
+    var `month`: kotlin.UByte
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeBirthdayView: FfiConverterRustBuffer<BirthdayView> {
+    override fun read(buf: ByteBuffer): BirthdayView {
+        return BirthdayView(
+            FfiConverterUByte.read(buf),
+            FfiConverterUByte.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: BirthdayView) = (
+            FfiConverterUByte.allocationSize(value.`day`) +
+            FfiConverterUByte.allocationSize(value.`month`)
+    )
+
+    override fun write(value: BirthdayView, buf: ByteBuffer) {
+            FfiConverterUByte.write(value.`day`, buf)
+            FfiConverterUByte.write(value.`month`, buf)
     }
 }
 
@@ -6870,6 +7003,52 @@ public object FfiConverterTypeDefaultPub: FfiConverterRustBuffer<DefaultPub> {
             FfiConverterString.write(value.`name`, buf)
             FfiConverterString.write(value.`invite`, buf)
             FfiConverterString.write(value.`feed`, buf)
+    }
+}
+
+
+
+/**
+ * A friend's birthday, for reminders.
+ */
+data class FriendBirthdayView (
+    var `feed`: kotlin.String
+    , 
+    var `day`: kotlin.UByte
+    , 
+    var `month`: kotlin.UByte
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFriendBirthdayView: FfiConverterRustBuffer<FriendBirthdayView> {
+    override fun read(buf: ByteBuffer): FriendBirthdayView {
+        return FriendBirthdayView(
+            FfiConverterString.read(buf),
+            FfiConverterUByte.read(buf),
+            FfiConverterUByte.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FriendBirthdayView) = (
+            FfiConverterString.allocationSize(value.`feed`) +
+            FfiConverterUByte.allocationSize(value.`day`) +
+            FfiConverterUByte.allocationSize(value.`month`)
+    )
+
+    override fun write(value: FriendBirthdayView, buf: ByteBuffer) {
+            FfiConverterString.write(value.`feed`, buf)
+            FfiConverterUByte.write(value.`day`, buf)
+            FfiConverterUByte.write(value.`month`, buf)
     }
 }
 
@@ -11064,6 +11243,38 @@ public object FfiConverterOptionalByteArray: FfiConverterRustBuffer<kotlin.ByteA
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeBirthdayView: FfiConverterRustBuffer<BirthdayView?> {
+    override fun read(buf: ByteBuffer): BirthdayView? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeBirthdayView.read(buf)
+    }
+
+    override fun allocationSize(value: BirthdayView?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeBirthdayView.allocationSize(value)
+        }
+    }
+
+    override fun write(value: BirthdayView?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeBirthdayView.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypeChatMediaInput: FfiConverterRustBuffer<ChatMediaInput?> {
     override fun read(buf: ByteBuffer): ChatMediaInput? {
         if (buf.get().toInt() == 0) {
@@ -11894,6 +12105,34 @@ public object FfiConverterSequenceTypeDefaultPub: FfiConverterRustBuffer<List<De
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeDefaultPub.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeFriendBirthdayView: FfiConverterRustBuffer<List<FriendBirthdayView>> {
+    override fun read(buf: ByteBuffer): List<FriendBirthdayView> {
+        val len = buf.getInt()
+        return List<FriendBirthdayView>(len) {
+            FfiConverterTypeFriendBirthdayView.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<FriendBirthdayView>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeFriendBirthdayView.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<FriendBirthdayView>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeFriendBirthdayView.write(it, buf)
         }
     }
 }

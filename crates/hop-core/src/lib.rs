@@ -33,7 +33,7 @@ pub use jam::{
     JamChatLine, JamCommand, JamControlMode, JamInviteView, JamTrackInput, JamTrackView, JamView,
 }; // jam
 pub use node::{HopNode, InviteInfo, NodeOptions, has_identity, parse_invite};
-pub use profile_lane::ProfileLinkView; // profile
+pub use profile_lane::{BirthdayView, FriendBirthdayView, ProfileLinkView}; // profile
 #[cfg(not(target_os = "android"))]
 pub use pubs::default_pubs_cached;
 pub use pubs::{

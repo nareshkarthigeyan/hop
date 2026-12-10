@@ -527,7 +527,16 @@ See PROTOCOL.md "Photo archive".
 ```
 fn set_profile_links(links: Vec<ProfileLinkView { url, title }>)      // ≤ 10; https/http/mailto/upi; title ≤ 40; [] clears; publishes only on change
 fn profile_links(feed: String) -> Vec<ProfileLinkView>                // feed's latest list, in order
+fn set_birthday(date: Option<BirthdayView { day, month }>)            // sealed to my friends; None stops sharing; publishes only on change
+fn birthday(feed: String) -> Option<BirthdayView>                     // mine, or a current friend's who shares it
+fn friend_birthdays() -> Vec<FriendBirthdayView { feed, day, month }> // current friends', for reminders
 ```
+
+Friend keys (`profile_lane.rs`): `friend_epoch()` picks the epoch to seal
+with (rotating when a holder is no longer a friend); `sync_friend_keys_soon()`
+runs on start, after a restore, after `follow`, and when ingested follows,
+unfollows or blocks may have changed my friends. The app keeps the year and
+the reminder settings on the phone; reminders are local notifications.
 
 Records: PROTOCOL.md "Profile records". The app recognises sites from the
 address (GitHub, LinkedIn, …) with bundled icons, and opens links in its

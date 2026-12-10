@@ -257,6 +257,19 @@ pub enum Content {
     ProfileLinks {
         links: Vec<crate::profile_ext::ProfileLink>,
     },
+    /// The author's epoch keys for some of their friends (#101; see
+    /// `crate::friend_keys`): sealed so only the recipients and the author
+    /// can open it. Opaque to everyone else.
+    FriendKeys {
+        envelope: Vec<u8>,
+    },
+    /// The author's birthday, day and month only (#101), sealed under their
+    /// friend key `epoch` (`crate::friend_keys::seal_birthday`). The author's
+    /// latest one wins; a sealed `None` stops sharing it.
+    Birthday {
+        epoch: u32,
+        sealed: Vec<u8>,
+    },
 }
 
 /// Most pubs a `PubDirectory` lists.
@@ -402,6 +415,8 @@ pub enum ContentKind {
     Joined = 21,       // account
     // profile: 50 to 59 (`crate::profile_ext`).
     ProfileLinks = 50,
+    FriendKeys = 51,
+    Birthday = 52,
 }
 
 // feed: poll limits.
@@ -567,6 +582,8 @@ impl Content {
             Content::ProfileGrid { .. } => ContentKind::ProfileGrid,
             Content::Joined { .. } => ContentKind::Joined,
             Content::ProfileLinks { .. } => ContentKind::ProfileLinks,
+            Content::FriendKeys { .. } => ContentKind::FriendKeys,
+            Content::Birthday { .. } => ContentKind::Birthday,
         }
     }
 
@@ -650,6 +667,8 @@ impl Content {
             Content::PhotoAlbum { album, .. } => validate_album(album),
             Content::ProfileAlbum { album } => validate_album(album),
             Content::ProfileLinks { links } => crate::profile_ext::validate_links(links),
+            Content::FriendKeys { envelope } => crate::profile_ext::validate_sealed(envelope),
+            Content::Birthday { sealed, .. } => crate::profile_ext::validate_sealed(sealed),
             _ => Ok(()),
         }
     }
@@ -759,6 +778,18 @@ impl Content {
                     &crate::profile_ext::LinksBody { links },
                 )?,
             },
+            Content::FriendKeys { envelope } => WireContent::Dm {
+                envelope: crate::profile_ext::envelope(
+                    crate::profile_ext::EXT_FRIEND_KEYS,
+                    &crate::profile_ext::FriendKeysBody { envelope },
+                )?,
+            },
+            Content::Birthday { epoch, sealed } => WireContent::Dm {
+                envelope: crate::profile_ext::envelope(
+                    crate::profile_ext::EXT_BIRTHDAY,
+                    &crate::profile_ext::BirthdayBody { epoch, sealed },
+                )?,
+            },
         })
     }
 
@@ -818,6 +849,19 @@ impl Content {
                 crate::profile_ext::EXT_PROFILE_LINKS => {
                     let b: crate::profile_ext::LinksBody = crate::profile_ext::body(rest)?;
                     Content::ProfileLinks { links: b.links }
+                }
+                crate::profile_ext::EXT_FRIEND_KEYS => {
+                    let b: crate::profile_ext::FriendKeysBody = crate::profile_ext::body(rest)?;
+                    Content::FriendKeys {
+                        envelope: b.envelope,
+                    }
+                }
+                crate::profile_ext::EXT_BIRTHDAY => {
+                    let b: crate::profile_ext::BirthdayBody = crate::profile_ext::body(rest)?;
+                    Content::Birthday {
+                        epoch: b.epoch,
+                        sealed: b.sealed,
+                    }
                 }
                 _ => return None,
             };

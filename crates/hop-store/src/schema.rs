@@ -390,4 +390,33 @@ CREATE TABLE profile_links (
 ) WITHOUT ROWID;
 "#,
     ),
+    // profile: friend keys and birthdays (#101). `friend_keys`: epoch keys
+    // granted to me (and my own); `friend_key_grants`: who holds each of my
+    // epochs; `birthdays`: each author's latest birthday record, opened
+    // (`day`, `month`) once its key is here.
+    (
+        51,
+        r#"
+CREATE TABLE friend_keys (
+    owner BLOB NOT NULL,
+    epoch INTEGER NOT NULL,
+    key   BLOB NOT NULL,
+    PRIMARY KEY (owner, epoch)
+) WITHOUT ROWID;
+CREATE TABLE friend_key_grants (
+    epoch     INTEGER NOT NULL,
+    recipient BLOB NOT NULL,
+    PRIMARY KEY (epoch, recipient)
+) WITHOUT ROWID;
+CREATE TABLE birthdays (
+    feed   BLOB PRIMARY KEY,
+    seq    INTEGER NOT NULL,
+    epoch  INTEGER NOT NULL,
+    sealed BLOB NOT NULL,
+    day    INTEGER,
+    month  INTEGER,
+    opened INTEGER NOT NULL DEFAULT 0
+) WITHOUT ROWID;
+"#,
+    ),
 ];

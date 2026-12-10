@@ -848,6 +848,41 @@ id.
 - Older versions keep it as opaque content; after an upgrade the store indexes
   the messages it kept (`reindexed_ext_profile_links`).
 
+### Friend keys and birthdays (#101)
+
+```
+51 FriendKeys { envelope: bytes }          // 1 ..= 12272 bytes
+52 Birthday   { epoch: u32, sealed: bytes } // 1 ..= 12272 bytes
+```
+
+**Friend keys** (`hop_proto::friend_keys`). An author keeps numbered epoch
+keys (32 random bytes each) and grants them to their friends (mutual follows,
+without blocked feeds and pubs). A grant is the group-chat envelope layout,
+version 1, with HKDF info `hop/friend-keys/1/wrap` (so it never opens as a
+group message, nor a group message as a grant); its body is
+`postcard(FriendKeyGrant { from, to: [pk], keys: [{ epoch, key }] })`, at
+most 31 recipients besides the author (always a recipient) and 1 to 128 keys.
+A reader opens a grant only if `from` is the feed it is in. The author's own
+grants tell it who holds each epoch, which survives a restore.
+
+- Before sealing a new record, the author starts a new epoch if anyone who
+  holds the current one is no longer a friend; the new key goes to current
+  friends only.
+- When friends change (and on start), each friend gets every epoch they
+  lack, so a new friend can read records sealed before.
+- A key once held can't be taken back.
+
+**Birthday.** `sealed = nonce[12] ‖ ChaCha20-Poly1305(epoch key, nonce,
+postcard(BirthdayPlain { date: Option<{ day: u8, month: u8 }> }), aad =
+"hop/birthday/1" ‖ author ‖ epoch_be)`. Only a real day of the year
+(29 February included) opens; the year is never sent. A sealed `None` stops
+sharing it. The author's **highest-seq** record wins; one whose key a phone
+lacks waits sealed and opens when a grant brings it (`birthdays.opened`).
+Apps show a birthday only for current friends.
+
+Older versions keep both as opaque content; after an upgrade the store
+indexes the messages it kept (`reindexed_ext_birthdays`).
+
 ## Photo archive
 
 Hides one of the author's own posts everywhere that understands it, and

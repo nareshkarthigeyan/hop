@@ -240,6 +240,7 @@ fun HomeScreen() {
         AnimatedVisibility(visible = reach != null) {
             reach?.let { ReachBanner(it, onInvite = { nav.go(Routes.INVITE) }) }
         }
+        social.hop.ui.profile.BirthdayBanner() // profile: birthdays today (#101)
         Box(Modifier.weight(1f).tabSwipeAtEdges { pager.currentPage }) {
             HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { it }) { page ->
                 // Each page keeps its drawing to itself: the neighbouring page is composed beside it, and
@@ -306,6 +307,7 @@ fun HomeScreen() {
                 onClick = { haptics.tick(); nav.compose() },
                 modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp),
             )
+            social.hop.ui.profile.BirthdayConfetti() // profile: my birthday, once a year
         }
     }
 }

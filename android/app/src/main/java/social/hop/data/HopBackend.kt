@@ -360,6 +360,15 @@ interface HopBackend {
     /** profile: [feed]'s links, in their order. */
     suspend fun profileLinks(feed: FeedId): List<social.hop.data.ProfileLink> = emptyList()
 
+    /** profile: shares my birthday with my friends (sealed to them), or stops sharing it (null). */
+    suspend fun setBirthday(date: social.hop.data.Birthday?): Unit = Unit
+
+    /** profile: [feed]'s birthday: mine, or a current friend's who shares it. */
+    suspend fun birthday(feed: FeedId): social.hop.data.Birthday? = null
+
+    /** profile: my current friends' birthdays. */
+    suspend fun friendBirthdays(): List<Pair<FeedId, social.hop.data.Birthday>> = emptyList()
+
     /** [feed]'s albums, the one with the newest photo first. */
     suspend fun photoAlbums(feed: FeedId): List<social.hop.data.model.PhotoAlbum> = emptyList()
 

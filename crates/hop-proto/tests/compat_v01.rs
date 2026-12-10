@@ -429,6 +429,13 @@ fn profile_contents() -> Vec<Content> {
             ],
         },
         Content::ProfileLinks { links: vec![] },
+        Content::FriendKeys {
+            envelope: vec![1; 300],
+        },
+        Content::Birthday {
+            epoch: 7,
+            sealed: vec![2; 40],
+        },
     ]
 }
 

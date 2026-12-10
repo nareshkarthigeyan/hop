@@ -524,6 +524,7 @@ impl HopNode {
             tracing::warn!("pub profile: {e}");
         }
         self.requeue_images();
+        self.sync_friend_keys_soon(); // profile
     }
 
     /// My current addresses. Right after `start()` the endpoint may not have
@@ -667,11 +668,13 @@ impl HopNode {
         let mut images: Vec<(PublicKey, [u8; 32], u32)> = Vec::new();
         let mut chat_media: Vec<(PublicKey, [u8; 32], u32)> = Vec::new(); // chat
         let mut karma = false; // karma: something that may change my karma
+        let mut friends_may_change = false; // profile: friend keys
         for e in batch {
             match e {
                 NetEvent::Ingested(list) => {
                     for i in list {
                         karma |= i.new && crate::karma::affects_karma(i.kind);
+                        friends_may_change |= i.new && crate::profile_lane::affects_friends(i.kind);
                         match i.kind {
                             ContentKind::Dm | ContentKind::Invite | ContentKind::GroupMsg => {}
                             _ => push(&mut out, HopEvent::TimelineChanged),
@@ -795,6 +798,9 @@ impl HopNode {
         }
         if !chat_media.is_empty() {
             self.fetch_chat_media_list(chat_media); // chat
+        }
+        if friends_may_change {
+            self.sync_friend_keys_soon(); // profile: new friends get my friend keys
         }
         if restoring.load(Ordering::Relaxed)
             && online_since.is_some_and(|t| t.elapsed() > RESTORE_GRACE)
@@ -931,6 +937,7 @@ impl HopNode {
         drop(guard);
         self.requeue_images();
         self.requeue_chat_media(); // chat
+        self.sync_friend_keys_soon(); // profile
         self.emit(vec![HopEvent::StatusChanged]);
         Ok(())
     }
@@ -1059,6 +1066,7 @@ impl HopNode {
         if let Some(net) = lock(&self.inner.net).as_ref() {
             net.dial_now(pk);
         }
+        self.sync_friend_keys_soon(); // profile: following back makes a friend
         Ok(())
     }
 

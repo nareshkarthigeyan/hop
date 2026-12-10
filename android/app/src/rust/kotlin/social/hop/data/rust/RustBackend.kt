@@ -377,6 +377,13 @@ class RustBackend(
         call { setProfileLinks(links.map { uniffi.hop.ProfileLinkView(it.url, it.title) }) }
     override suspend fun profileLinks(feed: FeedId): List<social.hop.data.ProfileLink> =
         call { profileLinks(feed).map { social.hop.data.ProfileLink(it.url, it.title) } }
+    // profile: birthdays (#101).
+    override suspend fun setBirthday(date: social.hop.data.Birthday?) =
+        call { setBirthday(date?.let { uniffi.hop.BirthdayView(it.day.toUByte(), it.month.toUByte()) }) }
+    override suspend fun birthday(feed: FeedId): social.hop.data.Birthday? =
+        call { birthday(feed)?.let { social.hop.data.Birthday.orNull(it.day.toInt(), it.month.toInt()) } }
+    override suspend fun friendBirthdays(): List<Pair<FeedId, social.hop.data.Birthday>> =
+        call { friendBirthdays().mapNotNull { b -> social.hop.data.Birthday.orNull(b.day.toInt(), b.month.toInt())?.let { b.feed to it } } }
     override suspend fun photoAlbums(feed: FeedId): List<social.hop.data.model.PhotoAlbum> = call { RustFeed.photoAlbums(this, feed) }
     override suspend fun albumPhotos(feed: FeedId, album: String, limit: Int, beforeTs: Long?): List<Post> =
         call { RustFeed.albumPhotos(this, feed, album, limit, beforeTs) }
