@@ -33,6 +33,17 @@ def scroll_to(dev, tag, tries=12):
     return dev.wait(tag=tag, timeout=5)
 
 
+def sheet_tap(dev, tag, xy=(130, 2232)):
+    """Taps a button in a bottom sheet. Sheets are a window of their own that uiautomator's dump may
+    miss: then tap where the sheet's first button sits (1080 x 2400 phone)."""
+    time.sleep(1.5)
+    if dev.find(tag=tag) is not None:
+        dev.tap(tag=tag)
+    else:
+        dev.tap_xy(*xy)
+    time.sleep(1.5)
+
+
 def step(name):
     print(f"-- {name}", flush=True)
 
@@ -81,8 +92,7 @@ def main():
     b.wait(tag="group-info-screen")
     scroll_to(b, "leave-group")
     b.tap(tag="leave-group")
-    b.wait(tag="leave-sheet", timeout=15)
-    b.tap(tag="leave-confirm", timeout=15)
+    sheet_tap(b, "leave-confirm")
     time.sleep(2)
     b.back()
 
@@ -92,14 +102,14 @@ def main():
     scroll_to(a, "group-invite-row")
     a.tap(tag="group-invite-row")
     a.wait(tag="group-invite-screen")
-    a.tap(contains="Make a link")
+    a.tap(text="Make a link")
     url_node = a.wait(tag="invite-url", timeout=30)
     url = "https://" + url_node.get("text").strip()
     assert "/g#hopg1." in url, url
     time.sleep(1)
     shot(a, "68-a-invite-link")
     a.tap(tag="group-public")
-    a.tap(tag="public-yes")
+    sheet_tap(a, "public-yes")
     time.sleep(2)
     shot(a, "97-a-invite-public")
 

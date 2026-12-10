@@ -1963,7 +1963,43 @@ class FakeBackend(
     override suspend fun friendsOnline(): List<Profile> = io {
         val m = requireMe()
         // Demo: a few friends are always around.
-        follows.getValue(m).filter { isFriendLocked(m, it) && it !in blocked }.take(3).map(::profileLocked)
+        follows.getValue(m).filter { isFriendLocked(m, it) && it !in blocked }.take(5).map(::profileLocked)
+    }
+
+    // profile (#97): the demo's live Jams: one in "Kiln Fridays" and Fern's personal Jam (#92).
+    private val demoJams = HashMap<String, Pair<String, String>>() // room -> (chat, invite id)
+
+    override val personalJams: Boolean get() = true
+
+    override fun liveJams(): Flow<List<social.hop.data.model.LiveJam>> = kotlinx.coroutines.flow.flow {
+        emit(
+            io {
+                val m = me ?: return@io emptyList()
+                val out = ArrayList<social.hop.data.model.LiveJam>()
+                groupRecs.values.firstOrNull { it.name == "Kiln Fridays" && m in it.members && !it.left }?.let { g ->
+                    val host = feed("ines")
+                    val room = FakeIds.base32(FakeIds.sha256("demo-jam:kiln")).take(32)
+                    val invite = demoJams[room]?.second ?: addChatEntryLocked(g.id, host, social.hop.data.ChatResolver.Body.JamInvite(room, "Glaze and groove", host))
+                    demoJams[room] = g.id to invite
+                    out += social.hop.data.model.LiveJam(
+                        room, "Glaze and groove", "Harvest Moon · Neil Young",
+                        listOf(host, feed("sofia"), feed("priya")).map(::profileLocked), profileLocked(host),
+                        social.hop.data.model.LiveJamKind.Group, g.id, g.name, invite,
+                    )
+                }
+                val fern = feed("fern")
+                if (isFriendLocked(m, fern) && fern !in blocked) {
+                    val room = FakeIds.base32(FakeIds.sha256("demo-jam:fern")).take(32)
+                    demoJams[room] = "" to room
+                    out += social.hop.data.model.LiveJam(
+                        room, "${shortName(fern)}'s Jam", "Dreams · Fleetwood Mac",
+                        listOf(fern, feed("ama")).map(::profileLocked), profileLocked(fern),
+                        social.hop.data.model.LiveJamKind.Personal, "", null, room,
+                    )
+                }
+                out.filter { j -> jam?.room != j.id }
+            },
+        )
     }
 
     /** Demo: someone a couple of hops away asks to join a group of mine through its link. */
@@ -2482,18 +2518,18 @@ class FakeBackend(
 
     override suspend fun jamStart(chat: String, title: String): social.hop.data.model.Jam {
         val view = io {
-            requireChatMemberLocked(chat)
+            if (chat.isNotEmpty()) requireChatMemberLocked(chat) // profile (#97): "" is a personal Jam (#92)
             if (jam != null) throw HopException.Invalid("You're already in a Jam")
             val m = requireMe()
             val clean = title.trim().replace(Regex("\\s+"), " ").take(social.hop.data.model.JamLimits.TITLE_MAX_CHARS).ifEmpty { "Jam" }
             val room = FakeIds.base32(FakeIds.sha256("jam:${++chatSeq}:${clock()}")).take(32)
-            addChatEntryLocked(chat, m, social.hop.data.ChatResolver.Body.JamInvite(room, clean, m))
+            if (chat.isNotEmpty()) addChatEntryLocked(chat, m, social.hop.data.ChatResolver.Body.JamInvite(room, clean, m))
             jam = JamRec(room, chat, clean, m, mutableListOf(m))
             jamViewLocked(jam!!)
         }
-        emitChat(chat)
+        if (chat.isNotEmpty()) emitChat(chat)
         emit(HopEvent.JamChanged(view))
-        if (simulateActivity) {
+        if (simulateActivity && chat.isNotEmpty()) {
             scope.launch {
                 delay(2_500)
                 synchronized(lock) {
@@ -2508,6 +2544,7 @@ class FakeBackend(
     }
 
     override suspend fun jamJoin(chat: String, messageId: String): social.hop.data.model.Jam {
+        if (chat.isEmpty()) return joinDemoPersonalJam(messageId) // profile (#97)
         val view = io {
             val item = chatItemLocked(chat, messageId)
             val inv = item.jam ?: throw HopException.NotFound("That isn't a Jam invite")
@@ -2531,6 +2568,24 @@ class FakeBackend(
             jamViewLocked(j)
         }
         emitChat(chat)
+        emit(HopEvent.JamChanged(view))
+        return view
+    }
+
+    /** profile (#97): joins the demo's personal Jam (#92) by its room. */
+    private suspend fun joinDemoPersonalJam(room: String): social.hop.data.model.Jam {
+        val view = io {
+            if (demoJams[room]?.first != "") throw HopException.NotFound("That Jam has ended")
+            jam?.let { if (it.room == room) return@io jamViewLocked(it) else throw HopException.Invalid("Leave your Jam first") }
+            val host = feed("fern")
+            val j = JamRec(room, "", "${shortName(host)}'s Jam", host, mutableListOf(host, feed("ama"), requireMe()))
+            j.queue = j.queue.apply(
+                social.hop.data.model.JamCommand.Add(listOf(social.hop.data.model.JamTrackInput("mrZRURcb1cM", "Dreams", "Fleetwood Mac", 257_000))),
+                host, clock(),
+            )
+            jam = j
+            jamViewLocked(j)
+        }
         emit(HopEvent.JamChanged(view))
         return view
     }

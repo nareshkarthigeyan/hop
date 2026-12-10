@@ -412,6 +412,10 @@ class RustBackend(
         }
     }
     override suspend fun friendsOnline() = call { friendsOnline().map { it.toApp() } }
+
+    // profile (#97): stubbed until the Jam lane's personal-Jam presence (#92) lands; wired at integration.
+    override fun liveJams(): kotlinx.coroutines.flow.Flow<List<social.hop.data.model.LiveJam>> = kotlinx.coroutines.flow.flowOf(emptyList())
+    override val personalJams: Boolean get() = false
     override suspend fun publicGroups(limit: Int) = call {
         publicGroups(limit.coerceAtLeast(0).toUInt()).map {
             social.hop.data.PublicGroup(it.groupId, it.name, it.memberCount.toInt(), it.approval, it.listedBy.toApp(), it.listedAt, it.state.toApp(), it.code)

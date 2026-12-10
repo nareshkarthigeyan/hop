@@ -91,8 +91,9 @@ import social.hop.data.model.Profile
 import social.hop.ui.LocalNavigator
 import social.hop.ui.Routes
 import social.hop.ui.avatar.Avatar
-import social.hop.ui.avatar.AvatarSpec
-import social.hop.ui.avatar.drawAvatar
+import social.hop.ui.avatar.MascotAvatarSpec
+import social.hop.ui.avatar.drawMascotAvatar
+import social.hop.ui.mascot.MascotHead
 import social.hop.ui.common.friendly
 import social.hop.ui.common.hopViewModel
 import social.hop.ui.common.toggleFollow
@@ -415,7 +416,7 @@ private fun contextLine(graph: PeopleGraph, i: Int, profile: (Int) -> Profile?):
 // ---- canvas -------------------------------------------------------------------
 
 /** What each node draws: its generated avatar, and its photo when it has one. */
-private class NodeLook(val spec: AvatarSpec, val photo: ImageBitmap?, val label: String)
+private class NodeLook(val spec: MascotAvatarSpec, val head: MascotHead, val photo: ImageBitmap?, val label: String)
 
 @Composable
 private fun GraphCanvas(data: GraphData, modifier: Modifier, onTap: (Int) -> Unit) {
@@ -436,7 +437,7 @@ private fun GraphCanvas(data: GraphData, modifier: Modifier, onTap: (Int) -> Uni
             val p = data.profiles[n.id]
             val photo = p?.avatarImage?.let { bytes -> runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }.getOrNull() }
             val name = if (n.ring == Ring.Me) "You" else p?.name.orEmpty()
-            NodeLook(AvatarSpec.from(p?.avatarSeed ?: ByteArray(0)), photo, if (name.length > 18) name.take(17) + "…" else name)
+            MascotAvatarSpec.from(p?.avatarSeed ?: ByteArray(0)).let { spec -> NodeLook(spec, spec.toHead(), photo, if (name.length > 18) name.take(17) + "…" else name) }
         }
     }
     val scratch = remember(graph) { Scratch(graph.size) }
@@ -711,7 +712,8 @@ private fun DrawScope.drawNode(
             )
         } else {
             inset(left, top, size.width - left - side, size.height - top - side) {
-                drawAvatar(look.spec)
+                val small = side < 32.dp.toPx()
+                drawMascotAvatar(look.spec, look.head, simple = small, accessories = !small)
             }
         }
         if (dim > 0f) drawRect(p.background.copy(alpha = 0.7f * dim), Offset(left, top), Size(side, side))

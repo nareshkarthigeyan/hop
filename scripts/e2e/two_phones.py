@@ -466,6 +466,8 @@ def network_has(dev, text):
     """Whether a post from the network (friends of friends) is on the phone: Home is friends only since
     #97, so search for it in Discover. Types the first half and looks for the whole text in the results."""
     tab(dev, "discover")
+    if dev.find(tag="search-field") is None:
+        dev.tap(tag="discover-search")  # #97: search opens from the header
     dev.tap(tag="search-field")
     dev.clear_field()
     dev.type(text[: max(4, len(text) // 2)])

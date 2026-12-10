@@ -108,6 +108,25 @@ object AroundYou {
         GroupJoinState.None -> if (g.approval) "Ask" else "Join"
     }
 
+    /** Under "Around you": "12 friends · 3 online now", "1 friend", "No friends yet". */
+    fun headerLine(friends: Int, online: Int): String {
+        val f = when (friends) {
+            0 -> "No friends yet"
+            1 -> "1 friend"
+            else -> "$friends friends"
+        }
+        return if (online > 0) "$f · $online online now" else f
+    }
+
+    /** On a person card: how many of my friends they know. */
+    fun mutualLine(n: Int): String = when (n) {
+        0 -> "Friend of a friend"
+        else -> "$n mutual"
+    }
+
+    /** Too little around to fill the page: show the mascot and what to do. */
+    fun isSparse(friends: Int, sections: Int): Boolean = friends < 2 && sections < 2
+
     /** Under "Online now". */
     fun onlineLine(n: Int): String = if (n == 1) "1 friend is connected to you right now." else "$n friends are connected to you right now."
 
