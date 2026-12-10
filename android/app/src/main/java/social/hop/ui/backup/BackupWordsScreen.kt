@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -33,6 +34,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -104,6 +106,8 @@ enum class BackupStage { Intro, Words, Check, Done }
 data class BackupState(
     val stage: BackupStage = BackupStage.Intro,
     val words: List<String>? = null,
+    /** My handle, to label the password-manager entry. */
+    val handle: String = "",
     val revealed: Boolean = false,
     val positions: List<Int> = emptyList(),
     val answers: List<String> = emptyList(),
@@ -126,7 +130,8 @@ class BackupViewModel(private val container: AppContainer, private val random: R
         viewModelScope.launch {
             runCatching { container.backend.exportMnemonic() }
                 .onSuccess { w ->
-                    _state.update { it.copy(loading = false, words = w.trim().split(Regex("\\s+")), stage = BackupStage.Words) }
+                    val handle = runCatching { container.backend.me().handle }.getOrDefault("")
+                    _state.update { it.copy(loading = false, words = w.trim().split(Regex("\\s+")), handle = handle, stage = BackupStage.Words) }
                 }
                 .onFailure { e -> _state.update { it.copy(loading = false, error = e.friendly()) } }
         }
@@ -134,7 +139,7 @@ class BackupViewModel(private val container: AppContainer, private val random: R
 
     fun reveal() = _state.update { it.copy(revealed = true) }
 
-    /** "I've written them down": ask for three of them. */
+    /** "I've saved them": ask for three of them. */
     fun startCheck() {
         val words = _state.value.words ?: return
         val positions = BackupCheck.positions(words.size, random)
@@ -144,6 +149,9 @@ class BackupViewModel(private val container: AppContainer, private val random: R
     fun onAnswer(i: Int, text: String) = _state.update { s ->
         s.copy(answers = s.answers.mapIndexed { k, a -> if (k == i) text.take(16) else a }, wrong = s.wrong - i)
     }
+
+    /** Saved in a password manager, which confirmed it: that counts, no typing check needed. */
+    fun savedToPasswordManager() = finish()
 
     /** Back to the list to look again; the same three positions are asked afterwards. */
     fun lookAgain() = _state.update { it.copy(stage = BackupStage.Words) }
@@ -156,11 +164,17 @@ class BackupViewModel(private val container: AppContainer, private val random: R
             _state.update { it.copy(wrong = wrong) }
             return false
         }
-        // Done: the words leave memory, and the checklist ticks.
-        _state.update { it.copy(stage = BackupStage.Done, words = null, answers = emptyList(), wrong = emptyList()) }
-        viewModelScope.launch { runCatching { container.starter.setBackupChecked() } }
+        finish()
         return true
     }
+
+    /** Done: the words leave memory, and the checklist ticks. */
+    private fun finish() {
+        _state.update { it.copy(stage = BackupStage.Done, words = null, answers = emptyList(), wrong = emptyList()) }
+        viewModelScope.launch { runCatching { container.starter.setBackupChecked() } }
+    }
+
+    fun toast(message: String) = container.toast(message)
 }
 
 /** Save your backup words: why, the words, then a three-word check before it counts as done. */
@@ -205,19 +219,53 @@ fun BackupWordsScreen() {
                             Spacer(Modifier.height(Space.l))
                             BackupWarning()
                             Spacer(Modifier.height(Space.l))
-                            Text("Have paper and a pen ready. It takes about two minutes.", style = HopTheme.type.callout, color = c.secondary, modifier = Modifier.padding(horizontal = Space.page))
+                            Text("Save them to your password manager, copy them somewhere safe, or write them down. It takes a minute.", style = HopTheme.type.callout, color = c.secondary, modifier = Modifier.padding(horizontal = Space.page))
                             state.error?.let {
                                 Spacer(Modifier.height(Space.m))
                                 Text(it, style = HopTheme.type.callout, color = c.danger, modifier = Modifier.padding(horizontal = Space.page))
                             }
                         }
                         BackupStage.Words -> {
-                            Title("Write them down in order", "On paper, not in a screenshot or a notes app.")
+                            Title("Save them somewhere safe", "Your password manager is easiest. Keep them out of screenshots and shared notes.")
                             Spacer(Modifier.height(Space.m))
                             WordGrid(state.words.orEmpty(), state.revealed, onReveal = vm::reveal)
+                            if (state.revealed) {
+                                val scope = rememberCoroutineScope()
+                                val activity = androidx.activity.compose.LocalActivity.current
+                                Row(Modifier.padding(horizontal = Space.page, vertical = Space.s), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+                                    if (WordsVault.available && activity != null) {
+                                        PillButton(
+                                            "Save to password manager",
+                                            {
+                                                scope.launch {
+                                                    when (WordsVault.save(activity, state.handle, state.words.orEmpty())) {
+                                                        WordsVault.Outcome.Saved -> { haptics.tick(); vm.savedToPasswordManager() }
+                                                        WordsVault.Outcome.Cancelled -> Unit
+                                                        WordsVault.Outcome.Failed -> vm.toast("Couldn't reach a password manager. Copy them instead.")
+                                                    }
+                                                }
+                                            },
+                                            style = ButtonStyle.Outline,
+                                            small = true,
+                                            leading = HopIcons.Key,
+                                            modifier = Modifier.testTag("backup-save-manager"),
+                                        )
+                                    }
+                                    PillButton(
+                                        "Copy",
+                                        {
+                                            WordsVault.copy(context, state.words.orEmpty())
+                                            vm.toast("Copied. Paste them somewhere private; the clipboard clears in a minute.")
+                                        },
+                                        style = ButtonStyle.Outline,
+                                        small = true,
+                                        modifier = Modifier.testTag("backup-copy"),
+                                    )
+                                }
+                            }
                         }
                         BackupStage.Check -> {
-                            Title("Check three words", "Type these words from your list, to be sure it's right.")
+                            Title("Check three words", "Type these words from where you saved them, to be sure it's right.")
                             Spacer(Modifier.height(Space.l))
                             state.positions.forEachIndexed { i, pos ->
                                 WordField(
@@ -248,7 +296,7 @@ fun BackupWordsScreen() {
                                     Icon(HopIcons.Check, null, Modifier.size(34.dp), tint = c.background)
                                 }
                                 Spacer(Modifier.height(Space.xl))
-                                Title("Your backup is saved", "Keep the paper somewhere safe and private. You can see the words again in Settings → Account.", center = true)
+                                Title("Your backup is saved", "Keep them safe and private. You can see the words again in Settings → Account.", center = true)
                             }
                         }
                     }
@@ -261,7 +309,7 @@ fun BackupWordsScreen() {
                             PillButton("Show my words", vm::showWords, style = ButtonStyle.Ink, leading = HopIcons.Key, enabled = !state.loading, modifier = Modifier.fillMaxWidth().testTag("backup-show"))
                         }
                         BackupStage.Words -> PillButton(
-                            "I've written them down",
+                            "I've saved them",
                             vm::startCheck,
                             style = ButtonStyle.Accent,
                             enabled = state.revealed,

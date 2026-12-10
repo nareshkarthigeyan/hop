@@ -137,13 +137,33 @@ private fun AccountSettings() {
                 PillButton(
                     "Copy",
                     {
-                        copyText(context, words.joinToString(" "), "Hop backup")
-                        vm.toast("Copied. Clear your clipboard after you've saved them.")
+                        social.hop.ui.backup.WordsVault.copy(context, words)
+                        vm.toast("Copied. Paste them somewhere private; the clipboard clears in a minute.")
                     },
                     style = ButtonStyle.Outline,
                     small = true,
                     enabled = revealed,
                 )
+                val activity = androidx.activity.compose.LocalActivity.current
+                if (social.hop.ui.backup.WordsVault.available && activity != null) {
+                    val scope = androidx.compose.runtime.rememberCoroutineScope()
+                    PillButton(
+                        "Save to password manager",
+                        {
+                            scope.launch {
+                                val handle = state.me?.handle.orEmpty()
+                                when (social.hop.ui.backup.WordsVault.save(activity, handle, words)) {
+                                    social.hop.ui.backup.WordsVault.Outcome.Saved -> vm.toast("Saved to your password manager.")
+                                    social.hop.ui.backup.WordsVault.Outcome.Cancelled -> Unit
+                                    social.hop.ui.backup.WordsVault.Outcome.Failed -> vm.toast("Couldn't reach a password manager. Copy them instead.")
+                                }
+                            }
+                        },
+                        style = ButtonStyle.Outline,
+                        small = true,
+                        enabled = revealed,
+                    )
+                }
             }
         }
         SettingsFootnote("Your node id and other technical details are in Advanced.", Modifier.padding(top = Space.m))
@@ -156,7 +176,7 @@ internal fun BackupWarning() {
     SettingsWarningCard(
         title = "These words are your account",
         body = "Anyone with them can post, message and call as you, forever. Hop can't reset or recover them. " +
-            "Write them down and keep them offline. Never share them, not even with Hop.",
+            "Keep them in your password manager or somewhere offline. Never share them, not even with Hop.",
         modifier = Modifier.testTag("backup-warning"),
     )
 }

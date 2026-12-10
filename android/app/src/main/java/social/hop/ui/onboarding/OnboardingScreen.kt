@@ -627,6 +627,21 @@ private fun Restore(state: OnboardingState, onWords: (String) -> Unit, onRestore
                 Spacer(Modifier.height(Space.s))
                 Text(state.error, style = HopTheme.type.callout, color = c.danger)
             }
+            // Words saved in a password manager fill in with one tap.
+            val activity = androidx.activity.compose.LocalActivity.current
+            if (social.hop.ui.backup.WordsVault.available && activity != null) {
+                val scope = androidx.compose.runtime.rememberCoroutineScope()
+                Spacer(Modifier.height(Space.m))
+                PillButton(
+                    "Use my password manager",
+                    { scope.launch { social.hop.ui.backup.WordsVault.load(activity)?.let(onWords) } },
+                    style = ButtonStyle.Outline,
+                    small = true,
+                    leading = HopIcons.Key,
+                    enabled = !state.busy,
+                    modifier = Modifier.testTag("restore-password-manager"),
+                )
+            }
         },
         bottom = {
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {

@@ -24,7 +24,10 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
+    <!-- CredManMissingDal: Credential Manager only saves the backup words as a local password entry; Hop has no
+         website sign-in, so there are no asset links to declare. -->
     <application
+        tools:ignore="CredManMissingDal"
         android:name=".HopApp"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
