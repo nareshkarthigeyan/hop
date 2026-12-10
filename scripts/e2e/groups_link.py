@@ -60,7 +60,7 @@ def main():
     name_a = tp.onboard(a, invite_instead=True)
     code = a.invite_code
     name_b = tp.onboard(b, accept_code=code)
-    a.back()
+    a.launch()
     tp.tab(a, "me")
     tp.wait_text(a, "1 friend", timeout=120, refresh=lambda: (tp.tab(a, "home"), tp.tab(a, "me")))
     print(f"   {name_a} and {name_b} are friends", flush=True)
@@ -81,7 +81,8 @@ def main():
     b.wait(tag="group-info-screen")
     scroll_to(b, "leave-group")
     b.tap(tag="leave-group")
-    b.tap(tag="leave-confirm")
+    b.wait(tag="leave-sheet", timeout=15)
+    b.tap(tag="leave-confirm", timeout=15)
     time.sleep(2)
     b.back()
 
@@ -155,4 +156,12 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception:
+        for serial, n in (("emulator-5558", "A"), ("emulator-5560", "B")):
+            try:
+                print("   failure shot", Device(serial, n).screenshot(f"fail-{n}", SHOTS))
+            except Exception:
+                pass
+        raise

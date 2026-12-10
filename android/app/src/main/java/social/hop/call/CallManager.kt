@@ -830,6 +830,12 @@ class CallManager(
      * (rings it declined or missed, a call it left) with what members report ([refreshOngoing]);
      * null while I'm in that call (or any call). For the group chat's join banner.
      */
+    /** profile (#97): every group call running that I'm not in, newest first (Discover's "Live now"). */
+    val ongoingCalls: Flow<List<OngoingGroupCall>>
+        get() = combine(ongoing, _state) { map, cur ->
+            if (cur != null && !cur.ended) emptyList() else map.values.sortedByDescending { it.seenAt }
+        }.distinctUntilChanged()
+
     fun ongoingGroupCall(groupId: String): Flow<OngoingGroupCall?> =
         combine(ongoing, _state) { map, cur ->
             val live = map[groupId] ?: return@combine null

@@ -191,13 +191,22 @@ internal fun GroupRow(group: Group, onClick: () -> Unit, onLongClick: (() -> Uni
     }
 }
 
-/** People you can add: anyone within two hops who isn't already in. */
+/**
+ * People you can add to a group: your friends (whom you can message), never strangers, minus [exclude]. A friend is
+ * listed even when the hop count isn't known yet: being friends is what makes a DM, and a group, work.
+ */
 internal suspend fun reachablePeople(container: AppContainer, exclude: Set<String>): List<Profile> {
     val me = container.backend.me()
-    return (container.backend.following(me.feed) + container.backend.followers(me.feed) + container.backend.suggestions(50))
-        .filter { it.reachable && !it.isMe && it.feed !in exclude }
-        .distinctBy { it.feed }
-        .sortedWith(compareBy({ it.hop ?: 9 }, { it.name.lowercase() }))
+    return GroupPicker.candidates(container.backend.friends(me.feed), exclude)
+}
+
+object GroupPicker {
+    /** Friends who aren't blocked, aren't me and aren't in [exclude], by name. */
+    fun candidates(friends: List<Profile>, exclude: Set<String>): List<Profile> =
+        friends
+            .filter { !it.blocked && !it.isMe && it.feed !in exclude }
+            .distinctBy { it.feed }
+            .sortedBy { it.name.lowercase() }
 }
 
 internal fun matches(p: Profile, query: String): Boolean {

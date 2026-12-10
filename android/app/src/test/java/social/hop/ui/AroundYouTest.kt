@@ -89,6 +89,18 @@ class AroundYouTest {
     }
 
     @Test
+    fun aLiveCallSaysWhoIsInIt() {
+        fun call(video: Boolean, vararg who: social.hop.data.model.Profile) =
+            social.hop.call.OngoingGroupCall("g", "s", video, who.toList(), 0, true)
+        assertEquals("Video call", social.hop.ui.discover.LiveNowCopy.line(call(true)))
+        assertEquals("Call with Maya", social.hop.ui.discover.LiveNowCopy.line(call(false, maya)))
+        assertEquals("Video call with Maya and Theo", social.hop.ui.discover.LiveNowCopy.line(call(true, maya, theo)))
+        assertEquals("Call with Maya, Theo +2", social.hop.ui.discover.LiveNowCopy.line(call(false, maya, theo, ama, fof)))
+        assertEquals("Calls going on in your groups.", social.hop.ui.discover.LiveNowCopy.subtitle(1, 0))
+        assertEquals("1 friend is connected to you right now.", social.hop.ui.discover.LiveNowCopy.subtitle(0, 1))
+    }
+
+    @Test
     fun onlineLineCountsFriends() {
         assertEquals("1 friend is connected to you right now.", AroundYou.onlineLine(1))
         assertEquals("4 friends are connected to you right now.", AroundYou.onlineLine(4))
