@@ -60,7 +60,7 @@ once it is merged, and its bot keeps it up to date from then on.
 > graph, peer to peer over iroh (QUIC). Private messages, group chats and
 > calls are end-to-end encrypted.
 >
-> - Source: https://github.com/nareshkarthigeyan/hop (MIT). I am the author.
+> - Source: https://github.com/nareshkarthigeyan/hop (Apache-2.0). I am the author.
 > - Build: Kotlin/Compose app plus a Rust core (`crates/hop-core`), built from
 >   source in the recipe with rustup and cargo-ndk; uniffi Kotlin bindings are
 >   regenerated during the build. One APK per ABI (arm64-v8a, x86_64) with
@@ -79,7 +79,7 @@ once it is merged, and its bot keeps it up to date from then on.
 > - Network services: on first start the app joins the project's default
 >   "pubs", always-on relay nodes listed in `pubs.json` in the repository and
 >   refreshed from GitHub at most once a day. Pubs run `hop-pub`, which is
->   part of the same MIT-licensed repository and which anyone can host; users
+>   part of the same Apache-2.0-licensed repository and which anyone can host; users
 >   can remove the default pubs, turn off automatic pubs, or add their own in
 >   Settings, and the app still syncs directly between phones without any pub.
 >   Connections also use iroh's public relays (n0), which run the open-source
