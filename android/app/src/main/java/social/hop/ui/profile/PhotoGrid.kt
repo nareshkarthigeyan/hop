@@ -33,14 +33,24 @@ import social.hop.util.rememberHaptics
 
 /** A photo [feed] shared with the photo flow themselves, not deleted. Only these go in albums. */
 internal fun Post.isPhotoOf(feed: String): Boolean =
-    isPhoto && isMediaOf(feed)
+    isPhoto && hasImagesOf(feed)
+
+/** Any post of [feed]'s own (not a repost, not deleted) that carries images. */
+internal fun Post.hasImagesOf(feed: String): Boolean =
+    repostedBy == null && author.feed == feed && !deleted && images.isNotEmpty()
 
 /**
- * A post that belongs in [feed]'s media grid ("All"): any post of theirs that carries images, a photo or a text post
- * with pictures attached. Not reposts, not deleted.
+ * A post that belongs in [feed]'s Media tab (All and the album pages): only what they shared as media (the media
+ * flow), never a text post with pictures attached (that stays under Posts), and never a photo shared quietly.
  */
 internal fun Post.isMediaOf(feed: String): Boolean =
-    repostedBy == null && author.feed == feed && !deleted && images.isNotEmpty()
+    isPhotoOf(feed) && !isQuiet
+
+/**
+ * What the Posts tab lists: everything that isn't in Media. Text posts (with or without pictures) and photos shared
+ * quietly, which have no place in Media but still belong on the profile.
+ */
+internal fun Post.isProfilePost(): Boolean = !isPhoto || isQuiet
 
 /**
  * One page of [feed]'s photo posts, newest first, built on the ordinary "posts by"
@@ -53,13 +63,24 @@ internal suspend fun loadPhotoPage(
     fetch: suspend (limit: Int, beforeTs: Long?) -> List<Post>,
 ): List<Post> = loadFiltered(limit, beforeTs, fetch) { it.isPhotoOf(feed) }
 
-/** One page of everything with images [feed] posted ([isMediaOf]), newest first. */
+/** One page of [feed]'s Media tab ([isMediaOf]), newest first. */
 internal suspend fun loadMediaPage(
     feed: String,
     limit: Int,
     beforeTs: Long?,
     fetch: suspend (limit: Int, beforeTs: Long?) -> List<Post>,
 ): List<Post> = loadFiltered(limit, beforeTs, fetch) { it.isMediaOf(feed) }
+
+/**
+ * One page of my archive: anything with images I archived, a text post with pictures as well, so whatever was
+ * archived before Media held only media can still be put back.
+ */
+internal suspend fun loadArchivePage(
+    feed: String,
+    limit: Int,
+    beforeTs: Long?,
+    fetch: suspend (limit: Int, beforeTs: Long?) -> List<Post>,
+): List<Post> = loadFiltered(limit, beforeTs, fetch) { it.hasImagesOf(feed) }
 
 /** One row of the grid in the chosen [style]. A short last row keeps its tiles the same size as the full ones. */
 @Composable

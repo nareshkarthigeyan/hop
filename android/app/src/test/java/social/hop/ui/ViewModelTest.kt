@@ -200,9 +200,9 @@ class ViewModelTest {
         vm.startTab(1)
         advanceUntilIdle()
         assertFalse(vm.photos.state.value.loading)
-        // Photo posts are listed apart from posts; Media shows everything with pictures.
-        assertTrue(vm.posts.state.value.items.none { it.isPhoto })
-        assertTrue(vm.photos.state.value.items.all { it.images.isNotEmpty() && it.author.feed == kenji })
+        // Media lists only what was shared as media, not quietly; everything else stays under Posts.
+        assertTrue(vm.posts.state.value.items.none { it.isPhoto && !it.isQuiet })
+        assertTrue(vm.photos.state.value.items.all { it.isPhoto && !it.isQuiet && it.images.isNotEmpty() && it.author.feed == kenji })
     }
 
     @Test

@@ -117,10 +117,10 @@ class ProfileViewModel(container: AppContainer, private val feedArg: String?) : 
     val state = _state.asStateFlow()
     private var feed: String? = feedArg
 
-    /** Posts only: photos have their own tab (Media) and are not listed here. */
+    /** Posts: everything but media (see [isProfilePost]); media has its own tab. */
     val posts = PostPager(viewModelScope) { l, b ->
         val f = requireFeed()
-        loadFiltered(l, b, { n, before -> backend.postsBy(f, n, before) }) { !it.isPhoto }
+        loadFiltered(l, b, { n, before -> backend.postsBy(f, n, before) }) { it.isProfilePost() }
     }
 
     private val _archivedView = MutableStateFlow(false)
@@ -151,19 +151,18 @@ class ProfileViewModel(container: AppContainer, private val feedArg: String?) : 
     val choices = _choices.asStateFlow()
 
     /**
-     * Their own posts that carry images, for the grid. The archive view (mine only) lists the
-     * photos I archived instead; the ordinary lists never include them.
+     * Their media (shared with the media flow, not quietly), for the grid. The archive view (mine only) lists
+     * what I archived instead; the ordinary lists never include it.
      */
     val photos = PostPager(viewModelScope) { l, b ->
         val f = requireFeed()
         // Read once per load: a selection changing mid-scan must not mix two sources in one page.
         val album = _album.value
-        val archived = _archivedView.value
-        loadMediaPage(f, l, b) { n, before ->
-            when {
-                archived -> backend.archivedPosts(n, before)
-                album != null -> backend.albumPhotos(f, album, n, before)
-                else -> backend.postsBy(f, n, before)
+        if (_archivedView.value) {
+            loadArchivePage(f, l, b) { n, before -> backend.archivedPosts(n, before) }
+        } else {
+            loadMediaPage(f, l, b) { n, before ->
+                if (album != null) backend.albumPhotos(f, album, n, before) else backend.postsBy(f, n, before)
             }
         }
     }
@@ -307,8 +306,8 @@ class ProfileViewModel(container: AppContainer, private val feedArg: String?) : 
         val f = feed ?: return
         _choices.value = null
         viewModelScope.launch {
-            // Only posts shared as photos can go in albums.
-            _choices.value = runCatching { loadPhotoPage(f, 60, null) { n, before -> backend.postsBy(f, n, before) } }.getOrDefault(emptyList())
+            // Only media (shared with the media flow, not quietly) can go in albums: albums are pages of Media.
+            _choices.value = runCatching { loadMediaPage(f, 60, null) { n, before -> backend.postsBy(f, n, before) } }.getOrDefault(emptyList())
         }
     }
 
@@ -703,7 +702,7 @@ fun ProfileScreen(feed: String?, sharedKey: String?, isTab: Boolean = false) {
                         body = when (tab) {
                             MEDIA_TAB -> when {
                                 archivedView -> "Posts you archive wait here. Updated Hop apps hide them from your profile; older apps, and copies people already have, may still show them."
-                                p.isMe -> "Photos you share, and posts with pictures, show up here as a grid. They travel to your followers as their phones meet yours."
+                                p.isMe -> "What you share as media shows up here as a grid. Posts with pictures, and media shared quietly, stay under Posts."
                                 else -> "$who shared any media that has reached your phone."
                             }
                             POSTS_TAB -> if (p.isMe) "Your first post will travel to your followers the next time their phones meet yours." else "$who posted anything that has reached your phone."
