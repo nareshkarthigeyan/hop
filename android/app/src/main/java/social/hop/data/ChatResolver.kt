@@ -10,7 +10,9 @@ import social.hop.data.model.SharedPost
  * - an edit or unsend only counts from the target's own author;
  * - the newest edit (by the author's feed seq) wins; an unsend is final;
  * - one reaction per person per message: their newest wins, and "" removes it;
- * - annotations whose target is unknown are ignored.
+ * - annotations whose target is unknown are ignored;
+ * - chat lane: app records attach to their target (never an event); a card record makes the
+ *   target a card only from its author and only on a message (the first by seq names the kind).
  */
 object ChatResolver {
 
@@ -34,6 +36,8 @@ object ChatResolver {
         data class JamEnded(val room: String) : Body
         /** 0.7: my message [target] is a forwarded copy (only its author's label counts). */
         data class Forwarded(val target: String) : Body
+        /** chat lane: an app record about [target]. */
+        data class App(val target: String, val kind: Int, val data: String) : Body
     }
 
     /** jam: the invite an item carries. */
@@ -61,7 +65,14 @@ object ChatResolver {
         val jam: JamCard? = null,
         /** 0.7: labelled "Forwarded" by its author. */
         val forwarded: Boolean = false,
+        /** chat lane: a card of this kind. */
+        val appCard: Int? = null,
+        /** chat lane: records on it, by (ts, author, seq). */
+        val apps: List<AppRec> = emptyList(),
     )
+
+    /** chat lane: one app record. */
+    data class AppRec(val author: FeedId, val seq: Long, val ts: Long, val kind: Int, val data: String)
 
     fun resolve(entries: List<Entry>): List<Resolved> {
         val base = ArrayList<Resolved>()
@@ -108,6 +119,17 @@ object ChatResolver {
                     val t = base[i]
                     if (t.author == n.author && t.event == null && !t.nudge && t.jam == null) base[i] = t.copy(forwarded = true)
                 }
+                is Body.App -> index[b.target]?.let { i ->
+                    val t = base[i]
+                    if (t.event == null) {
+                        val card = b.kind <= social.hop.data.model.ChatAppKind.CARD_MAX && t.appCard == null &&
+                            t.author == n.author && !t.nudge && t.jam == null
+                        base[i] = t.copy(
+                            appCard = if (card) b.kind else t.appCard,
+                            apps = t.apps + AppRec(n.author, n.seq, n.ts, b.kind, b.data),
+                        )
+                    }
+                }
                 else -> {}
             }
         }
@@ -119,7 +141,13 @@ object ChatResolver {
             base[i] = base[i].copy(reactions = list.sortedWith(compareBy({ it.first }, { it.second })).map { it.second to it.third })
         }
         return base.map { r ->
-            if (r.removed) r.copy(text = null, edited = false, replyTo = null, media = emptyList(), sharedPost = null, reactions = emptyList(), jam = null, forwarded = false) else r
+            if (r.removed) {
+                r.copy(text = null, edited = false, replyTo = null, media = emptyList(), sharedPost = null, reactions = emptyList(), jam = null, forwarded = false, appCard = null, apps = emptyList())
+            } else if (r.apps.size > 1) {
+                r.copy(apps = r.apps.sortedWith(compareBy<AppRec>({ it.ts }, { it.author }, { it.seq })))
+            } else {
+                r
+            }
         }
     }
 
@@ -145,6 +173,7 @@ object ChatResolver {
         r.event != null -> r.event
         r.nudge -> "Nudge"
         r.jam != null -> "Started a Jam: ${r.jam.title}"
+        r.appCard != null -> r.text.orEmpty().lineSequence().first().trim()
         !r.text.isNullOrBlank() -> r.text
         r.media.isNotEmpty() -> when (r.media.first().kind) {
             0 -> if (r.media.size > 1) "${r.media.size} photos" else "Photo"

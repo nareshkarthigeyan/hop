@@ -517,6 +517,15 @@ pub enum HopEvent {
         chat: String,
         from_feed: String,
     },
+    /// chat lane: an app record from someone else arrived in `chat` (a move, a list edit, a
+    /// nudge's kind): `target` is the message it is about.
+    ChatApp {
+        chat: String,
+        from_feed: String,
+        kind: u8,
+        target: String,
+        data: Vec<u8>,
+    },
 }
 
 #[uniffi::export(callback_interface)]

@@ -310,6 +310,10 @@ class RustBackend(
         if (RustFriends.AVAILABLE) call { RustFriends.timeline(this, limit, beforeTs) } else super.friendsTimeline(limit, beforeTs)
     override suspend fun nudge(feed: FeedId): Long =
         if (RustFriends.AVAILABLE) call { RustFriends.nudge(this, feed) } else super.nudge(feed)
+    override suspend fun nudgeWith(feed: FeedId, kind: Int, data: String): Long =
+        if (RustFriends.AVAILABLE) call { RustFriends.nudgeWith(this, feed, kind, data) } else super.nudgeWith(feed, kind, data)
+    override suspend fun chatCardSend(chat: String, kind: Int, text: String, data: String) = call { RustChat.cardSend(this, chat, kind, text, data) }
+    override suspend fun chatAppSend(chat: String, target: String, kind: Int, data: String) = call { RustChat.appSend(this, chat, target, kind, data) }
     override suspend fun lastNudgeSent(feed: FeedId): Long? =
         if (RustFriends.AVAILABLE) call { RustFriends.lastNudgeSent(this, feed) } else super.lastNudgeSent(feed)
 

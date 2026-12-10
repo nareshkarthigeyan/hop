@@ -110,6 +110,7 @@ pub(crate) fn apply(
         chat_media: Vec::new(),
         nudged: None,
         jam_invite: false,
+        chat_apps: Vec::new(),
     };
     if msg.seq > i64::MAX as u64 {
         return Err(StoreError::Invalid(hop_proto::ProtoError::Invalid(

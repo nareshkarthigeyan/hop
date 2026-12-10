@@ -17,10 +17,22 @@
 //!           | 5 JamInvite(JamInvite)                     // jam: an invitation to a Jam room
 //!           | 6 JamEnded { room: [u8; 16] }               // jam: that room is over
 //!           | 7 Forwarded { target: MsgId }              // my message `target` is forwarded
+//!           | 30..=49 App { target: MsgId, data }         // chat lane: an app record (see below)
 //! ChatMedia = { kind: u8 (0 image, 1 voice), hash: blake3(ciphertext), size: ciphertext
 //!               length, key: [u8;32], mime: u8, width, height, duration_ms, preview }
 //! media ciphertext = ChaCha20-Poly1305(key, nonce = 0, plain, aad = "hop/chat-media/1")
 //! ```
+//!
+//! **App records** (chat lane: nudge kinds, shared lists and countdowns, games, doodles) take
+//! the variant numbers 30-49 (other features number theirs elsewhere, so lanes never collide),
+//! and the variant number is the record's `kind`. Every record points at a `target` message in
+//! the same chat. A record of a *card* kind (30-39) from the target's own author turns that
+//! message into a card: the message is plain text written for apps that predate the card
+//! ("Maya started a game of tic-tac-toe. Update Hop to play."), so they still show a readable
+//! line, while newer apps draw the card. Records of the other kinds (40-49) are moves and edits
+//! on a card (or on a nudge). `data` is the app's own encoding (at most [`MAX_APP_DATA`]
+//! bytes); this crate only checks its size. Apps that predate a kind skip the record quietly
+//! (unknown variant), exactly like any newer chat body.
 //!
 //! The media key is random per blob and only ever travels inside the
 //! end-to-end encrypted chat message, so the blob itself (served by hash over
@@ -28,7 +40,8 @@
 
 use chacha20poly1305::ChaCha20Poly1305;
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
-use serde::{Deserialize, Serialize};
+use serde::de::{EnumAccess, VariantAccess, Visitor};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use zeroize::Zeroizing;
 
 use crate::ProtoError;
@@ -64,6 +77,40 @@ pub const AUDIO_AAC_MP4: u8 = 0;
 const TAG: usize = 16;
 const MEDIA_AAD: &[u8] = b"hop/chat-media/1";
 
+/// chat lane: the variant numbers that are app records, and `AppRecord::kind`.
+pub const APP_KIND_MIN: u8 = 30;
+pub const APP_KIND_MAX: u8 = 49;
+/// Kinds up to this one are *card* kinds: they turn their target message into a card.
+pub const APP_CARD_MAX: u8 = 39;
+/// Largest `AppRecord::data`.
+pub const MAX_APP_DATA: usize = 4096;
+
+/// chat lane: an app record (see the module docs). `kind` is its variant number, 30-49.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AppRecord {
+    pub kind: u8,
+    /// The message this record belongs to (the card, or the nudge), in the same chat.
+    pub target: MsgId,
+    pub data: Vec<u8>,
+}
+
+impl AppRecord {
+    /// A card kind (30-39): turns its target message into a card.
+    pub fn is_card(&self) -> bool {
+        self.kind <= APP_CARD_MAX
+    }
+
+    pub fn validate(&self) -> Result<(), ProtoError> {
+        if !(APP_KIND_MIN..=APP_KIND_MAX).contains(&self.kind) {
+            return Err(ProtoError::Invalid("bad app record kind".into()));
+        }
+        if self.data.len() > MAX_APP_DATA {
+            return Err(ProtoError::Invalid("app record too large".into()));
+        }
+        Ok(())
+    }
+}
+
 /// An encrypted attachment. Unknown `kind`s (from later versions) are kept
 /// and shown as an attachment this version cannot open.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -97,8 +144,9 @@ pub struct ChatMessage {
     pub shared_post: Option<Vec<u8>>,
 }
 
-/// The 0.4 chat body. Variant order is part of the wire format.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// The 0.4 chat body. Variant order is part of the wire format: variants 0-7 are numbered by
+/// position, app records by their kind (30-49). See the `Serialize` impl below.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ChatBody {
     Message(ChatMessage),
     /// My reaction to `target`; the newest per person counts, "" removes it.
@@ -135,6 +183,122 @@ pub enum ChatBody {
     Forwarded {
         target: MsgId,
     },
+    /// chat lane: an app record, encoded as variant number `kind` (30-49).
+    App(AppRecord),
+}
+
+/// Variants 0-7 exactly as the derived encoding of 0.4-0.8 wrote them (borrowed, so encoding
+/// copies nothing). `tests/compat_lane_chat.rs` checks the bytes against a frozen 0.8 copy.
+#[derive(Serialize)]
+enum Positional<'a> {
+    Message(&'a ChatMessage),
+    Reaction {
+        target: &'a MsgId,
+        emoji: &'a String,
+    },
+    Edit {
+        target: &'a MsgId,
+        text: &'a String,
+    },
+    Unsend {
+        target: &'a MsgId,
+    },
+    Nudge,
+    JamInvite(&'a JamInvite),
+    JamEnded {
+        room: &'a crate::jam::RoomId,
+    },
+    Forwarded {
+        target: &'a MsgId,
+    },
+}
+
+impl Serialize for ChatBody {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let p = match self {
+            ChatBody::App(a) => {
+                return s.serialize_newtype_variant(
+                    "ChatBody",
+                    u32::from(a.kind),
+                    "App",
+                    &(&a.target, &a.data),
+                );
+            }
+            ChatBody::Message(m) => Positional::Message(m),
+            ChatBody::Reaction { target, emoji } => Positional::Reaction { target, emoji },
+            ChatBody::Edit { target, text } => Positional::Edit { target, text },
+            ChatBody::Unsend { target } => Positional::Unsend { target },
+            ChatBody::Nudge => Positional::Nudge,
+            ChatBody::JamInvite(j) => Positional::JamInvite(j),
+            ChatBody::JamEnded { room } => Positional::JamEnded { room },
+            ChatBody::Forwarded { target } => Positional::Forwarded { target },
+        };
+        p.serialize(s)
+    }
+}
+
+/// Reads a variant number, then its payload. Struct variants are read as tuples of their fields,
+/// which is the same encoding in postcard (the only format chat bodies use).
+impl<'de> Deserialize<'de> for ChatBody {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+        impl<'de> Visitor<'de> for V {
+            type Value = ChatBody;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("a chat body")
+            }
+            fn visit_enum<A: EnumAccess<'de>>(self, a: A) -> Result<ChatBody, A::Error> {
+                let (n, v): (u32, A::Variant) = a.variant()?;
+                Ok(match n {
+                    0 => ChatBody::Message(v.newtype_variant()?),
+                    1 => {
+                        let (target, emoji) = v.newtype_variant()?;
+                        ChatBody::Reaction { target, emoji }
+                    }
+                    2 => {
+                        let (target, text) = v.newtype_variant()?;
+                        ChatBody::Edit { target, text }
+                    }
+                    3 => ChatBody::Unsend {
+                        target: v.newtype_variant()?,
+                    },
+                    4 => {
+                        v.unit_variant()?;
+                        ChatBody::Nudge
+                    }
+                    5 => ChatBody::JamInvite(v.newtype_variant()?),
+                    6 => ChatBody::JamEnded {
+                        room: v.newtype_variant()?,
+                    },
+                    7 => ChatBody::Forwarded {
+                        target: v.newtype_variant()?,
+                    },
+                    k if (u32::from(APP_KIND_MIN)..=u32::from(APP_KIND_MAX)).contains(&k) => {
+                        let (target, data): (MsgId, Vec<u8>) = v.newtype_variant()?;
+                        // In range, so it fits a u8.
+                        ChatBody::App(AppRecord {
+                            kind: k as u8,
+                            target,
+                            data,
+                        })
+                    }
+                    _ => return Err(serde::de::Error::custom("unknown chat body")),
+                })
+            }
+        }
+        const NAMES: &[&str] = &[
+            "Message",
+            "Reaction",
+            "Edit",
+            "Unsend",
+            "Nudge",
+            "JamInvite",
+            "JamEnded",
+            "Forwarded",
+            "App",
+        ];
+        d.deserialize_enum("ChatBody", NAMES, V)
+    }
 }
 
 fn text_ok(t: &str) -> bool {
@@ -207,6 +371,7 @@ impl ChatBody {
             | ChatBody::JamEnded { .. }
             | ChatBody::Forwarded { .. } => {}
             ChatBody::JamInvite(j) => j.validate()?,
+            ChatBody::App(a) => a.validate()?,
         }
         Ok(())
     }
@@ -365,6 +530,16 @@ mod tests {
             }),
             ChatBody::JamEnded { room: [5; 16] },
             ChatBody::Forwarded { target: h },
+            ChatBody::App(AppRecord {
+                kind: APP_KIND_MIN,
+                target: h,
+                data: b"{\"t\":\"ttt\"}".to_vec(),
+            }),
+            ChatBody::App(AppRecord {
+                kind: APP_KIND_MAX,
+                target: h,
+                data: vec![],
+            }),
         ];
         for b in bodies {
             let enc = b.encode().unwrap();
@@ -474,7 +649,89 @@ mod tests {
         assert_eq!(ChatBody::decode(&[0x80, 0x01]), None);
     }
 
+    #[test]
+    fn app_records_are_numbered_by_kind() {
+        let h = Hash::of(b"t");
+        for kind in APP_KIND_MIN..=APP_KIND_MAX {
+            let b = ChatBody::App(AppRecord {
+                kind,
+                target: h,
+                data: vec![1, 2, 3],
+            });
+            let enc = b.encode().unwrap();
+            // The variant number is the kind (one varint byte below 128), then the target and data.
+            assert_eq!(enc[0], kind);
+            assert_eq!(&enc[1..33], &h.0[..]);
+            assert_eq!(&enc[33..], &[3, 1, 2, 3]);
+            assert_eq!(ChatBody::decode(&enc), Some(b));
+        }
+        // Numbers between the positional variants and the app range, and past it, are unknown.
+        for n in [8u8, 9, 29, 50, 127] {
+            let mut enc = vec![n];
+            enc.extend_from_slice(&h.0);
+            enc.push(0);
+            assert_eq!(ChatBody::decode(&enc), None, "variant {n}");
+        }
+        assert!(
+            AppRecord {
+                kind: 29,
+                target: h,
+                data: vec![]
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            AppRecord {
+                kind: 50,
+                target: h,
+                data: vec![]
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            AppRecord {
+                kind: 32,
+                target: h,
+                data: vec![0; MAX_APP_DATA]
+            }
+            .validate()
+            .is_ok()
+        );
+        let big = ChatBody::App(AppRecord {
+            kind: 32,
+            target: h,
+            data: vec![0; MAX_APP_DATA + 1],
+        });
+        assert!(big.validate().is_err());
+        assert_eq!(ChatBody::decode(&big.encode().unwrap()), None);
+        assert!(
+            AppRecord {
+                kind: 39,
+                target: h,
+                data: vec![]
+            }
+            .is_card()
+        );
+        assert!(
+            !AppRecord {
+                kind: 40,
+                target: h,
+                data: vec![]
+            }
+            .is_card()
+        );
+    }
+
     proptest! {
+        #[test]
+        fn app_records_roundtrip(kind in APP_KIND_MIN..=APP_KIND_MAX, t in any::<[u8; 32]>(), data in proptest::collection::vec(any::<u8>(), 0..300)) {
+            let b = ChatBody::App(AppRecord { kind, target: Hash(t), data });
+            let enc = b.encode().unwrap();
+            prop_assert_eq!(ChatBody::decode(&enc), Some(b));
+        }
+
         #[test]
         fn decode_never_panics(bytes in proptest::collection::vec(any::<u8>(), 0..600)) {
             if let Some(b) = ChatBody::decode(&bytes) {

@@ -87,6 +87,8 @@ pub struct Ingested {
     pub nudged: Option<i64>,
     /// jam: a new Jam invite from someone else (in `dm_with` or `group`).
     pub jam_invite: bool,
+    /// chat lane: new app records from someone else (in `dm_with` or `group`).
+    pub chat_apps: Vec<hop_proto::chat::AppRecord>,
 }
 
 /// Notification kinds (stored as integers).
@@ -346,6 +348,7 @@ impl Store {
                 chat_media: Vec::new(),
                 nudged: None,
                 jam_invite: false,
+                chat_apps: Vec::new(),
             };
             index_content(
                 &tx,
@@ -421,6 +424,7 @@ impl Store {
                 chat_media: Vec::new(),
                 nudged: None,
                 jam_invite: false,
+                chat_apps: Vec::new(),
             };
             if ingest::index_chat(
                 &tx,

@@ -9,6 +9,7 @@ mod android;
 mod archive; // feed
 mod calls;
 mod chat;
+mod chat_apps; // chat lane: app records (nudge kinds, lists, games, doodles)
 mod friends; // 0.6 friends and nudges
 mod health; // growth
 mod jam; // jam
@@ -27,6 +28,7 @@ pub use chat::{
     ChatReceipts, ChatReplyView, ChatSendInput, ChatTick, PREVIEW_ATTACHMENT, PREVIEW_EVENT,
     PREVIEW_PHOTO, PREVIEW_POST, PREVIEW_REMOVED, PREVIEW_TEXT, PREVIEW_VOICE, SharedPostView,
 };
+pub use chat_apps::{ChatAppView, WAR_REPLY_GAP_MS, WAR_WINDOW_MS};
 pub use friends::NUDGE_EVERY_MS;
 pub use jam::{
     JamChatLine, JamCommand, JamControlMode, JamInviteView, JamTrackInput, JamTrackView, JamView,

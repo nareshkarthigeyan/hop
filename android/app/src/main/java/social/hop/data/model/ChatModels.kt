@@ -103,7 +103,32 @@ data class ChatItem(
     val jam: JamInvite? = null,
     /** A forwarded copy (0.7): drawn with a small "Forwarded" label. */
     val forwarded: Boolean = false,
+    /** chat lane: a card of this kind ([ChatAppKind], 30-39); [text] is then the line older apps show. */
+    val appCard: Int? = null,
+    /** chat lane: app records on this item (card data, moves, list edits, a nudge's kind), oldest first. */
+    val apps: List<ChatApp> = emptyList(),
 )
+
+/**
+ * chat lane: one app record on a chat item. [data] is the feature's JSON; [seq] orders one
+ * person's records. Every phone checks records against the feature's own rules when it draws them.
+ */
+data class ChatApp(val author: FeedId, val fromMe: Boolean, val ts: Long, val seq: Long, val kind: Int, val data: String)
+
+/** chat lane: app record kinds (hop-proto `chat.rs`, "App records"). 30-39 are cards. */
+object ChatAppKind {
+    const val LIST = 30
+    const val COUNTDOWN = 31
+    const val GAME = 32
+    const val CANVAS = 33
+    const val NUDGE_KIND = 40
+    const val LIST_OP = 41
+    const val COUNTDOWN_EDIT = 42
+    const val GAME_MOVE = 43
+    const val STROKES = 44
+    const val CARD_MAX = 39
+    const val MAX_DATA = 4096
+}
 
 /** chat: the outcome of forwarding to one chat; [error] is null when it was sent. */
 data class ChatForwardResult(val chat: String, val error: String? = null)

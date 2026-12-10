@@ -8,7 +8,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use hop_proto::chat::{ChatBody, ChatMedia};
+use hop_proto::chat::{AppRecord, ChatBody, ChatMedia};
 use hop_proto::group::{GroupBody, GroupId};
 use hop_proto::jam::JamInvite;
 use hop_proto::{Message, MsgId, PublicKey, now_ms};
@@ -95,6 +95,22 @@ pub struct ResolvedItem {
     pub jam_ended: bool,
     /// 0.7: the author labelled it a forwarded copy (`ChatBody::Forwarded`).
     pub forwarded: bool,
+    /// chat lane: the message is a card of this kind (30-39): its author sent a card record
+    /// for it. The text is then the line written for older apps.
+    pub app_card: Option<u8>,
+    /// chat lane: app records pointing at this item (card data, moves, edits, nudge kinds),
+    /// in (ts, author, seq) order.
+    pub apps: Vec<AppEntry>,
+}
+
+/// chat lane: one app record on an item.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AppEntry {
+    pub author: PublicKey,
+    pub seq: u64,
+    pub ts: i64,
+    pub kind: u8,
+    pub data: Vec<u8>,
 }
 
 /// Applies annotations to base messages. Rules:
@@ -102,7 +118,10 @@ pub struct ResolvedItem {
 /// - the newest edit (by the author's feed seq) wins; an unsend is final;
 /// - one reaction per person per message: the newest by that person's seq
 ///   wins, and an empty one removes theirs;
-/// - annotations whose target is unknown are ignored.
+/// - annotations whose target is unknown are ignored;
+/// - chat lane: app records attach to their target; a card record makes the target a card only
+///   when it comes from the target's author and the target is a message (the first such record
+///   by seq names the kind).
 pub fn resolve(entries: Vec<ChatEntry>) -> Vec<ResolvedItem> {
     let mut base: Vec<ResolvedItem> = Vec::new();
     let mut notes: Vec<ChatEntry> = Vec::new();
@@ -126,6 +145,8 @@ pub fn resolve(entries: Vec<ChatEntry>) -> Vec<ResolvedItem> {
             jam: None,
             jam_ended: false,
             forwarded: false,
+            app_card: None,
+            apps: Vec::new(),
         };
         match &e.kind {
             EntryKind::Text(t) => base.push(item(Some(t.clone()), None, None, vec![], None)),
@@ -204,8 +225,34 @@ pub fn resolve(entries: Vec<ChatEntry>) -> Vec<ResolvedItem> {
                     }
                 }
             }
+            // Group events take no records.
+            ChatBody::App(AppRecord { kind, target, data }) => {
+                if let Some(&i) = index.get(&target)
+                    && base[i].event.is_none()
+                {
+                    let b = &mut base[i];
+                    let message = !b.nudge && b.jam.is_none();
+                    if kind <= hop_proto::chat::APP_CARD_MAX
+                        && b.app_card.is_none()
+                        && b.author == n.author
+                        && message
+                    {
+                        b.app_card = Some(kind);
+                    }
+                    b.apps.push(AppEntry {
+                        author: n.author,
+                        seq: n.seq,
+                        ts: n.ts,
+                        kind,
+                        data,
+                    });
+                }
+            }
             ChatBody::Message(_) | ChatBody::Nudge | ChatBody::JamInvite(_) => {}
         }
+    }
+    for b in &mut base {
+        b.apps.sort_by_key(|a| (a.ts, a.author, a.seq));
     }
     let mut per_item: HashMap<usize, Vec<(u64, PublicKey, String)>> = HashMap::new();
     for ((i, who), (seq, emoji)) in reactions {
@@ -227,6 +274,8 @@ pub fn resolve(entries: Vec<ChatEntry>) -> Vec<ResolvedItem> {
             b.reactions.clear();
             b.jam = None;
             b.forwarded = false;
+            b.app_card = None;
+            b.apps.clear();
         }
     }
     base
@@ -351,6 +400,12 @@ pub(crate) fn record(
     }
     if added && !from_me && matches!(body, ChatBody::JamInvite(_)) {
         out.jam_invite = true;
+    }
+    if let ChatBody::App(a) = body
+        && added
+        && !from_me
+    {
+        out.chat_apps.push(a.clone());
     }
     if let ChatBody::Message(m) = body {
         for x in &m.media {
@@ -1001,6 +1056,70 @@ mod tests {
         assert_eq!(out.len(), 5, "labels are not rows");
         let flags: Vec<bool> = out.iter().map(|i| i.forwarded).collect();
         assert_eq!(flags, vec![true, false, true, false, false]);
+    }
+
+    #[test]
+    fn app_records_attach_and_cards_need_the_author() {
+        let app = |kind: u8, target: u8, data: &[u8]| {
+            EntryKind::Chat(ChatBody::App(AppRecord {
+                kind,
+                target: id(target),
+                data: data.to_vec(),
+            }))
+        };
+        let entries = vec![
+            entry(1, 1, 1, msg("Maya started tic-tac-toe")),
+            entry(2, 1, 2, app(32, 1, b"start")),
+            // A move by the other player, then one by the starter (arriving out of order).
+            entry(4, 1, 4, app(43, 1, b"m2")),
+            entry(3, 2, 1, app(43, 1, b"m1")),
+            // Someone else's card record never makes my message a card.
+            entry(5, 1, 3, EntryKind::Text("0.3 text".into())),
+            entry(6, 2, 2, app(30, 5, b"list")),
+            // A card record on an event or an unknown target is dropped.
+            entry(7, 1, 5, EntryKind::Event(GroupBody::Rename("x".into()))),
+            entry(8, 1, 6, app(31, 7, b"x")),
+            entry(9, 1, 7, app(31, 99, b"x")),
+            // A second card record keeps the first kind.
+            entry(10, 1, 8, app(33, 1, b"again")),
+            // A plain-text (0.3) message can be a card too.
+            entry(11, 2, 3, EntryKind::Text("Kenji made a list".into())),
+            entry(12, 2, 4, app(30, 11, b"groceries")),
+        ];
+        let out = resolve(entries);
+        assert_eq!(out.len(), 4, "records are not rows");
+        let card = &out[0];
+        assert_eq!(card.app_card, Some(32));
+        let data: Vec<&[u8]> = card.apps.iter().map(|a| a.data.as_slice()).collect();
+        assert_eq!(data, vec![&b"start"[..], b"m1", b"m2", b"again"]);
+        assert_eq!(card.apps[1].author, pk(2));
+        assert_eq!(out[1].app_card, None, "not the author's card");
+        assert_eq!(out[1].apps.len(), 1);
+        assert_eq!(out[2].app_card, None, "events are never cards");
+        assert!(out[2].apps.is_empty());
+        assert_eq!(out[3].app_card, Some(30));
+    }
+
+    #[test]
+    fn unsending_a_card_removes_its_records() {
+        let entries = vec![
+            entry(1, 1, 1, msg("card")),
+            entry(
+                2,
+                1,
+                2,
+                EntryKind::Chat(ChatBody::App(AppRecord {
+                    kind: 30,
+                    target: id(1),
+                    data: vec![1],
+                })),
+            ),
+            entry(3, 1, 3, EntryKind::Chat(ChatBody::Unsend { target: id(1) })),
+        ];
+        let out = resolve(entries);
+        assert!(out[0].removed);
+        assert_eq!(out[0].app_card, None);
+        assert!(out[0].apps.is_empty());
     }
 
     #[test]

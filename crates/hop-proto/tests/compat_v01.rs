@@ -672,6 +672,17 @@ fn every_v04_chat_message_is_accepted_by_v01_as_opaque_content() {
             token: [3; 16],
         }),
         ChatBody::JamEnded { room: [1; 16] },
+        // chat lane: app records (a card record and a move).
+        ChatBody::App(hop_proto::chat::AppRecord {
+            kind: 32,
+            target: h,
+            data: br#"{"g":"ttt"}"#.to_vec(),
+        }),
+        ChatBody::App(hop_proto::chat::AppRecord {
+            kind: 43,
+            target: h,
+            data: vec![1, 2, 3],
+        }),
     ];
     let mut prev = None;
     let mut seq = 0;

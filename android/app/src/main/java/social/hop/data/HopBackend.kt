@@ -401,6 +401,24 @@ interface HopBackend {
     /** Nudges a friend (a nudge in our chat). Friends only, once an hour each. Returns when it was sent. */
     suspend fun nudge(feed: FeedId): Long = throw social.hop.data.model.HopException.Invalid("Nudges need a newer version.")
 
+    /**
+     * chat lane: a nudge with a kind ([social.hop.data.model.ChatAppKind.NUDGE_KIND] record, [data]
+     * JSON). Older cores send a plain nudge. Besides the hourly nudge, replying to their fresh nudge
+     * is allowed (nudge wars).
+     */
+    suspend fun nudgeWith(feed: FeedId, kind: Int, data: String): Long = nudge(feed)
+
+    /**
+     * chat lane: starts a card ([kind] 30-39) in [chat]: [text] is what older apps show (its first
+     * line is the card's title in the inbox), [data] the card's JSON.
+     */
+    suspend fun chatCardSend(chat: String, kind: Int, text: String, data: String): social.hop.data.model.ChatItem =
+        throw social.hop.data.model.HopException.Unavailable("This needs a newer Hop core.")
+
+    /** chat lane: an app record ([kind] 30-49) about message [target] in [chat]: a move, a list edit. */
+    suspend fun chatAppSend(chat: String, target: String, kind: Int, data: String): Unit =
+        throw social.hop.data.model.HopException.Unavailable("This needs a newer Hop core.")
+
     /** When I last nudged [feed], if ever. */
     suspend fun lastNudgeSent(feed: FeedId): Long? = null
 

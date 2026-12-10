@@ -1005,6 +1005,31 @@ ChatBody = … | 7 Forwarded { target: MsgId }
 - 0.4 to 0.6 apps skip the label (unknown variant, as for Jam) and show the
   message without it. `crates/hop-proto/tests/compat_forward.rs` pins this.
 
+## App records (chat lane)
+
+```
+ChatBody = … | 30..=49 App { target: MsgId, data: bytes ≤ 4096 }   // the variant number is the kind
+```
+
+- Variants 0-7 keep their positional numbers; app records take the numbers 30-49, so features
+  built side by side never collide. The encoding is `varint(kind) ‖ target (32) ‖
+  varint(len) ‖ data`. `ChatBody` is (de)serialized by hand for this; `compat_lane_chat.rs`
+  checks that every 0.8 body still encodes to the same bytes and that 0.8 skips a record
+  quietly (unknown variant).
+- Kinds 30-39 are **card** kinds: a card record from the target message's own author turns
+  that message into a card (the first one by seq names the kind). The message is plain text
+  (0.3 format) written for apps without the card ("Ana started a game of tic-tac-toe" /
+  "Update Hop to play"); newer apps show only its first line in the inbox and in quotes.
+  Kinds 40-49 are moves and edits on a card, or a nudge's kind on a nudge.
+- In use: 30 shared list, 31 countdown, 32 game, 33 live canvas; 40 nudge kind, 41 list edit,
+  42 countdown edit, 43 game move, 44 canvas strokes. `data` is the app's JSON; the core only
+  checks the kind and size. Every phone checks records against the feature's rules when it
+  draws them (a move that breaks the game's rules is ignored), so editing one app can't cheat.
+- Records attach to their target on each phone (never to group events); unsending the target
+  drops them.
+- **Nudge wars**: besides the hourly nudge, replying to the other person's newest nudge is
+  allowed while it is under 10 minutes old, at most every 5 seconds.
+
 ## Leaving and deleting a group (0.7)
 
 Leaving or being removed keeps the group's history on the phone, read-only;

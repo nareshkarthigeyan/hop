@@ -27,4 +27,6 @@ internal object RustChat {
     fun setReadReceipts(n: HopNode, on: Boolean) {}
     fun readReceipts(n: HopNode): Boolean = false
     fun typing(n: HopNode, chat: String) {}
+    fun cardSend(n: HopNode, chat: String, kind: Int, text: String, data: String): ChatItem = old()
+    fun appSend(n: HopNode, chat: String, target: String, kind: Int, data: String): Unit = old()
 }

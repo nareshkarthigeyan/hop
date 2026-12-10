@@ -82,6 +82,23 @@ object NudgeRules {
     /** How long before I can nudge again, given my last nudge to them; 0 = now. */
     fun waitMs(lastSent: Long?, now: Long): Long = if (lastSent == null) 0 else (lastSent + INTERVAL_MS - now).coerceAtLeast(0)
 
+    /** chat lane: a nudge war waits this long for the next reply. Matches the core. */
+    const val WAR_WINDOW_MS: Long = 10 * 60 * 1000L
+
+    /** chat lane: shortest gap between two of my replies in a nudge war. Matches the core. */
+    const val WAR_REPLY_GAP_MS: Long = 5_000L
+
+    /** chat lane: replying to their nudge: theirs is the newest of ours and still fresh. */
+    fun isReply(now: Long, mine: Long?, theirs: Long?): Boolean =
+        theirs != null && now - theirs <= WAR_WINDOW_MS && (mine == null || theirs > mine)
+
+    /**
+     * chat lane: how long before I can nudge, given when each of us last nudged; 0 = now. A reply
+     * in a nudge war only waits for [WAR_REPLY_GAP_MS]; otherwise the hourly rule applies.
+     */
+    fun waitMs(now: Long, mine: Long?, theirs: Long?): Long =
+        if (isReply(now, mine, theirs)) (if (mine == null) 0 else (mine + WAR_REPLY_GAP_MS - now).coerceAtLeast(0)) else waitMs(mine, now)
+
     /** Whole minutes, rounded up: "try again in 42 min". */
     fun waitMinutes(waitMs: Long): Long = (waitMs + 59_999) / 60_000
 
