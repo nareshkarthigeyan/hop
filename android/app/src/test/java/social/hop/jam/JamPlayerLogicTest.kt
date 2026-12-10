@@ -85,15 +85,13 @@ class JamPlayerLogicTest {
         // A flick decides on its own.
         assertTrue(social.hop.ui.jam.JamSheetMotion.closes(held = 50f, travel = 1_000f, velocity = 1_500f, flingVelocity = fling))
         assertFalse(social.hop.ui.jam.JamSheetMotion.closes(held = 900f, travel = 1_000f, velocity = -1_500f, flingVelocity = fling))
-        // A drawer: height 1000, resting half open at 400 below full.
+        // The split: moves once dragged a quarter of the way, or on a flick.
         val m = social.hop.ui.jam.JamSheetMotion
-        assertEquals(0f, m.drawerDetent(at = 150f, half = 400f, height = 1_000f, velocity = 0f, flingVelocity = fling))
-        assertEquals(400f, m.drawerDetent(at = 300f, half = 400f, height = 1_000f, velocity = 0f, flingVelocity = fling))
-        assertEquals(400f, m.drawerDetent(at = 500f, half = 400f, height = 1_000f, velocity = 0f, flingVelocity = fling))
-        assertNull("a quarter of the half-open drawer below half", m.drawerDetent(at = 560f, half = 400f, height = 1_000f, velocity = 0f, flingVelocity = fling))
-        // A flick moves one step: up to full, down from full to half, down from half away.
-        assertEquals(0f, m.drawerDetent(at = 400f, half = 400f, height = 1_000f, velocity = -1_200f, flingVelocity = fling))
-        assertEquals(400f, m.drawerDetent(at = 50f, half = 400f, height = 1_000f, velocity = 1_200f, flingVelocity = fling))
-        assertNull(m.drawerDetent(at = 410f, half = 400f, height = 1_000f, velocity = 1_200f, flingVelocity = fling))
+        assertEquals(0f, m.splitSettles(from = 0f, at = 0.2f, velocity = 0f, flingVelocity = fling))
+        assertEquals(1f, m.splitSettles(from = 0f, at = 0.3f, velocity = 0f, flingVelocity = fling))
+        assertEquals(1f, m.splitSettles(from = 1f, at = 0.8f, velocity = 0f, flingVelocity = fling))
+        assertEquals(0f, m.splitSettles(from = 1f, at = 0.7f, velocity = 0f, flingVelocity = fling))
+        assertEquals(1f, m.splitSettles(from = 0f, at = 0.05f, velocity = 1_200f, flingVelocity = fling))
+        assertEquals(0f, m.splitSettles(from = 1f, at = 0.95f, velocity = -1_200f, flingVelocity = fling))
     }
 }

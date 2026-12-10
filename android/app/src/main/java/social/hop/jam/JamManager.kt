@@ -120,22 +120,19 @@ class JamManager(
     val mode = MutableStateFlow(JamMode.Video)
 
     /**
-     * The full player's drawers, kept for the session so reopening the player finds them as they
-     * were; a new Jam starts collapsed (only the peek bar). [peekTab]: the peek bar's tab;
-     * [openPanel]: the drawer that is up, if any; [panelFull]: pulled all the way up rather than
-     * resting at about 60%.
+     * The player's layout, kept for the session so reopening it finds it as it was; a new Jam
+     * opens split ([playerFull] false: the player on top, Up next and Chat under it). [peekTab]:
+     * the lower area's tab.
      */
     val peekTab = MutableStateFlow(JamPanel.Queue)
-    val openPanel = MutableStateFlow<JamPanel?>(null)
-    val panelFull = MutableStateFlow(false)
+    val playerFull = MutableStateFlow(false)
 
     /** How many of [lines] I've seen with the chat open (the rest light the Chat tab's dot). */
     val chatSeen = MutableStateFlow(0)
 
     private fun resetPanels() {
         peekTab.value = JamPanel.Queue
-        openPanel.value = null
-        panelFull.value = false
+        playerFull.value = false
         chatSeen.value = 0
     }
 

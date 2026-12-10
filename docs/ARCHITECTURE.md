@@ -494,8 +494,9 @@ Jam screen, Zen, picture-in-picture), parked (sound only) in music mode,
 which seeks when it drifts more than 1.5 s from the shared timeline. While the
 app is not visible the player pauses on this phone only (YouTube's embed may
 not play unseen); leaving the app while a Jam plays enters picture-in-picture
-instead (`JamPip`; a call's picture-in-picture comes first). The full
-player's drawers (Up next, Chat, People) and its slide to the mini-player
+instead (`JamPip`; a call's picture-in-picture comes first). The player
+opens split (player on top, Up next / Chat / People below) and folds into a
+full player over a peek bar; that move and its slide to the mini-player
 follow BitChord's motion (`JamSheetMotion`); shuffle is an edit to the shared
 queue that can be turned back (`JamShuffle`). `JamTempo` looks up the playing
 song's BPM on Deezer's public API (`search?q=`, then `track/{id}`), sending

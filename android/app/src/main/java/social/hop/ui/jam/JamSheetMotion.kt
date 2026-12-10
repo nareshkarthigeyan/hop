@@ -4,9 +4,9 @@
  *     critically damped spring of stiffness 195, settled within half a pixel; a release decided
  *     by a flick of 400 dp/s or by where the finger left it, with the whole pull's speed as a
  *     fallback for a flick whose last event carried none),
- *   sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player/PlayerDrawer.kt (the drawers:
- *     dismissed past a quarter of their height, a scrim that fades with the drag, a list's
- *     overscroll at its top moving the drawer, slide in 260 ms, out 180 ms),
+ *   sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player/PlayerDrawer.kt (a drawer
+ *     moves once dragged a quarter of the way, and a list's overscroll at its top moves it:
+ *     here, between the split and the full player),
  * Copyright BitChord contributors. Licensed under the GNU GPL v3 (GPL-3.0); Hop is
  * GPL-3.0-or-later. https://github.com/kushagrasinghx/BitChord
  *
@@ -87,9 +87,6 @@ object JamSheetMotion {
     /** How much of its own height a drawer has to be dragged before letting go dismisses it. */
     const val DISMISS_DRAG_FRACTION = 0.25f
 
-    /** A drawer slides up in this long, and away in [DRAWER_OUT_MS]. */
-    const val DRAWER_IN_MS = 260
-    const val DRAWER_OUT_MS = 180
 
     fun slide() = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = SLIDE_STIFFNESS, visibilityThreshold = SETTLED_PX)
 
@@ -102,18 +99,19 @@ object JamSheetMotion {
         if (abs(velocity) >= flingVelocity) velocity > 0f else held >= travel / 2f
 
     /**
-     * Where a two-step drawer let go [at] px below full height (of [height]; [half] is where it
-     * rests at about 60%) at [velocity] px/s settles: 0 (full), [half], or null (put away). A
-     * flick moves one step its way; otherwise it is the nearer step, and it goes once dragged a
-     * quarter of the half-open drawer's height below half.
+     * Where the player settles let go at [at] (0 split, 1 full) having started at [from], at
+     * [velocity] px/s (down, towards full, positive): a flick goes its way; otherwise it moves
+     * once dragged a quarter of the way ([DISMISS_DRAG_FRACTION]), as BitChord's drawers do.
      */
-    fun drawerDetent(at: Float, half: Float, height: Float, velocity: Float, flingVelocity: Float): Float? = when {
+    fun splitSettles(from: Float, at: Float, velocity: Float, flingVelocity: Float): Float = when {
+        velocity >= flingVelocity -> 1f
         velocity <= -flingVelocity -> 0f
-        velocity >= flingVelocity -> if (at < half - 1f) half else null
-        at > half + (height - half) * DISMISS_DRAG_FRACTION -> null
-        at < half / 2f -> 0f
-        else -> half
+        from < 0.5f -> if (at >= DISMISS_DRAG_FRACTION) 1f else 0f
+        else -> if (at <= 1f - DISMISS_DRAG_FRACTION) 0f else 1f
     }
+
+    /** The split's move: the slide spring, on a 0..1 scale. */
+    fun splitSpring() = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = SLIDE_STIFFNESS, visibilityThreshold = 0.001f)
 }
 
 /**
@@ -213,176 +211,99 @@ fun rememberJamPlayerMotion(): JamPlayerMotion {
     return m
 }
 
-/** The drawers that pull up over the full player ([social.hop.jam.JamPanel]). */
+/** The three panes under the player ([social.hop.jam.JamPanel]). */
 typealias JamSheet = social.hop.jam.JamPanel
 
 /**
- * A drawer over the full player, in Hop's look: the surface colour, a grab handle, a title row
- * ([title] and [actions]), drag down (or flick) to put it away, and a scrim that fades with the
- * drag. A list inside hands its pull-down at the top to the drawer. Back is the caller's (it
- * sets the open sheet to none). [top]: how far from the top of the screen it may reach.
+ * Where the Jam player stands between its split (0: player on top, Up next and Chat filling the
+ * rest) and its full form (1: the big player over a peek bar). The lower area is dragged through
+ * [span] px between the two; let go, it settles by [JamSheetMotion.splitSettles] with the slide
+ * spring. [nested] lets a list in the lower area hand over its pull-down at the top.
  */
-@Composable
-fun JamDrawer(
-    title: String,
-    onDismiss: () -> Unit,
-    modifier: Modifier = Modifier,
-    top: Dp = 0.dp,
-    /** How much of it shows when not [full] (about 60% of the screen). */
-    halfHeight: Dp = 0.dp,
-    /** Pulled all the way up (to [top]); else it rests at [halfHeight]. */
-    full: Boolean = true,
-    onFullChange: (Boolean) -> Unit = {},
-    tag: String? = null,
-    actions: @Composable RowScope.() -> Unit = {},
-    content: @Composable ColumnScope.() -> Unit,
+@Stable
+class JamSplitMotion(
+    private val scope: CoroutineScope,
+    private val reduced: () -> Boolean,
+    initial: Float,
+    private val onSettled: (full: Boolean) -> Unit,
 ) {
-    val c = HopTheme.colors
-    val reduced = HopTheme.reducedMotion
-    val density = LocalDensity.current
-    val fling = with(density) { JamSheetMotion.FLING_VELOCITY.toPx() }
-    val scope = rememberCoroutineScope()
-    var height by remember { mutableIntStateOf(0) }
-    val halfPx = with(density) { halfHeight.toPx() }
-    // Where it rests: at full height (0), or with only [halfHeight] of it showing.
-    val rest = rememberUpdatedState(if (full) 0f else (height - halfPx).coerceAtLeast(0f))
-    // How far below full it stands, in px; it slides up from its own height when it opens.
-    val offset = remember { Animatable(0f) }
-    var entered by remember { mutableStateOf(false) }
-    var dragAt by remember { mutableFloatStateOf(0f) }
-    var leaving by remember { mutableStateOf(false) }
-    val shown = if (!entered) height.toFloat().coerceAtLeast(1f) else offset.value
-    LaunchedEffect(height > 0) {
-        if (height > 0 && !entered) {
-            offset.snapTo(height.toFloat())
-            entered = true
-            dragAt = rest.value
-            offset.animateTo(rest.value, if (reduced) tween(0) else tween(JamSheetMotion.DRAWER_IN_MS, easing = FastOutSlowInEasing))
-        }
+    private val anim = Animatable(initial)
+    private var settle: Job? = null
+    private var dragAt = initial
+    private var startAt = initial
+    private var pullStartNanos = 0L
+
+    var span by mutableFloatStateOf(1f)
+    var flingVelocity = 1f
+
+    /** 0 split, 1 full. */
+    val t: Float get() = anim.value.coerceIn(0f, 1f)
+
+    fun dragStart() {
+        settle?.cancel()
+        dragAt = t
+        startAt = dragAt
+        pullStartNanos = System.nanoTime()
     }
-    // Full or half from outside (a tap on the handle), or the window changed.
-    LaunchedEffect(rest.value) {
-        if (entered && !leaving) {
-            dragAt = rest.value
-            offset.animateTo(rest.value, if (reduced) tween(0) else spring(stiffness = Spring.StiffnessMediumLow))
-        }
-    }
-    fun dismiss() {
-        if (leaving) return
-        leaving = true
-        scope.launch {
-            if (height > 0 && entered) {
-                offset.animateTo(height.toFloat(), if (reduced) tween(0) else tween(JamSheetMotion.DRAWER_OUT_MS))
-            }
-            onDismiss()
-        }
-    }
-    fun settle(velocity: Float) {
-        if (!entered || leaving) return
-        val half = (height - halfPx).coerceAtLeast(0f)
-        when (val to = JamSheetMotion.drawerDetent(dragAt, half, height.toFloat(), velocity, fling)) {
-            null -> dismiss()
-            else -> {
-                dragAt = to
-                val goesFull = to == 0f && half > 0f
-                if (goesFull != full) onFullChange(goesFull)
-                scope.launch { offset.animateTo(to, if (reduced) tween(0) else spring(stiffness = Spring.StiffnessMediumLow)) }
-            }
-        }
-    }
-    fun pull(delta: Float) {
-        if (!entered || leaving) return
-        dragAt = (dragAt + delta).coerceAtLeast(0f)
+
+    /** The finger moved [dy] px (down is towards full). */
+    fun drag(dy: Float) {
+        dragAt = (dragAt + dy / span).coerceIn(0f, 1f)
         val to = dragAt
-        scope.launch { offset.snapTo(to) }
+        scope.launch { anim.snapTo(to) }
     }
-    // The list's scroll takes the finger first: a pull down past its top moves the drawer, and
-    // pushing back up returns it before the list scrolls again. Leftovers stay here.
-    val listScroll = remember {
-        object : NestedScrollConnection {
-            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                val d = dragAt - rest.value
-                if (d <= 0f || available.y >= 0f) return Offset.Zero
-                val used = available.y.coerceAtLeast(-d)
-                pull(used)
-                return Offset(0f, used)
-            }
 
-            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                if (source == NestedScrollSource.UserInput && available.y > 0f) {
-                    pull(available.y)
-                    return Offset(0f, available.y)
-                }
-                return Offset.Zero
-            }
+    /** Let go at [velocity] px/s (down positive). */
+    fun release(velocity: Float) {
+        val seconds = (System.nanoTime() - pullStartNanos) / 1e9f
+        val average = if (seconds > 0f) (dragAt - startAt) * span / seconds else 0f
+        val speed = if (abs(average) > abs(velocity)) average else velocity
+        to(JamSheetMotion.splitSettles(startAt, dragAt, speed, flingVelocity) >= 1f, speed / span)
+    }
 
-            override suspend fun onPreFling(available: Velocity): Velocity {
-                if (dragAt == rest.value) return Velocity.Zero
-                settle(available.y)
-                return available
-            }
-
-            override suspend fun onPostFling(consumed: Velocity, available: Velocity) = available
+    fun to(full: Boolean, velocity: Float = 0f) {
+        settle?.cancel()
+        val target = if (full) 1f else 0f
+        onSettled(full)
+        settle = scope.launch {
+            if (reduced()) anim.snapTo(target) else anim.animateTo(target, JamSheetMotion.splitSpring(), initialVelocity = velocity)
+            dragAt = target
         }
     }
-    val fade = if (height > 0) (1f - shown / height).coerceIn(0f, 1f) else 0f
-    Box(
-        modifier
-            .fillMaxSize()
-            .background(c.scrim.copy(alpha = c.scrim.alpha * fade))
-            .clickable(remember { MutableInteractionSource() }, indication = null, onClick = ::dismiss)
-            .then(if (tag != null) Modifier.testTag("$tag-scrim") else Modifier),
-        contentAlignment = Alignment.BottomCenter,
-    ) {
-        Column(
-            Modifier
-                .padding(top = top)
-                .widthIn(max = 640.dp)
-                .fillMaxWidth()
-                .fillMaxHeight()
-                .onSizeChanged { height = it.height }
-                .offset { IntOffset(0, shown.roundToInt()) }
-                .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
-                .background(c.surface)
-                // Taps inside never reach the scrim; drags inside never reach the player.
-                .clickable(remember { MutableInteractionSource() }, indication = null, onClick = {})
-                .nestedScroll(listScroll)
-                .then(if (tag != null) Modifier.testTag(tag) else Modifier),
-        ) {
-            // The handle and the title row: dragged, they move the drawer.
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .pointerInput(height) {
-                        val tracker = VelocityTracker()
-                        // The drawer moves with the finger: its speed is the sum of the deltas.
-                        var acc = 0f
-                        detectVerticalDragGestures(
-                            onDragStart = { tracker.resetTracking(); acc = 0f; dragAt = offset.value },
-                            onDragEnd = { settle(tracker.calculateVelocity().y) },
-                            onDragCancel = { settle(0f) },
-                        ) { change, delta ->
-                            change.consume()
-                            acc += delta
-                            tracker.addPosition(change.uptimeMillis, Offset(0f, acc))
-                            pull(delta)
-                        }
-                    },
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Box(Modifier.padding(top = 10.dp, bottom = 6.dp).size(width = 36.dp, height = 4.dp).background(c.hairline, CircleShape))
-                Row(
-                    Modifier.fillMaxWidth().height(48.dp).padding(start = 20.dp, end = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(title, style = HopTheme.type.title, color = c.text, modifier = Modifier.weight(1f))
-                    actions()
-                }
-            }
-            // Half open, the foot of the content would be under the screen's edge: it stops at
-            // the edge instead (so the chat's input stays in reach).
-            val lifted = with(density) { shown.coerceIn(0f, rest.value).toDp() }
-            Column(Modifier.fillMaxWidth().weight(1f).padding(bottom = lifted)) { content() }
+
+    val nested = object : NestedScrollConnection {
+        private var dragging = false
+
+        override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+            // Mid-move, the lower area takes the whole pull until it settles.
+            if (source != NestedScrollSource.UserInput || !dragging) return Offset.Zero
+            drag(available.y)
+            return Offset(0f, available.y)
+        }
+
+        override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+            // A list at its top pulled further down: fold the lower area towards the peek bar.
+            if (source != NestedScrollSource.UserInput || available.y <= 0f || t >= 1f) return Offset.Zero
+            if (!dragging) { dragging = true; dragStart() }
+            drag(available.y)
+            return Offset(0f, available.y)
+        }
+
+        override suspend fun onPreFling(available: Velocity): Velocity {
+            if (!dragging) return Velocity.Zero
+            dragging = false
+            release(available.y)
+            return available
         }
     }
+}
+
+@Composable
+fun rememberJamSplitMotion(full: Boolean, onSettled: (Boolean) -> Unit): JamSplitMotion {
+    val scope = rememberCoroutineScope()
+    val reduced = rememberUpdatedState(HopTheme.reducedMotion)
+    val settled = rememberUpdatedState(onSettled)
+    val m = remember { JamSplitMotion(scope, { reduced.value }, if (full) 1f else 0f) { settled.value(it) } }
+    m.flingVelocity = with(LocalDensity.current) { JamSheetMotion.FLING_VELOCITY.toPx() }
+    return m
 }
