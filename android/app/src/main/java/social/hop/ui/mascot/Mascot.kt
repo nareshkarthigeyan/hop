@@ -9,19 +9,15 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import social.hop.ui.theme.HopColors
 import social.hop.ui.theme.HopTheme
 
 /**
@@ -51,7 +47,8 @@ fun Mascot(
     animate: Boolean = true,
     contentDescription: String? = null,
 ) {
-    val ink = mascotInk(HopTheme.colors)
+    val themeColors = HopTheme.colors
+    val ink = remember(themeColors) { MascotColors.from(themeColors) }
     val scene = remember(pose, count, colors, accessories, ink) { mascotScene(pose, count, ink, colors, accessories) }
     val moving = animate && !HopTheme.reducedMotion
     val time = if (moving) {
@@ -76,17 +73,6 @@ fun Mascot(
         drawMascot(scene, time?.value, measurer, minSimpleRadiusPx = MascotLimits.SIMPLE_RADIUS_DP.dp.toPx())
     }
 }
-
-/** The mascot's colours in [colors]: ink and a grey made from it (like the Jam logo), faces in the page colour. */
-@Composable
-@ReadOnlyComposable
-fun mascotInk(colors: HopColors = HopTheme.colors): MascotInk = MascotInk(
-    ink = colors.text.toArgb().toLong() and 0xFFFFFFFFL,
-    grey = (if (colors.isDark) colors.secondary else lerp(colors.background, colors.text, 0.55f)).toArgb().toLong() and 0xFFFFFFFFL,
-    face = colors.background.toArgb().toLong() and 0xFFFFFFFFL,
-    accent = colors.accent.toArgb().toLong() and 0xFFFFFFFFL,
-    faint = colors.hairline.toArgb().toLong() and 0xFFFFFFFFL,
-)
 
 private fun describe(pose: MascotPose, count: Int): String {
     val who = if (count == 1 || pose == MascotPose.Lonely) "A friend" else "$count friends"

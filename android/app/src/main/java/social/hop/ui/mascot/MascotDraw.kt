@@ -344,7 +344,8 @@ data class MascotScene(
     val heads: List<MascotHead>,
     /** People beyond [MascotLimits.MAX_HEADS], shown as '+N'. */
     val more: Int,
-    val ink: MascotInk,
+    /** Theme colours ([MascotColors.from]). */
+    val colors: MascotColors,
 )
 
 /**
@@ -355,7 +356,7 @@ data class MascotScene(
 fun mascotScene(
     pose: MascotPose,
     count: Int,
-    ink: MascotInk,
+    ink: MascotColors,
     colors: List<Long>? = null,
     accessories: List<MascotAccessory> = emptyList(),
 ): MascotScene {
@@ -366,7 +367,7 @@ fun mascotScene(
     }
     val shown = min(total, MascotLimits.MAX_HEADS)
     val heads = List(shown) { i ->
-        val color = colors?.getOrNull(i % max(1, colors.size)) ?: if (i % 2 == 0) ink.ink else ink.grey
+        val color = colors?.getOrNull(i % max(1, colors.size)) ?: if (i % 2 == 0) ink.headA else ink.headB
         val face = if (colors == null) ink.face else faceFor(color)
         val waver = pose == MascotPose.Waving && i == shown - 1
         val (eyes, mouth) = when (pose) {
@@ -386,7 +387,7 @@ fun mascotScene(
             mouth = mouth,
             cheeks = if (pose == MascotPose.Hugging || pose == MascotPose.Celebrating) MascotCheeks.Blush else MascotCheeks.None,
             accessory = accessories.getOrNull(i) ?: MascotAccessory.None,
-            accessoryColor = ink.accent,
+            accessoryColor = ink.accessory,
         )
     }
     return MascotScene(pose, heads, total - shown, ink)
@@ -447,8 +448,8 @@ fun DrawScope.drawMascot(scene: MascotScene, time: Float? = null, textMeasurer: 
     val simple = r < minSimpleRadiusPx
     val t = time ?: 0f
     val moving = time != null
-    val ink = Color(scene.ink.ink)
-    val accent = Color(scene.ink.accent)
+    val ink = Color(scene.colors.band)
+    val accent = Color(scene.colors.dot)
     val squeeze = if (pose == MascotPose.Hugging && moving) 1f - 0.05f * bump(t, 2.4f, 0.5f, 0.35f) else 1f
     val xs = List(slots) { i -> w / 2 + (i - (slots - 1) / 2f) * sp * r * squeeze }
 
@@ -488,13 +489,13 @@ fun DrawScope.drawMascot(scene: MascotScene, time: Float? = null, textMeasurer: 
     if (pose == MascotPose.Lonely) {
         val dash = 0.22f * r
         drawCircle(
-            Color(scene.ink.faint), r * 0.96f, Offset(xs[1], cy),
+            Color(scene.colors.faint), r * 0.96f, Offset(xs[1], cy),
             style = Stroke(0.07f * r, pathEffect = PathEffect.dashPathEffect(floatArrayOf(dash, dash * 0.8f)), cap = StrokeCap.Round),
         )
     }
 
     // Behind the heads: confetti falls behind them.
-    if (pose == MascotPose.Celebrating) drawConfetti(w, cy, r, t, moving, ink, Color(scene.ink.grey), accent)
+    if (pose == MascotPose.Celebrating) drawConfetti(w, cy, r, t, moving, ink, Color(scene.colors.headB), accent)
 
     val gap = 0.07f * r
     for (i in 0 until n) {
@@ -518,10 +519,10 @@ fun DrawScope.drawMascot(scene: MascotScene, time: Float? = null, textMeasurer: 
     if (scene.more > 0) {
         val c = Offset(xs[n], cy)
         drawCircle(Color.Black, r + gap, c, blendMode = BlendMode.Clear)
-        drawCircle(Color(scene.ink.faint), r, c)
+        drawCircle(Color(scene.colors.faint), r, c)
         if (textMeasurer != null) {
             val style = TextStyle(
-                color = Color(scene.ink.ink).copy(alpha = 0.75f),
+                color = Color(scene.colors.band).copy(alpha = 0.75f),
                 fontSize = (r * 0.62f / density / fontScale).sp,
                 fontWeight = FontWeight.SemiBold,
                 textAlign = TextAlign.Center,

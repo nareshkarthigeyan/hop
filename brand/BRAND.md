@@ -120,6 +120,13 @@ the band `0.2 r` from the outer ears up to an apex `1.09 r` above the heads, ear
 two-tone: ink and a grey (ink at 55% on paper; `secondary` in dark), with faces in
 the page colour. Where people are known, heads can take their avatar colours.
 
+**Colours come from the theme** (`ui/mascot/MascotColors.kt`), never hardcoded: head A
+is the theme's text colour (ink on light, a light paper head on dark), head B the
+lightest blend toward it that keeps faces at 4.6:1, faces the page colour, and the dot
+the accent nudged only as far as needed to reach 3:1 on the page and the band. Every
+palette, light and dark, is checked by `MascotColorsTest`, including palettes added
+later. Generated avatars keep their own colour pairs: they're identity.
+
 **Poses:** friends, headphones (Jam), waving, sleeping (zzz), looking around,
 celebrating (confetti), worried (sweat drop), hugging (heart) and lonely (one head
 beside an empty place). They blink and nod; with reduced motion they hold still.

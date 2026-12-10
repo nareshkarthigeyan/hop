@@ -64,20 +64,6 @@ data class MascotHead(
     val accessoryColor: Long = 0xFFFF5B2E,
 )
 
-/** Colours the scene needs from the theme, so the renderer has no Compose theme dependency. */
-data class MascotInk(
-    /** Dark heads, the headband, the 'z's. */
-    val ink: Long,
-    /** The second tone of two-tone groups. */
-    val grey: Long,
-    /** Face features on ink and grey heads: the page colour. */
-    val face: Long,
-    /** Hop's persimmon dot. */
-    val accent: Long,
-    /** Faint lines: the empty place in [MascotPose.Lonely], the '+N' disc. */
-    val faint: Long,
-)
-
 object MascotLimits {
     /** More heads than this collapse into a '+N' disc. */
     const val MAX_HEADS = 7

@@ -36,9 +36,15 @@ import social.hop.ui.theme.HopTheme
 abstract class ScreenshotTest {
 
     /** Renders [content] in Hop's theme and writes `<name>.png`. */
-    protected fun shot(name: String, dark: Boolean = false, frame: Frame = Frame.Phone, content: @Composable () -> Unit) {
+    protected fun shot(
+        name: String,
+        dark: Boolean = false,
+        frame: Frame = Frame.Phone,
+        palette: social.hop.ui.theme.HopPalette = social.hop.ui.theme.HopPalette.Hop,
+        content: @Composable () -> Unit,
+    ) {
         captureRoboImage(filePath = "${outputDir()}/$name.png") {
-            HopTheme(darkTheme = dark, reducedMotion = true) {
+            HopTheme(darkTheme = dark, reducedMotion = true, palette = palette) {
                 Framed(frame, content)
             }
         }
