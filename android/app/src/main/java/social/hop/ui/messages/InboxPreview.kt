@@ -4,6 +4,8 @@ import social.hop.call.CallLogEntry
 import social.hop.call.CallOutcome
 import social.hop.data.model.ChatPreview
 import social.hop.data.model.ChatPreviewKind
+import social.hop.data.model.Group
+import social.hop.data.model.GroupExit
 import social.hop.links.LinkKind
 import social.hop.links.LinkText
 import social.hop.ui.call.callLogLabel
@@ -70,6 +72,17 @@ object InboxPreview {
             else -> linkOnly(text)?.let { (icon, shown) -> PreviewLine(prefix, icon, shown, true) }
                 ?: PreviewLine(prefix, null, text, false)
         }
+    }
+
+    /** chat: whether a group is in the Messages list: groups I'm in, and ones I left or was removed from. */
+    fun listed(g: Group): Boolean = g.iAmMember || g.exit == GroupExit.Left || g.exit == GroupExit.Removed
+
+    /** chat: the line of a group I'm out of ("You left", "You were removed"); null while I'm in it. */
+    fun exitLine(exit: GroupExit?): PreviewLine? = when (exit) {
+        GroupExit.Left -> PreviewLine(null, null, "You left", label = true)
+        GroupExit.Removed -> PreviewLine(null, null, "You were removed", label = true)
+        GroupExit.Out -> PreviewLine(null, null, "You're not in this group", label = true)
+        null -> null
     }
 
     /** A message that is nothing but a link reads as the link: "▶ YouTube video", "🔗 example.com". */

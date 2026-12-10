@@ -3,7 +3,10 @@ package social.hop.ui.messages
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -30,6 +33,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import social.hop.AppContainer
+import social.hop.data.model.ChatItem
 import social.hop.data.model.ChatSend
 import social.hop.data.model.Group
 import social.hop.data.model.Post
@@ -38,7 +42,9 @@ import social.hop.ui.LocalNavigator
 import social.hop.ui.avatar.Avatar
 import social.hop.ui.common.friendly
 import social.hop.ui.common.hopViewModel
+import social.hop.ui.components.ButtonStyle
 import social.hop.ui.components.CenteredLoader
+import social.hop.ui.components.PillButton
 import social.hop.ui.components.EmptyState
 import social.hop.ui.components.Hairline
 import social.hop.ui.components.HopTopBar
@@ -146,31 +152,151 @@ fun ShareToChatScreen(postId: String) {
             targets.isEmpty() -> EmptyState("No chats yet", "Add a friend or start a group first.")
             else -> LazyColumn(Modifier.fillMaxSize()) {
                 items(targets, key = { it.chat }) { t ->
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clickable(enabled = state.sending == null) { haptics.send(); vm.send(t) { nav.back() } }
-                            .padding(horizontal = Space.page, vertical = 12.dp)
-                            .testTag("share-target-${t.title}"),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        when (t) {
-                            is ChatTarget.Person -> Avatar(t.profile, 40.dp)
-                            is ChatTarget.InGroup -> GroupFace(t.group, 40.dp)
-                        }
-                        Spacer(Modifier.width(Space.m))
-                        Column(Modifier.weight(1f)) {
-                            Text(t.title, style = HopTheme.type.headline, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(
-                                when (t) {
-                                    is ChatTarget.Person -> "@${t.profile.handle}"
-                                    is ChatTarget.InGroup -> "${t.group.members.size} people"
-                                },
-                                style = HopTheme.type.caption,
-                                color = c.secondary,
-                            )
-                        }
+                    ChatTargetRow(t, enabled = state.sending == null, tag = "share-target-${t.title}", onClick = { haptics.send(); vm.send(t) { nav.back() } }) {
                         if (state.sending == t.chat) social.hop.ui.components.ThinSpinner(16.dp, c.secondary)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** A chat to send to: face, name, handle or size, and something on the right. */
+@Composable
+private fun ChatTargetRow(t: ChatTarget, enabled: Boolean, tag: String, onClick: () -> Unit, trailing: @Composable () -> Unit) {
+    val c = HopTheme.colors
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = Space.page, vertical = 12.dp)
+            .testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        when (t) {
+            is ChatTarget.Person -> Avatar(t.profile, 40.dp)
+            is ChatTarget.InGroup -> GroupFace(t.group, 40.dp)
+        }
+        Spacer(Modifier.width(Space.m))
+        Column(Modifier.weight(1f)) {
+            Text(t.title, style = HopTheme.type.headline, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                when (t) {
+                    is ChatTarget.Person -> "@${t.profile.handle}"
+                    is ChatTarget.InGroup -> "${t.group.members.size} people"
+                },
+                style = HopTheme.type.caption,
+                color = c.secondary,
+            )
+        }
+        trailing()
+    }
+}
+
+// ---- Forward (chat) ------------------------------------------------------------------
+
+data class ForwardState(
+    /** The message being forwarded (null until loaded, or if it is gone). */
+    val item: ChatItem? = null,
+    val loaded: Boolean = false,
+    val targets: List<ChatTarget>? = null,
+    /** Picked chat ids, in the order picked. */
+    val picked: List<String> = emptyList(),
+    val sending: Boolean = false,
+    val done: Boolean = false,
+)
+
+/** chat: forwards message [id] of [chat] to the chats picked (private chats and groups). */
+class ForwardViewModel(private val container: AppContainer, private val chat: String, private val id: String) : ViewModel() {
+    private val _state = MutableStateFlow(ForwardState())
+    val state = _state.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            val item = runCatching { container.backend.chatMessages(chat, 500).firstOrNull { it.id == id } }.getOrNull()
+            // Only chats I can write in: groups I'm in where I may send.
+            val targets = chatTargets(container).filter { it !is ChatTarget.InGroup || it.group.canSend }
+            _state.update { it.copy(item = item, loaded = true, targets = targets) }
+        }
+    }
+
+    fun toggle(t: ChatTarget) {
+        val next = social.hop.data.ChatForward.toggle(_state.value.picked, t.chat)
+        if (next == null) container.toast("Forward to up to ${social.hop.data.ChatForward.MAX_TARGETS} chats at once") else _state.update { it.copy(picked = next) }
+    }
+
+    fun send() {
+        val s = _state.value
+        if (s.sending || s.picked.isEmpty()) return
+        _state.update { it.copy(sending = true) }
+        viewModelScope.launch {
+            runCatching { container.backend.chatForward(chat, id, s.picked) }
+                .onSuccess { results ->
+                    val names = s.targets.orEmpty().associate { it.chat to it.title }
+                    container.toast(social.hop.data.ChatForward.outcome(results, names))
+                    _state.update { it.copy(sending = false, done = results.any { r -> r.error == null }) }
+                }
+                .onFailure { e ->
+                    container.toast(e.friendly())
+                    _state.update { it.copy(sending = false) }
+                }
+        }
+    }
+}
+
+@Composable
+fun ForwardScreen(chat: String, id: String) {
+    val vm = hopViewModel(key = "forward-$chat-$id") { ForwardViewModel(it, chat, id) }
+    val state by vm.state.collectAsStateWithLifecycle()
+    val nav = LocalNavigator.current
+    val haptics = rememberHaptics()
+    val c = HopTheme.colors
+    androidx.compose.runtime.LaunchedEffect(state.done) { if (state.done) nav.back() }
+    Column(Modifier.fillMaxSize().background(c.background).navigationBarsPadding().testTag("forward-screen")) {
+        HopTopBar("Forward to", onBack = nav::back, actions = {
+            PillButton(
+                if (state.picked.size > 1) "Send (${state.picked.size})" else "Send",
+                { haptics.send(); vm.send() },
+                small = true,
+                style = ButtonStyle.Accent,
+                enabled = state.picked.isNotEmpty() && !state.sending,
+                modifier = Modifier.padding(end = 8.dp).testTag("forward-send"),
+            )
+        })
+        state.item?.let { m ->
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Space.page, vertical = 8.dp)
+                    .border(1.dp, c.hairline, RoundedCornerShape(14.dp))
+                    .padding(12.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.Icon(social.hop.ui.components.HopIcons.Forward, null, Modifier.size(14.dp), tint = c.secondary)
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (m.fromMe) "Your message" else m.author.name, style = HopTheme.type.caption, color = c.secondary, maxLines = 1)
+                }
+                Text(previewText(m), style = HopTheme.type.callout, color = c.text, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+            }
+        }
+        Hairline()
+        val targets = state.targets
+        when {
+            !state.loaded || targets == null -> CenteredLoader()
+            state.item == null -> EmptyState("Message not found", "It may have been removed.")
+            targets.isEmpty() -> EmptyState("No chats yet", "Add a friend or start a group first.")
+            else -> LazyColumn(Modifier.fillMaxSize()) {
+                items(targets, key = { it.chat }) { t ->
+                    val on = t.chat in state.picked
+                    ChatTargetRow(t, enabled = !state.sending, tag = "forward-target-${t.title}", onClick = { haptics.select(); vm.toggle(t) }) {
+                        Box(
+                            Modifier
+                                .size(22.dp)
+                                .then(if (on) Modifier.background(c.text, CircleShape) else Modifier.border(1.5.dp, c.tertiary, CircleShape)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (on) androidx.compose.material3.Icon(social.hop.ui.components.HopIcons.Check, null, Modifier.size(14.dp), tint = c.background)
+                        }
                     }
                 }
             }

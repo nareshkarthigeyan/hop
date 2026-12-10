@@ -17,12 +17,12 @@ class InboxTabsTest {
     )
 
     private fun dm(feed: String, ts: Long, unread: Int = 0) = Conversation(person(feed), "hi", ts, unread)
-    private fun group(id: String, ts: Long, member: Boolean = true, unread: Int = 0) =
-        Group(id, id, emptyList(), "admin", "yo", ts, unread, member)
+    private fun group(id: String, ts: Long, member: Boolean = true, unread: Int = 0, exit: social.hop.data.model.GroupExit? = null) =
+        Group(id, id, emptyList(), "admin", "yo", ts, unread, member, exit = exit)
 
     private val state = MessagesState(
         conversations = listOf(dm("ana", 10), dm("ben", 50, unread = 2), dm("cy", 30)),
-        groups = listOf(group("g1", 40), group("g2", 20, unread = 1), group("gone", 60, member = false)),
+        groups = listOf(group("g1", 40), group("g2", 20, unread = 1), group("gone", 60, member = false, exit = social.hop.data.model.GroupExit.Out)),
         pinned = setOf("cy", "g2"),
     )
 
@@ -39,6 +39,15 @@ class InboxTabsTest {
     @Test
     fun groupsOnlyGroupsIAmInPinnedFirst() {
         assertEquals(listOf("g2", "g1"), filterInbox(state.inbox, InboxTab.Groups).map { it.chat })
+    }
+
+    @Test
+    fun groupsILeftOrWasRemovedFromStay() {
+        val s = state.copy(
+            groups = state.groups + group("left", 70, member = false, exit = social.hop.data.model.GroupExit.Left) +
+                group("removed", 5, member = false, exit = social.hop.data.model.GroupExit.Removed),
+        )
+        assertEquals(listOf("g2", "left", "g1", "removed"), filterInbox(s.inbox, InboxTab.Groups).map { it.chat })
     }
 
     @Test
