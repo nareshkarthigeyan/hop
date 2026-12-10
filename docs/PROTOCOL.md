@@ -1027,6 +1027,19 @@ ChatBody = … | 30..=49 App { target: MsgId, data: bytes ≤ 4096 }   // the va
   draws them (a move that breaks the game's rules is ignored), so editing one app can't cheat.
 - Records attach to their target on each phone (never to group events); unsending the target
   drops them.
+- **Games** (card 32, moves 43): the card is `{"g": "ttt"|"c4"|"words"|"trivia"|"chess", ...}`
+  (`day` for Hop Words, `seed` for trivia, `cw` creator-plays-white and `tc` ms per move, 0 or
+  one day, for chess). Grid moves are `{"at": cell or column}`, Hop Words `{"w": guess}`,
+  trivia `{"q": i, "a": j}` (first answer counts), chess `{"m": "e2e4", "ply": n}` plus
+  `{"draw": "offer"|"accept"|"decline"}`, `{"resign": true}` and `{"claim": "time"}`. The
+  starter takes the first side; the first other mover takes the second. Moves may carry
+  `next` (whose turn it becomes) for the "your move" notification; it is never trusted for
+  the rules. Chess follows full FIDE rules; threefold repetition and the 50-move rule end the
+  game as a draw automatically.
+- **Live canvas** (card 33, strokes 44): strokes stream as `{"id", "i" piece index, "c" ARGB,
+  "w" width in 1/10000 of the canvas, "p": [x, y, ...] in 0..10000, "e" eraser}`; pieces of one
+  stroke repeat their joining point. `{"undo": id}` takes back the author's stroke; `{"clear":
+  true}` from the card's author wipes everything before it.
 - **Nudge wars**: besides the hourly nudge, replying to the other person's newest nudge is
   allowed while it is under 10 minutes old, at most every 5 seconds.
 

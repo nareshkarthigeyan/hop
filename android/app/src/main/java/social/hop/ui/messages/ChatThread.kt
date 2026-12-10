@@ -575,17 +575,49 @@ fun ChatThread(
     val lastMine = state.lastMineId
     // chat lane (#99): nudge-war counts and high-five combos, from this chat's own nudges.
     val nudges = remember(state.items) { nudgeStates(state.items) }
+    val gameAsk by GameOpen.pending.collectAsState()
     // chat lane (#103): lists and countdowns.
     val names = remember(state.items) { chatNames(state.items) }
     val admins = rememberChatAdmins(vm.chat)
     val myFeed = rememberMyFeed()
     var listFor by remember { mutableStateOf<String?>(null) }
-    // chat lane (#104): the game open full screen (from its card, or just started).
-    var gameFor by remember { mutableStateOf<String?>(null) }
-    val gameAsk by GameOpen.pending.collectAsState()
+    // chat lane (#109): doodles (on a photo from the chat) and live canvases.
+    var doodleBg by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var doodling by remember { mutableStateOf(false) }
+    var canvasFor by remember { mutableStateOf<String?>(null) }
+    val drawScope = rememberCoroutineScope()
+    val drawOn: (String) -> Unit = { hash ->
+        drawScope.launch {
+            val bmp = runCatching {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    container.backend.chatMedia(hash)?.let { social.hop.media.ImageCodec.decodeBytes(it, 1600) }
+                }
+            }.getOrNull()
+            if (bmp == null) container.toast("Couldn't open that photo") else { doodleBg = bmp; doodling = true }
+        }
+    }
+    val doodleAsk by DoodleOpen.pending.collectAsState()
+    LaunchedEffect(doodleAsk) {
+        val a = doodleAsk ?: return@LaunchedEffect
+        if (a.chat == vm.chat) { doodleBg = a.background; doodling = true; DoodleOpen.clear() }
+    }
+    if (doodling) {
+        DoodleEditor(doodleBg, onSend = { bmp -> doodling = false; doodleBg = null; vm.sendPhotos(listOf(bmp)) }, onDismiss = { doodling = false; doodleBg = null })
+    }
     LaunchedEffect(gameAsk, state.items) {
         val a = gameAsk ?: return@LaunchedEffect
-        if (a.first == vm.chat && state.items.any { it.id == a.second }) { gameFor = a.second; GameOpen.clear() }
+        val item = state.items.firstOrNull { it.id == a.second && a.first == vm.chat } ?: return@LaunchedEffect
+        if (item.appCard == social.hop.data.model.ChatAppKind.CANVAS) { canvasFor = item.id; GameOpen.clear() }
+    }
+    canvasFor?.let { id ->
+        val live = state.items.firstOrNull { it.id == id }
+        if (live == null) canvasFor = null else LiveCanvasScreen(vm.chat, live, myFeed, onSave = { bmp -> vm.sendPhotos(listOf(bmp)); container.toast("Saved to the chat") }, onDismiss = { canvasFor = null })
+    }
+    // chat lane (#104): the game open full screen (from its card, or just started).
+    var gameFor by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(gameAsk, state.items) {
+        val a = gameAsk ?: return@LaunchedEffect
+        if (a.first == vm.chat && state.items.any { it.id == a.second && it.appCard == social.hop.data.model.ChatAppKind.GAME }) { gameFor = a.second; GameOpen.clear() }
     }
     gameFor?.let { id ->
         val live = state.items.firstOrNull { it.id == id }
@@ -650,7 +682,10 @@ fun ChatThread(
                                 val list = if (m.appCard == social.hop.data.model.ChatAppKind.LIST) m.sharedList() else null
                                 val countdown = if (m.appCard == social.hop.data.model.ChatAppKind.COUNTDOWN) m.countdown(admins) else null
                                 val game = if (m.appCard == social.hop.data.model.ChatAppKind.GAME) m.game() else null
-                                if (game != null) {
+                                val canvas = if (m.appCard == social.hop.data.model.ChatAppKind.CANVAS) m.canvasStrokes() else null
+                                if (canvas != null) {
+                                    CardRow(m, vm.isGroup && !m.fromMe, cardLongPress) { CanvasCard(canvas) { canvasFor = m.id } }
+                                } else if (game != null) {
                                     CardRow(m, vm.isGroup && !m.fromMe, cardLongPress) { GameCardView(m, game, myFeed, names) { gameFor = m.id } }
                                 } else if (list != null) {
                                     CardRow(m, vm.isGroup && !m.fromMe, cardLongPress) { ListCard(vm.chat, m, list, names) { listFor = m.id } }
@@ -700,7 +735,8 @@ fun ChatThread(
         val cardList = if (item.appCard == social.hop.data.model.ChatAppKind.LIST) item.sharedList() else null
         val cardCountdown = if (item.appCard == social.hop.data.model.ChatAppKind.COUNTDOWN) item.countdown(admins) else null
         val cardGame = if (item.appCard == social.hop.data.model.ChatAppKind.GAME) item.game() else null
-        val isCard = cardList != null || cardCountdown != null || cardGame != null
+        val cardCanvas = if (item.appCard == social.hop.data.model.ChatAppKind.CANVAS) item.canvasStrokes() else null
+        val isCard = cardList != null || cardCountdown != null || cardGame != null || cardCanvas != null
         MessageOverlay(
             target.copy(item = item),
             OverlayActions(
@@ -713,12 +749,14 @@ fun ChatThread(
                 onUnsend = if (mine) ({ vm.unsend(item) }) else null,
                 onForward = if (!isCard && social.hop.data.ChatForward.canForward(item)) ({ nav.go(Routes.forward(vm.chat, item.id)) }) else null,
                 onRemind = { remindFor = item },
+                onDraw = item.media.firstOrNull { it.kind == ChatMediaKind.IMAGE && it.available }?.takeIf { !isCard }?.let { m -> { drawOn(m.hash) } },
             ),
             onDismiss = { overlay = null },
         ) {
             when {
                 cardList != null -> ListCard(vm.chat, item, cardList, names) {}
                 cardGame != null -> GameCardView(item, cardGame, myFeed, names) {}
+                cardCanvas != null -> CanvasCard(cardCanvas) {}
                 cardCountdown != null -> CountdownCard(vm.chat, item, cardCountdown, myFeed, admins)
                 else -> Bubble(item, startsGroup = true, endsGroup = true, pending = false, query = "", onQuote = {}, interactive = false)
             }
@@ -1294,9 +1332,28 @@ private fun ChatComposer(vm: ChatThreadViewModel, state: ChatThreadState, enable
     // chat lane: the "+" sheet and what it opens.
     val scope = rememberCoroutineScope()
     var plusOpen by remember { mutableStateOf(false) }
+    var chessSetup by remember { mutableStateOf(false) }
+    if (chessSetup) {
+        ChessSetupSheet(
+            onStart = { white, tc ->
+                chessSetup = false
+                scope.launch {
+                    runCatching { startGame(container, vm.chat, social.hop.data.GameType.CHESS, white, tc) }
+                        .onSuccess { GameOpen.request(vm.chat, it.id) }
+                        .onFailure { container.toast(it.friendly()) }
+                }
+            },
+            onDismiss = { chessSetup = false },
+        )
+    }
+    val doodlePicker = rememberImagePickers(maxEdge = 1600, onImages = { b -> b.firstOrNull()?.let { DoodleOpen.request(vm.chat, it) } }, onError = container::toast)
     var plusAction by remember { mutableStateOf<PlusAction?>(null) }
     val plusAvailable = remember(vm.isGroup) {
-        if (vm.isGroup) setOf(PlusAction.Game, PlusAction.List, PlusAction.Countdown) else setOf(PlusAction.Nudge, PlusAction.Game, PlusAction.List, PlusAction.Countdown)
+        if (vm.isGroup) {
+            setOf(PlusAction.Game, PlusAction.List, PlusAction.Countdown, PlusAction.Doodle, PlusAction.Canvas)
+        } else {
+            setOf(PlusAction.Nudge, PlusAction.Game, PlusAction.List, PlusAction.Countdown, PlusAction.Doodle, PlusAction.Canvas)
+        }
     }
     if (plusOpen) {
         ChatPlusSheet(vm.chat, vm.isGroup, plusAvailable, onPick = { plusOpen = false; plusAction = it }, onDismiss = { plusOpen = false })
@@ -1311,6 +1368,7 @@ private fun ChatComposer(vm: ChatThreadViewModel, state: ChatThreadState, enable
         PlusAction.Game -> GamePickerSheet(
             onPick = { t ->
                 plusAction = null
+                if (t == social.hop.data.GameType.CHESS) { chessSetup = true; return@GamePickerSheet }
                 // Today's Hop Words: one per chat a day, so open it if it's there.
                 val today = java.time.LocalDate.now().toEpochDay()
                 val existing = if (t == social.hop.data.GameType.WORDS) state.items.lastOrNull { (it.game() as? GameView.Words)?.card?.day == today } else null
@@ -1327,6 +1385,19 @@ private fun ChatComposer(vm: ChatThreadViewModel, state: ChatThreadState, enable
             onDismiss = { plusAction = null },
         )
         PlusAction.Countdown -> CountdownEditor(vm.chat, null, onDismiss = { plusAction = null })
+        PlusAction.Doodle -> DoodleStartSheet(
+            onBlank = { plusAction = null; DoodleOpen.request(vm.chat, null) },
+            onPhoto = { plusAction = null; doodlePicker.pick(1) },
+            onDismiss = { plusAction = null },
+        )
+        PlusAction.Canvas -> {
+            LaunchedEffect(Unit) {
+                plusAction = null
+                runCatching { ChatApps.start(container, vm.chat, social.hop.data.model.ChatAppKind.CANVAS, social.hop.data.LiveCanvas.fallback(ChatApps.myName(container)), social.hop.data.LiveCanvas.card()) }
+                    .onSuccess { GameOpen.request(vm.chat, it.id) }
+                    .onFailure { container.toast(it.friendly()) }
+            }
+        }
         else -> Unit
     }
 
