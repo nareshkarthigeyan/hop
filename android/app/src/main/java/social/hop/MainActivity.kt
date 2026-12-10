@@ -7,6 +7,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -40,8 +41,19 @@ class MainActivity : ComponentActivity() {
         // calls: picture-in-picture follows the call; the window closes when the call is over.
         lifecycleScope.launch {
             container.calls.state.collect { call ->
-                social.hop.call.CallPip.sync(this@MainActivity, call)
-                if (call == null && android.os.Build.VERSION.SDK_INT >= 26 && isInPictureInPictureMode) moveTaskToBack(true)
+                if (call == null && android.os.Build.VERSION.SDK_INT >= 26 && isInPictureInPictureMode && !social.hop.jam.JamPip.active.value) moveTaskToBack(true)
+            }
+        }
+        // calls and jam: a live call owns picture-in-picture; otherwise a playing Jam does.
+        lifecycleScope.launch {
+            combine(container.calls.state, container.jam.jam) { call, jam -> call to jam }.collect { (call, jam) ->
+                if (call != null && !call.ended) {
+                    social.hop.jam.JamPip.invalidate()
+                    social.hop.call.CallPip.sync(this@MainActivity, call)
+                } else {
+                    social.hop.call.CallPip.invalidate()
+                    social.hop.jam.JamPip.sync(this@MainActivity, jam)
+                }
             }
         }
         setContent {
@@ -49,16 +61,26 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    // calls: picture-in-picture for video calls
+    // calls: picture-in-picture for video calls; jam: for a playing Jam
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        social.hop.call.CallPip.onUserLeaveHint(this, (application as HopApp).container.calls.state.value)
+        val container = (application as HopApp).container
+        val call = container.calls.state.value
+        if (social.hop.call.CallPip.wanted(call)) {
+            social.hop.call.CallPip.onUserLeaveHint(this, call)
+        } else if (call == null || call.ended) {
+            social.hop.jam.JamPip.onUserLeaveHint(this, container.jam.jam.value)
+        }
     }
 
-    // calls
+    // calls, jam
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: android.content.res.Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
-        social.hop.call.CallPip.onModeChanged(isInPictureInPictureMode, (application as HopApp).container.calls)
+        val container = (application as HopApp).container
+        val call = container.calls.state.value
+        val forCall = call != null && !call.ended
+        social.hop.jam.JamPip.onModeChanged(isInPictureInPictureMode && !forCall)
+        social.hop.call.CallPip.onModeChanged(isInPictureInPictureMode && forCall, container.calls)
     }
 
     override fun onNewIntent(intent: Intent) {

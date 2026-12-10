@@ -55,6 +55,11 @@ object CallPip {
         runCatching { activity.setPictureInPictureParams(params(activity, call)) }
     }
 
+    /** Someone else (a Jam) set the activity's settings: apply mine again next time. */
+    fun invalidate() {
+        applied = null
+    }
+
     /** Android 8–11: the user is leaving the app; shrink a video call into a window. */
     fun onUserLeaveHint(activity: Activity, call: CallUi?) {
         if (Build.VERSION.SDK_INT < 26 || Build.VERSION.SDK_INT >= 31 || !supported(activity) || !wanted(call)) return

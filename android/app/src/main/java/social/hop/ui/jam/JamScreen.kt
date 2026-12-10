@@ -1,7 +1,11 @@
 package social.hop.ui.jam
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -19,19 +23,29 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.items
@@ -41,6 +55,8 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
@@ -64,27 +80,39 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.min
 import androidx.compose.ui.zIndex
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import social.hop.data.model.Jam
 import social.hop.data.model.JamChatLine
 import social.hop.data.model.JamCommand
+import social.hop.data.model.JamControl
+import social.hop.data.model.JamControlMode
 import social.hop.data.model.JamLimits
 import social.hop.data.model.JamTrack
+import social.hop.data.model.Profile
 import social.hop.jam.JamClock
 import social.hop.jam.JamLinks
 import social.hop.jam.JamManager
 import social.hop.jam.JamMode
+import social.hop.jam.JamPip
 import social.hop.jam.JamProgress
 import social.hop.jam.JamResolveException
 import social.hop.jam.JamResolved
@@ -117,13 +145,42 @@ fun JamOverlay() {
     val expanded by m.expanded.collectAsStateWithLifecycle()
     val ended by m.ended.collectAsStateWithLifecycle()
     val leaving by m.leaveAsk.collectAsStateWithLifecycle()
+    val zen by m.zen.collectAsStateWithLifecycle()
+    val pip by JamPip.active.collectAsStateWithLifecycle()
     val view = LocalView.current
     val inJam = jam != null
     val player = remember(inJam, view) { if (inJam) JamPlayer(view) else null }
     DisposableEffect(player) {
         player?.attach()
-        onDispose { player?.detach() }
+        JamSurface.player.value = player
+        onDispose {
+            if (JamSurface.player.value === player) JamSurface.player.value = null
+            player?.detach()
+        }
     }
+    // Paused on this phone while the app can't be seen (home, another app, screen off): the
+    // embedded YouTube player may only play where it can be seen. Picture-in-picture keeps the
+    // activity started, so it plays on there.
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(player, lifecycle) {
+        val p = player ?: return@DisposableEffect onDispose {}
+        val observer = LifecycleEventObserver { _, e ->
+            when (e) {
+                Lifecycle.Event.ON_STOP -> p.suspend()
+                Lifecycle.Event.ON_START -> {
+                    p.resume()
+                    p.sync(m.jam.value, System.currentTimeMillis(), m::command) { container.toast(it) }
+                }
+                else -> Unit
+            }
+        }
+        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) p.suspend()
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(expanded) { if (!expanded) m.zen.value = false }
+    // Zen is full screen: the system bars step aside until it ends.
+    ZenSystemBars(inJam && expanded && zen && !pip)
     LaunchedEffect(m) { m.messages.collect { container.toast(it) } }
     // Keep the player on the shared timeline: on every change, and twice a second.
     LaunchedEffect(player) {
@@ -151,9 +208,19 @@ fun JamOverlay() {
             if (jam != null) last.value = jam
             last.value?.let { JamScreen(m, it, player) }
         }
+        // Picture-in-picture: the window shows the player and nothing else.
+        if (pip && jam != null && player != null) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color.Black)
+                    .onGloballyPositioned { player.claim(JamSlot.Pip, it) }
+                    .testTag("jam-pip"),
+            )
+            DisposableEffect(player) { onDispose { player.release(JamSlot.Pip) } }
+        }
     }
-    if (!(inJam && expanded)) LaunchedEffect(Unit) { player?.park() }
-    BackHandler(inJam && expanded) { m.expanded.value = false }
+    BackHandler(inJam && expanded) { if (m.zen.value) m.zen.value = false else m.expanded.value = false }
 
     if (leaving && jam != null) JamLeaveSheet(m, jam!!) { m.leaveAsk.value = false }
     ended?.let { s ->
@@ -206,28 +273,61 @@ private fun JamLeaveSheet(m: JamManager, j: Jam, onDismiss: () -> Unit) {
     }
 }
 
-/** The docked mini-player above the bottom bar: the mark, what's playing, play/pause, close. */
+/** The player of the Jam I'm in, for the mini-player (the overlay owns it). */
+internal object JamSurface {
+    val player = mutableStateOf<JamPlayer?>(null)
+}
+
+/**
+ * The docked mini-player above the bottom bar: the live picture (or the mark), what's playing,
+ * play/pause, close. Off the tabs it sits above the keyboard ([aboveKeyboard]), slimmer while
+ * the keyboard is up, so a chat's composer never leaves an empty gap where it was. The
+ * picture shows only while nothing covers the bar ([showVideo]).
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun JamMiniBar(padNavigationBar: Boolean = false) {
+fun JamMiniBar(aboveKeyboard: Boolean = false, showVideo: Boolean = true) {
     val c = HopTheme.colors
     val m = LocalAppContainer.current.jam
     val jam by m.jam.collectAsStateWithLifecycle()
     val expanded by m.expanded.collectAsStateWithLifecycle()
+    val pip by JamPip.active.collectAsStateWithLifecycle()
+    val player by JamSurface.player
+    val compact = aboveKeyboard && WindowInsets.isImeVisible
     AnimatedVisibility(jam != null && !expanded, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
         val last = remember { mutableStateOf(jam) }
         if (jam != null) last.value = jam
         val j = last.value ?: return@AnimatedVisibility
-        Column(Modifier.fillMaxWidth().background(c.surface).then(if (padNavigationBar) Modifier.navigationBarsPadding() else Modifier)) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .background(c.surface)
+                .then(if (aboveKeyboard) Modifier.windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)) else Modifier),
+        ) {
             Hairline()
             Row(
                 Modifier
                     .fillMaxWidth()
                     .clickable { m.expanded.value = true }
-                    .padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)
-                    .testTag("jam-mini"),
+                    .padding(start = 14.dp, end = 4.dp, top = if (compact) 2.dp else 6.dp, bottom = if (compact) 2.dp else 6.dp)
+                    .testTag(if (compact) "jam-mini-compact" else "jam-mini"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                JamLogo(34.dp, bobbing = j.playing)
+                val p = player
+                if (p != null && showVideo && !pip && jam != null && j.currentTrack != null) {
+                    Box(
+                        Modifier
+                            .size(if (compact) 48.dp else 64.dp, if (compact) 27.dp else 36.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Color.Black)
+                            .onGloballyPositioned { p.claim(JamSlot.Mini, it) }
+                            .testTag("jam-mini-video"),
+                    )
+                    DisposableEffect(p) { onDispose { p.release(JamSlot.Mini) } }
+                } else {
+                    LaunchedEffect(p) { p?.release(JamSlot.Mini) }
+                    JamLogo(if (compact) 24.dp else 34.dp, bobbing = j.playing)
+                }
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
@@ -237,22 +337,26 @@ fun JamMiniBar(padNavigationBar: Boolean = false) {
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Text(
-                        if (!j.connected) "Reconnecting…" else "${j.title} · ${j.members.size} in",
-                        style = HopTheme.type.caption,
-                        color = if (j.connected) c.secondary else c.accentText,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    if (!compact) {
+                        Text(
+                            if (!j.connected) "Reconnecting…" else "${j.title} · ${j.members.size} in",
+                            style = HopTheme.type.caption,
+                            color = if (j.connected) c.secondary else c.accentText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
                 HopIconButton(
                     if (j.playing) HopIcons.Pause else HopIcons.Play,
                     if (j.playing) "Pause" else "Play",
                     { m.command(if (j.playing) JamCommand.Pause else JamCommand.Play) },
-                    enabled = j.queue.isNotEmpty(),
+                    enabled = j.queue.isNotEmpty() && j.canControl,
                     modifier = Modifier.testTag("jam-mini-play"),
                 )
-                HopIconButton(HopIcons.Close, "Leave the Jam", { m.leaveAsk.value = true }, size = 18.dp, modifier = Modifier.testTag("jam-mini-close"))
+                if (!compact) {
+                    HopIconButton(HopIcons.Close, "Leave the Jam", { m.leaveAsk.value = true }, size = 18.dp, modifier = Modifier.testTag("jam-mini-close"))
+                }
             }
         }
     }
@@ -262,10 +366,8 @@ fun JamMiniBar(padNavigationBar: Boolean = false) {
 
 @Composable
 private fun JamScreen(m: JamManager, j: Jam, player: JamPlayer?) {
-    val c = HopTheme.colors
+    val zen by m.zen.collectAsStateWithLifecycle()
     val mode by m.mode.collectAsStateWithLifecycle()
-    var tab by rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
-    var adding by remember { mutableStateOf(false) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(j.playing) {
         while (true) {
@@ -273,16 +375,40 @@ private fun JamScreen(m: JamManager, j: Jam, player: JamPlayer?) {
             delay(if (j.playing) 250 else 1_000)
         }
     }
-    Column(
+    // Kept here so leaving Zen comes back to the same tab.
+    val tab = rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
+    val reduced = HopTheme.reducedMotion
+    AnimatedContent(
+        zen,
+        transitionSpec = {
+            if (reduced) EnterTransition.None togetherWith ExitTransition.None else fadeIn(tween(240)) togetherWith fadeOut(tween(180))
+        },
+        label = "zen",
+    ) { z ->
+        // Only the layout being shown places the player (both exist while they cross-fade).
+        val active = z == zen
+        if (z) ZenScreen(m, j, player, mode, now, active) else MainScreen(m, j, player, mode, now, active, tab)
+    }
+}
+
+@Composable
+private fun MainScreen(m: JamManager, j: Jam, player: JamPlayer?, mode: JamMode, now: Long, active: Boolean, tabState: androidx.compose.runtime.MutableIntState) {
+    val c = HopTheme.colors
+    var tab by tabState
+    var adding by remember { mutableStateOf(false) }
+    var people by remember { mutableStateOf(false) }
+    var inputHeight by remember { mutableStateOf(0.dp) }
+    val density = LocalDensity.current
+    // No imePadding on the screen: the keyboard only lifts the chat's input row (ChatInput),
+    // so the player, the controls and the queue stay where they are.
+    Box(
         Modifier
             .fillMaxSize()
             .background(c.background)
             .pointerInput(Unit) { detectTapGestures { } } // nothing under the screen takes a touch
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .imePadding()
             .testTag("jam-screen"),
     ) {
+    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         // Header
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             HopIconButton(HopIcons.Back, "Minimize", { m.expanded.value = false }, modifier = Modifier.graphicsLayer { rotationZ = -90f }.testTag("jam-minimize"))
@@ -297,23 +423,24 @@ private fun JamScreen(m: JamManager, j: Jam, player: JamPlayer?) {
                     maxLines = 1,
                 )
             }
-            AvatarStack(j.members, 26.dp, max = 4, modifier = Modifier.testTag("jam-members"))
+            AvatarStack(
+                j.members,
+                26.dp,
+                max = 4,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable(onClickLabel = "People and control") { people = true }
+                    .padding(4.dp)
+                    .testTag("jam-members"),
+            )
+            HopIconButton(HopIcons.Fullscreen, "Zen mode", { m.zen.value = true }, modifier = Modifier.testTag("jam-zen"))
             HopIconButton(HopIcons.Close, "Leave the Jam", { m.leaveAsk.value = true }, modifier = Modifier.testTag("jam-leave"))
         }
         // Video or Music
         val track = j.currentTrack
         if (mode == JamMode.Video && track != null) {
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(16f / 9f)
-                    .background(Color.Black)
-                    .onGloballyPositioned { player?.place(it) }
-                    .testTag("jam-video"),
-            )
-            DisposableEffect(player) { onDispose { player?.park() } }
+            JamVideoArea(player, JamSlot.Screen, active, Modifier.fillMaxWidth().aspectRatio(16f / 9f).testTag("jam-video"))
         } else {
-            LaunchedEffect(player, mode, track?.id) { player?.park() }
             Box(Modifier.fillMaxWidth().padding(vertical = 18.dp), contentAlignment = Alignment.Center) {
                 Box(
                     Modifier.size(168.dp).background(c.accentSoft, RoundedCornerShape(36.dp)),
@@ -338,37 +465,183 @@ private fun JamScreen(m: JamManager, j: Jam, player: JamPlayer?) {
                 ModeSwitch(mode) { m.mode.value = it }
             }
             Spacer(Modifier.height(10.dp))
-            val dur = track?.durationMs?.takeIf { it > 0 } ?: ((player?.state?.duration ?: 0f) * 1000).toLong()
-            val pos = JamClock.expected(j.positionMs, j.atMs, j.playing, now, dur)
-            SeekBar(pos, dur, enabled = track != null) { m.command(JamCommand.Seek(it)) }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(clock(pos), style = HopTheme.type.caption, color = c.tertiary)
-                Text(if (dur > 0) clock(dur) else "", style = HopTheme.type.caption, color = c.tertiary)
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                HopIconButton(HopIcons.SkipPrev, "Previous", { m.command(JamCommand.Prev) }, size = 26.dp, enabled = track != null, modifier = Modifier.testTag("jam-prev"))
-                Spacer(Modifier.width(20.dp))
-                Box(
-                    Modifier
-                        .size(60.dp)
-                        .clip(CircleShape)
-                        .background(c.text)
-                        .clickable(enabled = j.queue.isNotEmpty()) { m.command(if (j.playing) JamCommand.Pause else JamCommand.Play) }
-                        .testTag("jam-play"),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(if (j.playing) HopIcons.Pause else HopIcons.Play, if (j.playing) "Pause" else "Play", Modifier.size(28.dp), tint = c.background)
-                }
-                Spacer(Modifier.width(20.dp))
-                HopIconButton(HopIcons.SkipNext, "Next", { m.command(JamCommand.Next) }, size = 26.dp, enabled = track != null, modifier = Modifier.testTag("jam-next"))
-            }
+            Transport(m, j, player, now, onDark = false)
         }
         HopTabs(listOf("Up next · ${j.queue.size}", "Chat"), tab, { tab = it }, tags = listOf("jam-tab-queue", "jam-tab-chat"))
         Box(Modifier.weight(1f)) {
-            if (tab == 0) QueuePane(m, j, onAdd = { adding = true }) else ChatPane(m)
+            // The input row's height counts the navigation bar, which this column already clears.
+            val nav = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+            if (tab == 0) QueuePane(m, j, onAdd = { adding = true }) else ChatList(m, (inputHeight - nav).coerceAtLeast(0.dp))
         }
     }
-    if (adding) AddSheet(m) { adding = false }
+    if (tab == 1) {
+        ChatInput(
+            m,
+            Modifier
+                .align(Alignment.BottomCenter)
+                .onSizeChanged { with(density) { inputHeight = it.height.toDp() } },
+        )
+    }
+    }
+    if (adding) AddSheet(m, j.canControl) { adding = false }
+    if (people) JamPeopleSheet(m, j) { people = false }
+}
+
+/**
+ * Where the player's picture shows: a black box the player is laid over while [active]
+ * (see [JamPlayer.claim]).
+ */
+@Composable
+private fun JamVideoArea(player: JamPlayer?, slot: JamSlot, active: Boolean, modifier: Modifier) {
+    Box(
+        modifier
+            .background(Color.Black)
+            .onGloballyPositioned { if (active) player?.claim(slot, it) },
+    )
+    LaunchedEffect(player, active) { if (!active) player?.release(slot) }
+    DisposableEffect(player, slot) { onDispose { player?.release(slot) } }
+}
+
+/**
+ * Zen: the player alone, big and centred, with what's playing and the transport. No queue,
+ * chat or tabs; the system bars step aside. Tapping around the player, the close button or
+ * back brings everything back. Music mode shows the record sleeve instead of the picture.
+ */
+@Composable
+private fun ZenScreen(m: JamManager, j: Jam, player: JamPlayer?, mode: JamMode, now: Long, active: Boolean) {
+    val track = j.currentTrack
+    var hint by remember { mutableStateOf(true) }
+    LaunchedEffect(Unit) {
+        delay(3_000)
+        hint = false
+    }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .pointerInput(Unit) { detectTapGestures { m.zen.value = false } }
+            .testTag("jam-zen-screen"),
+    ) {
+        BoxWithConstraints(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 24.dp, vertical = 16.dp)) {
+            // Room for the title and the transport under the player.
+            val below = 200.dp
+            val boxW = maxWidth
+            val boxH = maxHeight
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                if (mode == JamMode.Video && track != null) {
+                    val w = min(boxW, (boxH - below) * (16f / 9f)).coerceAtLeast(160.dp)
+                    JamVideoArea(player, JamSlot.Zen, active, Modifier.width(w).aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp)).testTag("jam-zen-video"))
+                } else {
+                    val side = min(boxW * 0.75f, boxH - below).coerceAtLeast(120.dp)
+                    Box(
+                        Modifier.size(side).background(Color.White.copy(alpha = 0.08f), RoundedCornerShape(side / 5)),
+                        contentAlignment = Alignment.Center,
+                    ) { JamLogo(side * 0.66f, bobbing = j.playing) }
+                }
+                Spacer(Modifier.height(20.dp))
+                Column(Modifier.widthIn(max = 560.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        track?.title ?: "Nothing playing",
+                        style = HopTheme.type.title,
+                        color = Color.White,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        modifier = Modifier.testTag("jam-zen-title"),
+                    )
+                    val sub = track?.artist?.takeIf { it.isNotBlank() } ?: j.title
+                    Text(sub, style = HopTheme.type.caption, color = Color.White.copy(alpha = 0.6f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Spacer(Modifier.height(10.dp))
+                    Transport(m, j, player, now, onDark = true)
+                }
+            }
+        }
+        HopIconButton(
+            HopIcons.Close,
+            "Leave Zen mode",
+            { m.zen.value = false },
+            tint = Color.White,
+            modifier = Modifier.align(Alignment.TopEnd).systemBarsPadding().padding(8.dp).testTag("jam-zen-exit"),
+        )
+        AnimatedVisibility(
+            hint,
+            Modifier.align(Alignment.BottomCenter).systemBarsPadding().padding(bottom = 12.dp),
+            enter = fadeIn(tween(if (HopTheme.reducedMotion) 0 else 200)),
+            exit = fadeOut(tween(if (HopTheme.reducedMotion) 0 else 400)),
+        ) {
+            Text("Tap around the player to bring everything back", style = HopTheme.type.caption, color = Color.White.copy(alpha = 0.5f))
+        }
+    }
+}
+
+/** Hides the status and navigation bars while [on] (swipe from an edge shows them for a moment). */
+@Composable
+private fun ZenSystemBars(on: Boolean) {
+    val view = LocalView.current
+    DisposableEffect(on, view) {
+        val window = view.context.findActivity()?.window
+        val controller = window?.let { androidx.core.view.WindowCompat.getInsetsController(it, view) }
+        if (on && controller != null) {
+            controller.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        }
+        onDispose { if (on) controller?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars()) }
+    }
+}
+
+private tailrec fun android.content.Context.findActivity(): android.app.Activity? = when (this) {
+    is android.app.Activity -> this
+    is android.content.ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
+/**
+ * The seek bar, times, and previous / play-pause / next. Disabled (with a short hint) for
+ * people the host hasn't given control. [onDark]: on Zen's black.
+ */
+@Composable
+private fun Transport(m: JamManager, j: Jam, player: JamPlayer?, now: Long, onDark: Boolean) {
+    val c = HopTheme.colors
+    val ink = if (onDark) Color.White else c.text
+    val faint = if (onDark) Color.White.copy(alpha = 0.55f) else c.tertiary
+    val track = j.currentTrack
+    val may = j.canControl
+    val dur = track?.durationMs?.takeIf { it > 0 } ?: ((player?.state?.duration ?: 0f) * 1000).toLong()
+    val pos = JamClock.expected(j.positionMs, j.atMs, j.playing, now, dur)
+    Column {
+        SeekBar(pos, dur, enabled = track != null && may, ink = ink, track = if (onDark) Color.White.copy(alpha = 0.2f) else c.hairline) { m.command(JamCommand.Seek(it)) }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(clock(pos), style = HopTheme.type.caption, color = faint)
+            Text(if (dur > 0) clock(dur) else "", style = HopTheme.type.caption, color = faint)
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+            HopIconButton(HopIcons.SkipPrev, "Previous", { m.command(JamCommand.Prev) }, size = 26.dp, tint = ink, enabled = track != null && may, modifier = Modifier.testTag("jam-prev"))
+            Spacer(Modifier.width(20.dp))
+            val playable = j.queue.isNotEmpty() && may
+            Box(
+                Modifier
+                    .size(60.dp)
+                    .clip(CircleShape)
+                    .background(if (playable) ink else ink.copy(alpha = 0.35f))
+                    .clickable(enabled = playable) { m.command(if (j.playing) JamCommand.Pause else JamCommand.Play) }
+                    .testTag("jam-play"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(if (j.playing) HopIcons.Pause else HopIcons.Play, if (j.playing) "Pause" else "Play", Modifier.size(28.dp), tint = if (onDark) Color.Black else c.background)
+            }
+            Spacer(Modifier.width(20.dp))
+            HopIconButton(HopIcons.SkipNext, "Next", { m.command(JamCommand.Next) }, size = 26.dp, tint = ink, enabled = track != null && may, modifier = Modifier.testTag("jam-next"))
+        }
+        if (!may) {
+            Text(
+                JamControl.hint(j),
+                style = HopTheme.type.caption,
+                color = faint,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(top = 2.dp).testTag("jam-no-control"),
+            )
+        }
+    }
 }
 
 @Composable
@@ -390,8 +663,7 @@ private fun ModeSwitch(mode: JamMode, onChange: (JamMode) -> Unit) {
 }
 
 @Composable
-private fun SeekBar(positionMs: Long, durationMs: Long, enabled: Boolean, onSeek: (Long) -> Unit) {
-    val c = HopTheme.colors
+private fun SeekBar(positionMs: Long, durationMs: Long, enabled: Boolean, ink: Color, track: Color, onSeek: (Long) -> Unit) {
     var dragging by remember { mutableStateOf<Float?>(null) }
     val frac = dragging ?: if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
     BoxWithConstraints(Modifier.fillMaxWidth().height(28.dp).testTag("jam-seek")) {
@@ -416,8 +688,115 @@ private fun SeekBar(positionMs: Long, durationMs: Long, enabled: Boolean, onSeek
                 },
             contentAlignment = Alignment.CenterStart,
         ) {
-            Box(Modifier.fillMaxWidth().height(4.dp).background(c.hairline, CircleShape))
-            Box(Modifier.fillMaxWidth(frac).height(4.dp).background(c.text, CircleShape))
+            Box(Modifier.fillMaxWidth().height(4.dp).background(track, CircleShape))
+            Box(Modifier.fillMaxWidth(frac).height(4.dp).background(if (enabled) ink else ink.copy(alpha = 0.5f), CircleShape))
+        }
+    }
+}
+
+// ---- People and control ---------------------------------------------------------------------
+
+/**
+ * Who's in the Jam and who controls it. The host picks everyone, only the host, or chosen
+ * people (a switch per member), and can make someone else host. Everyone else sees the rule.
+ */
+@Composable
+private fun JamPeopleSheet(m: JamManager, j: Jam, onDismiss: () -> Unit) {
+    val c = HopTheme.colors
+    var makeHost by remember { mutableStateOf<Profile?>(null) }
+    HopSheet(onDismiss, tag = "jam-people") {
+        val who = makeHost
+        if (who != null) {
+            Text("Make ${who.name} host?", style = HopTheme.type.title, color = c.text)
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "${who.name} will run the Jam and decide who controls playback. You stay in the Jam.",
+                style = HopTheme.type.body,
+                color = c.secondary,
+            )
+            Spacer(Modifier.height(18.dp))
+            PillButton("Make host", { m.makeHost(who); onDismiss() }, Modifier.fillMaxWidth().testTag("jam-make-host-yes"), style = ButtonStyle.Accent)
+            Spacer(Modifier.height(8.dp))
+            PillButton("Cancel", { makeHost = null }, Modifier.fillMaxWidth(), style = ButtonStyle.Quiet)
+            return@HopSheet
+        }
+        Text("People · ${j.members.size}", style = HopTheme.type.title, color = c.text)
+        Spacer(Modifier.height(4.dp))
+        Text(
+            when (j.control) {
+                JamControlMode.Everyone -> "Everyone can play, pause, skip and reorder."
+                JamControlMode.HostOnly -> if (j.amHost) "Only you can play, pause, skip and reorder." else "Only ${j.host.name} can play, pause, skip and reorder."
+                JamControlMode.Chosen -> if (j.amHost) "You and the people you pick can play, pause, skip and reorder." else "${j.host.name} picks who can play, pause, skip and reorder."
+            } + " Anyone can add to the queue.",
+            style = HopTheme.type.caption,
+            color = c.secondary,
+            modifier = Modifier.testTag("jam-control-rule"),
+        )
+        if (j.amHost) {
+            Spacer(Modifier.height(14.dp))
+            Text("Who can control", style = HopTheme.type.label, color = c.text)
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth().background(c.raised, CircleShape).padding(3.dp)) {
+                for ((value, label) in listOf(JamControlMode.Everyone to "Everyone", JamControlMode.HostOnly to "Only me", JamControlMode.Chosen to "Chosen")) {
+                    val on = value == j.control
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .clip(CircleShape)
+                            .background(if (on) c.background else Color.Transparent)
+                            .clickable { if (!on) m.setControl(value) }
+                            .padding(vertical = 8.dp)
+                            .semantics { selected = on }
+                            .testTag("jam-control-${value.name.lowercase()}"),
+                        contentAlignment = Alignment.Center,
+                    ) { Text(label, style = HopTheme.type.label, color = if (on) c.text else c.secondary) }
+                }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
+            items(j.members, key = { it.feed }) { p -> PersonRow(m, j, p, onMakeHost = { makeHost = p }) }
+        }
+        if (!j.connected) {
+            Text("Finding the new host…", style = HopTheme.type.caption, color = c.accentText)
+        }
+    }
+}
+
+@Composable
+private fun PersonRow(m: JamManager, j: Jam, p: Profile, onMakeHost: () -> Unit) {
+    val c = HopTheme.colors
+    val isHost = p.feed == j.host.feed
+    val controls = j.canControl(p.feed)
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(vertical = 4.dp).testTag("jam-person"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Avatar(p, 36.dp)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(if (p.isMe) "${p.name} (you)" else p.name, style = HopTheme.type.label, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                when {
+                    isHost -> "Host"
+                    controls -> "Can control"
+                    else -> "Listening"
+                },
+                style = HopTheme.type.caption,
+                color = if (isHost || controls) c.accentText else c.secondary,
+            )
+        }
+        if (j.amHost && !isHost && j.connected) {
+            if (j.control == JamControlMode.Chosen) {
+                Switch(
+                    checked = p.feed in j.controllers,
+                    onCheckedChange = { m.grantControl(p, it) },
+                    colors = SwitchDefaults.colors(checkedTrackColor = c.accent, checkedThumbColor = c.onAccent, uncheckedTrackColor = c.raised, uncheckedBorderColor = c.hairline, uncheckedThumbColor = c.secondary),
+                    modifier = Modifier.semantics { contentDescription = "${p.name} can control" }.testTag("jam-grant"),
+                )
+                Spacer(Modifier.width(6.dp))
+            }
+            PillButton("Make host", onMakeHost, small = true, style = ButtonStyle.Outline, modifier = Modifier.testTag("jam-make-host"))
         }
     }
 }
@@ -464,6 +843,8 @@ private fun QueuePane(m: JamManager, j: Jam, onAdd: () -> Unit) {
                 else -> 0f
             }
             val animated by animateFloatAsState(shift, if (HopTheme.reducedMotion) tween(0) else tween(160), label = "shift")
+            // Without control a member may still take out a track they added (not the one playing).
+            val removable = j.allows(JamCommand.Remove(t.id))
             val dismiss = rememberSwipeToDismissBoxState(
                 confirmValueChange = { v ->
                     if (v != SwipeToDismissBoxValue.Settled) {
@@ -477,6 +858,8 @@ private fun QueuePane(m: JamManager, j: Jam, onAdd: () -> Unit) {
             )
             SwipeToDismissBox(
                 dismiss,
+                enableDismissFromStartToEnd = removable,
+                enableDismissFromEndToStart = removable,
                 modifier = Modifier
                     .zIndex(if (t.id == dragId) 1f else 0f)
                     .graphicsLayer { translationY = if (t.id == dragId) dragDy else animated },
@@ -491,8 +874,9 @@ private fun QueuePane(m: JamManager, j: Jam, onAdd: () -> Unit) {
                     current = t.id == j.current,
                     playing = j.playing,
                     lifted = t.id == dragId,
-                    onPlay = { m.command(JamCommand.Select(t.id)) },
-                    modifier = Modifier.pointerInput(t.id) {
+                    onPlay = if (j.canControl) ({ m.command(JamCommand.Select(t.id)) }) else null,
+                    modifier = Modifier.pointerInput(t.id, j.canControl) {
+                        if (!j.canControl) return@pointerInput
                         detectDragGestures(
                             onDragStart = { haptics.longPress(); dragId = t.id; dragDy = 0f },
                             onDragEnd = {
@@ -519,14 +903,14 @@ private fun QueuePane(m: JamManager, j: Jam, onAdd: () -> Unit) {
 
 /** [modifier] goes on the drag handle. */
 @Composable
-private fun QueueRow(t: JamTrack, current: Boolean, playing: Boolean, lifted: Boolean, onPlay: () -> Unit, modifier: Modifier = Modifier) {
+private fun QueueRow(t: JamTrack, current: Boolean, playing: Boolean, lifted: Boolean, onPlay: (() -> Unit)?, modifier: Modifier = Modifier) {
     val c = HopTheme.colors
     Row(
         Modifier
             .fillMaxWidth()
             .height(ROW)
             .background(if (lifted) c.raised else c.background)
-            .clickable(onClick = onPlay)
+            .clickable(enabled = onPlay != null) { onPlay?.invoke() }
             .padding(start = 20.dp, end = 4.dp)
             .testTag(if (current) "jam-track-current" else "jam-track"),
         verticalAlignment = Alignment.CenterVertically,
@@ -552,8 +936,12 @@ private fun QueueRow(t: JamTrack, current: Boolean, playing: Boolean, lifted: Bo
             )
         }
         Avatar(t.addedBy, 20.dp)
-        Box(modifier.size(44.dp).testTag("jam-drag"), contentAlignment = Alignment.Center) {
-            Icon(HopIcons.Grip, "Drag to reorder", Modifier.size(20.dp), tint = c.tertiary)
+        if (onPlay != null) {
+            Box(modifier.size(44.dp).testTag("jam-drag"), contentAlignment = Alignment.Center) {
+                Icon(HopIcons.Grip, "Drag to reorder", Modifier.size(20.dp), tint = c.tertiary)
+            }
+        } else {
+            Spacer(Modifier.width(16.dp))
         }
     }
 }
@@ -561,7 +949,7 @@ private fun QueueRow(t: JamTrack, current: Boolean, playing: Boolean, lifted: Bo
 // ---- Add ------------------------------------------------------------------------------------
 
 @Composable
-private fun AddSheet(m: JamManager, onDismiss: () -> Unit) {
+private fun AddSheet(m: JamManager, canControl: Boolean, onDismiss: () -> Unit) {
     val c = HopTheme.colors
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
@@ -657,7 +1045,7 @@ private fun AddSheet(m: JamManager, onDismiss: () -> Unit) {
             PillButton("Done", onDismiss, Modifier.fillMaxWidth(), style = ButtonStyle.Ink)
         } else {
             Row {
-                PillButton("Play next", { go(true) }, Modifier.weight(1f).testTag("jam-add-next"), style = ButtonStyle.Outline, enabled = !working && text.isNotBlank())
+                PillButton("Play next", { go(true) }, Modifier.weight(1f).testTag("jam-add-next"), style = ButtonStyle.Outline, enabled = canControl && !working && text.isNotBlank())
                 Spacer(Modifier.width(8.dp))
                 PillButton("Add to queue", { go(false) }, Modifier.weight(1f).testTag("jam-add-go"), style = ButtonStyle.Accent, enabled = !working && text.isNotBlank())
             }
@@ -667,12 +1055,36 @@ private fun AddSheet(m: JamManager, onDismiss: () -> Unit) {
 
 // ---- Chat -----------------------------------------------------------------------------------
 
+/** The room's chat lines, newest at the bottom, clear of the input row ([inputHeight]). */
 @Composable
-private fun ChatPane(m: JamManager) {
+private fun ChatList(m: JamManager, inputHeight: androidx.compose.ui.unit.Dp) {
+    val c = HopTheme.colors
+    val lines by m.lines.collectAsStateWithLifecycle()
+    LazyColumn(
+        Modifier.fillMaxSize().testTag("jam-chat"),
+        reverseLayout = true,
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp + inputHeight),
+    ) {
+        if (lines.isEmpty()) {
+            item { Text("Say hi. This chat disappears when the Jam ends, unless you save it.", style = HopTheme.type.caption, color = c.tertiary, modifier = Modifier.padding(vertical = 12.dp)) }
+        }
+        items(lines.asReversed(), key = { it.id }) { l -> ChatLine(l) }
+    }
+}
+
+/**
+ * The chat's input row, laid over the bottom of the Jam screen. Only this rises with the
+ * keyboard (with the newest lines above it while typing, so the talk stays in view); the
+ * player, the controls and the queue stay where they are.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ChatInput(m: JamManager, modifier: Modifier) {
     val c = HopTheme.colors
     val lines by m.lines.collectAsStateWithLifecycle()
     var draft by rememberSaveable { mutableStateOf("") }
     val haptics = rememberHaptics()
+    val typing = WindowInsets.isImeVisible
     fun send() {
         val t = draft.trim()
         if (t.isEmpty() || t.length > JamLimits.CHAT_MAX_CHARS) return
@@ -680,12 +1092,18 @@ private fun ChatPane(m: JamManager) {
         m.say(t)
         draft = ""
     }
-    Column(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("jam-chat"), reverseLayout = true, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
-            if (lines.isEmpty()) {
-                item { Text("Say hi. This chat disappears when the Jam ends, unless you save it.", style = HopTheme.type.caption, color = c.tertiary, modifier = Modifier.padding(vertical = 12.dp)) }
+    Column(
+        modifier
+            .fillMaxWidth()
+            .background(c.background)
+            .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
+            .testTag("jam-chat-input"),
+    ) {
+        if (typing && lines.isNotEmpty()) {
+            Hairline()
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("jam-chat-recent")) {
+                for (l in lines.takeLast(3)) ChatLine(l)
             }
-            items(lines.asReversed(), key = { it.id }) { l -> ChatLine(l) }
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f).background(c.raised, RoundedCornerShape(20.dp)).padding(horizontal = 16.dp, vertical = 10.dp)) {

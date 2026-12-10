@@ -433,11 +433,15 @@ fn jam_command(command: JamCommand)                          // Add { tracks, pl
                                                              // | Next | Prev | Ended { item }
 fn jam_chat(text: String)                                    // ≤ 300 chars, never stored
 fn jam_leave(end_for_everyone: bool)                         // a host hands over unless ending
+fn jam_set_control(mode: JamControlMode)                     // host: Everyone | HostOnly | Chosen
+fn jam_grant_control(member: String, granted: bool)          // host: a feed id; counts in Chosen
+fn jam_make_host(member: String)                             // host: hand the room over and stay
 fn jam_current() -> Option<JamView>    fn jam_chat_log() -> Vec<JamChatLine>
 
 JamView { room, chat, title, host: ProfileView, am_host, members: Vec<ProfileView>,
           queue: Vec<JamTrackView { id, video_id, title, artist, duration_ms, added_by }>,
-          current: Option<u32>, playing, position_ms, at_ms /* this phone's clock */, rev, connected }
+          current: Option<u32>, playing, position_ms, at_ms /* this phone's clock */, rev, connected,
+          control: JamControlMode, controllers: Vec<String> /* feed ids */, can_control /* me */ }
 JamChatLine { id, author: ProfileView, from_me, text, ts }
 ChatItemView.jam: Option<JamInviteView { room, title, host: ProfileView, ended, joined }>
 HopEvent::JamChanged { jam } | JamChat { line } | JamEnded { room, chat, reason: "left"|"ended"|"lost" }
@@ -456,11 +460,16 @@ On Android, `social.hop.jam` holds the app side: `JamManager` (one per app, in
 videos, on the phone, through `SafeFetcher`; Spotify and Apple Music tracks
 are matched with a YouTube search), `JamQueue` (the host's rules in Kotlin,
 for demo mode and tests) and `JamLog` (saved chats, a JSON file in app
-storage). `ui/jam` has the screen, the mini-player, the cards and the player:
-one YouTube IFrame web view laid over the activity like the inline player,
-parked (sound only) while the screen is closed, which seeks when it drifts
-more than 1.5 s from the shared timeline. Jam needs no store migration and no
-Hello flag.
+storage). `ui/jam` has the screen (with Zen mode: only the player, big),
+the people sheet (control and "Make host"), the mini-player, the cards and the
+player: one YouTube IFrame web view laid over the activity like the inline
+player, over whichever surface shows it (`JamSlot`: mini-player thumbnail,
+Jam screen, Zen, picture-in-picture), parked (sound only) in music mode,
+which seeks when it drifts more than 1.5 s from the shared timeline. While the
+app is not visible the player pauses on this phone only (YouTube's embed may
+not play unseen); leaving the app while a Jam plays enters picture-in-picture
+instead (`JamPip`; a call's picture-in-picture comes first). Jam needs no
+store migration and no Hello flag.
 
 ### Photo posts and the photo archive
 
