@@ -365,6 +365,8 @@ private fun NavGraphBuilder.graph() {
 
     screen(GrowthRoutes.SHARE) { social.hop.ui.share.ShareScreen() } // growth
     screen(GrowthRoutes.NETWORK) { social.hop.ui.network.NetworkScreen() } // growth
+    // graph: you, your friends and theirs, from Discover.
+    screen(social.hop.ui.discover.graph.GraphRoutes.PEOPLE_GRAPH) { social.hop.ui.discover.graph.PeopleGraphScreen() }
     // feed
     screen(Routes.BOOKMARKS) { social.hop.ui.feed.BookmarksScreen() }
     screen(Routes.DRAFTS) { social.hop.ui.feed.DraftsScreen() }

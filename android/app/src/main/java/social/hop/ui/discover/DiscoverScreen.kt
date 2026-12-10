@@ -68,6 +68,9 @@ import social.hop.ui.components.HopIconButton
 import social.hop.ui.components.HopIcons
 import social.hop.ui.components.HopRefreshBox
 import social.hop.ui.components.PersonRow
+import social.hop.ui.components.PillButton
+import social.hop.ui.components.ButtonStyle
+import social.hop.ui.discover.graph.GraphRoutes
 import social.hop.ui.components.PostRow
 import social.hop.ui.components.ReachDiagram
 import social.hop.ui.theme.HopTheme
@@ -198,9 +201,24 @@ fun DiscoverScreen(initialQuery: String? = null, showBack: Boolean = false) {
                         }
                     }
                     item("people-header") {
-                        Column(Modifier.padding(horizontal = Space.page).padding(top = Space.l, bottom = Space.xs)) {
-                            Text("People you may know", style = HopTheme.type.title, color = c.text)
-                            Text("Friends of your friends, most connected first.", style = HopTheme.type.callout, color = c.secondary, modifier = Modifier.padding(top = 2.dp))
+                        Row(
+                            Modifier.padding(horizontal = Space.page).padding(top = Space.l, bottom = Space.xs),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text("People you may know", style = HopTheme.type.title, color = c.text)
+                                Text("Friends of your friends, most connected first.", style = HopTheme.type.callout, color = c.secondary, modifier = Modifier.padding(top = 2.dp))
+                            }
+                            Spacer(Modifier.width(Space.s))
+                            // graph: the same people as a map around you.
+                            PillButton(
+                                "Graph",
+                                onClick = { nav.go(GraphRoutes.PEOPLE_GRAPH) },
+                                style = ButtonStyle.Outline,
+                                small = true,
+                                leading = HopIcons.People,
+                                modifier = Modifier.testTag("open-people-graph"),
+                            )
                         }
                     }
                     if (state.suggestions.isEmpty()) {
