@@ -86,7 +86,6 @@ import social.hop.ui.components.HopSheet
 import social.hop.ui.components.HopTabs
 import social.hop.ui.components.HopTopBar
 import social.hop.ui.components.PillButton
-import social.hop.ui.components.ReachDiagram
 import social.hop.ui.components.shared
 import social.hop.ui.theme.HopTheme
 import social.hop.ui.theme.Space
@@ -699,7 +698,8 @@ private fun ProfileHeader(
     val c = HopTheme.colors
     val haptics = rememberHaptics()
     var reachSheet by remember { mutableStateOf(false) }
-    if (reachSheet && me != null) ReachSheet(p, me, networkSize, onDismiss = { reachSheet = false })
+    // #96: the graph, with the way to this person lit.
+    if (reachSheet && me != null) social.hop.ui.discover.graph.HopsGraphSheet(p, onDismiss = { reachSheet = false })
     Column(Modifier.fillMaxWidth()) {
     Column(Modifier.fillMaxWidth().padding(horizontal = Space.page).padding(top = 8.dp, bottom = Space.l)) {
         Row(verticalAlignment = Alignment.Top) {
@@ -827,34 +827,3 @@ private fun ManageRow(text: String, tag: String, destructive: Boolean = false, o
 }
 
 /** What the hops chip opens: the reach diagram with where this person sits, and why. */
-
-@Composable
-private fun ReachSheet(p: Profile, me: Profile, networkSize: Int, onDismiss: () -> Unit) {
-    val c = HopTheme.colors
-    val first = p.name.substringBefore(' ')
-    HopSheet(onDismiss, tag = "hops-sheet") {
-        Text(
-            when {
-                p.isMe -> "Your reach"
-                p.hop == 1 -> "1 hop away"
-                else -> "${p.hop} hops away"
-            },
-            style = HopTheme.type.title,
-            color = c.text,
-        )
-        Spacer(Modifier.height(Space.l))
-        ReachDiagram(
-            centerSeed = me.avatarSeed,
-            hop1 = me.followingCount,
-            hop2 = networkSize,
-            highlightHop = if (p.isMe) null else p.hop,
-            highlightSeed = if (p.isMe) null else p.avatarSeed,
-            diagramSize = 112.dp,
-            caption = when {
-                p.isMe -> "Your posts travel this far, phone to phone."
-                p.hop == 1 -> "$first's posts come straight from their phone to yours."
-                else -> "A friend's phone carries $first's posts to yours."
-            },
-        )
-    }
-}

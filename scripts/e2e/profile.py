@@ -10,6 +10,8 @@
        Hop's browser.
   101  Birthdays: A shares a birthday of today; B gets the reminder and the
        Home banner, A gets confetti.
+  96   The hops pill opens the people graph in a sheet with the way lit: B on
+       A's profile, then A on their own.
 
 Usage:
   scripts/e2e/profile.py --apk android/app/build/outputs/apk/debug/app-debug.apk \
@@ -229,6 +231,29 @@ def phase_101(a, b, handle_a, dark):
     tab(a, "home")
     time.sleep(0.8)
     shot(a, f"101-a-confetti{sfx}")
+
+
+def phase_96(a, b, handle_a, dark):
+    sfx = "-dark" if dark else ""
+    open_friend(b, handle_a)
+    b.tap(tag="hops-chip")
+    b.wait(tag="hops-sheet", timeout=30)
+    time.sleep(2.5)  # the graph settles
+    shot(b, f"96-b-hops-sheet-half{sfx}")
+    # Drag the sheet up to full height by its title.
+    node = b.wait(tag="hops-sheet")
+    x1, y1, x2, y2 = map(int, __import__("re").findall(r"\d+", node.get("bounds")))
+    b.shell(f"input swipe {(x1 + x2) // 2} {y1 + 30} {(x1 + x2) // 2} 200 400")
+    time.sleep(1.5)
+    shot(b, f"96-b-hops-sheet-full{sfx}")
+    b.back()
+    b.back()
+    tab(a, "me")
+    a.tap(tag="hops-chip")
+    a.wait(tag="hops-sheet", timeout=30)
+    time.sleep(2.5)
+    shot(a, f"96-a-own-network{sfx}")
+    a.back()
 
 
 def main():
