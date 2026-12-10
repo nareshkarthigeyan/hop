@@ -146,6 +146,8 @@ pub(crate) struct Shared {
     pub blob_stats: crate::blob::BlobStats,
     pub fetcher: crate::blob::Fetcher,
     pub calls: crate::call::Calls,
+    /// money lane (#94): what `hop/file/1` serves.
+    pub(crate) files: crate::file::Files,
     /// The runtime the network runs on (API calls may come from other threads).
     pub rt: tokio::runtime::Handle,
     /// Restoring my own feed from peers (a pub moved to a new machine with
@@ -220,6 +222,7 @@ impl Shared {
             blob_stats: Default::default(),
             fetcher,
             calls: Default::default(),
+            files: Default::default(),
             rt: tokio::runtime::Handle::current(),
             restoring: AtomicBool::new(false),
             deferred_accepts: Mutex::new(Vec::new()),

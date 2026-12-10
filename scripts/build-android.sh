@@ -47,9 +47,10 @@ find "$JNI" -name '*.so' ! -name 'libhop_core.so' -delete
 # target-independent), so this works on any host.
 echo "==> generating Kotlin bindings"
 cargo build -p hop-core
+TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT/target}"
 case "$(uname -s)" in
-  Darwin) HOSTLIB="$ROOT/target/debug/libhop_core.dylib" ;;
-  *)      HOSTLIB="$ROOT/target/debug/libhop_core.so" ;;
+  Darwin) HOSTLIB="$TARGET_DIR/debug/libhop_core.dylib" ;;
+  *)      HOSTLIB="$TARGET_DIR/debug/libhop_core.so" ;;
 esac
 cargo run -q --bin uniffi-bindgen -- generate \
   --library "$HOSTLIB" --language kotlin --out-dir "$JAVA" --no-format

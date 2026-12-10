@@ -422,6 +422,39 @@ interface HopBackend {
     /** When I last nudged [feed], if ever. */
     suspend fun lastNudgeSent(feed: FeedId): Long? = null
 
+    // ---- money lane (#94): direct file transfer between friends --------------------
+    // The bytes go phone to phone (directly, or through a relay that sees only encrypted
+    // packets); the pub never gets them. Only the offer and answers travel in the chat.
+
+    /** Offers the open file [fd] (handed over, closed when done) to friend [chat]. */
+    suspend fun fileOffer(chat: FeedId, fd: Int, name: String, mime: String): FileTransfer =
+        throw social.hop.data.model.HopException.Unavailable("Sending files needs a newer Hop core.")
+
+    /** The first bytes of the file offered on [card], fetched before accepting (for its real type). */
+    suspend fun filePeek(chat: FeedId, card: String): ByteArray =
+        throw social.hop.data.model.HopException.Unavailable("This needs a newer Hop core.")
+
+    /** Accepts the offer on [card], writing into [fd] (read-write, from the app's chosen place). */
+    suspend fun fileAccept(chat: FeedId, card: String, fd: Int): FileTransfer =
+        throw social.hop.data.model.HopException.Unavailable("Receiving files needs a newer Hop core.")
+
+    suspend fun fileDecline(chat: FeedId, card: String): Unit =
+        throw social.hop.data.model.HopException.Unavailable("This needs a newer Hop core.")
+
+    /** After an app restart: hands transfer [id] its file again so it can go on. */
+    suspend fun fileReopen(id: String, fd: Int): FileTransfer =
+        throw social.hop.data.model.HopException.Unavailable("This needs a newer Hop core.")
+
+    suspend fun filePause(id: String): Unit = Unit
+    suspend fun fileResume(id: String): Unit = Unit
+    suspend fun fileCancel(id: String): Unit = Unit
+
+    /** Every transfer this phone knows, newest first. */
+    suspend fun fileTransfers(): List<FileTransfer> = emptyList()
+
+    /** Removes a finished transfer from the list (the saved file stays). */
+    suspend fun fileForget(id: String): Unit = Unit
+
     // ---- account: delete account (docs/ARCHITECTURE.md) --------------------------
 
     /** Whether [words] are this identity's 24 backup words (case and spacing don't matter). */

@@ -526,6 +526,10 @@ pub enum HopEvent {
         target: String,
         data: Vec<u8>,
     },
+    /// money lane (#94): a file transfer changed (progress, state); see `file_transfers`.
+    FileTransfer {
+        id: String,
+    },
 }
 
 #[uniffi::export(callback_interface)]

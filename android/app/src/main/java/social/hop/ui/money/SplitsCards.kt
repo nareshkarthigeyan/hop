@@ -90,6 +90,12 @@ object MoneyOpen {
     data class Edit(override val chat: String, val id: String) : Ask
     data class Details(override val chat: String, val id: String) : Ask
     data class Settle(override val chat: String, val from: FeedId? = null, val to: FeedId? = null, val amount: Long? = null, val currency: String? = null) : Ask
+    /** #94: pick files to send to this friend. */
+    data class SendFile(override val chat: String) : Ask
+    /** #94: review the file offered on [card] (accept or decline). */
+    data class FileOffer(override val chat: String, val card: String) : Ask
+    /** #94: this chat's files (from a card that's already answered). */
+    data class Files(override val chat: String) : Ask
 
     private val _pending = MutableStateFlow<Ask?>(null)
     val pending: StateFlow<Ask?> = _pending.asStateFlow()
@@ -223,6 +229,10 @@ fun PaymentCard(p: Payment, people: MoneyPeople, onOpen: () -> Unit) {
 /** The money card for a chat item, if it is one that reads. */
 @Composable
 fun MoneyCard(chat: String, item: ChatItem, people: MoneyPeople) {
+    if (item.appCard == social.hop.data.MoneyKind.FILE_OFFER) {
+        social.hop.ui.files.FileOfferCardView(chat, item, people) // #94
+        return
+    }
     val e = remember(item) { Splits.expense(item) }
     val p = remember(item) { Splits.payment(item) }
     when {
@@ -231,8 +241,14 @@ fun MoneyCard(chat: String, item: ChatItem, people: MoneyPeople) {
     }
 }
 
-/** Does this item draw as a money card? (Otherwise its fallback text shows as a message.) */
-fun moneyCardReads(item: ChatItem): Boolean = Splits.isMoneyCard(item) && !item.removed && (Splits.expense(item) != null || Splits.payment(item) != null)
+/**
+ * Does this item draw as one of this lane's cards (an expense, a payment, a file offer)?
+ * Otherwise its fallback text shows as a message.
+ */
+fun moneyCardReads(item: ChatItem): Boolean = !item.removed && when (item.appCard) {
+    social.hop.data.MoneyKind.FILE_OFFER -> social.hop.data.FileShare.offer(item) != null
+    else -> Splits.isMoneyCard(item) && (Splits.expense(item) != null || Splits.payment(item) != null)
+}
 
 /** "12 Dec", or "12 Dec 2025" in another year. */
 internal fun moneyDay(ts: Long, now: Long = System.currentTimeMillis()): String {

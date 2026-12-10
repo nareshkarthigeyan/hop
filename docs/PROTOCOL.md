@@ -1043,9 +1043,35 @@ ChatBody = … | 30..=49 App { target: MsgId, data: bytes ≤ 4096 }   // the va
 - **Money lane kinds (60-79)**: a second block with exactly the same rules: 60-69 are cards,
   70-79 records. 59 and 80+ stay unknown. Apps that only know 30-49 skip these quietly. In use:
   60 expense, 61 settle-up payment, 70 expense or payment edit/delete, 71 my UPI ID (see
-  "Bill splitting").
+  "Bill splitting"); 62 file offer, 72 file answer (see "Direct file transfer").
 - **Nudge wars**: besides the hourly nudge, replying to the other person's newest nudge is
   allowed while it is under 10 minutes old, at most every 5 seconds.
+
+## Direct file transfer `hop/file/1` (0.8, #94)
+
+Files go from one friend's phone to the other's and **never to a pub**. Only the offer and the
+answers travel as chat records (sealed like any private message); the bytes travel on their own
+ALPN, end-to-end encrypted by QUIC, directly or through an iroh relay that only forwards packets.
+
+- **Offer** (card, kind 62, by the sender, private chats with friends only): JSON
+  `{"v":1,"id","n" name,"s" size,"m" mime,"k" chunk size,"h" manifest hash,"r" BLAKE3 of the
+  file,"hh" BLAKE3 of the head}` (hashes hex). Chunks are 1 MiB, doubled for huge files so there
+  are at most 65,536 (largest file 1 TiB). Fallback text: "📎 <me> wants to send you <name>
+  (<size>)" then "Update Hop to receive files".
+- **Answers** (records, kind 72, on the offer card): `{"a":"accept"|"decline"|"done"|"cancel"}`.
+  The receiver answers; either side may cancel. "decline", "done" and "cancel" are final.
+- **Transfer**: the receiver dials the sender on `hop/file/1`; one bi-stream per request,
+  postcard frames `FileRequest { offer id, part }` → `FileResponse::{Ok{len}, Refused,
+  Unavailable, Busy}` then `len` bytes. Parts: `Manifest` (32-byte BLAKE3 of every chunk, checked
+  against `h`), `Chunk(i)` (checked against its manifest entry), `Head` (first ≤4 KiB, checked
+  against `hh`; the receiver reads it *before* accepting to detect the real type from magic
+  bytes). The finished file is checked against `r`.
+- **Who is served**: only the offer's recipient (the QUIC peer key); everyone else, a pub
+  included, gets `Refused`.
+- **Resume**: both sides keep `<data>/files/{in,out}/<id>.json` (+ the manifest). Verified
+  chunks are kept across drops and restarts; the app hands the file back after a restart and
+  the download goes on from the first missing chunk.
+- Older apps show the fallback text and never answer.
 
 ## Leaving and deleting a group (0.7)
 

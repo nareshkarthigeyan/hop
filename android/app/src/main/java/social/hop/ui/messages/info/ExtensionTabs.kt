@@ -5,15 +5,17 @@ import androidx.compose.foundation.lazy.LazyListScope
 /**
  * Files (#94): documents and other attachments shared in the chat.
  *
- * Hidden until it has content. The files lane fills in [count] (files among `ctx.items`) and
- * [content] (one row per file); nothing else on the info page needs to change.
+ * money lane (#94): files sent phone to phone in this chat, with live transfers' progress.
  */
 object FilesTab : ChatInfoTab {
     override val id = "files"
     override val title = "Files"
-    override val alwaysShown = false
-    override fun count(ctx: ChatInfoContext) = 0
-    override fun LazyListScope.content(ctx: ChatInfoContext) {}
+    // money lane (#94): direct file transfer, with its own empty state.
+    override val alwaysShown = true
+    override fun count(ctx: ChatInfoContext) = ctx.items.count { it.appCard == social.hop.data.MoneyKind.FILE_OFFER && !it.removed }
+    override fun LazyListScope.content(ctx: ChatInfoContext) {
+        item("files") { social.hop.ui.files.FilesPanel(ctx.chat, ctx.items) }
+    }
 }
 
 /**

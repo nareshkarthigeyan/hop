@@ -1359,7 +1359,7 @@ private fun ChatComposer(vm: ChatThreadViewModel, state: ChatThreadState, enable
         if (vm.isGroup) {
             setOf(PlusAction.Game, PlusAction.List, PlusAction.Countdown, PlusAction.Doodle, PlusAction.Canvas, PlusAction.Split)
         } else {
-            setOf(PlusAction.Nudge, PlusAction.Game, PlusAction.List, PlusAction.Countdown, PlusAction.Doodle, PlusAction.Canvas, PlusAction.Split)
+            setOf(PlusAction.Nudge, PlusAction.Game, PlusAction.List, PlusAction.Countdown, PlusAction.Doodle, PlusAction.Canvas, PlusAction.Split, PlusAction.File)
         }
     }
     if (plusOpen) {
@@ -1393,6 +1393,7 @@ private fun ChatComposer(vm: ChatThreadViewModel, state: ChatThreadState, enable
         )
         PlusAction.Countdown -> CountdownEditor(vm.chat, null, onDismiss = { plusAction = null })
         PlusAction.Split -> LaunchedEffect(Unit) { plusAction = null; social.hop.ui.money.MoneyOpen.request(social.hop.ui.money.MoneyOpen.Add(vm.chat)) } // money lane (#95)
+        PlusAction.File -> LaunchedEffect(Unit) { plusAction = null; social.hop.ui.money.MoneyOpen.request(social.hop.ui.money.MoneyOpen.SendFile(vm.chat)) } // money lane (#94)
         PlusAction.Doodle -> DoodleStartSheet(
             onBlank = { plusAction = null; DoodleOpen.request(vm.chat, null) },
             onPhoto = { plusAction = null; doodlePicker.pick(1) },

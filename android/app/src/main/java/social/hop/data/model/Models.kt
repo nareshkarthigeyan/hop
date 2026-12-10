@@ -410,6 +410,8 @@ sealed interface HopEvent {
     data class Typing(val chat: String, val fromFeed: FeedId) : HopEvent
     /** chat lane: [fromFeed] sent an app record (a move, a list edit, a nudge's kind) about [target] in [chat]. */
     data class ChatApp(val chat: String, val fromFeed: FeedId, val kind: Int, val target: String, val data: String) : HopEvent
+    /** money lane (#94): file transfer [id] changed (progress or state); see `fileTransfers`. */
+    data class FileTransfer(val id: String) : HopEvent
 }
 
 /** Mirrors `HopError` from the core. */
