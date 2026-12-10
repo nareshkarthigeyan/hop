@@ -1,10 +1,6 @@
 package social.hop.ui.messages
 
-import android.Manifest
-import android.content.pm.PackageManager
 import android.graphics.Bitmap
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -52,12 +48,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -99,7 +93,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlin.math.abs
@@ -129,7 +122,6 @@ import social.hop.data.model.Profile
 import social.hop.data.model.SharedPost
 import social.hop.media.ImageCodec
 import social.hop.media.VoicePlayer
-import social.hop.media.VoiceRecorder
 import social.hop.ui.common.LocalAppContainer
 import social.hop.ui.LocalNavigator
 import social.hop.ui.Routes
@@ -1170,10 +1162,7 @@ private fun Waveform(levels: ByteArray, progress: Float, ink: Color, modifier: M
     }
 }
 
-private fun clock(ms: Long): String {
-    val s = (ms / 1000).coerceAtLeast(0)
-    return "%d:%02d".format(s / 60, s % 60)
-}
+private fun clock(ms: Long): String = voiceClock(ms)
 
 @Composable
 private fun SharedPostCard(post: SharedPost, ink: Color, onOpen: () -> Unit, onAuthor: () -> Unit) {
@@ -1245,29 +1234,9 @@ private fun ChatComposer(vm: ChatThreadViewModel, state: ChatThreadState, enable
     }
     // GIFs and stickers from the keyboard (Gboard and others) or pasted pictures: sent like photos, moving ones animated.
     val receiver = remember(vm, enabled) { chatContentReceiver(context, enabled, container::toast, vm::sendReceived) }
-    // Voice recording: hold the mic, release to send, slide left to cancel.
-    val recorder = remember { VoiceRecorder(context.applicationContext) }
-    var recording by remember { mutableStateOf(false) }
-    var cancelArmed by remember { mutableStateOf(false) }
-    var elapsed by remember { mutableLongStateOf(0L) }
-    var level by remember { mutableFloatStateOf(0f) }
-    DisposableEffect(Unit) { onDispose { recorder.cancel() } }
-    LaunchedEffect(recording) {
-        while (recording) {
-            level = recorder.sample()
-            elapsed = recorder.elapsedMs
-            if (elapsed >= ChatLimits.VOICE_MAX_MS) {
-                recording = false
-                recorder.finish()?.let { vm.sendVoice(it.bytes, it.durationMs, it.waveform) }
-                haptics.send()
-            }
-            delay(100)
-        }
-    }
-    val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        if (!ok) container.toast("Hop needs the microphone to record a voice message")
-    }
-    fun hasMic() = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+    // Voice notes: hold the mic, release to send, slide left to cancel, slide up to lock (VoiceMic.kt).
+    val mic = remember { VoiceMicState() }
+    val recording = mic.recording
 
     Column(Modifier.background(c.background).windowInsetsPadding(WindowInsets.navigationBars)) {
         Hairline()
@@ -1299,20 +1268,7 @@ private fun ChatComposer(vm: ChatThreadViewModel, state: ChatThreadState, enable
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.Bottom) {
             if (recording) {
-                Row(
-                    Modifier.weight(1f).heightIn(min = 40.dp).background(c.raised, RoundedCornerShape(20.dp)).padding(horizontal = 16.dp, vertical = 10.dp).testTag("recording"),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(Modifier.size((8 + 6 * level).dp).background(c.danger, CircleShape))
-                    Spacer(Modifier.width(10.dp))
-                    Text(clock(elapsed), style = HopTheme.type.callout, color = c.text)
-                    Spacer(Modifier.weight(1f))
-                    Text(
-                        if (cancelArmed) "Release to cancel" else "‹ Slide to cancel",
-                        style = HopTheme.type.caption,
-                        color = if (cancelArmed) c.danger else c.secondary,
-                    )
-                }
+                RecordingStrip(mic, onDelete = { mic.onDelete() }, modifier = Modifier.weight(1f))
             } else {
                 if (state.editing == null) {
                     HopIconButton(HopIcons.Photo, "Send a photo or GIF", { pickers.pick(ChatLimits.MEDIA_PER_MESSAGE) }, enabled = enabled && state.sendingMedia == 0, modifier = Modifier.testTag("chat-photo-pick"))
@@ -1363,55 +1319,7 @@ private fun ChatComposer(vm: ChatThreadViewModel, state: ChatThreadState, enable
                     Icon(if (state.editing != null) HopIcons.Check else HopIcons.Send, null, Modifier.size(20.dp), tint = if (state.canSend) c.onAccent else c.tertiary)
                 }
             } else {
-                val cancelPx = with(LocalDensity.current) { 96.dp.toPx() }
-                Box(
-                    Modifier
-                        .size(40.dp)
-                        .background(if (recording) c.danger else c.accent, CircleShape)
-                        .pointerInput(enabled) {
-                            if (!enabled) return@pointerInput
-                            awaitEachGesture {
-                                val down = awaitFirstDown()
-                                if (!hasMic()) {
-                                    micPermission.launch(Manifest.permission.RECORD_AUDIO)
-                                    return@awaitEachGesture
-                                }
-                                if (!recorder.start()) {
-                                    container.toast("Couldn't start recording")
-                                    return@awaitEachGesture
-                                }
-                                haptics.threshold()
-                                cancelArmed = false
-                                recording = true
-                                var cancelled = false
-                                while (true) {
-                                    val ev = awaitPointerEvent()
-                                    val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
-                                    val dx = ch.position.x - down.position.x
-                                    val armedNow = dx < -cancelPx
-                                    if (armedNow != cancelArmed) { cancelArmed = armedNow; haptics.select() }
-                                    if (!ch.pressed) { cancelled = armedNow; break }
-                                    ch.consume()
-                                }
-                                if (!recording) return@awaitEachGesture // hit the time limit and was sent
-                                recording = false
-                                cancelArmed = false
-                                if (cancelled) {
-                                    recorder.cancel()
-                                    haptics.reject()
-                                } else {
-                                    val clip = recorder.finish()
-                                    if (clip == null) container.toast("Hold to record a voice message")
-                                    else { haptics.send(); vm.sendVoice(clip.bytes, clip.durationMs, clip.waveform) }
-                                }
-                            }
-                        }
-                        .semantics { contentDescription = "Hold to record a voice message" }
-                        .testTag("chat-mic"),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(HopIcons.Mic, null, Modifier.size(20.dp), tint = c.onAccent)
-                }
+                VoiceMicButton(mic, enabled) { bytes, ms, wave -> vm.sendVoice(bytes, ms, wave) }
             }
         }
     }
