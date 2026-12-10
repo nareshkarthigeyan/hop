@@ -100,3 +100,42 @@ fn friends_compute_the_same_karma_and_events_follow_changes() {
     }
     assert!(a.karma("@bad".into()).is_err());
 }
+
+// account: invited a friend.
+#[test]
+fn accepting_an_invite_earns_the_inviter_karma_on_every_phone() {
+    let mut net = Net::new();
+    let a = net.node();
+    let b = net.node();
+    let c = net.node();
+    let code = a.create_invite().unwrap();
+    b.accept_invite(code.clone()).unwrap();
+    // A follows B back on the accept; both phones then agree on +15 for the
+    // invite, on top of the +10 friendship.
+    let invited = |n: &hop_core::HopNode| {
+        n.karma(a.feed_id())
+            .map(|v| points(&v, KarmaKind::InvitedFriend))
+            .unwrap_or(0)
+    };
+    assert!(wait_until(T, || invited(&a) == 15).is_some());
+    assert!(wait_until(T, || invited(&b) == 15).is_some());
+    assert_eq!(
+        points(&a.karma(a.feed_id()).unwrap(), KarmaKind::Friend),
+        10
+    );
+    // B accepting another invite later credits nobody else: only the first
+    // `Joined` counts.
+    let code_c = c.create_invite().unwrap();
+    b.accept_invite(code_c).unwrap();
+    assert!(
+        wait_until(T, || c
+            .profile(b.feed_id())
+            .map(|p| p.i_follow && p.follows_me)
+            .unwrap_or(false))
+        .is_some()
+    );
+    assert_eq!(
+        points(&c.karma(c.feed_id()).unwrap(), KarmaKind::InvitedFriend),
+        0
+    );
+}

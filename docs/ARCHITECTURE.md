@@ -524,7 +524,7 @@ fn karma(feed: String) -> KarmaView { feed, total: u64, tier: KarmaTier, breakdo
 fn karma_many(feeds: Vec<String>) -> Vec<KarmaBrief { feed, total, tier }>   // lists; ≤ 500, in order, bad ids skipped; cached until the store changes
 KarmaTier = Bronze (0) | Silver (100) | Gold (500) | Platinum (2 000) | Diamond (10 000)
 KarmaKind = TextPost | MediaPost | Reply | Like | Share | ActiveDay | Friend | ProfilePhoto | Name
-          | LikeReceived | ReplyReceived | ShareReceived
+          | LikeReceived | ReplyReceived | ShareReceived | InvitedFriend
 HopEvent gains KarmaChanged { total, previous, tier, previous_tier }   // my total moved (my action, or someone acted on my posts)
 ```
 
@@ -534,12 +534,16 @@ docs), so my own number is exact and far feeds' are partial, like their like
 counts. Doing (capped per UTC day of the message's own `ts`): text post +3 (5),
 media post +4 (3), reply +2 (10), like +1 (20), repost or quote +1 (5; first
 share of a post only), active day +2; new friend +10 once per pair ever (both
-have followed each other at some point), name +5 and photo +5 once ever.
+have followed each other at some point), name +5 and photo +5 once ever,
+invited a friend +15 (3 a day) for each person whose first `Joined` names one
+of my invites and who is my friend (PROTOCOL.md "Joined by invite").
 Received on my live posts: like +2, reply +3, repost or quote +4, first of each
 kind per person per post, at most 60 per post. Nothing for actions on one's own
 posts; unlikes and deletes take points back. Migration 13 adds `karma_firsts`
-(first follow of each feed, first name and photo per author), filled on ingest
-and once from history, so pre-karma activity counts.
+(first follow of each feed, first name and photo per author; since the
+invite rule also every `Invite` nonce and `Joined` claim, with no new
+migration), filled on ingest and once from history (`karma_backfill_v2`), so
+pre-karma activity counts.
 
 ### Pubs (0.2)
 

@@ -240,6 +240,16 @@ pub enum Content {
     ProfileGrid {
         style: u8,
     },
+    // account: joined by invite (extension variant 11).
+    /// Published by someone who accepted a person's (not a pub's) invite:
+    /// `inviter`'s invite with `nonce` brought them in. The inviter's own
+    /// `Invite { nonce }` and this message together are the signed proof
+    /// that the invite was used, which karma's "invited a friend" rule reads.
+    /// Only the author's first one (lowest seq) counts.
+    Joined {
+        inviter: PublicKey,
+        nonce: [u8; 16],
+    },
 }
 
 /// Most pubs a `PubDirectory` lists.
@@ -350,6 +360,11 @@ enum Ext {
     Grid {
         style: u8,
     },
+    // account: joined by invite.
+    Joined {
+        inviter: PublicKey,
+        nonce: [u8; 16],
+    },
 }
 
 /// Stable small integer for indexing (`messages.kind` column).
@@ -377,6 +392,7 @@ pub enum ContentKind {
     PhotoAlbum = 18,   // feed
     ProfileAlbum = 19, // feed
     ProfileGrid = 20,  // feed
+    Joined = 21,       // account
 }
 
 // feed: poll limits.
@@ -540,6 +556,7 @@ impl Content {
             Content::PhotoAlbum { .. } => ContentKind::PhotoAlbum,
             Content::ProfileAlbum { .. } => ContentKind::ProfileAlbum,
             Content::ProfileGrid { .. } => ContentKind::ProfileGrid,
+            Content::Joined { .. } => ContentKind::Joined,
         }
     }
 
@@ -722,6 +739,9 @@ impl Content {
             Content::ProfileGrid { style } => WireContent::Dm {
                 envelope: ext_envelope(&Ext::Grid { style })?,
             },
+            Content::Joined { inviter, nonce } => WireContent::Dm {
+                envelope: ext_envelope(&Ext::Joined { inviter, nonce })?,
+            },
         })
     }
 
@@ -823,6 +843,7 @@ impl Content {
             Ext::Album { post, album } => Content::PhotoAlbum { post, album },
             Ext::DefaultAlbum { album } => Content::ProfileAlbum { album },
             Ext::Grid { style } => Content::ProfileGrid { style },
+            Ext::Joined { inviter, nonce } => Content::Joined { inviter, nonce },
         };
         c.validate().ok()?;
         match c.to_wire() {
@@ -1309,6 +1330,23 @@ mod tests {
             proptest::prop_assert!(is_ext);
             proptest::prop_assert_eq!(Message::decode(&m.raw).unwrap().content, c);
             proptest::prop_assert_eq!(m.content.kind(), ContentKind::ProfileGrid);
+        }
+    }
+
+    // account: joined by invite.
+    proptest::proptest! {
+        #[test]
+        fn joined_roundtrips_as_an_extension(
+            inviter in proptest::prelude::any::<[u8; 32]>(),
+            nonce in proptest::prelude::any::<[u8; 16]>(),
+        ) {
+            let id = Identity::generate();
+            let c = Content::Joined { inviter: PublicKey(inviter), nonce };
+            let m = Message::create(&id, 1, None, 1, c.clone()).unwrap();
+            let is_ext = matches!(c.to_wire().unwrap(), WireContent::Dm { ref envelope } if envelope[0] == EXT_TAG);
+            proptest::prop_assert!(is_ext);
+            proptest::prop_assert_eq!(Message::decode(&m.raw).unwrap().content, c);
+            proptest::prop_assert_eq!(m.content.kind(), ContentKind::Joined);
         }
     }
 

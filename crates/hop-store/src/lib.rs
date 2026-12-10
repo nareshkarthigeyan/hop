@@ -302,7 +302,9 @@ impl Store {
         self.reindex_extensions_once("reindexed_ext_v6")?;
         self.reindex_extensions_once("reindexed_ext_v7")?;
         self.reindex_extensions_once("reindexed_ext_v8")?;
-        self.reindex_extensions_once("reindexed_ext_v9")
+        self.reindex_extensions_once("reindexed_ext_v9")?;
+        // account: joined by invite.
+        self.reindex_extensions_once("reindexed_ext_joined")
     }
 
     fn reindex_extensions_once(&mut self, key: &str) -> Result<()> {

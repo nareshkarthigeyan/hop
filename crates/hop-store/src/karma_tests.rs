@@ -361,6 +361,131 @@ fn friend_once_per_mutual_pair_ever() {
     check_sums(&r);
 }
 
+// account: invited a friend.
+#[test]
+fn invited_friend_needs_my_invite_their_joined_and_a_friendship() {
+    let mut s = store();
+    let mut a = Person::new();
+    let mut b = Person::new();
+    let nonce = [4; 16];
+    a.put(&mut s, D0, Content::Invite { nonce });
+    // b joins through it: follows a, says so, and a follows back.
+    b.follow(&mut s, D0 + 1, a.pk());
+    b.put(
+        &mut s,
+        D0 + 1,
+        Content::Joined {
+            inviter: a.pk(),
+            nonce,
+        },
+    );
+    assert_eq!(line(&k(&s, &a), KarmaKind::InvitedFriend), (0, 0));
+    a.follow(&mut s, D0 + 2, b.pk());
+    let r = k(&s, &a);
+    assert_eq!(line(&r, KarmaKind::InvitedFriend), (1, 15));
+    assert_eq!(line(&r, KarmaKind::Friend), (1, 10));
+    // Not an activity: no active day from it.
+    assert_eq!(line(&r, KarmaKind::ActiveDay), (0, 0));
+    assert_eq!(r.today_points, 25);
+    check_sums(&r);
+    // The invitee earns nothing for being invited.
+    assert_eq!(line(&k(&s, &b), KarmaKind::InvitedFriend), (0, 0));
+}
+
+#[test]
+fn invited_friend_rejects_unknown_nonces_and_later_claims() {
+    let mut s = store();
+    let mut a = Person::new();
+    let mut c = Person::new();
+    let mut b = Person::new();
+    a.put(&mut s, D0, Content::Invite { nonce: [1; 16] });
+    c.put(&mut s, D0, Content::Invite { nonce: [2; 16] });
+    // b claims a nonce a never published: nothing.
+    b.put(
+        &mut s,
+        D0,
+        Content::Joined {
+            inviter: a.pk(),
+            nonce: [9; 16],
+        },
+    );
+    // A second, valid claim later in b's feed does not count either: only
+    // the first Joined does, so one account credits one inviter once.
+    b.put(
+        &mut s,
+        D0,
+        Content::Joined {
+            inviter: a.pk(),
+            nonce: [1; 16],
+        },
+    );
+    a.follow(&mut s, D0, b.pk());
+    b.follow(&mut s, D0, a.pk());
+    assert_eq!(line(&k(&s, &a), KarmaKind::InvitedFriend), (0, 0));
+    // Someone whose first claim is right counts; claiming yourself never does.
+    let mut d = Person::new();
+    d.put(
+        &mut s,
+        D0,
+        Content::Joined {
+            inviter: c.pk(),
+            nonce: [2; 16],
+        },
+    );
+    d.follow(&mut s, D0, c.pk());
+    c.follow(&mut s, D0, d.pk());
+    c.put(
+        &mut s,
+        D0,
+        Content::Joined {
+            inviter: c.pk(),
+            nonce: [2; 16],
+        },
+    );
+    assert_eq!(line(&k(&s, &c), KarmaKind::InvitedFriend), (1, 15));
+}
+
+#[test]
+fn invited_friends_capped_at_three_a_day() {
+    let mut s = store();
+    let mut a = Person::new();
+    let nonce = [5; 16];
+    a.put(&mut s, D0, Content::Invite { nonce });
+    for i in 0..5 {
+        let mut b = Person::new();
+        let ts = D0 + i * HOUR;
+        b.put(
+            &mut s,
+            ts,
+            Content::Joined {
+                inviter: a.pk(),
+                nonce,
+            },
+        );
+        b.follow(&mut s, ts, a.pk());
+        a.follow(&mut s, ts, b.pk());
+    }
+    // Two more tomorrow.
+    for i in 0..2 {
+        let mut b = Person::new();
+        let ts = D0 + DAY_MS + i * HOUR;
+        b.put(
+            &mut s,
+            ts,
+            Content::Joined {
+                inviter: a.pk(),
+                nonce,
+            },
+        );
+        b.follow(&mut s, ts, a.pk());
+        a.follow(&mut s, ts, b.pk());
+    }
+    let r = k(&s, &a);
+    assert_eq!(line(&r, KarmaKind::InvitedFriend), (5, 75));
+    assert_eq!(line(&r, KarmaKind::Friend), (7, 70));
+    check_sums(&r);
+}
+
 #[test]
 fn name_and_photo_once_each_ever() {
     let mut s = store();
@@ -655,12 +780,22 @@ fn backfill_counts_history_from_before_karma() {
         a.unfollow(&mut s, D0 + 1, b.pk());
         let p = a.post(&mut s, D0);
         b.like(&mut s, D0, p);
+        // account: b joined through a's invite.
+        a.put(&mut s, D0, Content::Invite { nonce: [3; 16] });
+        b.put(
+            &mut s,
+            D0,
+            Content::Joined {
+                inviter: a.pk(),
+                nonce: [3; 16],
+            },
+        );
         expected = k(&s, &a);
-        assert_eq!(expected.total, 5 + 5 + 10 + 3 + 2 + 2);
+        assert_eq!(expected.total, 5 + 5 + 10 + 15 + 3 + 2 + 2);
         // Make it look like a database from before karma.
         s.conn
             .execute_batch(
-                "DELETE FROM karma_firsts; DELETE FROM meta WHERE key = 'karma_backfill_v1';",
+                "DELETE FROM karma_firsts; DELETE FROM meta WHERE key = 'karma_backfill_v2';",
             )
             .unwrap();
         assert_eq!(k(&s, &a).total, 3 + 2 + 2);

@@ -403,6 +403,11 @@ fn v04_archive_contents() -> Vec<Content> {
         },
         Content::ProfileGrid { style: 0 },
         Content::ProfileGrid { style: 3 },
+        // account: joined by invite.
+        Content::Joined {
+            inviter: Identity::generate().public(),
+            nonce: [7; 16],
+        },
     ]
 }
 

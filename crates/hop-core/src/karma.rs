@@ -45,6 +45,8 @@ pub enum KarmaKind {
     LikeReceived,
     ReplyReceived,
     ShareReceived,
+    /// Someone joined through my invite and is my friend.
+    InvitedFriend,
 }
 
 impl From<k::KarmaKind> for KarmaKind {
@@ -57,6 +59,7 @@ impl From<k::KarmaKind> for KarmaKind {
             k::KarmaKind::Share => KarmaKind::Share,
             k::KarmaKind::ActiveDay => KarmaKind::ActiveDay,
             k::KarmaKind::Friend => KarmaKind::Friend,
+            k::KarmaKind::InvitedFriend => KarmaKind::InvitedFriend,
             k::KarmaKind::ProfilePhoto => KarmaKind::ProfilePhoto,
             k::KarmaKind::Name => KarmaKind::Name,
             k::KarmaKind::LikeReceived => KarmaKind::LikeReceived,
@@ -130,6 +133,8 @@ pub(crate) fn affects_karma(kind: ContentKind) -> bool {
             | ContentKind::Follow
             | ContentKind::Profile
             | ContentKind::Photo
+            | ContentKind::Invite
+            | ContentKind::Joined
     )
 }
 

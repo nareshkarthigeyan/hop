@@ -205,7 +205,7 @@ pub(crate) fn index_content(
     let seq = msg.seq as i64;
     let now = now_ms();
     let from_other = author != my_pk;
-    crate::karma::record(tx, msg)?; // karma: first follows, name, photo
+    crate::karma::record(tx, msg)?; // karma: first follows, name, photo, invites
 
     match &msg.content {
         Content::Post {
@@ -404,6 +404,8 @@ pub(crate) fn index_content(
         }
         // Read on demand (`Store::pub_directory`).
         Content::PubDirectory { .. } => {}
+        // account: read by karma from `karma_firsts` (`karma::record`).
+        Content::Joined { .. } => {}
         // feed: 0.4 polls.
         Content::Poll { .. } | Content::PollVote { .. } => crate::polls::index(tx, msg)?,
         // feed: photo posts. Only the post's own author can mark it.

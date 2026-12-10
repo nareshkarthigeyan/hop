@@ -104,7 +104,8 @@ inviter and sends `AcceptInvite{nonce}` — immediately if connected, otherwise
 on the next connection. The inviter checks the nonce, follows the acceptor
 (the connection authenticates the acceptor's key), records an
 `InviteAccepted` notification and replies `InviteAccepted{nonce}`; the
-acceptor then clears the pending entry.
+acceptor then clears the pending entry. The acceptor of a person's invite
+also publishes `Joined{inviter, nonce}` (see "Joined by invite").
 
 ## Sync protocol `hop/sync/1`
 
@@ -789,6 +790,27 @@ publishes it only when the author changes the layout (or once, when a layout
 chosen before this version differs from the default). Older versions keep it
 as opaque content; after an upgrade the store indexes the messages it kept
 (`reindexed_ext_v9`).
+
+## Joined by invite
+
+The signed record that someone joined through a person's invite. Extension
+variant 11:
+
+```
+Ext = …
+    | 11 Joined { inviter: [u8;32], nonce: [u8;16] }
+```
+
+Published by the acceptor of a person's invite (never a pub invite), in the
+same step as its `Follow` of the inviter, and only if its feed has no
+`Joined` yet. The `AcceptInvite` frame proves nothing to third parties (it is
+not signed into any feed); the inviter's own `Invite { nonce }` plus this
+message do, so any phone holding both feeds can check it. Readers count only
+the author's **lowest-seq** `Joined`, ignore one naming the author itself,
+and ignore one whose nonce the inviter never published. It is used only by
+karma ("invited a friend": +15 for each such person who is also a friend, at
+most 3 a UTC day). Older versions keep it as opaque content; after an upgrade
+the store indexes the messages it kept (`reindexed_ext_joined`).
 
 ## Photo archive
 

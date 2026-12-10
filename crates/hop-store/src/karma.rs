@@ -18,6 +18,12 @@
 //!   have followed each other at some point (the later of the two first
 //!   follows is when it formed). Unfollowing and following again earns
 //!   nothing more, and does not take it back.
+//! * Invited a friend +15 for each person who joined through my invite and is
+//!   my friend, at most 3 a UTC day (of the later of joining and the
+//!   friendship). The proof is two signed messages: my `Invite { nonce }`
+//!   and their `Joined { inviter: me, nonce }`, the first `Joined` in their
+//!   feed (so each account credits one inviter, once). On top of the +10 for
+//!   the friendship itself.
 //! * Profile photo +5 and name +5, once each, ever.
 //! * Received from others on my posts: like +2, reply +3, repost or quote +4.
 //!   The first of each kind per person per post only, at most 60 points per
@@ -29,7 +35,8 @@
 //!
 //! [`karma_firsts`] (migration 13) keeps, per feed, the first follow of each
 //! other feed and the first name and photo, so the "once ever" rules hold
-//! after unfollows and profile changes. It is filled on ingest and, once, from
+//! after unfollows and profile changes, and every invite nonce and `Joined`
+//! claim. It is filled on ingest and, once, from
 //! the stored history ([`Store::backfill_karma`]).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -50,7 +57,12 @@ pub const MAX_BATCH: usize = 500;
 const FIRST_FOLLOW: i64 = 1;
 const FIRST_NAME: i64 = 2;
 const FIRST_PHOTO: i64 = 3;
-const META_BACKFILL: &str = "karma_backfill_v1";
+/// account: an `Invite { nonce }` (target = nonce).
+const FIRST_INVITE: i64 = 4;
+/// account: a `Joined { inviter, nonce }` (target = inviter ‖ nonce).
+const FIRST_JOINED: i64 = 5;
+/// v2 (account) adds invites and `Joined` claims.
+const META_BACKFILL: &str = "karma_backfill_v2";
 
 /// What earned points.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -62,6 +74,8 @@ pub enum KarmaKind {
     Share,
     ActiveDay,
     Friend,
+    /// account: someone joined through my invite and is my friend.
+    InvitedFriend,
     ProfilePhoto,
     Name,
     LikeReceived,
@@ -70,7 +84,7 @@ pub enum KarmaKind {
 }
 
 impl KarmaKind {
-    pub const ALL: [KarmaKind; 12] = [
+    pub const ALL: [KarmaKind; 13] = [
         KarmaKind::TextPost,
         KarmaKind::MediaPost,
         KarmaKind::Reply,
@@ -78,6 +92,7 @@ impl KarmaKind {
         KarmaKind::Share,
         KarmaKind::ActiveDay,
         KarmaKind::Friend,
+        KarmaKind::InvitedFriend,
         KarmaKind::ProfilePhoto,
         KarmaKind::Name,
         KarmaKind::LikeReceived,
@@ -94,6 +109,7 @@ impl KarmaKind {
             KarmaKind::Share => 1,
             KarmaKind::ActiveDay => 2,
             KarmaKind::Friend => 10,
+            KarmaKind::InvitedFriend => 15,
             KarmaKind::ProfilePhoto => 5,
             KarmaKind::Name => 5,
             KarmaKind::LikeReceived => 2,
@@ -110,6 +126,7 @@ impl KarmaKind {
             KarmaKind::Reply => Some(10),
             KarmaKind::Like => Some(20),
             KarmaKind::Share => Some(5),
+            KarmaKind::InvitedFriend => Some(3),
             _ => None,
         }
     }
@@ -124,7 +141,14 @@ impl KarmaKind {
 
     /// Counts towards an active day.
     fn is_activity(self) -> bool {
-        self.daily_cap().is_some()
+        matches!(
+            self,
+            KarmaKind::TextPost
+                | KarmaKind::MediaPost
+                | KarmaKind::Reply
+                | KarmaKind::Like
+                | KarmaKind::Share
+        )
     }
 }
 
@@ -241,8 +265,10 @@ pub fn score(mut acts: Vec<Act>, received: Vec<Received>, now_ms: i64) -> Karma 
                 }
             }
             KarmaKind::Friend => earn(a.kind, a.ts, a.kind.points() as u64, &mut lines),
-            k if k.is_activity() => {
-                active_days.insert(day);
+            k if k.is_activity() || k == KarmaKind::InvitedFriend => {
+                if k.is_activity() {
+                    active_days.insert(day);
+                }
                 let n = per_day.entry((day, k)).or_insert(0);
                 if k.daily_cap().is_none_or(|cap| *n < cap) {
                     *n += 1;
@@ -322,6 +348,13 @@ pub(crate) fn record(tx: &Connection, msg: &Message) -> Result<()> {
     };
     match &msg.content {
         Content::Follow { feed } if *feed != msg.author => put(FIRST_FOLLOW, &feed.0[..]),
+        // account: invites and who invited whom.
+        Content::Invite { nonce } => put(FIRST_INVITE, &nonce[..]),
+        Content::Joined { inviter, nonce } if *inviter != msg.author => {
+            let mut target = inviter.0.to_vec();
+            target.extend_from_slice(nonce);
+            put(FIRST_JOINED, &target)
+        }
         Content::Profile {
             display_name,
             avatar,
@@ -369,12 +402,15 @@ impl Store {
         }
         let tx = self.conn.transaction()?;
         let raws: Vec<Vec<u8>> = {
-            let mut st =
-                tx.prepare("SELECT raw FROM messages WHERE kind IN (?1, ?2) ORDER BY author, seq")?;
+            let mut st = tx.prepare(
+                "SELECT raw FROM messages WHERE kind IN (?1, ?2, ?3, ?4) ORDER BY author, seq",
+            )?;
             st.query_map(
                 params![
                     ContentKind::Follow as u8 as i64,
-                    ContentKind::Profile as u8 as i64
+                    ContentKind::Profile as u8 as i64,
+                    ContentKind::Invite as u8 as i64,
+                    ContentKind::Joined as u8 as i64
                 ],
                 |r| r.get(0),
             )?
@@ -391,6 +427,16 @@ impl Store {
         )?;
         tx.commit()?;
         Ok(())
+    }
+
+    /// account: whether `feed` has published a `Joined` (only the first
+    /// counts, so the app publishes one at most).
+    pub fn has_joined(&self, feed: &PublicKey) -> Result<bool> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM karma_firsts WHERE feed = ?1 AND kind = ?2)",
+            params![&feed.0[..], FIRST_JOINED],
+            |r| r.get(0),
+        )?)
     }
 
     /// Forgets `karma_firsts` and rebuilds it from the stored history.
@@ -524,6 +570,31 @@ impl Store {
                     key: tag(3, &other),
                 });
             }
+            // account: people who joined through one of my invites (their
+            // first `Joined` names me and a nonce I published) and are my
+            // friends.
+            let mut st = self.conn.prepare_cached(
+                "SELECT j.feed, MAX(j.ts, a.ts, b.ts)
+                 FROM karma_firsts j
+                 JOIN karma_firsts i ON i.feed = ?1 AND i.kind = ?3
+                      AND i.target = substr(j.target, 33, 16)
+                 JOIN karma_firsts a ON a.feed = ?1 AND a.kind = ?4 AND a.target = j.feed
+                 JOIN karma_firsts b ON b.feed = j.feed AND b.kind = ?4 AND b.target = ?1
+                 WHERE j.kind = ?2 AND substr(j.target, 1, 32) = ?1 AND j.feed != ?1
+                   AND j.seq = (SELECT MIN(seq) FROM karma_firsts f
+                                WHERE f.feed = j.feed AND f.kind = ?2)",
+            )?;
+            let mut rows = st.query(params![f, FIRST_JOINED, FIRST_INVITE, FIRST_FOLLOW])?;
+            while let Some(r) = rows.next()? {
+                let other: Vec<u8> = r.get(0)?;
+                acts.push(Act {
+                    kind: KarmaKind::InvitedFriend,
+                    ts: r.get(1)?,
+                    key: tag(5, &other),
+                });
+            }
+            drop(rows);
+
             let mut st = self.conn.prepare_cached(
                 "SELECT kind, ts FROM karma_firsts WHERE feed = ?1 AND kind IN (?2, ?3)",
             )?;

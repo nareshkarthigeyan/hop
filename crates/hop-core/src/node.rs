@@ -1472,8 +1472,18 @@ impl HopNode {
         }
         if inv.is_pub() {
             self.store().add_pub(&inviter, None)?;
-        } else if !self.store().follows(&self.inner.me, &inviter)? {
-            self.publish(Content::Follow { feed: inviter })?;
+        } else {
+            if !self.store().follows(&self.inner.me, &inviter)? {
+                self.publish(Content::Follow { feed: inviter })?;
+            }
+            // account: the signed record that this invite brought me in
+            // (karma's "invited a friend"). Only the first one counts.
+            if !self.store().has_joined(&self.inner.me)? {
+                self.publish(Content::Joined {
+                    inviter,
+                    nonce: inv.nonce,
+                })?;
+            }
         }
         self.store().add_pending_accept(&inviter, &inv.nonce)?;
         let rx = lock(&self.inner.net).as_ref().map(|net| {
