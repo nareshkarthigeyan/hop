@@ -33,7 +33,17 @@ class SafeFetcher(
      * whose head comes first); without it a larger body fails. Null on any
      * failure or refusal.
      */
-    fun get(url: String, maxBytes: Int, accept: String, truncate: Boolean): Response? {
+    fun get(url: String, maxBytes: Int, accept: String, truncate: Boolean): Response? =
+        request(url, maxBytes, accept, truncate, null)
+
+    /**
+     * POSTs [body] ([contentType]) to [url], under the same rules; a redirect is a failure.
+     * For APIs a page itself calls (Jam reads long YouTube playlists this way).
+     */
+    fun post(url: String, body: ByteArray, contentType: String, maxBytes: Int, accept: String): Response? =
+        request(url, maxBytes, accept, truncate = false, body = body to contentType)
+
+    private fun request(url: String, maxBytes: Int, accept: String, truncate: Boolean, body: Pair<ByteArray, String>?): Response? {
         val deadline = clock() + DEADLINE_MS
         var current = upgrade(url) ?: return null
         repeat(MAX_REDIRECTS + 1) {
@@ -48,8 +58,16 @@ class SafeFetcher(
                 conn.readTimeout = TIMEOUT_MS
                 conn.setRequestProperty("User-Agent", USER_AGENT)
                 conn.setRequestProperty("Accept", accept)
+                if (body != null) {
+                    conn.requestMethod = "POST"
+                    conn.doOutput = true
+                    conn.setRequestProperty("Content-Type", body.second)
+                    conn.setFixedLengthStreamingMode(body.first.size)
+                    conn.outputStream.use { it.write(body.first) }
+                }
                 val code = conn.responseCode
                 if (code in 300..399) {
+                    if (body != null) return null
                     val location = conn.getHeaderField("Location") ?: return null
                     val next = runCatching { URI(current).resolve(location.trim().replace(" ", "%20")).toString() }.getOrNull() ?: return null
                     current = upgrade(next) ?: return null

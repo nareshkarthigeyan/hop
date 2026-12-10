@@ -45,6 +45,83 @@ class JamResolverTest {
         assertTrue(out.unmatched.isEmpty())
     }
 
+    /** A fake YouTube: the long playlist page, then two continuation pages. */
+    private fun longPlaylist(posted: MutableList<String>, failAt: String? = null) = JamResolver(
+        fetch = { url -> if (url.contains("/playlist?list=")) page("yt_playlist_long.html") else error("no fetch: $url") },
+        post = { url, body ->
+            assertEquals(JamResolver.CONTINUATION_URL, url)
+            posted += body
+            val token = org.json.JSONObject(body).getString("continuation")
+            when {
+                token == failAt -> null
+                token == "TOKEN-PAGE-2" -> page("yt_playlist_continuation_2.json")
+                token == "TOKEN-PAGE-3" -> page("yt_playlist_continuation_3.json")
+                else -> error("unknown token $token")
+            }
+        },
+    )
+
+    @Test
+    fun aLongYouTubePlaylistIsReadToTheEndPageByPage() = runBlocking {
+        val posted = ArrayList<String>()
+        val batches = ArrayList<List<String>>()
+        val titles = ArrayList<String>()
+        val out = longPlaylist(posted).stream(
+            JamSource.YouTubePlaylist("PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI"),
+            onTitle = { titles += it },
+            onTracks = { batch -> batches += batch.map { it.videoId } },
+        )
+        assertEquals(
+            listOf(listOf("fOT0BUpITw8", "NFvDHYMzj9U", "8c7KOGxeY3w"), listOf("1STyaZA7-BY", "Ke9A6XV2H38"), listOf("_db-mfu8y1k", "23v1sAktHkc")),
+            batches,
+        )
+        assertEquals(batches.flatten(), out.tracks.map { it.videoId })
+        assertEquals(1, titles.size)
+        assertEquals(null, out.note)
+        // What the page itself would send: its client version and the token.
+        assertEquals(2, posted.size)
+        val body = org.json.JSONObject(posted[0])
+        assertEquals("TOKEN-PAGE-2", body.getString("continuation"))
+        assertEquals("2.20261206.00.00", body.getJSONObject("context").getJSONObject("client").getString("clientVersion"))
+        assertEquals("WEB", body.getJSONObject("context").getJSONObject("client").getString("clientName"))
+    }
+
+    @Test
+    fun aPlaylistStopsAtTheLimitAndWhenYouTubeStopsAnswering() = runBlocking {
+        val posted = ArrayList<String>()
+        val capped = longPlaylist(posted).resolve(JamSource.YouTubePlaylist("PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI"), limit = 4)
+        assertEquals(4, capped.tracks.size)
+        assertEquals(JamResolver.FULL, capped.note)
+        assertEquals("no page past the limit", 1, posted.size)
+        val cut = longPlaylist(ArrayList(), failAt = "TOKEN-PAGE-3").resolve(JamSource.YouTubePlaylist("PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI"))
+        assertEquals(5, cut.tracks.size)
+        assertEquals("YouTube stopped answering after 5 videos", cut.note)
+    }
+
+    @Test
+    fun spotifyMatchesComeInOrderedBatchesAndSayWhatSpotifyLeftOut() = runBlocking {
+        var opened = 0
+        val r = JamResolver(fetch = { url ->
+            when {
+                url.startsWith("https://open.spotify.com/embed/playlist/") -> page("spotify_playlist_100.html")
+                url == "https://open.spotify.com/playlist/37i9dQZF1DX4UtSsGT1Sbe" -> { opened++; page("spotify_open_playlist.html") }
+                // Every song is "found": the search page's first hit.
+                url.startsWith("https://www.youtube.com/results?") -> page("yt_search.html")
+                else -> null
+            }
+        })
+        val batches = ArrayList<Int>()
+        val seen = java.util.Collections.synchronizedList(ArrayList<JamProgress>())
+        val out = r.stream(JamSource.Spotify("playlist", "37i9dQZF1DX4UtSsGT1Sbe"), onTracks = { batches += it.size }) { seen += it }
+        assertEquals(100, out.tracks.size)
+        assertEquals("Hungry Like the Wolf - 2009 Remaster", out.tracks[0].title)
+        assertTrue(batches.all { it <= JamResolver.BATCH })
+        assertEquals(100, batches.sum())
+        assertEquals(JamProgress(100, 100, 100), seen.last())
+        assertEquals(1, opened)
+        assertEquals("Spotify only shares the first 100 of its 150 songs without signing in", out.note)
+    }
+
     @Test
     fun aSingleVideoUsesItsTitle() = runBlocking {
         val r = JamResolver(fetch = { null }, videoTitle = { "Get Lucky" to "Daft Punk" })

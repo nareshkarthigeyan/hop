@@ -32,6 +32,38 @@ class JamParsersTest {
     }
 
     @Test
+    fun aLongYouTubePlaylistPagesOn() {
+        val html = page("yt_playlist_long.html")
+        val first = JamParsers.youtubePlaylistPage(html)!!
+        assertEquals(listOf("fOT0BUpITw8", "NFvDHYMzj9U", "8c7KOGxeY3w"), first.tracks.map { it.videoId })
+        assertEquals(235_000L, first.tracks[0].durationMs)
+        // The list's own continuation, not the one for the page's other sections.
+        assertEquals("TOKEN-PAGE-2", first.continuation)
+        assertEquals("2.20261206.00.00", JamParsers.innertubeClientVersion(html))
+        // The next page: only the appended videos (the answer repeats other parts of the page).
+        val second = JamParsers.youtubePlaylistContinuation(page("yt_playlist_continuation_2.json"))!!
+        assertEquals(listOf("1STyaZA7-BY", "Ke9A6XV2H38"), second.tracks.map { it.videoId })
+        assertTrue(second.tracks.all { it.title.isNotBlank() })
+        assertEquals("TOKEN-PAGE-3", second.continuation)
+        val last = JamParsers.youtubePlaylistContinuation(page("yt_playlist_continuation_3.json"))!!
+        assertEquals(listOf("_db-mfu8y1k", "23v1sAktHkc"), last.tracks.map { it.videoId })
+        assertNull(last.continuation)
+        // The short playlist page has no more.
+        assertNull(JamParsers.youtubePlaylistPage(page("yt_playlist.html"))!!.continuation)
+        for (junk in listOf("", "{}", "[]", "{\"onResponseReceivedActions\": 3}", "{\"onResponseReceivedActions\": [{}]}")) {
+            assertNull(junk, JamParsers.youtubePlaylistContinuation(junk))
+        }
+        assertNull(JamParsers.innertubeClientVersion("<html></html>"))
+    }
+
+    @Test
+    fun spotifySaysHowManySongsAListHas() {
+        assertEquals(150, JamParsers.spotifySongCount(page("spotify_open_playlist.html")))
+        assertNull(JamParsers.spotifySongCount("<html></html>"))
+        assertEquals(100, JamParsers.spotifyEmbed(page("spotify_playlist_100.html"))!!.tracks.size)
+    }
+
+    @Test
     fun spotifyPlaylistAlbumAndTrack() {
         val pl = JamParsers.spotifyEmbed(page("spotify_playlist.html"))!!
         assertEquals("Today’s Top Hits", pl.title)

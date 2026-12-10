@@ -15,6 +15,13 @@ data class FoundTrack(
 data class FoundList(val title: String, val tracks: List<FoundTrack>)
 
 /**
+ * One page of a YouTube playlist: its videos, and [continuation], the token that asks YouTube's
+ * own web API (`youtubei/v1/browse`, what the playlist page itself calls as you scroll) for the
+ * next page; null on the last page.
+ */
+data class PlaylistPage(val title: String, val tracks: List<FoundTrack>, val continuation: String?)
+
+/**
  * Pure parsers for the pages Jam reads to fill a queue: YouTube search results and
  * playlists (`ytInitialData`), Spotify's embed page (`__NEXT_DATA__`) and Apple Music
  * (`serialized-server-data`). No network here: [JamResolver] fetches, these read.
@@ -43,10 +50,40 @@ object JamParsers {
     }
 
     /** A YouTube playlist page: its title and the videos it shows (the first ~100). */
-    fun youtubePlaylist(html: String): FoundList? {
+    fun youtubePlaylist(html: String): FoundList? = youtubePlaylistPage(html)?.let { FoundList(it.title, it.tracks) }
+
+    /** A YouTube playlist page: its title, the first ~100 videos and the token for more. */
+    fun youtubePlaylistPage(html: String): PlaylistPage? {
         val data = ytInitialData(html) ?: return null
         val title = data.optJSONObject("metadata")?.optJSONObject("playlistMetadataRenderer")?.optString("title")
             ?.takeIf { it.isNotBlank() } ?: "YouTube playlist"
+        return PlaylistPage(title, playlistVideos(data), listContinuation(data))
+    }
+
+    /**
+     * The answer to a continuation request: the next videos and the token after them. Only the
+     * appended items count (the answer may repeat the page's other parts). Null if unreadable.
+     */
+    fun youtubePlaylistContinuation(json: String): PlaylistPage? {
+        val root = runCatching { JSONObject(json) }.getOrNull() ?: return null
+        val actions = root.optJSONArray("onResponseReceivedActions") ?: return null
+        val items = objects(actions).firstNotNullOfOrNull {
+            (it.optJSONObject("appendContinuationItemsAction") ?: it.optJSONObject("reloadContinuationItemsCommand"))
+                ?.optJSONArray("continuationItems")
+        } ?: return null
+        return PlaylistPage("", playlistVideos(items), continuationAtEnd(items))
+    }
+
+    /** The web client version a YouTube page names (continuation requests send it back). */
+    fun innertubeClientVersion(html: String): String? =
+        Regex(""""INNERTUBE_CLIENT_VERSION"\s*:\s*"([0-9.]{1,40})"""").find(html)?.groupValues?.get(1)
+
+    /** How many songs an open.spotify.com page says its playlist or album has (its `music:song_count`). */
+    fun spotifySongCount(html: String): Int? =
+        Regex("""<meta[^>]*name="music:song_count"[^>]*content="(\d{1,6})"""").find(html)?.groupValues?.get(1)?.toIntOrNull()
+
+    /** The playlist videos under [data], in order. */
+    private fun playlistVideos(data: Any): List<FoundTrack> {
         val out = ArrayList<FoundTrack>()
         walk(data) { o ->
             o.optJSONObject("playlistVideoRenderer")?.let { v ->
@@ -75,7 +112,40 @@ object JamParsers {
                 out += FoundTrack(name, channel, dur, id)
             }
         }
-        return FoundList(title, out.distinctBy { it.videoId })
+        return out.distinctBy { it.videoId }
+    }
+
+    /** A video entry of a playlist (either layout). */
+    private fun isVideo(o: JSONObject): Boolean =
+        o.has("playlistVideoRenderer") ||
+            o.optJSONObject("lockupViewModel")?.optString("contentType") == "LOCKUP_CONTENT_TYPE_VIDEO"
+
+    /**
+     * The token that continues the list of videos: the one at the end of the array that holds
+     * them (a page has others, for more sections).
+     */
+    private fun listContinuation(data: JSONObject): String? {
+        var found: String? = null
+        walkArrays(data) { a ->
+            if (found == null && objects(a).any(::isVideo)) found = continuationAtEnd(a)
+        }
+        return found
+    }
+
+    /** The continuation token of [items]' last entry, in the old or the new layout. */
+    private fun continuationAtEnd(items: JSONArray): String? {
+        val last = items.optJSONObject(items.length() - 1) ?: return null
+        val cmd = last.optJSONObject("continuationItemRenderer")?.let { r ->
+            r.optJSONObject("continuationEndpoint")?.let { e ->
+                e.optJSONObject("continuationCommand")
+                    ?: e.optJSONObject("commandExecutorCommand")?.optJSONArray("commands")?.let { cs ->
+                        objects(cs).firstNotNullOfOrNull { it.optJSONObject("continuationCommand") }
+                    }
+            }
+        } ?: last.optJSONObject("continuationItemViewModel")?.optJSONObject("continuationCommand")?.let { c ->
+            c.optJSONObject("innertubeCommand")?.optJSONObject("continuationCommand") ?: c.optJSONObject("continuationCommand")
+        }
+        return cmd?.optString("token")?.takeIf { it.isNotBlank() && it.length <= 2_000 }
     }
 
     /** Spotify's embed page for a track, album or playlist. */
@@ -183,6 +253,21 @@ object JamParsers {
     }
 
     private fun objects(a: JSONArray): List<JSONObject> = (0 until a.length()).mapNotNull { a.optJSONObject(it) }
+
+    /** Visits every array under [o] (itself included), depth first, in document order. */
+    private fun walkArrays(o: Any, visit: (JSONArray) -> Unit) {
+        val stack = ArrayDeque<Any>()
+        stack.addLast(o)
+        while (stack.isNotEmpty()) {
+            val x = stack.removeLast()
+            val children = when (x) {
+                is JSONObject -> x.keys().asSequence().toList().mapNotNull { x.opt(it) }
+                is JSONArray -> { visit(x); (0 until x.length()).mapNotNull { x.opt(it) } }
+                else -> emptyList()
+            }
+            for (c in children.asReversed()) if (c is JSONObject || c is JSONArray) stack.addLast(c)
+        }
+    }
 
     /** Visits every object under [o], depth first, in document order. */
     private fun walk(o: Any, visit: (JSONObject) -> Unit) {
