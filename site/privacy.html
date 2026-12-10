@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Hop privacy policy</title>
+<meta name="description" content="What Hop stores, who can see it, and what it asks your phone for.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="hop.css">
+<style>
+  body { justify-content: flex-start; }
+  main { max-width: 640px; text-align: left; }
+  h1 { font-size: 32px; line-height: 1.15; margin: 8px 0 4px; }
+  h2 { font-size: 20px; margin: 32px 0 8px; }
+  p, li { color: var(--ink); }
+  ul { padding-left: 20px; }
+  li { margin: 6px 0; }
+  .updated { color: var(--secondary); font-size: 14px; margin: 0 0 16px; }
+  a { color: var(--ink); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Privacy policy</h1>
+  <p class="updated">Last updated 10 December 2026</p>
+
+  <p>Hop is a social network with no servers. This page says what the app keeps, who can see it, and what it asks your phone for. The short version: the people who make Hop do not collect your data, because there is nowhere for it to go.</p>
+
+  <h2>Who runs Hop</h2>
+  <p>Hop is open-source software. There is no Hop company server, account system, analytics service or ad network. We cannot see your account, posts, messages or contacts.</p>
+
+  <h2>Your account</h2>
+  <ul>
+    <li>Your account is a key made on your phone. There is no phone number, email address or password.</li>
+    <li>The key and your data live on your phone. Your 24 recovery words are the only way to move the account to another phone, and we cannot recover them for you.</li>
+    <li>Uninstalling the app deletes the key and your data from the phone.</li>
+  </ul>
+
+  <h2>What other people can see</h2>
+  <ul>
+    <li><b>Posts, photos, replies, likes, follows and your profile</b> (name, handle, bio, picture) are public to the network. They are signed by your key and copied from phone to phone to the people who follow you and the people within two hops of them. Once copied, we cannot take them back from other people's phones.</li>
+    <li><b>Direct messages and group chats</b> are end-to-end encrypted. Only the people in the conversation can read them.</li>
+    <li><b>Calls</b> go directly from phone to phone.</li>
+    <li><b>Network addresses.</b> To connect, phones exchange network addresses with the peers, relays and pubs they talk to, so those can see your IP address while you are connected.</li>
+  </ul>
+
+  <h2>Pubs and relays</h2>
+  <p>Pubs are optional always-on nodes that store and forward feeds, so your posts arrive when your phone is off. A pub holds what you post publicly and the encrypted messages sent to you, and cannot read the messages or forge posts. Hop connects to a few default pubs, run by the project. You can remove them or add your own in Settings. Public relays help phones reach each other when they cannot connect directly.</p>
+
+  <h2>What the app asks your phone for</h2>
+  <ul>
+    <li><b>Camera:</b> to scan an invite QR code, take photos for posts and for video calls.</li>
+    <li><b>Microphone:</b> for voice and video calls.</li>
+    <li><b>Photos and files you choose:</b> to attach to a post or set as a profile picture. Hop only reads what you pick.</li>
+    <li><b>Notifications:</b> for new messages, mentions and calls.</li>
+    <li><b>Network, foreground service and battery settings:</b> to keep a connection to friends' phones so posts and calls arrive.</li>
+    <li><b>Installing apps:</b> only for the in-app update from GitHub Releases, and only after you tap Update.</li>
+  </ul>
+  <p>Camera and microphone data is used for what you started (a scan, a photo, a call). It is not sent to us.</p>
+
+  <h2>What Hop fetches from GitHub</h2>
+  <p>The app asks GitHub, at most about once a day, for the latest release (to offer updates) and for the default pubs list. GitHub sees the request as it would for any download. F-Droid builds do not check for updates.</p>
+
+  <h2>Storage on your phone</h2>
+  <p>Hop stores the feeds of the people within two hops of you, your own posts and photos, your messages, and a cache of other people's photos. You choose the cache limit in Settings. Feeds leave your phone when the people leave your two-hop circle.</p>
+
+  <h2>Children</h2>
+  <p>Hop is not directed at children under 13. Because posts are copied between phones, we cannot remove content a child has posted.</p>
+
+  <h2>Changes</h2>
+  <p>If this policy changes, the new version will be on this page with a new date, and the history is in the project's repository.</p>
+
+  <h2>Contact</h2>
+  <p>Questions or concerns: open an issue at <a href="https://github.com/nareshkarthigeyan/hop/issues">github.com/nareshkarthigeyan/hop/issues</a>.</p>
+
+  <footer><a href="index.html">Hop</a> · <a href="https://github.com/nareshkarthigeyan/hop">Open source on GitHub</a></footer>
+</main>
+</body>
+</html>
