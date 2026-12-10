@@ -49,6 +49,7 @@ internal object RustKarma {
         CoreKind.SHARE -> KarmaKind.Share
         CoreKind.ACTIVE_DAY -> KarmaKind.ActiveDay
         CoreKind.FRIEND -> KarmaKind.Friend
+        CoreKind.INVITED_FRIEND -> KarmaKind.InvitedFriend
         CoreKind.PROFILE_PHOTO -> KarmaKind.ProfilePhoto
         CoreKind.NAME -> KarmaKind.Name
         CoreKind.LIKE_RECEIVED -> KarmaKind.LikeReceived

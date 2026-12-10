@@ -32,11 +32,16 @@ enum class KarmaKind(val points: Int, val dailyCap: Int?, val received: Boolean 
     Share(1, 5),
     ActiveDay(2, null),
     Friend(10, null),
+    /** Someone joined through my invite and is my friend (on top of [Friend]). */
+    InvitedFriend(15, 3),
     ProfilePhoto(5, null),
     Name(5, null),
     LikeReceived(2, null, received = true),
     ReplyReceived(3, null, received = true),
     ShareReceived(4, null, received = true);
+
+    /** Counts towards an active day (the capped things you do; inviting is capped but isn't one). */
+    val activity: Boolean get() = dailyCap != null && this != InvitedFriend
 
     val title: String get() = when (this) {
         TextPost -> "Text posts"
@@ -46,6 +51,7 @@ enum class KarmaKind(val points: Int, val dailyCap: Int?, val received: Boolean 
         Share -> "Reposts and quotes"
         ActiveDay -> "Active days"
         Friend -> "New friends"
+        InvitedFriend -> "Friends you invited"
         ProfilePhoto -> "Profile photo"
         Name -> "Name"
         LikeReceived -> "Likes received"
@@ -151,6 +157,7 @@ object KarmaRules {
         "Repost or quote" to "+1, first 5 a day",
         "Active day" to "+2, once a day you do any of the above",
         "New friend" to "+10 when you follow each other, once per person",
+        "Friend you invited" to "+15 when someone joins with your invite and you're friends, first 3 a day",
         "Profile photo, name" to "+5 each, once",
     )
     val received = listOf(

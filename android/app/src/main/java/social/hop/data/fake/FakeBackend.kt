@@ -116,6 +116,8 @@ class FakeBackend(
     private val users = LinkedHashMap<FeedId, UserRec>()
     private val slugs = HashMap<String, FeedId>()
     private val follows = HashMap<FeedId, MutableSet<FeedId>>()
+    /** account: who joined through whose invite (acceptor to inviter and when); the first one counts. */
+    private val joinedVia = HashMap<FeedId, Pair<FeedId, Long>>()
     private val blocked = HashSet<FeedId>()
     /** Posts their author archived: gone from every list but the author's own archive. */
     private val archivedIds = LinkedHashSet<MsgId>()
@@ -843,6 +845,7 @@ class FakeBackend(
             val pick = candidates.firstOrNull { it !in follows.getValue(m) } ?: candidates.first()
             follows.getValue(m).add(pick)
             follows.getValue(pick).add(m)
+            joinedVia.putIfAbsent(m, pick to clock())
             blocked.remove(pick)
             notifs += NotifRec(nextId("n"), NotificationKind.InviteAccepted, pick, null, clock())
             profileLocked(pick)
@@ -2376,6 +2379,11 @@ class FakeBackend(
         for (other in follows[feed].orEmpty()) {
             if (other != feed && follows[other]?.contains(feed) == true) {
                 acts += FakeKarma.Act(social.hop.data.model.KarmaKind.Friend, baseTs - DAY, "f$other")
+            }
+        }
+        for ((acceptor, via) in joinedVia) {
+            if (via.first == feed && acceptor in follows[feed].orEmpty() && follows[acceptor]?.contains(feed) == true) {
+                acts += FakeKarma.Act(social.hop.data.model.KarmaKind.InvitedFriend, via.second, "i$acceptor")
             }
         }
         val u = users.getValue(feed)

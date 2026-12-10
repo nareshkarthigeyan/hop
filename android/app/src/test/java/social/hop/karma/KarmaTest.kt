@@ -106,4 +106,33 @@ class KarmaTest {
             assertTrue("${before.total} -> ${after.total}", after.total > before.total)
         }
     }
+
+    // account: invited a friend.
+    @Test
+    fun invitedFriendsAreCappedAndAreNotAnActiveDay() {
+        val day = FakeKarma.DAY_MS * 20_000
+        val acts = (0 until 5).map { FakeKarma.Act(KarmaKind.InvitedFriend, day + it, "i$it") }
+        val k = FakeKarma.score("@me", acts, emptyList(), now = day + 1_000)
+        // First 3 a day, 15 each, and no active day from inviting.
+        assertEquals(45, k.total)
+        assertEquals(listOf(KarmaKind.InvitedFriend), k.breakdown.map { it.kind })
+        assertEquals(3, k.breakdown.single().count)
+        assertFalse(KarmaKind.InvitedFriend.activity)
+        assertTrue(KarmaKind.Like.activity)
+    }
+
+    @Test
+    fun fakeBackendCreditsTheInviterWhenSomeoneJoinsByInvite() {
+        val dispatcher = StandardTestDispatcher()
+        runTest(dispatcher) {
+            val b = FakeBackend({ 1_765_190_000_000L }, dispatcher = dispatcher, startOnboarded = true)
+            val inviter = b.acceptInvite("hop1." + "a".repeat(40)).feed
+            fun invited(k: social.hop.data.model.Karma) = k.breakdown.firstOrNull { it.kind == KarmaKind.InvitedFriend }?.points ?: 0
+            assertEquals(15L, invited(b.karma(inviter)))
+            // Only the first invite counts: accepting another credits nobody else.
+            val second = b.acceptInvite("hop1." + "b".repeat(40)).feed
+            if (second != inviter) assertEquals(0L, invited(b.karma(second)))
+            assertEquals(0L, invited(b.karma(b.me().feed)))
+        }
+    }
 }

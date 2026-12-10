@@ -176,6 +176,7 @@ private fun icon(k: KarmaKind): ImageVector = when (k) {
     KarmaKind.ShareReceived -> HopIcons.Quote
     KarmaKind.ActiveDay -> HopIcons.Check
     KarmaKind.Friend -> HopIcons.People
+    KarmaKind.InvitedFriend -> HopIcons.PersonAdd
     KarmaKind.ProfilePhoto -> HopIcons.Camera
     KarmaKind.Name -> HopIcons.At
 }

@@ -43,7 +43,7 @@ internal object FakeKarma {
                 a.kind == KarmaKind.Friend -> earn(a.kind, a.ts, a.kind.points.toLong())
                 a.kind.dailyCap != null -> {
                     val day = dayOf(a.ts)
-                    activeDays += day
+                    if (a.kind.activity) activeDays += day
                     val n = perDay[day to a.kind] ?: 0
                     if (n < a.kind.dailyCap) {
                         perDay[day to a.kind] = n + 1
