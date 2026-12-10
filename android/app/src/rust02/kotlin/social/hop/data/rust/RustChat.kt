@@ -46,6 +46,9 @@ internal object RustChat {
     fun react(n: HopNode, chat: String, id: String, emoji: String) = n.chatReact(chat, id, emoji)
     fun edit(n: HopNode, chat: String, id: String, text: String) = n.chatEdit(chat, id, text)
     fun unsend(n: HopNode, chat: String, id: String) = n.chatUnsend(chat, id)
+    fun forward(n: HopNode, chat: String, id: String, to: List<String>): List<social.hop.data.model.ChatForwardResult> =
+        n.chatForward(chat, id, to).map { social.hop.data.model.ChatForwardResult(it.chat, it.error) }
+    fun setHidden(n: HopNode, feeds: Set<String>) = n.setChatHidden(feeds.toList())
     fun media(n: HopNode, hash: String): ByteArray? = n.chatMedia(hash)
     fun fetchMedia(n: HopNode, hash: String) = n.fetchChatMedia(hash)
     fun previews(n: HopNode): List<ChatPreview> = n.chatPreviews().map {
@@ -105,5 +108,6 @@ internal object RustChat {
         seenBy = seenBy.toInt(),
         nudge = nudge,
         jam = RustJam.invite(jam, chat),
+        forwarded = forwarded,
     )
 }

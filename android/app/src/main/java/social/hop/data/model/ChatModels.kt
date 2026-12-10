@@ -101,7 +101,12 @@ data class ChatItem(
     val nudge: Boolean = false,
     /** jam: an invitation to listen or watch together. */
     val jam: JamInvite? = null,
+    /** A forwarded copy (0.7): drawn with a small "Forwarded" label. */
+    val forwarded: Boolean = false,
 )
+
+/** chat: the outcome of forwarding to one chat; [error] is null when it was sent. */
+data class ChatForwardResult(val chat: String, val error: String? = null)
 
 /** One recipient of my message in message info. Times are when this phone learnt them (ms), if recorded. */
 data class ChatReceipt(val person: Profile, val deliveredAt: Long?, val seenAt: Long?)

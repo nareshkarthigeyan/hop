@@ -32,6 +32,8 @@ object ChatResolver {
         data class JamInvite(val room: String, val title: String, val host: FeedId) : Body
         /** jam: that room is over (from whoever hosted it last). */
         data class JamEnded(val room: String) : Body
+        /** 0.7: my message [target] is a forwarded copy (only its author's label counts). */
+        data class Forwarded(val target: String) : Body
     }
 
     /** jam: the invite an item carries. */
@@ -57,6 +59,8 @@ object ChatResolver {
         val nudge: Boolean = false,
         /** jam: a Jam invite. */
         val jam: JamCard? = null,
+        /** 0.7: labelled "Forwarded" by its author. */
+        val forwarded: Boolean = false,
     )
 
     fun resolve(entries: List<Entry>): List<Resolved> {
@@ -100,6 +104,10 @@ object ChatResolver {
                 is Body.JamEnded -> base.forEachIndexed { i, t ->
                     if (t.jam?.room == b.room) base[i] = t.copy(jam = t.jam.copy(ended = true))
                 }
+                is Body.Forwarded -> index[b.target]?.let { i ->
+                    val t = base[i]
+                    if (t.author == n.author && t.event == null && !t.nudge && t.jam == null) base[i] = t.copy(forwarded = true)
+                }
                 else -> {}
             }
         }
@@ -111,7 +119,7 @@ object ChatResolver {
             base[i] = base[i].copy(reactions = list.sortedWith(compareBy({ it.first }, { it.second })).map { it.second to it.third })
         }
         return base.map { r ->
-            if (r.removed) r.copy(text = null, edited = false, replyTo = null, media = emptyList(), sharedPost = null, reactions = emptyList(), jam = null) else r
+            if (r.removed) r.copy(text = null, edited = false, replyTo = null, media = emptyList(), sharedPost = null, reactions = emptyList(), jam = null, forwarded = false) else r
         }
     }
 

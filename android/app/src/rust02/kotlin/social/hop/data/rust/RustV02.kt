@@ -174,6 +174,13 @@ internal object RustV02 {
         canEdit = canEdit,
         uses06 = uses06,
         addedBy = addedBy?.toApp(),
+        exit = when (exit) {
+            null -> null
+            uniffi.hop.GroupExitKind.LEFT -> social.hop.data.model.GroupExit.Left
+            uniffi.hop.GroupExitKind.REMOVED -> social.hop.data.model.GroupExit.Removed
+            uniffi.hop.GroupExitKind.OUT -> social.hop.data.model.GroupExit.Out
+        },
+        removedBy = removedBy?.toApp(),
     )
 
     private fun CoreGroupMessage.toApp() = GroupMessage(
@@ -190,6 +197,7 @@ internal object RustV02 {
     fun groupRemove(n: HopNode, groupId: String, members: List<FeedId>) = n.groupRemove(groupId, members)
     fun groupRename(n: HopNode, groupId: String, name: String) = n.groupRename(groupId, name)
     fun leaveGroup(n: HopNode, groupId: String) = n.leaveGroup(groupId)
+    fun deleteGroupChat(n: HopNode, groupId: String) = n.deleteGroupChat(groupId)
     fun groups(n: HopNode): List<Group> = n.groups().map { it.toApp() }
     fun groupMessages(n: HopNode, groupId: String, limit: Int): List<GroupMessage> =
         n.groupMessages(groupId, limit.coerceAtLeast(0).toUInt()).map { it.toApp() }
