@@ -286,3 +286,170 @@ fn pause_resume_and_cancel() {
     a.file_cancel(offer2.id.clone()).unwrap();
     assert_eq!(state(&a, &offer2.id).unwrap().state, "cancelled");
 }
+
+// ---- compression on the wire (#94) ----
+
+/// Log-like text: compresses several times over with zstd.
+fn log_text(len: usize) -> Vec<u8> {
+    let mut out = Vec::with_capacity(len + 128);
+    let mut i = 0u64;
+    while out.len() < len {
+        out.extend_from_slice(
+            format!(
+                "2026-12-11T03:{:02}:{:02} INFO req={} path=/api/items/{} took={}ms\n",
+                i / 60 % 60,
+                i % 60,
+                i * 7919 % 100_000,
+                i % 977,
+                i % 300
+            )
+            .as_bytes(),
+        );
+        i += 1;
+    }
+    out.truncate(len);
+    out
+}
+
+/// Sends `data` as `name` from a fresh `a` to a fresh `b`; returns the receiver's final view.
+fn send_whole(
+    name: &str,
+    mime: &str,
+    data: &[u8],
+    legacy_sender: bool,
+) -> hop_core::FileTransferView {
+    let mut net = Net::new();
+    let (a, b) = (net.node(), net.node());
+    friends(&a, &b);
+    a.file_test_legacy_sender(legacy_sender);
+    let work = tempfile::tempdir().unwrap();
+    let src = work.path().join(name);
+    std::fs::write(&src, data).unwrap();
+    let offer = a
+        .file_offer_path(
+            b.feed_id(),
+            src.to_string_lossy().into(),
+            name.into(),
+            mime.into(),
+        )
+        .unwrap();
+    assert!(wait_until(T, || offer_card(&b, &a.feed_id()).is_some()).is_some());
+    let card = offer_card(&b, &a.feed_id()).unwrap();
+    let dest: String = work.path().join("in").to_string_lossy().into();
+    b.file_accept_path(a.feed_id(), card, dest.clone()).unwrap();
+    assert!(
+        wait_until(Duration::from_secs(120), || state(&b, &offer.id)
+            .is_some_and(|t| t.state == "done"))
+        .is_some(),
+        "{name} arrives: {:?}",
+        state(&b, &offer.id)
+    );
+    assert_eq!(
+        blake3::hash(&std::fs::read(&dest).unwrap()),
+        blake3::hash(data),
+        "{name} is byte-identical"
+    );
+    state(&b, &offer.id).unwrap()
+}
+
+#[test]
+fn text_is_compressed_on_the_wire_and_arrives_identical() {
+    let data = log_text(20 * 1024 * 1024);
+    let t = send_whole("server.log", "text/plain", &data, false);
+    assert_eq!(
+        t.done,
+        data.len() as u64,
+        "progress counts the original bytes"
+    );
+    assert!(
+        t.wire * 3 < t.done,
+        "noticeably fewer bytes crossed the network: {} of {}",
+        t.wire,
+        t.done
+    );
+}
+
+#[test]
+fn photos_and_zips_go_raw() {
+    // Compressible insides, but already-packed formats: never put through zstd.
+    let mut jpg = b"\xFF\xD8\xFF\xE0\x00\x10JFIF\x00".to_vec();
+    jpg.extend(log_text(3 * 1024 * 1024));
+    let t = send_whole("beach.jpg", "image/jpeg", &jpg, false);
+    assert!(t.wire >= t.done, "jpg raw: {} of {}", t.wire, t.done);
+
+    let mut zip = b"PK\x03\x04".to_vec();
+    zip.extend(log_text(2 * 1024 * 1024));
+    let t = send_whole("notes.zip", "application/zip", &zip, false);
+    assert!(t.wire >= t.done, "zip raw: {} of {}", t.wire, t.done);
+}
+
+#[test]
+fn an_older_sender_is_received_raw() {
+    let data = log_text(4 * 1024 * 1024);
+    let t = send_whole("server.log", "text/plain", &data, true);
+    assert_eq!(t.wire, data.len() as u64, "plain chunks, as before 0.8.1");
+}
+
+#[test]
+fn a_compressed_transfer_resumes_after_the_receiver_restarts() {
+    let mut net = Net::new();
+    let (a_dir, b_dir) = (net.dir(), net.dir());
+    let a = net.node_at(&a_dir, NodeConfig::default());
+    let mut b: Arc<HopNode> = net.node_at(&b_dir, NodeConfig::default());
+    friends(&a, &b);
+    let work = tempfile::tempdir().unwrap();
+    let src = work.path().join("dump.sql");
+    let data = log_text(64 * 1024 * 1024);
+    std::fs::write(&src, &data).unwrap();
+    let offer = a
+        .file_offer_path(
+            b.feed_id(),
+            src.to_string_lossy().into(),
+            "dump.sql".into(),
+            "application/sql".into(),
+        )
+        .unwrap();
+    assert!(wait_until(T, || offer_card(&b, &a.feed_id()).is_some()).is_some());
+    let card = offer_card(&b, &a.feed_id()).unwrap();
+    let dest: String = work.path().join("dump-in.sql").to_string_lossy().into();
+    b.file_accept_path(a.feed_id(), card, dest.clone()).unwrap();
+    assert!(
+        wait_until(Duration::from_secs(60), || state(&b, &offer.id)
+            .is_some_and(|t| t.done >= 2 * 1024 * 1024))
+        .is_some()
+    );
+    let before = state(&b, &offer.id).unwrap();
+    b.stop();
+    drop(b);
+    std::thread::sleep(Duration::from_millis(500));
+
+    b = net.node_at(&b_dir, NodeConfig::default());
+    let back = state(&b, &offer.id).expect("remembered across a restart");
+    assert!(
+        back.done > 0 && back.wire > 0 && back.wire < back.done,
+        "kept across the restart: {back:?} (before: {before:?})"
+    );
+    assert!(before.done <= data.len() as u64);
+    let f = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&dest)
+        .unwrap();
+    {
+        use std::os::fd::IntoRawFd;
+        b.file_reopen(offer.id.clone(), f.into_raw_fd()).unwrap();
+    }
+    assert!(
+        wait_until(Duration::from_secs(120), || state(&b, &offer.id)
+            .is_some_and(|t| t.state == "done"))
+        .is_some(),
+        "{:?}",
+        state(&b, &offer.id)
+    );
+    let done = state(&b, &offer.id).unwrap();
+    assert!(done.wire * 3 < done.done, "{} of {}", done.wire, done.done);
+    assert_eq!(
+        blake3::hash(&std::fs::read(&dest).unwrap()),
+        blake3::hash(&data)
+    );
+}

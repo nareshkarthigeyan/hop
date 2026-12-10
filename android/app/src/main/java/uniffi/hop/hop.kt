@@ -7447,6 +7447,11 @@ data class FileTransferView (
     var `direct`: kotlin.Boolean?
     , 
     var `error`: kotlin.String?
+    , 
+    /**
+     * Bytes that crossed the network for `done` (less when compressed).
+     */
+    var `wire`: kotlin.ULong
     
 ){
     
@@ -7475,6 +7480,7 @@ public object FfiConverterTypeFileTransferView: FfiConverterRustBuffer<FileTrans
             FfiConverterString.read(buf),
             FfiConverterOptionalBoolean.read(buf),
             FfiConverterOptionalString.read(buf),
+            FfiConverterULong.read(buf),
         )
     }
 
@@ -7490,7 +7496,8 @@ public object FfiConverterTypeFileTransferView: FfiConverterRustBuffer<FileTrans
             FfiConverterULong.allocationSize(value.`bytesPerSec`) +
             FfiConverterString.allocationSize(value.`state`) +
             FfiConverterOptionalBoolean.allocationSize(value.`direct`) +
-            FfiConverterOptionalString.allocationSize(value.`error`)
+            FfiConverterOptionalString.allocationSize(value.`error`) +
+            FfiConverterULong.allocationSize(value.`wire`)
     )
 
     override fun write(value: FileTransferView, buf: ByteBuffer) {
@@ -7506,6 +7513,7 @@ public object FfiConverterTypeFileTransferView: FfiConverterRustBuffer<FileTrans
             FfiConverterString.write(value.`state`, buf)
             FfiConverterOptionalBoolean.write(value.`direct`, buf)
             FfiConverterOptionalString.write(value.`error`, buf)
+            FfiConverterULong.write(value.`wire`, buf)
     }
 }
 

@@ -55,4 +55,16 @@ class FileShareTest {
         assertEquals("5.0 MB of 10.0 MB · 1.0 MB/s · 5 s left", FileShare.status(t))
         assertEquals("Through a relay", FileShare.path(t))
     }
+
+    @Test
+    fun compressionIsMentionedOnlyWhenItSavedSomething() {
+        val mb = 1_048_576L
+        val done = FileTransfer(id, ana.feed, "m1", true, "server.log", 48 * mb, "text/plain", 48 * mb, 0, FileState.Done, null, wire = 12 * mb)
+        assertEquals("Saved · Compressed · sent 12.0 MB of 48.0 MB", FileShare.status(done))
+        // Raw (or an older phone), barely smaller, or under a megabyte saved: nothing said.
+        assertEquals("Saved", FileShare.status(done.copy(wire = 48 * mb)))
+        assertEquals("Saved", FileShare.status(done.copy(wire = 0)))
+        assertEquals("Sent", FileShare.status(done.copy(incoming = false, wire = 45 * mb)))
+        assertNull(FileShare.compressed(done.copy(size = 2 * mb, done = 2 * mb, wire = mb + mb / 2)))
+    }
 }

@@ -44,6 +44,8 @@ data class FileTransfer(
     /** Direct path (true), through a relay (false), or not connected (null). */
     val direct: Boolean?,
     val error: String? = null,
+    /** Bytes that crossed the network for [done]: less when the file went compressed. */
+    val wire: Long = 0,
 ) {
     val progress: Float get() = if (size <= 0) (if (state == FileState.Done) 1f else 0f) else (done.toFloat() / size).coerceIn(0f, 1f)
 
@@ -116,11 +118,22 @@ object FileShare {
             eta(t.secondsLeft),
         ).joinToString(" · ")
         FileState.Paused -> "Paused · ${size(t.done)} of ${size(t.size)}"
-        FileState.Done -> if (t.incoming) "Saved" else "Sent"
+        FileState.Done -> listOfNotNull(if (t.incoming) "Saved" else "Sent", compressed(t)).joinToString(" · ")
         FileState.Cancelled -> "Cancelled"
         FileState.Declined -> "Declined"
         FileState.Failed -> t.error ?: "Didn't go through"
         FileState.NeedsFile -> if (t.incoming) "Tap to continue" else "Open the file again to keep sending"
+    }
+
+    /**
+     * "Compressed · sent 12 MB of 48 MB" once a file went compressed and it saved something worth
+     * mentioning (a fifth, and at least a megabyte); otherwise nothing.
+     */
+    fun compressed(t: FileTransfer): String? {
+        if (t.wire <= 0 || t.done <= 0) return null
+        val saved = t.done - t.wire
+        if (saved < 1_048_576 || t.wire * 5 > t.done * 4) return null
+        return "Compressed · sent ${size(t.wire)} of ${size(t.done)}"
     }
 
     /** "Direct" / "Through a relay" while connected. */

@@ -971,6 +971,7 @@ impl HopNode {
         if let Some(p) = lock(&self.inner.pub_task).take() {
             p.abort();
         }
+        self.inner.files.halt();
         let net = lock(&self.inner.net).take();
         if let Some(net) = net {
             self.block_on(net.shutdown());

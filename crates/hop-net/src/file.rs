@@ -135,6 +135,8 @@ pub enum FileFetchError {
     Unavailable,
     /// The connection or the stream failed (a drop): try again.
     Network(String),
+    /// The bytes arrived but don't decode (set by the caller, e.g. a bad compressed chunk).
+    Corrupt(String),
 }
 
 /// A `hop/file/1` connection to a sender.

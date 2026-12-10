@@ -25,7 +25,8 @@ use std::time::{Duration, Instant};
 use hop_net::{FileConn, FileFetchError, FileSource};
 use hop_proto::PublicKey;
 use hop_proto::file::{
-    FileOffer, FilePart, FileResponse, HEAD_BYTES, chunk_count, chunk_ok, chunk_size_for, max_len,
+    CAP_ZSTD, CHUNK_RAW, CHUNK_ZSTD, FileOffer, FilePart, FileResponse, HEAD_BYTES, chunk_count,
+    chunk_ok, chunk_size_for, max_len,
 };
 use hop_store::ChatKey;
 use serde_json::{Value, json};
@@ -66,6 +67,8 @@ pub struct FileTransferView {
     /// Over a direct path (`Some(true)`), through a relay (`Some(false)`), or not connected.
     pub direct: Option<bool>,
     pub error: Option<String>,
+    /// Bytes that crossed the network for `done` (less when compressed).
+    pub wire: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -156,6 +159,11 @@ struct Transfer {
     last_event: Option<Instant>,
     /// Was running when the app stopped: resumes as soon as the app hands its file over.
     interrupted: bool,
+    /// Outgoing: the file is worth compressing on the wire (decided once, from its type and a
+    /// sample).
+    compress: bool,
+    /// Bytes over the network so far (see `FileTransferView::wire`).
+    wire: u64,
 }
 
 impl Transfer {
@@ -187,6 +195,7 @@ impl Transfer {
                 None
             },
             error: self.error.clone(),
+            wire: self.wire,
         }
     }
 
@@ -204,6 +213,8 @@ impl Transfer {
             "state": self.state.name(self.incoming),
             "have": have,
             "error": self.error,
+            "z": self.compress,
+            "w": self.wire,
         });
         let path = dir.join(side).join(format!("{}.json", hex(&self.offer.id)));
         let tmp = path.with_extension("tmp");
@@ -267,6 +278,8 @@ pub(crate) struct Files {
     dir: PathBuf,
     all: Mutex<HashMap<[u8; 32], Transfer>>,
     node: Mutex<Weak<Inner>>,
+    /// Tests: answer like a sender from before compression (no `Caps`, no `ChunkZ`).
+    legacy: std::sync::atomic::AtomicBool,
 }
 
 impl Files {
@@ -342,6 +355,8 @@ impl Files {
                     task: None,
                     last_event: None,
                     interrupted: incoming && state == State::Waiting,
+                    compress: v.get("z").and_then(|x| x.as_bool()).unwrap_or(false),
+                    wire: v.get("w").and_then(|x| x.as_u64()).unwrap_or(0),
                     offer,
                 };
                 all.insert(t.offer.id, t);
@@ -351,6 +366,7 @@ impl Files {
             dir,
             all: Mutex::new(all),
             node: Mutex::new(Weak::new()),
+            legacy: Default::default(),
         })
     }
 
@@ -383,6 +399,18 @@ impl Files {
             t.save(&self.dir);
         }
     }
+
+    /// The node is stopping: stop every download and write down exactly how far each got (the
+    /// running saves are throttled), so a restart resumes from here.
+    pub(crate) fn halt(&self) {
+        let mut all = lock(&self.all);
+        for t in all.values_mut() {
+            if let Some(task) = t.task.take() {
+                task.abort();
+            }
+            t.save(&self.dir);
+        }
+    }
 }
 
 fn done_bytes(o: &FileOffer, have: &[bool]) -> u64 {
@@ -405,6 +433,123 @@ fn write_at(f: &Mutex<File>, at: u64, bytes: &[u8]) -> std::io::Result<()> {
     let mut f = lock(f);
     f.seek(SeekFrom::Start(at))?;
     f.write_all(bytes)
+}
+
+// ---- compression on the wire ----
+
+/// How much of a file is tried before deciding whether it compresses.
+const SAMPLE_BYTES: usize = 256 * 1024;
+/// zstd level: fast on phones, most of the gain.
+const ZSTD_LEVEL: i32 = 3;
+
+/// Formats that are compressed already (by name): sending them through zstd only costs time.
+const PACKED_EXTENSIONS: &[&str] = &[
+    "jpg", "jpeg", "png", "webp", "heic", "heif", "avif", "gif", "mp4", "m4v", "mkv", "mov",
+    "webm", "3gp", "mp3", "aac", "m4a", "ogg", "opus", "oga", "flac", "zip", "7z", "rar", "gz",
+    "tgz", "xz", "zst", "br", "bz2", "apk", "apks", "aab", "jar", "ipa", "pdf", "docx", "xlsx",
+    "pptx", "odt", "ods", "odp", "epub", "dmg",
+];
+
+/// Starts of compressed formats (magic bytes), for files whose name says nothing.
+fn looks_packed(head: &[u8]) -> bool {
+    const MAGIC: &[&[u8]] = &[
+        b"\xFF\xD8\xFF",     // jpeg
+        b"\x89PNG",          // png
+        b"GIF8",             // gif
+        b"PK\x03\x04",       // zip and everything zip-based
+        b"7z\xBC\xAF",       // 7z
+        b"Rar!",             // rar
+        b"\x1F\x8B",         // gzip
+        b"\xFD7zXZ",         // xz
+        b"\x28\xB5\x2F\xFD", // zstd
+        b"BZh",              // bzip2
+        b"%PDF",             // pdf
+        b"OggS",             // ogg
+        b"fLaC",             // flac
+        b"ID3",              // mp3
+        b"\x1A\x45\xDF\xA3", // matroska / webm
+    ];
+    MAGIC.iter().any(|m| head.starts_with(m))
+        || head.get(4..8) == Some(b"ftyp") // mp4, mov, heic
+        || (head.starts_with(b"RIFF") && head.get(8..12) == Some(b"WEBP"))
+}
+
+/// Does sending this file compressed pay off? Packed formats never; text and other known
+/// compressible kinds always; anything else if zstd saves at least 10% of `sample`.
+pub(crate) fn worth_compressing(name: &str, mime: &str, sample: &[u8]) -> bool {
+    let ext = name
+        .rsplit_once('.')
+        .map(|(_, e)| e.to_ascii_lowercase())
+        .unwrap_or_default();
+    let mime = mime.to_ascii_lowercase();
+    let wav = mime == "audio/wav" || mime == "audio/x-wav";
+    if PACKED_EXTENSIONS.contains(&ext.as_str())
+        || looks_packed(sample)
+        || [
+            "image/jpeg",
+            "image/png",
+            "image/webp",
+            "image/heic",
+            "image/gif",
+        ]
+        .iter()
+        .any(|m| mime.starts_with(m))
+        || mime.starts_with("video/")
+        || (mime.starts_with("audio/") && !wav)
+        || mime.contains("zip")
+        || mime == "application/pdf"
+    {
+        return false;
+    }
+    if sample.len() < 512 {
+        return false; // too small to matter
+    }
+    let known = mime.starts_with("text/")
+        || ["json", "xml", "svg", "sql", "x-tar"]
+            .iter()
+            .any(|m| mime.contains(m))
+        || mime == "image/bmp"
+        || mime == "image/tiff"
+        || wav;
+    if known {
+        return true;
+    }
+    match zstd::bulk::compress(sample, ZSTD_LEVEL) {
+        Ok(z) => (z.len() as f64) < sample.len() as f64 * 0.9,
+        Err(_) => false,
+    }
+}
+
+/// A `ChunkZ` payload for `raw`: zstd when asked and smaller, otherwise the bytes as they are.
+pub(crate) fn encode_chunk(raw: &[u8], compress: bool) -> Vec<u8> {
+    if compress
+        && let Ok(z) = zstd::bulk::compress(raw, ZSTD_LEVEL)
+        && z.len() < raw.len()
+    {
+        let mut out = Vec::with_capacity(z.len() + 1);
+        out.push(CHUNK_ZSTD);
+        out.extend_from_slice(&z);
+        return out;
+    }
+    let mut out = Vec::with_capacity(raw.len() + 1);
+    out.push(CHUNK_RAW);
+    out.extend_from_slice(raw);
+    out
+}
+
+/// The chunk in a `ChunkZ` payload, which must come to exactly `len` bytes. A frame that would
+/// decode to more (a decompression bomb) is refused without writing past `len`.
+pub(crate) fn decode_chunk(payload: &[u8], len: usize) -> Result<Vec<u8>, &'static str> {
+    let (flag, body) = payload.split_first().ok_or("empty chunk")?;
+    let out = match *flag {
+        CHUNK_RAW => body.to_vec(),
+        CHUNK_ZSTD => zstd::bulk::decompress(body, len).map_err(|_| "a chunk didn't decompress")?,
+        _ => return Err("unknown chunk encoding"),
+    };
+    if out.len() != len {
+        return Err("a chunk had the wrong length");
+    }
+    Ok(out)
 }
 
 /// Hashes a file for an offer: (manifest, root, head).
@@ -468,7 +613,12 @@ impl FileSource for Files {
         offer: &[u8; 32],
         part: FilePart,
     ) -> Result<Vec<u8>, FileResponse> {
-        let (file, manifest, o) = {
+        let legacy = self.legacy.load(std::sync::atomic::Ordering::Relaxed);
+        if legacy && matches!(part, FilePart::Caps | FilePart::ChunkZ(_)) {
+            // Like a sender from before compression: it can't read these requests.
+            return Err(FileResponse::Refused);
+        }
+        let (file, manifest, o, compress) = {
             let all = lock(&self.all);
             let t = all
                 .get(offer)
@@ -481,14 +631,16 @@ impl FileSource for Files {
                 t.file.clone().ok_or(FileResponse::Unavailable)?,
                 t.manifest.clone().ok_or(FileResponse::Unavailable)?,
                 t.offer.clone(),
+                t.compress,
             )
         };
         let bytes = match part {
+            FilePart::Caps => return Ok(vec![CAP_ZSTD]),
             FilePart::Manifest => return Ok(manifest.to_vec()),
             FilePart::Head => {
                 read_at(&file, 0, o.head_len()).map_err(|_| FileResponse::Unavailable)?
             }
-            FilePart::Chunk(i) => {
+            FilePart::Chunk(i) | FilePart::ChunkZ(i) => {
                 let (a, b) = o.chunk_range(i as u64).ok_or(FileResponse::Refused)?;
                 let bytes =
                     read_at(&file, a, (b - a) as usize).map_err(|_| FileResponse::Unavailable)?;
@@ -502,9 +654,16 @@ impl FileSource for Files {
                     self.event(offer, true);
                     return Err(FileResponse::Unavailable);
                 }
+                let raw = bytes.len() as u64;
+                let bytes = if matches!(part, FilePart::ChunkZ(_)) {
+                    encode_chunk(&bytes, compress)
+                } else {
+                    bytes
+                };
                 if let Some(t) = lock(&self.all).get_mut(offer) {
-                    t.done += bytes.len() as u64;
-                    t.rate.add(bytes.len() as u64);
+                    t.done += raw;
+                    t.wire += bytes.len() as u64;
+                    t.rate.add(raw);
                     if t.state == State::Offered || t.state == State::Waiting {
                         t.state = State::Active;
                     }
@@ -559,6 +718,12 @@ impl HopNode {
         let chunk = chunk_size_for(size);
         let (manifest, root, head) = hash_file(&mut file, size, chunk)?;
         let name = name.trim().replace(['/', '\\', '\0'], "_");
+        let compress = {
+            let mut sample = vec![0u8; (size as usize).min(SAMPLE_BYTES)];
+            file.seek(SeekFrom::Start(0))?;
+            file.read_exact(&mut sample)?;
+            worth_compressing(&name, &mime, &sample)
+        };
         let mut id = [0u8; 32];
         hop_proto::keys::random_bytes(&mut id);
         let offer = FileOffer {
@@ -605,6 +770,8 @@ impl HopNode {
             task: None,
             last_event: None,
             interrupted: false,
+            compress,
+            wire: 0,
             offer: offer.clone(),
         };
         t.save(&self.files().dir);
@@ -699,6 +866,8 @@ impl HopNode {
                             task: None,
                             last_event: None,
                             interrupted: false,
+                            compress: false,
+                            wire: 0,
                             offer,
                         },
                     );
@@ -782,6 +951,7 @@ fn net_err(e: FileFetchError) -> HopError {
             msg: "Their phone isn't sending right now".into(),
         },
         FileFetchError::Network(m) => HopError::Network { msg: m },
+        FileFetchError::Corrupt(m) => HopError::invalid(m),
     }
 }
 
@@ -913,6 +1083,11 @@ async fn attempt(files: &Arc<Files>, net: &hop_net::NetHandle, id: [u8; 32]) -> 
             Err(e) => return Outcome::Retry(format!("{e:?}")),
         },
     };
+    // Can the sender compress? An older one can't read the question and drops it: then raw.
+    let zstd = matches!(
+        conn.fetch(id, FilePart::Caps, max_len(&offer, FilePart::Caps)).await,
+        Ok(caps) if caps.first().is_some_and(|c| c & CAP_ZSTD != 0)
+    );
     if let Some(t) = lock(&files.all).get_mut(&id) {
         t.state = State::Active;
         t.direct = Some(conn.is_direct());
@@ -934,17 +1109,36 @@ async fn attempt(files: &Arc<Files>, net: &hop_net::NetHandle, id: [u8; 32]) -> 
     let mut queue = missing.into_iter();
     let mut running = tokio::task::JoinSet::new();
     let mut last_save = Instant::now();
-    let spawn = |running: &mut tokio::task::JoinSet<(u64, Result<Vec<u8>, FileFetchError>)>,
-                 i: u64,
-                 conn: &FileConn| {
+    type Fetched = (u64, Result<(Vec<u8>, u64), FileFetchError>);
+    let spawn = |running: &mut tokio::task::JoinSet<Fetched>, i: u64, conn: &FileConn| {
         let conn = conn.clone();
         let o = offer.clone();
         running.spawn(async move {
-            (
-                i,
-                conn.fetch(o.id, FilePart::Chunk(i as u32), o.chunk as usize)
-                    .await,
-            )
+            let part = if zstd {
+                FilePart::ChunkZ(i as u32)
+            } else {
+                FilePart::Chunk(i as u32)
+            };
+            let got = conn.fetch(o.id, part, max_len(&o, part)).await;
+            let res = match got {
+                Ok(payload) if zstd => {
+                    let wire = payload.len() as u64;
+                    let len = o.chunk_range(i).map(|(a, b)| (b - a) as usize).unwrap_or(0);
+                    // Never more than the chunk: a frame that grows past it is refused.
+                    tokio::task::spawn_blocking(move || decode_chunk(&payload, len))
+                        .await
+                        .map_err(|e| e.to_string())
+                        .and_then(|r| r.map_err(str::to_string))
+                        .map(|raw| (raw, wire))
+                        .map_err(FileFetchError::Corrupt)
+                }
+                Ok(raw) => {
+                    let wire = raw.len() as u64;
+                    Ok((raw, wire))
+                }
+                Err(e) => Err(e),
+            };
+            (i, res)
         });
     };
     for _ in 0..PARALLEL {
@@ -956,7 +1150,7 @@ async fn attempt(files: &Arc<Files>, net: &hop_net::NetHandle, id: [u8; 32]) -> 
     while let Some(done) = running.join_next().await {
         let Ok((i, res)) = done else { continue };
         match res {
-            Ok(bytes) => {
+            Ok((bytes, wire)) => {
                 let Some((a, b)) = offer.chunk_range(i) else {
                     continue;
                 };
@@ -980,6 +1174,7 @@ async fn attempt(files: &Arc<Files>, net: &hop_net::NetHandle, id: [u8; 32]) -> 
                         *h = true;
                     }
                     t.done += n;
+                    t.wire += wire;
                     t.rate.add(n);
                     t.direct = Some(conn.is_direct());
                 }
@@ -1004,6 +1199,16 @@ async fn attempt(files: &Arc<Files>, net: &hop_net::NetHandle, id: [u8; 32]) -> 
             }
             Err(FileFetchError::Unavailable) => {
                 failure.get_or_insert(Outcome::Retry("sender unavailable".into()));
+            }
+            Err(FileFetchError::Corrupt(why)) => {
+                // A chunk that won't decompress to its size (or is a bomb): stop for good.
+                tracing::warn!("file transfer aborted: {why}");
+                failure = Some(Outcome::Stop(
+                    State::Failed,
+                    "Their phone sent a broken piece of the file".into(),
+                ));
+                running.abort_all();
+                break;
             }
             Err(FileFetchError::Network(e)) => {
                 failure.get_or_insert(Outcome::Retry(e));
@@ -1213,6 +1418,15 @@ impl HopNode {
 }
 
 impl HopNode {
+    /// Tests only: serve files like a sender from before compression (0.8.0), which can't read
+    /// `Caps` or `ChunkZ` requests.
+    #[doc(hidden)]
+    pub fn file_test_legacy_sender(&self, on: bool) {
+        self.files()
+            .legacy
+            .store(on, std::sync::atomic::Ordering::Relaxed);
+    }
+
     /// An answer on card `card` from `from`.
     pub(crate) fn file_answer_on(&self, from: &PublicKey, card: &str, data: &[u8]) {
         let Ok(v) = serde_json::from_slice::<Value>(data) else {
@@ -1339,5 +1553,110 @@ mod tests {
         let (m, root, _) = hash_file(&mut f, 0, chunk_size_for(0)).unwrap();
         assert_eq!(m.len(), 32);
         assert_eq!(&root, blake3::hash(b"").as_bytes());
+    }
+
+    fn log_text(len: usize) -> Vec<u8> {
+        let mut out = Vec::with_capacity(len + 128);
+        let mut i = 0u64;
+        while out.len() < len {
+            out.extend_from_slice(
+                format!(
+                    "2026-12-11T03:{:02}:{:02} INFO req={} path=/api/items/{} took={}ms\n",
+                    i / 60 % 60,
+                    i % 60,
+                    i * 7919 % 100_000,
+                    i % 977,
+                    i % 300
+                )
+                .as_bytes(),
+            );
+            i += 1;
+        }
+        out.truncate(len);
+        out
+    }
+
+    #[test]
+    fn packed_formats_are_never_compressed() {
+        let text = log_text(SAMPLE_BYTES);
+        // By name, by type, and by the file's first bytes, whatever the rest looks like.
+        for name in [
+            "a.jpg", "b.PNG", "c.mp4", "d.zip", "e.apk", "f.pdf", "g.docx", "h.gz",
+        ] {
+            assert!(!worth_compressing(name, "", &text), "{name}");
+        }
+        assert!(!worth_compressing("x", "video/mp4", &text));
+        assert!(!worth_compressing("x", "audio/mpeg", &text));
+        let mut zip = b"PK\x03\x04".to_vec();
+        zip.extend_from_slice(&text);
+        assert!(!worth_compressing("blob", "", &zip));
+        let mut jpg = b"\xFF\xD8\xFF\xE0".to_vec();
+        jpg.extend_from_slice(&text);
+        assert!(!worth_compressing("blob", "", &jpg));
+    }
+
+    #[test]
+    fn text_and_unknown_compressible_files_are() {
+        let text = log_text(SAMPLE_BYTES);
+        assert!(worth_compressing("server.log", "text/plain", &text));
+        assert!(worth_compressing("data.json", "application/json", &text));
+        assert!(
+            worth_compressing("dump", "", &text),
+            "unknown, but the sample shrinks"
+        );
+        assert!(worth_compressing("song.wav", "audio/wav", &text));
+        // Unknown and incompressible (noise): raw.
+        let mut x = 1u32;
+        let noise: Vec<u8> = (0..SAMPLE_BYTES)
+            .map(|_| {
+                x ^= x << 13;
+                x ^= x >> 17;
+                x ^= x << 5;
+                x as u8
+            })
+            .collect();
+        assert!(!worth_compressing("blob.bin", "", &noise));
+        assert!(
+            !worth_compressing("tiny.txt", "text/plain", b"hi"),
+            "too small to bother"
+        );
+    }
+
+    #[test]
+    fn chunks_round_trip_and_bombs_are_refused() {
+        let raw = log_text(1 << 20);
+        let z = encode_chunk(&raw, true);
+        assert_eq!(z[0], CHUNK_ZSTD);
+        assert!(z.len() < raw.len() / 4);
+        assert_eq!(decode_chunk(&z, raw.len()).unwrap(), raw);
+        // Raw when not asked, and when zstd wouldn't help.
+        let r = encode_chunk(&raw, false);
+        assert_eq!(r[0], CHUNK_RAW);
+        assert_eq!(decode_chunk(&r, raw.len()).unwrap(), raw);
+        let mut x = 7u32;
+        let noise: Vec<u8> = (0..4096)
+            .map(|_| {
+                x ^= x << 13;
+                x ^= x >> 17;
+                x ^= x << 5;
+                x as u8
+            })
+            .collect();
+        assert_eq!(encode_chunk(&noise, true)[0], CHUNK_RAW);
+
+        // A bomb: 64 MiB of zeros in a few KB, claimed as a 1 MiB chunk.
+        let bomb_raw = vec![0u8; 64 << 20];
+        let mut bomb = vec![CHUNK_ZSTD];
+        bomb.extend(zstd::bulk::compress(&bomb_raw, 3).unwrap());
+        assert!(bomb.len() < 64 * 1024);
+        assert!(decode_chunk(&bomb, 1 << 20).is_err());
+        // Just one byte too many, too few, garbage and unknown flags are refused too.
+        let mut over = vec![CHUNK_ZSTD];
+        over.extend(zstd::bulk::compress(&raw, 3).unwrap());
+        assert!(decode_chunk(&over, raw.len() - 1).is_err());
+        assert!(decode_chunk(&over, raw.len() + 1).is_err());
+        assert!(decode_chunk(&[CHUNK_ZSTD, 1, 2, 3], 10).is_err());
+        assert!(decode_chunk(&[9, 1, 2], 2).is_err());
+        assert!(decode_chunk(&[], 0).is_err());
     }
 }

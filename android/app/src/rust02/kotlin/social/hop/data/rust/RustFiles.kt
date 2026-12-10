@@ -33,5 +33,6 @@ internal object RustFiles {
         state = FileState.of(state),
         direct = direct,
         error = error,
+        wire = wire.toLong(),
     )
 }

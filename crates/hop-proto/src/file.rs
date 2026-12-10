@@ -19,6 +19,11 @@
 //! - The **head** (the first [`HEAD_BYTES`]) lets the receiver see what a file really is (its
 //!   magic bytes) before accepting it; it is checked against `FileOffer::head`, and again
 //!   against the finished file.
+//! - **Compression** (0.8.1): a receiver first asks for `Caps`; a sender with [`CAP_ZSTD`] then
+//!   answers `ChunkZ(i)` with a flag byte and the chunk, zstd-compressed when the file is worth
+//!   it and the frame is smaller. Hashes and sizes are always of the original bytes, so the
+//!   receiver decompresses (capped at the chunk's length), then checks as before. An older
+//!   sender drops the `Caps` stream and is asked for plain `Chunk(i)`.
 //! - The sender answers only the offer's recipient (the QUIC connection authenticates the
 //!   remote's key), so a pub, or anyone else, is refused. iroh may carry the QUIC packets over a
 //!   relay when there is no direct path; the relay only forwards end-to-end encrypted packets
@@ -125,7 +130,20 @@ pub enum FilePart {
     Manifest,
     Chunk(u32),
     Head,
+    /// What the sender supports: one byte of [`CAP_ZSTD`]-style bits. Older senders can't decode
+    /// this request and drop the stream, which the receiver reads as "nothing extra".
+    Caps,
+    /// Chunk `i`, maybe compressed: one flag byte ([`CHUNK_RAW`] or [`CHUNK_ZSTD`]) then the
+    /// bytes. Only asked of senders whose [`FilePart::Caps`] include [`CAP_ZSTD`].
+    ChunkZ(u32),
 }
+
+/// Capability bit: the sender can answer [`FilePart::ChunkZ`] (zstd, per chunk).
+pub const CAP_ZSTD: u8 = 1;
+/// A [`FilePart::ChunkZ`] payload flag: the chunk as is.
+pub const CHUNK_RAW: u8 = 0;
+/// A [`FilePart::ChunkZ`] payload flag: one zstd frame that decodes to exactly the chunk.
+pub const CHUNK_ZSTD: u8 = 1;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FileRequest {
@@ -190,6 +208,9 @@ pub fn max_len(offer: &FileOffer, part: FilePart) -> usize {
         FilePart::Manifest => offer.manifest_len(),
         FilePart::Chunk(_) => offer.chunk as usize,
         FilePart::Head => offer.head_len(),
+        FilePart::Caps => 1,
+        // The flag byte, then never more than the raw chunk (the sender sends raw otherwise).
+        FilePart::ChunkZ(_) => offer.chunk as usize + 1,
     }
 }
 

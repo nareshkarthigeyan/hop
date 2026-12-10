@@ -1071,6 +1071,17 @@ ALPN, end-to-end encrypted by QUIC, directly or through an iroh relay that only 
 - **Resume**: both sides keep `<data>/files/{in,out}/<id>.json` (+ the manifest). Verified
   chunks are kept across drops and restarts; the app hands the file back after a restart and
   the download goes on from the first missing chunk.
+- **Compression** (0.8.1): after the manifest the receiver asks for `Caps` (one byte; bit 1 =
+  zstd). A sender with it is then asked for `ChunkZ(i)`: a flag byte (`0` raw, `1` one zstd
+  frame) and the bytes. The sender compresses (zstd level 3, per chunk, so pause and resume
+  stay on chunk boundaries) only files worth it, decided once at offer time: never for packed
+  formats (jpeg/png/webp/heic/gif, video, lossy audio, flac, zip and zip-based documents, apk,
+  pdf, gz/xz/zst/7z/rar, by name, type or magic bytes); always for text, json, xml, svg, sql,
+  tar, bmp/tiff and wav; for anything else only when a 256 KB sample shrinks by at least 10%.
+  A chunk that wouldn't shrink goes raw. Hashes and sizes stay those of the original bytes:
+  the receiver decompresses with the chunk's length as a hard cap (a bomb is refused and the
+  transfer stops) and checks the result as before. An older sender can't read `Caps` and
+  drops the stream; the receiver then asks for plain `Chunk(i)`.
 - Older apps show the fallback text and never answer.
 
 ## Leaving and deleting a group (0.7)
