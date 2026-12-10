@@ -13,7 +13,7 @@ enum class SettingsSection(val key: String, val title: String, val summary: Stri
     Notifications("notifications", "Notifications", "Permission, calls, sounds, muted chats"),
     Appearance("appearance", "Appearance", "Theme and colours"),
     Network("network", "Network & data", "Sync, pubs, reach, storage"),
-    About("about", "About & support", "Version, credits, licences"),
+    About("about", "About & support", "Version, support, privacy policy, credits, licences"),
     Advanced("advanced", "Advanced", "Node id, connection details, developer tools"),
     ;
 
@@ -100,10 +100,13 @@ object SettingsIndex {
         SettingsEntry("drafts", "Drafts", SettingsSection.Privacy, listOf("unsent", "posts"), route = social.hop.ui.Routes.DRAFTS),
         // About & support
         SettingsEntry("guidelines", "How Hop works", SettingsSection.About, listOf("guidelines", "rules", "community", "help")),
-        SettingsEntry("github", "Hop on GitHub", SettingsSection.About, listOf("source", "code", "repo", "support", "contribute")),
+        SettingsEntry("support", "Get support", SettingsSection.About, listOf("help", "issues", "bug", "report", "problem", "contact", "feedback")),
+        SettingsEntry("privacy-policy", "Privacy policy", SettingsSection.About, listOf("privacy", "data", "policy", "deletion", "gdpr")),
+        SettingsEntry("website", "Website", SettingsSection.About, listOf("site", "web", "homepage", "docs")),
+        SettingsEntry("github", "Source code", SettingsSection.About, listOf("github", "source", "code", "repo", "contribute", "open source")),
         SettingsEntry("host-pub", "Host a pub", SettingsSection.About, listOf("run", "server", "support", "pub")),
         SettingsEntry("credits", "Credits", SettingsSection.About, listOf("contributors", "thanks", "people", "github")),
-        SettingsEntry("licences", "Licences", SettingsSection.About, listOf("licenses", "font", "inter", "open source")),
+        SettingsEntry("licences", "Licences", SettingsSection.About, listOf("licence", "license", "licenses", "apache", "font", "inter", "open source")),
         // Advanced
         SettingsEntry("node-id", "Node id", SettingsSection.Advanced, listOf("identity", "public key", "feed id", "copy")),
         SettingsEntry("this-node", "This node", SettingsSection.Advanced, listOf("status", "peers", "feeds", "messages stored", "online")),

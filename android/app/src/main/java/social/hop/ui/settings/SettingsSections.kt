@@ -422,6 +422,9 @@ private fun AboutSettings() {
         SettingsValueRow("Version", BuildConfig.VERSION_NAME)
         if (vm.isDemo) SettingsValueRow("Mode", "Demo network")
         SettingsNavRow("How Hop works", "Signed posts, two hops, and being good to each other", tag = "settings-guidelines") { nav.go(Routes.GUIDELINES) }
+        SettingsNavRow("Get support", "Report a problem or ask a question on GitHub", tag = "settings-support") { openLink(context, SUPPORT_URL) }
+        SettingsNavRow("Privacy policy", "What Hop keeps, where, and how to delete it", tag = "settings-privacy-policy") { openLink(context, PRIVACY_URL) }
+        SettingsNavRow("Website", "hop.nareshkarthigeyan.com", tag = "settings-website") { openLink(context, WEBSITE_URL) }
 
         SettingsHeader("Credits")
         SettingsFootnote("Hop is built in the open by these people. Thank you for every line, fix and idea.")
@@ -433,10 +436,11 @@ private fun AboutSettings() {
 
         SettingsHeader("Support Hop")
         SettingsFootnote("Hop runs on people, not servers. If you'd like to help, star the repo, send a fix, or host a pub so the network stays fast for everyone.")
-        SettingsNavRow("Hop on GitHub", "github.com/nareshkarthigeyan/hop", tag = "settings-github") { openLink(context, REPO_URL) }
+        SettingsNavRow("Source code", "github.com/nareshkarthigeyan/hop", tag = "settings-github") { openLink(context, REPO_URL) }
         SettingsNavRow("Host a pub", "One command on any always-on computer", tag = "settings-run-pub") { openLink(context, RUN_A_PUB_URL) }
 
         SettingsHeader("Licences")
+        SettingsNavRow("Licence", "Hop is open source under the Apache License 2.0", tag = "settings-licence") { openLink(context, LICENCE_URL) }
         SettingsFootnote("Hop has no servers. Posts are signed on your phone and carried friend to friend. Set in Inter, licensed under the SIL Open Font License.")
     }
 }
