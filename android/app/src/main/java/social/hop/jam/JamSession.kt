@@ -20,7 +20,7 @@ object JamSession {
         /** Send [cmd] to the room, as the Jam screen would. */
         data class Send(val cmd: JamCommand) : Effect
 
-        /** Play again on this phone only (it was held back by a call or another app); the room already plays. */
+        /** Play again on this phone only (the player held itself back: a call, another app); the room already plays. */
         data object PlayHere : Effect
 
         /** Play again here, and ask the room to play. */
@@ -30,9 +30,29 @@ object JamSession {
         data object Ignore : Effect
     }
 
-    /** Is this phone's player held back (paused here only)? */
-    fun hold(background: Boolean, visible: Boolean, focusLost: Boolean): Boolean =
-        if (background) focusLost else !visible
+    /**
+     * Is this phone's player suspended (paused here only) for not being seen? Only without
+     * background play, while the app is hidden. With it, only the player holds itself back
+     * ([heldByPlayer]).
+     */
+    fun hold(background: Boolean, visible: Boolean): Boolean = !background && !visible
+
+    /** A pause this code asked for shows in the player's report within this long. */
+    const val OWN_PAUSE_GRACE_MS = 2_000L
+
+    /**
+     * Has the player held itself back? The web view does its own audio focus (Chromium's
+     * AudioFocusDelegate): a call or another app taking the sound pauses the video, and it plays
+     * again when the focus comes back. A pause from playing ([before] 1 or buffering 3) to paused
+     * (2) that this code didn't ask for, while the room plays, is that: the sync then leaves it
+     * paused instead of forcing it back. It ends when the player plays again by itself ([after] 1),
+     * or with [playHere][JamSession.Effect.PlayHere].
+     */
+    fun heldByPlayer(held: Boolean, before: Int, after: Int, roomPlaying: Boolean, sinceOwnPauseMs: Long): Boolean = when {
+        after == 1 -> false
+        held -> true
+        else -> roomPlaying && (before == 1 || before == 3) && after == 2 && sinceOwnPauseMs > OWN_PAUSE_GRACE_MS
+    }
 
     /** [heldHere]: this phone is held back; [buffering]: the player is loading. */
     fun state(j: Jam, heldHere: Boolean, buffering: Boolean): State = when {

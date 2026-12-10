@@ -319,11 +319,14 @@ fun JamMiniBar(aboveKeyboard: Boolean = false, showVideo: Boolean = true) {
                         )
                     }
                 }
+                val held by JamPlayback.held.collectAsStateWithLifecycle()
+                // Held back here (a call took the sound): Play plays it again on this phone.
+                val playsHere = j.playing && !held
                 HopIconButton(
-                    if (j.playing) HopIcons.Pause else HopIcons.Play,
-                    if (j.playing) "Pause" else "Play",
-                    { m.command(if (j.playing) JamCommand.Pause else JamCommand.Play) },
-                    enabled = j.queue.isNotEmpty() && j.canControl,
+                    if (playsHere) HopIcons.Pause else HopIcons.Play,
+                    if (playsHere) "Pause" else "Play",
+                    { if (j.playing && held) JamPlayback.playHere() else m.command(if (j.playing) JamCommand.Pause else JamCommand.Play) },
+                    enabled = j.queue.isNotEmpty() && (j.canControl || (j.playing && held)),
                     modifier = Modifier.testTag("jam-mini-play"),
                 )
                 if (!compact) {
@@ -590,17 +593,21 @@ private fun Transport(m: JamManager, j: Jam, player: JamPlayer?, now: Long, onDa
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
             HopIconButton(HopIcons.SkipPrev, "Previous", { m.command(JamCommand.Prev) }, size = 26.dp, tint = ink, enabled = track != null && may, modifier = Modifier.testTag("jam-prev"))
             Spacer(Modifier.width(20.dp))
-            val playable = j.queue.isNotEmpty() && may
+            val held by JamPlayback.held.collectAsStateWithLifecycle()
+            // Held back here (a call took the sound): Play plays it again on this phone, control or not.
+            val playHere = j.playing && held
+            val playsHere = j.playing && !held
+            val playable = j.queue.isNotEmpty() && (may || playHere)
             Box(
                 Modifier
                     .size(60.dp)
                     .clip(CircleShape)
                     .background(if (playable) ink else ink.copy(alpha = 0.35f))
-                    .clickable(enabled = playable) { m.command(if (j.playing) JamCommand.Pause else JamCommand.Play) }
+                    .clickable(enabled = playable) { if (playHere) JamPlayback.playHere() else m.command(if (j.playing) JamCommand.Pause else JamCommand.Play) }
                     .testTag("jam-play"),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(if (j.playing) HopIcons.Pause else HopIcons.Play, if (j.playing) "Pause" else "Play", Modifier.size(28.dp), tint = if (onDark) Color.Black else c.background)
+                Icon(if (playsHere) HopIcons.Pause else HopIcons.Play, if (playsHere) "Pause" else "Play", Modifier.size(28.dp), tint = if (onDark) Color.Black else c.background)
             }
             Spacer(Modifier.width(20.dp))
             HopIconButton(HopIcons.SkipNext, "Next", { m.command(JamCommand.Next) }, size = 26.dp, tint = ink, enabled = track != null && may, modifier = Modifier.testTag("jam-next"))

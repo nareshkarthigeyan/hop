@@ -6,6 +6,7 @@ import android.content.MutableContextWrapper
 import android.graphics.Color as AndroidColor
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
 import android.webkit.CookieManager
@@ -41,8 +42,11 @@ class JamPlayerState {
     var videoId by mutableStateOf("")
     /** (YouTube error code, video id), e.g. 101/150 when the owner doesn't allow embedding. */
     var error by mutableStateOf<Pair<Int, String>?>(null)
-    /** Called on the main thread after each report from the page (the media session follows it). */
-    var onReport: (() -> Unit)? = null
+    /**
+     * Called on the main thread after each report from the page, with the player state before
+     * it ([JamPlayer.observe] and the media session follow it).
+     */
+    var onReport: ((before: Int) -> Unit)? = null
 }
 
 /**
@@ -134,11 +138,16 @@ class JamPlayer(context: Context) {
         val frame = view.rootView.findViewById<FrameLayout>(android.R.id.content) ?: return
         val h = holder ?: return
         if (content === frame && h.parent === frame) return
+        moving()
         (h.parent as? android.view.ViewGroup)?.removeView(h)
+        parking?.release()
+        parking = null
         claims.clear()
         base.baseContext = view.context
+        content?.removeOnLayoutChangeListener(relayout)
         content = frame
         frame.addView(h, FrameLayout.LayoutParams(PARKED, PARKED))
+        frame.addOnLayoutChangeListener(relayout)
         park()
         if (keepAlive) web?.forceVisible()
     }
@@ -146,12 +155,45 @@ class JamPlayer(context: Context) {
     /** [view]'s activity is going away: the player leaves it, and plays on without a window. */
     fun detachFrom(view: View) {
         if (base.baseContext !== view.context) return
+        moving()
         holder?.let { h -> (h.parent as? android.view.ViewGroup)?.removeView(h) }
         claims.clear()
+        content?.removeOnLayoutChangeListener(relayout)
         content = null
         base.baseContext = view.context.applicationContext
         park()
-        if (keepAlive) web?.forceVisible()
+        if (keepAlive) parkInWindow()
+    }
+
+    /** The parking window while no activity has the player ([JamParking]). */
+    private var parking: JamParking? = null
+
+    /** Background play with no activity: into a window of its own, so the video (and its sound) goes on. */
+    private fun parkInWindow() {
+        val h = holder ?: return
+        val p = parking ?: JamParking(base.applicationContext).also { parking = it }
+        val f = p.frame()
+        if (f == null) {
+            parking = null
+            web?.forceVisible()
+            return
+        }
+        (h.parent as? android.view.ViewGroup)?.removeView(h)
+        h.translationX = 0f
+        h.translationY = 0f
+        h.clipBounds = null
+        h.alpha = 1f
+        f.addView(h, FrameLayout.LayoutParams(JamParking.WIDTH, JamParking.HEIGHT))
+        web?.forceVisible()
+    }
+
+    /**
+     * The window changed size (into or out of picture-in-picture, rotation): lay the player out
+     * again once the slots have their new places. Leaving picture-in-picture otherwise left it
+     * at the small window's size.
+     */
+    private val relayout = View.OnLayoutChangeListener { v, l, t, r, b, ol, ot, or, ob ->
+        if (r - l != or - ol || b - t != ob - ot) v.post { arrange() }
     }
 
     private var visibleArea = false
@@ -180,15 +222,53 @@ class JamPlayer(context: Context) {
     fun suspend() {
         if (suspended) return
         suspended = true
-        js("player.pauseVideo()")
+        pauseOwn()
     }
 
     fun resume() {
         suspended = false
     }
 
-    /** Pauses this phone's player now (the room is not told): a call, or the focus went elsewhere. */
-    fun pauseHere() = js("player.pauseVideo()")
+    /**
+     * The player paused itself while the room plays: the web view gave the sound up (a call,
+     * another app took the audio focus; Chromium does its own focus). Paused here only, and
+     * left paused until it plays again by itself (the focus came back) or [playHere].
+     */
+    var heldByPlayer = false
+        private set
+
+    /** When this code last paused the player (elapsedRealtime), to tell its own pauses from the player's. */
+    private var ownPauseAt = Long.MIN_VALUE / 2
+
+    /**
+     * The web view is moving between windows: the page pauses the video when it leaves one.
+     * That pause is ours, not the web view giving the sound up, so the sync plays it again.
+     */
+    private fun moving() {
+        ownPauseAt = SystemClock.elapsedRealtime()
+    }
+
+    private fun pauseOwn() {
+        ownPauseAt = SystemClock.elapsedRealtime()
+        js("player.pauseVideo()")
+    }
+
+    /** After a report from the page that the state went from [before] to [JamPlayerState.state]. */
+    fun observe(before: Int, roomPlaying: Boolean) {
+        val after = state.state
+        heldByPlayer = social.hop.jam.JamSession.heldByPlayer(
+            held = heldByPlayer,
+            before = before,
+            after = after,
+            roomPlaying = roomPlaying,
+            sinceOwnPauseMs = SystemClock.elapsedRealtime() - ownPauseAt,
+        )
+    }
+
+    /** Play again here after the player held itself back (the notification's or the Jam screen's Play). */
+    fun playHere() {
+        heldByPlayer = false
+    }
 
     /** Lays the video over [c]. */
     private fun place(c: LayoutCoordinates) {
@@ -200,11 +280,16 @@ class JamPlayer(context: Context) {
         val at = IntArray(2)
         frame.getLocationInWindow(at)
         val lp = h.layoutParams
-        if (lp.width != size.width || lp.height != size.height) {
-            lp.width = size.width.coerceAtLeast(PARKED)
-            lp.height = size.height.coerceAtLeast(PARKED)
+        val w = size.width.coerceAtLeast(PARKED)
+        val ht = size.height.coerceAtLeast(PARKED)
+        if (lp.width != w || lp.height != ht) {
+            lp.width = w
+            lp.height = ht
             h.layoutParams = lp
         }
+        // A layout asked for in the middle of one (a window resize, as when leaving picture-in-
+        // picture) can be dropped, which left the player at the small window's size: ask again.
+        if (h.width != w || h.height != ht) h.post { h.requestLayout() }
         h.translationX = pos.x - at[0]
         h.translationY = pos.y - at[1]
         if (visible.width <= 0f || visible.height <= 0f) {
@@ -238,6 +323,9 @@ class JamPlayer(context: Context) {
     /** The Jam is over: the player goes for good. */
     fun destroy() {
         holder?.let { (it.parent as? android.view.ViewGroup)?.removeView(it) }
+        parking?.release()
+        parking = null
+        content?.removeOnLayoutChangeListener(relayout)
         web?.let(::release)
         holder = null
         web = null
@@ -257,13 +345,13 @@ class JamPlayer(context: Context) {
      */
     fun sync(j: Jam?, now: Long, send: (JamCommand) -> Unit, onUnplayable: (String) -> Unit) {
         if (!state.ready) return
-        if (suspended) {
-            if (state.state == 1 || state.state == 3) js("player.pauseVideo()")
+        if (suspended || heldByPlayer) {
+            if (state.state == 1 || state.state == 3) pauseOwn()
             return
         }
         val t = j?.currentTrack
         if (t == null) {
-            if (state.state == 1 || state.state == 3) js("player.pauseVideo()")
+            if (state.state == 1 || state.state == 3) pauseOwn()
             return
         }
         val expected = JamClock.expected(j.positionMs, j.atMs, j.playing, now, t.durationMs)
@@ -292,7 +380,7 @@ class JamPlayer(context: Context) {
                 return
             }
             j.playing && (state.state == 2 || state.state == 5 || state.state == -1) -> js("player.playVideo()")
-            !j.playing && (state.state == 1 || state.state == 3) -> js("player.pauseVideo()")
+            !j.playing && (state.state == 1 || state.state == 3) -> pauseOwn()
         }
         if (state.state == 3) return
         JamClock.correction((state.position * 1000).toLong(), expected)?.let { at ->
@@ -315,6 +403,7 @@ class JamPlayer(context: Context) {
             fun state(s: Int, pos: Double, dur: Double, id: String) {
                 val clean = id.takeIf { social.hop.jam.JamLinks.isVideoId(it) }.orEmpty()
                 main.post {
+                    val before = state.state
                     state.state = s
                     state.position = pos.toFloat()
                     if (dur > 0) state.duration = dur.toFloat()
@@ -322,7 +411,7 @@ class JamPlayer(context: Context) {
                         state.videoId = clean
                         state.error = null
                     }
-                    state.onReport?.invoke()
+                    state.onReport?.invoke(before)
                 }
             }
 

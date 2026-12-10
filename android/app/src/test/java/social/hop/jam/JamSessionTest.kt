@@ -38,16 +38,41 @@ class JamSessionTest {
     )
 
     @Test
-    fun backgroundPlayHoldsBackOnlyForAudioFocus() {
-        assertFalse(JamSession.hold(background = true, visible = false, focusLost = false))
-        assertTrue(JamSession.hold(background = true, visible = true, focusLost = true))
+    fun backgroundPlayIsNeverSuspendedForBeingHidden() {
+        assertFalse(JamSession.hold(background = true, visible = false))
+        assertFalse(JamSession.hold(background = true, visible = true))
     }
 
     @Test
-    fun withoutBackgroundPlayItHoldsBackWhileHidden() {
-        assertTrue(JamSession.hold(background = false, visible = false, focusLost = false))
-        assertFalse(JamSession.hold(background = false, visible = true, focusLost = false))
-        assertFalse("focus isn't handled without background play", JamSession.hold(background = false, visible = true, focusLost = true))
+    fun withoutBackgroundPlayItIsSuspendedWhileHidden() {
+        assertTrue(JamSession.hold(background = false, visible = false))
+        assertFalse(JamSession.hold(background = false, visible = true))
+    }
+
+    private fun held(held: Boolean = false, before: Int = 1, after: Int = 2, roomPlaying: Boolean = true, sinceOwnPauseMs: Long = 60_000) =
+        JamSession.heldByPlayer(held, before, after, roomPlaying, sinceOwnPauseMs)
+
+    @Test
+    fun thePlayerPausingItselfWhileTheRoomPlaysHoldsItBack() {
+        // A call or another app took the audio focus: the web view paused the video.
+        assertTrue(held())
+        assertTrue("from buffering too", held(before = 3))
+    }
+
+    @Test
+    fun pausesThatArentTheWebViewsDontHold() {
+        assertFalse("this code paused it a moment ago", held(sinceOwnPauseMs = 300))
+        assertFalse("the room paused", held(roomPlaying = false))
+        assertFalse("still cued, never played", held(before = 5))
+        assertFalse("the track ended", held(after = 0))
+        assertFalse("still playing", held(after = 1))
+    }
+
+    @Test
+    fun theHoldLastsUntilThePlayerPlaysAgainByItself() {
+        assertTrue("still paused", held(held = true, before = 2, after = 2))
+        assertTrue("even when the room pauses meanwhile", held(held = true, before = 2, after = 2, roomPlaying = false))
+        assertFalse("the focus came back and Chromium resumed", held(held = true, before = 2, after = 1))
     }
 
     @Test
