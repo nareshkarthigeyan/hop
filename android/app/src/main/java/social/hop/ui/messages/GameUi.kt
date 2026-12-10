@@ -3,6 +3,7 @@ package social.hop.ui.messages
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -143,7 +144,7 @@ internal fun GameView.status(me: FeedId?, names: Map<FeedId, String>, dm: FeedId
             s.winner != 0 -> if (s.player(s.winner) == me) "You won! 🎉" else "${name(s.player(s.winner)).replaceFirstChar { it.uppercase() }} won"
             s.draw -> "It's a draw"
             me != null && s.canMove(me) -> "Your move!"
-            s.turn == 2 && s.player(2) == null -> if (dm != null && dm != me) "${name(dm).replaceFirstChar { it.uppercase() }}'s move" else "Waiting for someone to play"
+            s.turn == 2 && s.player(2) == null -> if (dm != null && dm != me) "${name(dm).replaceFirstChar { it.uppercase() }}'s move" else "Who's up for a game?"
             else -> "${name(s.player(s.turn)).replaceFirstChar { it.uppercase() }}'s move"
         }
         is GameView.Words -> {
@@ -620,7 +621,7 @@ internal fun GameScreen(chat: String, item: ChatItem, items: List<ChatItem>, me:
     var pending by remember { mutableStateOf(-1) }
     val movesSeen = (g as? GameView.Grid)?.s?.moves
     LaunchedEffect(movesSeen) { pending = -1 }
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    FullScreen(onDismiss) {
         Column(Modifier.fillMaxSize().background(c.background).statusBarsPadding().navigationBarsPadding().testTag("game-screen")) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 HopIconButton(HopIcons.Close, "Close", onDismiss, modifier = Modifier.testTag("game-close"))
@@ -683,6 +684,8 @@ internal fun GameScreen(chat: String, item: ChatItem, items: List<ChatItem>, me:
                         }
                         if (s.over) {
                             PlayfulButton("Rematch", rematch, Modifier.padding(top = Space.xl).testTag("game-rematch"), leading = "🔁")
+                        } else if (!mine && pending < 0) {
+                            WaitingFor(chat, g.card.type, waitingOn = s.player(s.turn), me = me, names = names)
                         }
                     }
                     is GameView.Words -> WordsBoard(chat, item, g, me, names)
@@ -739,5 +742,76 @@ internal object GameOpen {
 
     fun clear() {
         _pending.value = null
+    }
+}
+
+/**
+ * The other side of a move: the friends waiting with a soft pulse, and a way to get the game
+ * going: in a private chat a ping to them, in a group an invite to whoever wants to play.
+ */
+@Composable
+internal fun WaitingFor(chat: String, type: GameType, waitingOn: FeedId?, me: FeedId?, names: Map<FeedId, String>, modifier: Modifier = Modifier) {
+    val c = HopTheme.colors
+    val container = LocalAppContainer.current
+    val scope = rememberCoroutineScope()
+    val group = social.hop.data.model.ChatIds.isGroup(chat)
+    val who = waitingOn ?: if (group) null else chat
+    val name = who?.let { names[it] } ?: if (group) null else "them"
+    var sent by remember(chat, type) { mutableStateOf(false) }
+    val reduced = HopTheme.reducedMotion
+    val pulse = if (reduced) {
+        1f
+    } else {
+        val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "wait")
+        t.animateFloat(
+            1f, 1.05f,
+            androidx.compose.animation.core.infiniteRepeatable(tween(900), androidx.compose.animation.core.RepeatMode.Reverse),
+            label = "pulse",
+        ).value
+    }
+    Column(modifier.fillMaxWidth().padding(top = Space.xl).testTag("game-waiting"), horizontalAlignment = Alignment.CenterHorizontally) {
+        // TODO(mascot): swap in ui/mascot's waiting pose once lane/mascot lands.
+        social.hop.ui.components.CheeringFriends(cheering = false, size = 72.dp, modifier = Modifier.graphicsLayer { scaleX = pulse; scaleY = pulse })
+        Spacer(Modifier.height(Space.s))
+        Text(
+            if (name == null) "Anyone here can take the other side" else "Waiting on ${name.replaceFirstChar { it.uppercase() }}…",
+            style = HopTheme.type.callout,
+            color = c.secondary,
+        )
+        Spacer(Modifier.height(Space.m))
+        PlayfulButton(
+            when {
+                sent -> "Sent!"
+                name == null -> "Invite to play"
+                else -> "Ping ${name.replaceFirstChar { it.uppercase() }}"
+            },
+            {
+                sent = true
+                val text = if (name == null) "Who's up for ${type.title.lowercase()}? Tap the game above to play 🎮" else "Your move! 🎮"
+                scope.launch {
+                    runCatching { container.backend.chatSend(chat, ChatSend(text)) }
+                        .onSuccess { ChatApps.touched(chat) }
+                        .onFailure { sent = false; container.toast(it.friendly()) }
+                }
+            },
+            Modifier.testTag("game-invite"),
+            tone = PlayfulTone.Soft,
+            small = true,
+            enabled = !sent,
+            leading = if (name == null) "📣" else "👋",
+        )
+    }
+}
+
+/** Draws full-screen surfaces in place instead of in a window (JVM screenshot tests). */
+internal val LocalInlineFullScreen = androidx.compose.runtime.staticCompositionLocalOf { false }
+
+/** A full-screen surface over the app (a game, a doodle), or in place under [LocalInlineFullScreen]. */
+@Composable
+internal fun FullScreen(onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    if (LocalInlineFullScreen.current) {
+        Box(Modifier.fillMaxSize()) { content() }
+    } else {
+        Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) { content() }
     }
 }

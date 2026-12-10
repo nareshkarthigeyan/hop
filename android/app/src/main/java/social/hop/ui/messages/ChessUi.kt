@@ -72,25 +72,24 @@ private val PIECE_NAMES = listOf("", "pawn", "knight", "bishop", "rook", "queen"
 @Composable
 private fun boardColors(): Pair<Color, Color> {
     val c = HopTheme.colors
-    // Warm squares in the theme: paper and a soft accent-tinted tone.
-    return if (c.isDark) Color(0xFF3A332E) to Color(0xFF5E4A3C) else Color(0xFFF6EBDD) to Color(0xFFD9A982)
+    // A crisp two-tone board in Hop's colours: paper and a soft warm persimmon.
+    return if (c.isDark) Color(0xFF2B2725) to Color(0xFF5A3A2E) else Color(0xFFFFFAF3) to Color(0xFFF6C3AC)
 }
 
-/** A piece: white pieces in white with a dark outline, black pieces in ink with a light rim. */
+private val PAPER = Color(0xFFFFFDF8)
+private val INK = Color(0xFF1A1513)
+
+/** A piece: solid paper-white with an ink outline, or solid ink. */
 @Composable
 private fun PieceGlyph(piece: Int, size: Float, modifier: Modifier = Modifier) {
     if (piece == 0) return
-    val white = piece > 0
-    Text(
-        GLYPHS[kotlin.math.abs(piece)].toString(),
-        modifier = modifier,
-        fontSize = (size * 0.78f).sp,
-        color = if (white) Color(0xFFFFFBF5) else Color(0xFF1C1714),
-        style = HopTheme.type.body.copy(
-            shadow = Shadow(if (white) Color(0xFF1C1714) else Color(0x66FFFFFF), Offset(0f, 0f), if (white) 4f else 2f),
-            lineHeight = (size * 0.9f).sp,
-        ),
-    )
+    val g = GLYPHS[kotlin.math.abs(piece)].toString()
+    val base = HopTheme.type.body.copy(fontSize = (size * 0.78f).sp, lineHeight = (size * 0.9f).sp)
+    Box(modifier, contentAlignment = Alignment.Center) {
+        // The outline first (a stroke of the filled glyph), then the fill on top.
+        Text(g, style = base.copy(color = INK, drawStyle = androidx.compose.ui.graphics.drawscope.Stroke(width = size * 0.09f, join = androidx.compose.ui.graphics.StrokeJoin.Round)))
+        Text(g, style = base.copy(color = if (piece > 0) PAPER else INK))
+    }
 }
 
 /**
@@ -248,18 +247,40 @@ private fun Landing(piece: Int, cell: Float, fresh: Boolean) {
     PieceGlyph(piece, cell, Modifier.graphicsLayer { scaleX = s.value; scaleY = s.value })
 }
 
-/** Taken pieces in a row, and the material lead. */
+/** A player's row: who, a "Your turn" chip when it's theirs, the pieces they took and their lead. */
 @Composable
 private fun Captured(game: ChessGame, color: Int, name: String, toMove: Boolean) {
     val c = HopTheme.colors
     val lead = game.material() * color
-    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(10.dp).clip(CircleShape).background(if (color > 0) Color(0xFFFFFBF5) else Color(0xFF1C1714)).then(Modifier.border(1.dp, c.hairline, CircleShape)))
-        Spacer(Modifier.width(8.dp))
-        Text(name, style = HopTheme.type.callout.copy(fontWeight = if (toMove) FontWeight.Bold else FontWeight.Normal), color = if (toMove) c.text else c.secondary)
-        Spacer(Modifier.width(8.dp))
-        Text(game.captured(-color).joinToString("") { GLYPHS[it].toString() }, style = HopTheme.type.callout, color = c.secondary, modifier = Modifier.weight(1f))
-        if (lead > 0) Text("+$lead", style = HopTheme.type.callout.copy(fontWeight = FontWeight.Bold), color = c.secondary)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (toMove) c.accentSoft else Color.Transparent)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(14.dp).clip(CircleShape).background(if (color > 0) PAPER else INK).border(1.5.dp, INK, CircleShape))
+        Spacer(Modifier.width(10.dp))
+        Text(name, style = HopTheme.type.body.copy(fontWeight = FontWeight.Bold), color = c.text)
+        if (toMove) {
+            Spacer(Modifier.width(8.dp))
+            Text(
+                if (name == "You") "Your turn" else "Thinking…",
+                style = HopTheme.type.caption.copy(fontWeight = FontWeight.Bold),
+                color = c.onAccent,
+                modifier = Modifier.clip(CircleShape).background(c.accent).padding(horizontal = 8.dp, vertical = 3.dp),
+            )
+        }
+        Spacer(Modifier.weight(1f))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            game.captured(-color).forEach { t -> PieceGlyph(t * -color, 22f) }
+        }
+        if (lead > 0) {
+            Spacer(Modifier.width(6.dp))
+            Text("+$lead", style = HopTheme.type.callout.copy(fontWeight = FontWeight.Bold), color = c.secondary)
+        }
     }
 }
 
@@ -316,6 +337,9 @@ internal fun ChessPlay(chat: String, item: ChatItem, g: GameView.Chess, me: Feed
         }
         Spacer(Modifier.height(Space.m))
         val mine = myColor != 0 && game.colorOf(me) != 0
+        if (!game.over && pending == null && (me == null || !game.canMove(me))) {
+            WaitingFor(chat, social.hop.data.GameType.CHESS, game.playerOf(game.position.side), me, names, Modifier.padding(bottom = Space.m))
+        }
         when {
             game.over -> PlayfulButton("Rematch", onRematch, Modifier.testTag("game-rematch"), leading = "🔁")
             game.drawOffer != null && game.drawOffer != me && mine -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
