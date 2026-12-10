@@ -93,3 +93,18 @@ fun ChatPrivacySettings() {
         )
     }
 }
+
+/** Settings → Appearance: the wallpaper for chats that don't have their own. */
+@Composable
+fun ChatWallpaperSettings() {
+    val prefs = social.hop.ui.common.LocalAppContainer.current.chatPrefs
+    val default by prefs.defaultWallpaper.collectAsStateWithLifecycle()
+    social.hop.ui.settings.SettingsHeader("Chat wallpaper")
+    WallpaperSwatches(
+        ChatWallpaper.of(default).id,
+        onPick = { prefs.setDefaultWallpaper(it.orEmpty()) },
+        withDefault = false,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = Space.page, vertical = Space.s).testTag("chat-wallpaper-default"),
+    )
+    social.hop.ui.settings.SettingsFootnote("For every chat without its own. Pick one for a single chat from its ⋯ menu. Only on this phone.", Modifier.padding(top = Space.s))
+}

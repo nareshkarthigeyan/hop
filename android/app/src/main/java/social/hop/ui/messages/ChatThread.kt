@@ -546,8 +546,11 @@ fun ChatThread(
             if (i >= 0) list.animateScrollToItem(i)
         }
     }
+    // chat: this chat's wallpaper behind the messages (the composer keeps the plain background).
+    val wallpaper = rememberChatWallpaper(vm.chat)
+    val colors = HopTheme.colors
     Column(modifier) {
-        Box(Modifier.weight(1f)) {
+        Box(Modifier.weight(1f).chatWallpaper(wallpaper, colors)) {
             LazyColumn(
                 Modifier.fillMaxSize().testTag("chat"),
                 state = list,

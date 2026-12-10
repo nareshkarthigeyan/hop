@@ -52,6 +52,8 @@ fun AppearanceSettings() {
     SettingsHeader("Colours")
     PaletteRow(local.palette) { haptics.select(); container.feedLocal.setPalette(it) }
     SettingsFootnote("Each palette has a light and a dark version.", Modifier.padding(top = Space.m))
+
+    social.hop.ui.messages.ChatWallpaperSettings() // chat: default wallpaper
 }
 
 /** "3 posts", "1 post", or [none] for an empty list. */

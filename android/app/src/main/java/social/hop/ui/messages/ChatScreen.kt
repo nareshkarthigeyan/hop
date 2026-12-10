@@ -175,7 +175,7 @@ private fun ChatHeader(peer: Profile?, typing: Boolean, onBack: () -> Unit, onPr
                         }
                     }
                 }
-                HopIconButton(HopIcons.Search, "Search this chat", onSearch, modifier = Modifier.testTag("chat-search"))
+                ChatMoreButton(peer.feed, onSearch)
                 if (peer.reachable && !peer.blocked) {
                     social.hop.ui.jam.JamHeaderButton(peer.feed, Modifier.testTag("chat-jam-top"))
                     HopIconButton(HopIcons.Phone, "Voice call", { onCall(false) }, modifier = Modifier.testTag("chat-call"))

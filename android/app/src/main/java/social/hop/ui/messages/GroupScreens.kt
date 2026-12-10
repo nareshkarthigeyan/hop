@@ -548,7 +548,7 @@ private fun GroupHeader(group: Group?, typing: String?, onBack: () -> Unit, onIn
                         )
                     }
                 }
-                HopIconButton(HopIcons.Search, "Search this chat", onSearch, modifier = Modifier.testTag("chat-search"))
+                ChatMoreButton(group.id, onSearch)
                 if (group.iAmMember && group.members.size > 1) {
                     social.hop.ui.jam.JamHeaderButton(group.id, Modifier.testTag("group-jam-top"))
                     HopIconButton(HopIcons.Phone, "Voice call", { onCall(false) }, modifier = Modifier.testTag("group-call-voice"))

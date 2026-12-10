@@ -86,6 +86,7 @@ object SettingsIndex {
         // Appearance
         SettingsEntry("theme", "Theme", SettingsSection.Appearance, listOf("dark", "light", "system", "mode", "night")),
         SettingsEntry("palette", "Colours", SettingsSection.Appearance, listOf("colors", "palette", "accent", "paper")),
+        SettingsEntry("chat-wallpaper", "Chat wallpaper", SettingsSection.Appearance, listOf("background", "chat", "messages", "gradient", "pattern")),
         // Network & data
         SettingsEntry("sync", "Sync", SettingsSection.Network, listOf("full relay", "light", "always on", "battery", "background")),
         SettingsEntry("background", "Run in the background", SettingsSection.Network, listOf("battery", "optimisation", "optimization", "sleep")),
