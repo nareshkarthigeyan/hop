@@ -947,6 +947,8 @@ impl HopNode {
         if let Some(net) = net {
             self.block_on(net.shutdown());
         }
+        // The room went with the network: no invite card should still say I'm in it.
+        lock(&self.inner.jam).current = None;
         let _ = self.store().checkpoint();
         self.emit(vec![HopEvent::StatusChanged]);
     }

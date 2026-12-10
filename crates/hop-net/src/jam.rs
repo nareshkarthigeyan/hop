@@ -1006,26 +1006,36 @@ impl Shared {
         token: Token,
         candidates: Vec<PublicKey>,
     ) -> Result<Box<Joined>, String> {
+        // Only the invite's host can say the room is gone: another member not being in
+        // it says nothing while the host is out of reach. If that host is me, I know.
+        let mut refused = (candidates.first() == Some(&self.me)).then_some(Refusal::NoRoom);
         let mut seen = HashSet::new();
         let list: Vec<PublicKey> = candidates
-            .into_iter()
+            .iter()
+            .copied()
             .filter(|c| *c != self.me && seen.insert(*c))
             .collect();
-        let Some((&first, rest)) = list.split_first() else {
-            return Err("nobody to ask".into());
-        };
         let none = HashSet::new();
-        let mut refused = None;
-        match self.knock_following(first, room, token, &none).await {
-            Answer::Welcome(j) => return Ok(j),
-            Answer::Refused(Refusal::BadToken) => return Err("this invite is not valid".into()),
-            Answer::Refused(Refusal::Full) => return Err("this Jam is full".into()),
-            Answer::Refused(Refusal::NoRoom) => refused = Some(Refusal::NoRoom),
-            Answer::Failed(e) => {
-                tracing::debug!(peer = ?first, "jam: invite's host did not answer: {e}")
+        let rest = if refused.is_some() {
+            &list[..]
+        } else {
+            let Some((&first, rest)) = list.split_first() else {
+                return Err("nobody to ask".into());
+            };
+            match self.knock_following(first, room, token, &none).await {
+                Answer::Welcome(j) => return Ok(j),
+                Answer::Refused(Refusal::BadToken) => {
+                    return Err("this invite is not valid".into());
+                }
+                Answer::Refused(Refusal::Full) => return Err("this Jam is full".into()),
+                Answer::Refused(Refusal::NoRoom) => refused = Some(Refusal::NoRoom),
+                Answer::Failed(e) => {
+                    tracing::debug!(peer = ?first, "jam: invite's host did not answer: {e}")
+                }
+                Answer::Redirect(_) => {}
             }
-            Answer::Redirect(_) => {}
-        }
+            rest
+        };
         let mut asks = tokio::task::JoinSet::new();
         for peer in rest.iter().copied().take(MAX_PARALLEL_DIALS) {
             let me = self.clone();
@@ -1043,16 +1053,13 @@ impl Shared {
                     }
                 }
                 Ok(Answer::Refused(Refusal::Full)) => refused = Some(Refusal::Full),
-                Ok(Answer::Refused(Refusal::NoRoom)) if refused.is_none() => {
-                    refused = Some(Refusal::NoRoom)
-                }
                 _ => {}
             }
         }
         match (found, refused) {
             (Some(f), _) => Ok(f),
             (None, Some(Refusal::Full)) => Err("this Jam is full".into()),
-            // Someone answered that the room isn't there: it ended.
+            // Its host answered that the room isn't there (and no one else has it): it ended.
             (None, Some(Refusal::NoRoom)) => Err("this Jam has ended".into()),
             // Nobody answered at all: the host may only be out of reach for now (a phone
             // asleep, a network change). Not "ended", or the invite would say so for good.

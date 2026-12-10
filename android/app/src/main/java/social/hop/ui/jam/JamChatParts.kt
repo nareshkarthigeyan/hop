@@ -72,12 +72,13 @@ fun JamHeaderButton(chat: String, modifier: Modifier = Modifier) {
     val jam by m.jam.collectAsStateWithLifecycle()
     var sheet by remember { mutableStateOf(false) }
     val here = jam?.chat == chat
+    val active by m.activeInChat.collectAsStateWithLifecycle()
     HopIconButton(
         HopIcons.Jam,
         if (here) "Open the Jam" else "Start a Jam",
         { if (here) m.expanded.value = true else sheet = true },
         modifier = modifier,
-        tint = if (here) HopTheme.colors.accent else HopTheme.colors.text,
+        tint = if (here || active[chat] != null) HopTheme.colors.accent else HopTheme.colors.text,
     )
     if (sheet) JamStartSheet(chat) { sheet = false }
 }
@@ -91,6 +92,8 @@ fun JamStartSheet(chat: String, onDismiss: () -> Unit) {
     val busy by m.busy.collectAsStateWithLifecycle()
     val haptics = rememberHaptics()
     var title by rememberSaveable { mutableStateOf("") }
+    val actives by m.activeInChat.collectAsStateWithLifecycle()
+    val active = actives[chat]?.takeIf { jam == null }
     HopSheet(onDismiss, tag = "jam-start") {
         Row(verticalAlignment = Alignment.CenterVertically) {
             JamLogo(44.dp, bobbing = true)
@@ -113,6 +116,24 @@ fun JamStartSheet(chat: String, onDismiss: () -> Unit) {
                 Spacer(Modifier.height(8.dp))
                 PillButton("Open my Jam", { m.expanded.value = true; onDismiss() }, Modifier.fillMaxWidth(), style = ButtonStyle.Outline)
             }
+            active?.jam != null -> {
+                // One Jam per chat: this one's on, so the button joins it.
+                val a = active.jam!!
+                Text(
+                    "“${a.title}” is on here, ${if (active.fromMe) "started by you" else "hosted by ${a.host.name}"}. Join in?",
+                    style = HopTheme.type.body,
+                    color = c.text,
+                )
+                Spacer(Modifier.height(16.dp))
+                PillButton(
+                    if (busy == chat) "Joining…" else "Join the Jam",
+                    { haptics.tick(); m.startOrJoin(chat, title.ifBlank { "Jam" }, active); onDismiss() },
+                    Modifier.fillMaxWidth().testTag("jam-start-go"),
+                    style = ButtonStyle.Accent,
+                    enabled = busy == null,
+                    leading = HopIcons.Jam,
+                )
+            }
             else -> {
                 Box(
                     Modifier.fillMaxWidth().background(c.raised, RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 12.dp),
@@ -126,7 +147,7 @@ fun JamStartSheet(chat: String, onDismiss: () -> Unit) {
                         cursorBrush = SolidColor(c.accent),
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                        keyboardActions = KeyboardActions(onGo = { haptics.tick(); m.startJam(chat, title.ifBlank { "Jam" }); onDismiss() }),
+                        keyboardActions = KeyboardActions(onGo = { haptics.tick(); m.startOrJoin(chat, title.ifBlank { "Jam" }, actives[chat]); onDismiss() }),
                     )
                 }
                 Spacer(Modifier.height(8.dp))
@@ -138,13 +159,81 @@ fun JamStartSheet(chat: String, onDismiss: () -> Unit) {
                 Spacer(Modifier.height(16.dp))
                 PillButton(
                     if (busy == chat) "Starting…" else "Start a Jam",
-                    { haptics.tick(); m.startJam(chat, title.ifBlank { "Jam" }); onDismiss() },
+                    { haptics.tick(); m.startOrJoin(chat, title.ifBlank { "Jam" }, actives[chat]); onDismiss() },
                     Modifier.fillMaxWidth().testTag("jam-start-go"),
                     style = ButtonStyle.Accent,
                     enabled = busy == null,
                     leading = HopIcons.Jam,
                 )
             }
+        }
+    }
+}
+
+/**
+ * The chat's live Jam, pinned under its top bar: its name, what's playing and who's in (once
+ * I'm in it; until then who hosts it), and Join or Open. Gone when it ends.
+ */
+@Composable
+fun JamChatBar(chat: String, items: List<ChatItem>) {
+    val c = HopTheme.colors
+    val m = LocalAppContainer.current.jam
+    val jam by m.jam.collectAsStateWithLifecycle()
+    val busy by m.busy.collectAsStateWithLifecycle()
+    val active = remember(items) { social.hop.jam.JamChats.active(items) }
+    androidx.compose.runtime.DisposableEffect(chat, active) {
+        m.noteActive(chat, active)
+        onDispose { m.noteActive(chat, null) }
+    }
+    // Keeps the last one while it slides away.
+    var shown by remember { mutableStateOf(active) }
+    if (active != null) shown = active
+    AnimatedVisibility(active != null, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+        val item = shown ?: return@AnimatedVisibility
+        val invite = item.jam ?: return@AnimatedVisibility
+        val live = jam?.takeIf { it.room == invite.room }
+        Column(Modifier.background(c.background)) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable { if (live != null) m.expanded.value = true else if (busy == null) m.join(chat, item.id) }
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .testTag("jam-chat-bar"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                JamLogo(32.dp, bobbing = live?.playing == true)
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(invite.title, style = HopTheme.type.label, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        if (live != null) {
+                            val n = live.members.size
+                            "${live.currentTrack?.title ?: "Nothing playing yet"} · $n listening"
+                        } else {
+                            "Live · ${if (item.fromMe) "started by you" else "${invite.host.name} is hosting"}"
+                        },
+                        style = HopTheme.type.caption,
+                        color = c.secondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("jam-chat-bar-status"),
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                when {
+                    live != null -> PillButton("Open", { m.expanded.value = true }, small = true, style = ButtonStyle.Outline, modifier = Modifier.testTag("jam-chat-bar-open"))
+                    busy == chat -> ThinSpinner(18.dp, c.accent)
+                    else -> PillButton(
+                        "Join",
+                        { m.join(chat, item.id) },
+                        small = true,
+                        style = ButtonStyle.Accent,
+                        enabled = busy == null,
+                        modifier = Modifier.testTag("jam-chat-bar-join"),
+                    )
+                }
+            }
+            social.hop.ui.components.Hairline()
         }
     }
 }

@@ -594,6 +594,8 @@ fun ChatThread(
     val wallpaper = rememberChatWallpaper(vm.chat)
     val colors = HopTheme.colors
     Column(modifier) {
+        // jam: the chat's live Jam stays in reach above the messages.
+        social.hop.ui.jam.JamChatBar(vm.chat, state.items)
         Box(Modifier.weight(1f).chatWallpaper(wallpaper, colors)) {
             LazyColumn(
                 Modifier.fillMaxSize().testTag("chat"),

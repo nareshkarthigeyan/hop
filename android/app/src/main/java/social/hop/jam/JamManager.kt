@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import social.hop.data.HopBackend
+import social.hop.data.model.ChatItem
 import social.hop.data.model.HopEvent
 import social.hop.data.model.Jam
 import social.hop.data.model.JamChatLine
@@ -192,6 +193,33 @@ class JamManager(
         onChanged(j)
         _lines.value = emptyList()
         expanded.value = true
+    }
+
+    /** Each open chat's live Jam invite, as its thread shows it (for the start button). */
+    val activeInChat = MutableStateFlow<Map<String, ChatItem>>(emptyMap())
+
+    fun noteActive(chat: String, item: ChatItem?) = activeInChat.update { if (item == null) it - chat else it + (chat to item) }
+
+    /** A chat has one Jam: starting where one is on joins it (or, if it's over, starts anew). */
+    fun startOrJoin(chat: String, title: String, active: ChatItem?) {
+        if (active == null) return startJam(chat, title)
+        ringing.value = null
+        launchBusy(chat) {
+            val joined = try {
+                backend.jamJoin(chat, active.id)
+            } catch (e: social.hop.data.model.HopException) {
+                if (!JamChats.startInstead(e.message.orEmpty(), active.fromMe)) throw e
+                null
+            }
+            if (joined != null) {
+                onChanged(joined)
+                _lines.value = runCatching { backend.jamChatLog() }.getOrDefault(emptyList())
+            } else {
+                onChanged(backend.jamStart(chat, title))
+                _lines.value = emptyList()
+            }
+            expanded.value = true
+        }
     }
 
     /** Joins the Jam of the invite [messageId] in [chat] and opens it. */

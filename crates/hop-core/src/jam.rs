@@ -23,12 +23,14 @@ use crate::views::{Ctx, hex};
 
 /// Rooms whose end this phone has seen, kept so invite cards can say "Ended".
 const MAX_ENDED: usize = 256;
+/// At most this many of my own old invites in a chat are closed when I start a new Jam there.
+const MAX_STALE_CLOSED: usize = 8;
 
 /// What the core remembers about the room it is in, besides the network's state.
 #[derive(Default)]
 pub(crate) struct JamCtx {
     /// The room I am in and the chat it was started from or joined through.
-    current: Option<(RoomId, ChatKey, JamInvite)>,
+    pub(crate) current: Option<(RoomId, ChatKey, JamInvite)>,
     ended: HashSet<RoomId>,
 }
 
@@ -427,6 +429,8 @@ impl HopNode {
     }
 
     /// Everyone who might be in a room started in `key` (to ask when its host is gone).
+    /// The invite's host comes first, even when it is me (then the network knows I
+    /// don't hold the room and asks only the others).
     fn jam_candidates(&self, key: &ChatKey, host: PublicKey) -> Result<Vec<PublicKey>, HopError> {
         let mut out = vec![host];
         match key {
@@ -437,8 +441,49 @@ impl HopNode {
                 }
             }
         }
-        out.retain(|p| *p != self.inner.me);
+        let me = self.inner.me;
+        let mut i = 0;
+        out.retain(|p| {
+            i += 1;
+            i == 1 || *p != me
+        });
         Ok(out)
+    }
+
+    /// Tells `key` that `room` is over, so its invite cards say "Ended" everywhere.
+    fn post_ended(&self, key: &ChatKey, room: RoomId) {
+        lock(&self.inner.jam).ended.insert(room);
+        if let Err(e) = self.send_chat_body(key, ChatBody::JamEnded { room }) {
+            tracing::debug!("jam: could not post the end: {e}");
+        }
+    }
+
+    /// My own invites in `key` still showing live that are not the room I am in:
+    /// a chat has one Jam at a time, so a new one of mine closes them.
+    fn my_stale_rooms(&self, key: &ChatKey, keep: RoomId) -> Vec<RoomId> {
+        let ended = lock(&self.inner.jam).ended.clone();
+        let mut out: Vec<RoomId> = Vec::new();
+        for item in self
+            .store()
+            .chat_timeline(key)
+            .unwrap_or_default()
+            .into_iter()
+            .rev()
+        {
+            if let Some(j) = item.jam
+                && j.host == self.inner.me.0
+                && j.room != keep
+                && !item.jam_ended
+                && !ended.contains(&j.room)
+                && !out.contains(&j.room)
+            {
+                out.push(j.room);
+                if out.len() >= MAX_STALE_CLOSED {
+                    break;
+                }
+            }
+        }
+        out
     }
 
     /// Rust-only (tests): tries to join the room of an invite with another token.
@@ -503,6 +548,9 @@ impl HopNode {
             self.with_net(|n| n.jam_leave(true));
             return Err(e);
         }
+        for old in self.my_stale_rooms(&key, room) {
+            self.post_ended(&key, old);
+        }
         self.current_view()?
             .ok_or_else(|| HopError::invalid("the Jam closed"))
     }
@@ -535,10 +583,11 @@ impl HopNode {
         match self.block_on(join) {
             Ok(_) => {}
             Err(e) => {
-                let mut jam = lock(&self.inner.jam);
-                jam.current = None;
+                lock(&self.inner.jam).current = None;
+                // Its host said so: tell the chat, so the card (and the bar) stop
+                // saying "Live" on every phone, after restarts too.
                 if e.contains("ended") {
-                    jam.ended.insert(invite.room);
+                    self.post_ended(&key, invite.room);
                 }
                 return Err(net_err(e));
             }

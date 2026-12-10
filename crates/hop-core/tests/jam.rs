@@ -285,6 +285,68 @@ fn an_unreachable_host_is_not_an_ended_jam() {
         "a phone that answers it has no such room ends it"
     );
     assert!(invite(&b, &a.feed_id()).unwrap().jam.unwrap().ended);
+    // B told the chat, so A's own card says so too (and keeps saying it after restarts).
+    assert!(
+        wait_until(T, || invite(&a, &b.feed_id())
+            .is_some_and(|i| i.jam.unwrap().ended))
+        .is_some(),
+        "the end reaches the host's card"
+    );
+}
+
+#[test]
+fn in_a_group_only_the_host_can_say_its_jam_ended() {
+    let mut net = Net::new();
+    let (a, b, c) = (node(&mut net), node(&mut net), node(&mut net));
+    friends(&a, &b);
+    friends(&a, &c);
+    friends(&b, &c);
+    let g = a
+        .create_group("Trio".into(), vec![b.feed_id(), c.feed_id()])
+        .unwrap();
+    a.jam_start(g.id.clone(), "Trio jam".into()).unwrap();
+    assert!(wait_until(T, || invite(&b, &g.id).is_some()).is_some());
+    // A is out of reach; C answers but isn't in the room. That isn't "ended".
+    a.stop();
+    let err = b
+        .jam_join(g.id.clone(), invite(&b, &g.id).unwrap().id)
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("reach"), "{err}");
+    assert!(!invite(&b, &g.id).unwrap().jam.unwrap().ended);
+}
+
+#[test]
+fn a_new_jam_closes_my_old_ones_in_that_chat() {
+    let mut net = Net::new();
+    let (a, b) = (node(&mut net), node(&mut net));
+    friends(&a, &b);
+    a.jam_start(b.feed_id(), "First".into()).unwrap();
+    assert!(wait_until(T, || invite(&b, &a.feed_id()).is_some()).is_some());
+    let first = invite(&b, &a.feed_id()).unwrap();
+    // The app dies with the room (no "ended" posted), then starts again.
+    a.stop();
+    a.start().unwrap();
+    assert!(!invite(&b, &a.feed_id()).unwrap().jam.unwrap().ended);
+    a.jam_start(b.feed_id(), "Second".into()).unwrap();
+    let live = |n: &HopNode, chat: &str| {
+        items(n, chat)
+            .into_iter()
+            .filter(|i| i.jam.as_ref().is_some_and(|j| !j.ended))
+            .map(|i| i.jam.unwrap().title)
+            .collect::<Vec<_>>()
+    };
+    assert!(
+        wait_until(T, || live(&b, &a.feed_id()) == vec!["Second".to_string()]).is_some(),
+        "one live Jam in the chat: {:?}",
+        live(&b, &a.feed_id())
+    );
+    assert_eq!(live(&a, &b.feed_id()), vec!["Second".to_string()]);
+    assert!(
+        items(&b, &a.feed_id())
+            .iter()
+            .any(|i| i.id == first.id && i.jam.as_ref().unwrap().ended)
+    );
 }
 
 #[test]
