@@ -375,7 +375,7 @@ private fun AmountField(
 
 @Composable
 internal fun SectionLabel(text: String) {
-    Text(text.uppercase(), style = HopTheme.type.caption.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp), color = HopTheme.colors.secondary, modifier = Modifier.padding(bottom = Space.s))
+    Text(text, style = HopTheme.type.label.copy(fontWeight = FontWeight.SemiBold), color = HopTheme.colors.secondary, modifier = Modifier.padding(bottom = Space.s))
 }
 
 @Composable

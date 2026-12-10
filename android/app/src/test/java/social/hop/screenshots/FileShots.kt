@@ -103,31 +103,32 @@ class FileShots : ScreenshotTest() {
 
     private val avatar: @Composable () -> Unit = { Avatar(maya, 40.dp) }
 
-    @Test
-    fun acceptNormal() = shots("files-accept") {
-        Column(Modifier.fillMaxWidth().background(HopTheme.colors.surface).padding(16.dp)) {
-            FileAcceptBody(
-                video, "Maya", avatar, FileTypes.verdict(video.name, byteArrayOf(0, 0, 0, 0x20) + "ftypisom".toByteArray()),
-                metered = false, folder = "Downloads/Hop", busy = false, {}, {}, {}, {},
-            )
+    private val apkHead = byteArrayOf(0x50, 0x4B, 0x03, 0x04) + ByteArray(26) + "AndroidManifest.xml".toByteArray()
+
+    /** The chat the prompt opens over (dimmed behind the sheet). */
+    @Composable
+    private fun ChatBehind(offer: FileOfferCard) = Column {
+        HopTopBar("Maya", onBack = {})
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Right { FileCardBody(pdf.copy(answer = "done"), null, mine = true) }
+            FileCardBody(offer, null, mine = false)
         }
     }
 
-    @Test
-    fun acceptRiskyOnMobileData() = shots("files-accept-risky") {
-        val head = byteArrayOf(0x50, 0x4B, 0x03, 0x04) + ByteArray(26) + "AndroidManifest.xml".toByteArray()
-        Column(Modifier.fillMaxWidth().background(HopTheme.colors.surface).padding(16.dp)) {
-            FileAcceptBody(apk, "Maya", avatar, FileTypes.verdict(apk.name, head), metered = true, folder = "Downloads/Hop", busy = false, {}, {}, {}, {})
+    @Composable
+    private fun Accept(offer: FileOfferCard, head: ByteArray, metered: Boolean = false, folder: String = "Downloads/Hop") =
+        SheetShot({ ChatBehind(offer) }) {
+            FileAcceptBody(offer, "Maya", avatar, FileTypes.verdict(offer.name, head), metered = metered, folder = folder, busy = false, {}, {}, {}, {})
         }
-    }
 
     @Test
-    fun acceptMismatch() = shots("files-accept-mismatch") {
-        val head = byteArrayOf(0x50, 0x4B, 0x03, 0x04) + ByteArray(26) + "AndroidManifest.xml".toByteArray()
-        Column(Modifier.fillMaxWidth().background(HopTheme.colors.surface).padding(16.dp)) {
-            FileAcceptBody(fake, "Maya", avatar, FileTypes.verdict(fake.name, head), metered = false, folder = "Hop files", busy = false, {}, {}, {}, {})
-        }
-    }
+    fun acceptNormal() = shots("files-accept") { Accept(video, byteArrayOf(0, 0, 0, 0x20) + "ftypisom".toByteArray()) }
+
+    @Test
+    fun acceptRiskyOnMobileData() = shots("files-accept-risky") { Accept(apk, apkHead, metered = true) }
+
+    @Test
+    fun acceptMismatch() = shots("files-accept-mismatch") { Accept(fake, apkHead, folder = "Hop files") }
 
     private fun rows() = listOf(
         FileRow("c01", video, false, moving(video, true, 220_200_960, 3_460_000, direct = true), t0),
@@ -167,11 +168,7 @@ class FileShots : ScreenshotTest() {
                 GroupedFilesCard(listOf(GroupEntry("c06", beach, null), GroupEntry("c01", video, null), GroupEntry("c08", song, null)), mine = false)
             }
         }
-        shot("files-small-accept", frame = Frame.Component) {
-            val head = byteArrayOf(0x50, 0x4B, 0x03, 0x04) + ByteArray(26) + "AndroidManifest.xml".toByteArray()
-            Column(Modifier.size(320.dp, 640.dp).background(HopTheme.colors.surface).padding(16.dp)) {
-                FileAcceptBody(apk, "Maya", avatar, FileTypes.verdict(apk.name, head), metered = true, folder = "Downloads/Hop", busy = false, {}, {}, {}, {})
-            }
-        }
+        shot("files-small-accept", frame = Frame.Component) { Box(Modifier.size(320.dp, 640.dp)) { Accept(apk, apkHead, metered = true) } }
+        shot("files-small-accept-dark", dark = true, frame = Frame.Component) { Box(Modifier.size(320.dp, 640.dp)) { Accept(apk, apkHead, metered = true) } }
     }
 }
