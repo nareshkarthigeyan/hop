@@ -32,6 +32,17 @@ fn node(net: &mut Net) -> Arc<HopNode> {
     n
 }
 
+/// A phone that speaks Jam like 0.8: one host, `hop/jam/2` and `hop/jam/1`.
+fn node_0_8(net: &mut Net) -> Arc<HopNode> {
+    let dir = net.dir();
+    let mut opts = net.opts(false);
+    opts.net.as_mut().unwrap().jam_legacy_only = true;
+    let n = HopNode::open_with(&dir, NodeConfig::default(), opts).unwrap();
+    n.start().unwrap();
+    n.post("hello".into(), None, None).unwrap();
+    n
+}
+
 /// A phone that speaks Jam like 0.6: only `hop/jam/1`, no control frames.
 fn old_node(net: &mut Net) -> Arc<HopNode> {
     let dir = net.dir();
@@ -75,12 +86,12 @@ fn videos(v: &JamView) -> Vec<String> {
     v.queue.iter().map(|t| t.video_id.clone()).collect()
 }
 
-/// Both see the same queue, current track and play state at the same revision.
+/// Both see the same queue, current track and play state (`rev` counts each
+/// phone's own updates from 0.9, so it is not compared).
 fn in_sync(a: &HopNode, b: &HopNode) -> bool {
     match (jam(a), jam(b)) {
         (Some(x), Some(y)) => {
-            x.rev == y.rev
-                && videos(&x) == videos(&y)
+            videos(&x) == videos(&y)
                 && x.current == y.current
                 && x.playing == y.playing
                 && x.position_ms == y.position_ms
@@ -460,8 +471,23 @@ fn trio_with_an_old_phone() -> (Net, Arc<HopNode>, Arc<HopNode>, Arc<HopNode>) {
 
 /// As [`trio_with_an_old_phone`]; with `old_first` C joins before B.
 fn trio(old_first: bool) -> (Net, Arc<HopNode>, Arc<HopNode>, Arc<HopNode>) {
+    trio_of(old_first, false)
+}
+
+/// A 0.8 room: A hosts it and B is in it as 0.8 phones, with C (0.6). What
+/// these pin is how a room hosted by one phone behaves (0.8 phones still run
+/// them; a 0.9 phone in one follows these rules until it carries it on).
+fn trio_0_8(old_first: bool) -> (Net, Arc<HopNode>, Arc<HopNode>, Arc<HopNode>) {
+    trio_of(old_first, true)
+}
+
+fn trio_of(old_first: bool, legacy: bool) -> (Net, Arc<HopNode>, Arc<HopNode>, Arc<HopNode>) {
     let mut net = Net::new();
-    let (a, b) = (node(&mut net), node(&mut net));
+    let (a, b) = if legacy {
+        (node_0_8(&mut net), node_0_8(&mut net))
+    } else {
+        (node(&mut net), node(&mut net))
+    };
     let c = old_node(&mut net);
     friends(&a, &b);
     friends(&a, &c);
@@ -579,7 +605,7 @@ fn the_host_decides_who_controls_the_player() {
 
 #[test]
 fn the_host_makes_someone_else_host_and_stays() {
-    let (_net, a, b, c) = trio_with_an_old_phone();
+    let (_net, a, b, c) = trio_0_8(false);
     a.jam_set_control(JamControlMode::Chosen).unwrap();
     a.jam_grant_control(b.feed_id(), true).unwrap();
     assert!(wait_until(T, || jam(&b).is_some_and(|v| v.can_control)).is_some());
@@ -622,7 +648,7 @@ fn the_host_makes_someone_else_host_and_stays() {
 
 #[test]
 fn a_0_6_phone_can_be_made_host() {
-    let (_net, a, b, c) = trio_with_an_old_phone();
+    let (_net, a, b, c) = trio_0_8(false);
     a.jam_set_control(JamControlMode::HostOnly).unwrap();
     assert!(wait_until(T, || jam(&b).is_some_and(|v| !v.can_control)).is_some());
     a.jam_make_host(c.feed_id()).unwrap();
@@ -685,7 +711,7 @@ fn window_of(full: &JamView, old: &JamView) -> bool {
 
 #[test]
 fn a_long_queue_reaches_0_7_whole_and_0_6_as_a_window() {
-    let (_net, a, b, c) = trio_with_an_old_phone();
+    let (_net, a, b, c) = trio_0_8(false);
     add_many(&a, 897);
     assert!(
         wait_until(T, || jam(&a).unwrap().queue.len() == 900
@@ -739,7 +765,7 @@ fn a_long_queue_reaches_0_7_whole_and_0_6_as_a_window() {
 
 #[test]
 fn clearing_needs_control_and_a_0_7_host() {
-    let (_net, a, b, c) = trio_with_an_old_phone();
+    let (_net, a, b, c) = trio_0_8(false);
     a.jam_set_control(JamControlMode::HostOnly).unwrap();
     assert!(wait_until(T, || jam(&b).is_some_and(|v| !v.can_control)).is_some());
     assert!(b.jam_command(JamCommand::Clear).is_err());
@@ -758,7 +784,7 @@ fn clearing_needs_control_and_a_0_7_host() {
 #[test]
 fn a_host_leaving_a_long_queue_hands_it_to_a_0_7_phone() {
     // C (0.6) joined before B, so C would be next; with a long queue B is.
-    let (_net, a, b, c) = trio(true);
+    let (_net, a, b, c) = trio_0_8(true);
     add_many(&a, 400);
     assert!(wait_until(T, || in_sync(&a, &b) && jam(&b).unwrap().queue.len() == 403).is_some());
     a.jam_leave(false);
@@ -784,7 +810,7 @@ fn up_next(v: &JamView) -> Vec<u32> {
 
 #[test]
 fn a_shuffle_reaches_everyone_and_works_with_a_0_6_host() {
-    let (_net, a, b, c) = trio_with_an_old_phone();
+    let (_net, a, b, c) = trio_0_8(false);
     add_many(&a, 3);
     a.jam_command(JamCommand::Select {
         item: jam(&a).unwrap().queue[0].id,

@@ -992,6 +992,114 @@ SyncHead = { current: Option<u32>, playing: bool, position_ms: u64, at_ms: i64,
   as a frozen 0.6 `State` within 0.6's limits, and that the new frames and
   `Clear` don't.
 
+## Jam without an owner phone `hop/jam/3` (0.9)
+
+From 0.9 a room has no phone that owns it (#90). Every change is a signed
+event; every member holds the room's log and folds it with the same rule, so
+all phones arrive at one room. Host and control stay as roles, and every
+phone checks them on every event.
+
+```
+Event     = { body: EventBody, sig: [u8; 64] }        // ed25519 by body.author over
+                                                       // "hop/jam-event/1" ‖ postcard(body)
+EventBody = { room: [u8; 16], author: [u8; 32], lamport: u64, ts: i64, action: Action }
+Action    = 0 Open { title, kind: RoomKind, control }  // the room's first event
+          | 1 Seed { tracks, head: Option<SeedHead> }  // opener only: a 0.8 queue carried on
+          | 2 Join { proof: [u8; 32] }     // blake3 keyed(join_key(room, token), author)
+          | 3 Leave
+          | 4 Gone { who }                 // `who` has been silent for ≥ 20 s
+          | 5 Cmd(Command)                 // the 0.7 Command enum (Add, Next, Seek, …)
+          | 6 Control(Control)             // host only
+          | 7 MakeHost { to }              // host only; `to` must be present
+          | 8 End                          // host only; final
+          | 9 Bridged { who, act }         // a 0.9 phone acting for a 0.8 member
+RoomKind  = 0 Chat | 1 Personal { friends_can_join }
+```
+
+- **Order.** Events are sorted by `(lamport, ts, author, event id)`; the event
+  id is blake3 of the encoded event. Each phone sets `lamport` one above the
+  highest it has seen. Folding the sorted log from an empty room gives the
+  room; an event that arrives out of order makes the phone fold again. The
+  log is a set (deduplicated by id), so order of arrival and duplicates make no
+  difference (`jam_room/tests.rs`, property test with 300 fixed-seed cases).
+- **Membership.** An `Open` by the founder (the invite's host) beats any
+  other; a phone that carries on a 0.8 room opens it with `Open` and `Seed`s. `Join` counts only with the right proof
+  (so only invite holders join), and nothing from someone who has not joined
+  counts. Track ids come from the adding event's id, so concurrent adds name
+  the same tracks everywhere.
+- **Host.** The designated host (the opener, or whoever `MakeHost` named) is
+  host while present. When it is not, the earliest-joined present member is,
+  computed by every phone from the same log: there is no promotion race and no
+  split. `Leave` by the designated host passes the role on for good; `Gone`
+  only stands in until the host's next event (it joins again on reconnect).
+  A `Gone` is sent by the members still hearing others, staggered by join rank
+  (20 s + 3 s × rank) so normally one phone says it.
+- **Control.** `Cmd` counts only if `Control::permits(author, cmd)` holds at
+  that point in the log (with the host as host); `Control`, `MakeHost` and
+  `End` only from the host. An unauthorised event is valid and signed but
+  changes nothing on any phone; the app does not send it in the first place.
+- **Position.** The player's position is the last play/seek anchor:
+  `position_ms + (now − at_ms)` while playing, with `at_ms` the event's `ts`
+  on the room clock (the host's clock, learnt with `Ping`/`Pong`).
+- **Size.** An encoded event is at most 10 KiB; long `Add`s and shuffles go
+  out as several events.
+
+**Links.** Members keep a full mesh of `hop/jam/3` connections (≤ 32 people),
+one bi-stream of length-prefixed postcard `Frame3`s:
+
+```
+Frame3 = 0 Hello { room, proof, have: Vec<u64> }   // first frame of the dialer
+       | 1 Hi { have: Vec<u64>, chat }             // answer
+       | 2 Refused(Refusal3)                       // 0 NoRoom | 1 BadToken | 2 Full | 3 Ended
+       | 3 Events(Vec<Event>)                      // whatever the other side lacks; new events
+       | 4 Chat(SignedChat)                        // room chat, never stored
+       | 5 Ping { t_ms } | 6 Pong { t_ms, room_ms } | 7 Bye
+```
+
+`have` lists the first 8 bytes of the event ids a phone holds; each side then
+sends what the other lacks. New events are flooded to every link once.
+Joining asks the invite's host, the chat's members and the members the relay
+says are present, at once; the first `Hi` wins. A joiner is told "ended" only
+by an `End` event, a `Refused(Ended)`, or when every member the log says is
+present (or, with no log, the invite's host) answers it is not in the room;
+a phone that does not answer never ends a Jam (#83).
+
+**Relay through feeds.** Each phone posts its own new events to its feed,
+batched every 1.5 s, as `Content::JamRelay` (ContentKind 80):
+
+```
+JamRelay  = { tag: [u8; 16], sealed: Vec<u8> }    // ext index 80
+key       = blake3 derive_key("hop/jam/relay-key/1", room ‖ token)
+tag       = blake3 derive_key("hop/jam/relay-tag/1", room ‖ token)[..16]
+sealed    = nonce(12) ‖ ChaCha20-Poly1305(key, aad "hop/jam-relay/1" ‖ tag,
+                                         postcard(Vec<encoded Event>))
+```
+
+Pubs store and pass these on like any record without reading them; members
+read them by tag when joining (last 24 hours, ≤ 600 records per author) and
+take new ones while in the room. So a late joiner or rejoiner gets the room
+from any member or from the pub. `JamRelay` is never shown in a timeline.
+
+**Old phones (0.8 and 0.6).** A 0.9 phone serves `hop/jam/2` and `hop/jam/1`
+too, and dials `hop/jam/3` first:
+
+- A 0.8 phone that joins a 0.9 room through a 0.9 member is *bridged*: the
+  member sends it the room as a 0.8 host would (with itself as host) and
+  turns its commands into `Bridged` events, checked against the 0.8 phone's
+  own rights. What degrades: the 0.8 phone sees its bridge as the host; if
+  the bridge leaves, the 0.8 phone looks for another member the 0.8 way (any
+  0.9 member bridges it), a few seconds without sync; "Make host" to a 0.8
+  phone is refused; its chat lines reach only the bridge's links.
+- A 0.9 phone joining a room a 0.8 phone hosts joins it as a 0.8 member. When
+  the 0.8 host goes, a 0.9 successor carries the room on as a 0.9 room (a
+  `Seed` event with the 0.8 state and control); until then the room behaves
+  like 0.8 (a split is still possible while a 0.8 phone hosts).
+- 0.8 apps skip `JamRelay`, `JamLive` and `SongOfDay` records (unknown
+  extension) and show nothing for them.
+
+The log keeps at most 20,000 events; a room that reaches it stops taking
+new ones (about a day of busy Jam).
+
 ## Forwarded messages (0.7)
 
 ```

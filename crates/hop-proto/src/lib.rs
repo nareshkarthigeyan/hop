@@ -8,6 +8,8 @@ pub mod dm;
 pub mod group;
 pub mod invite;
 pub mod jam;
+pub mod jam_ext;
+pub mod jam_room;
 pub mod keys;
 pub mod message;
 pub mod mnemonic;

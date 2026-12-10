@@ -250,6 +250,24 @@ pub enum Content {
         inviter: PublicKey,
         nonce: [u8; 16],
     },
+    // jam: extension variants 80 to 99 (see `crate::jam_ext`).
+    /// A Jam's signed events, sealed with the room key
+    /// (`crate::jam_room::seal_relay`), so pubs carry them like group
+    /// messages. `tag` names the room for those who hold its key.
+    JamRelay {
+        tag: [u8; 16],
+        sealed: Vec<u8>,
+    },
+    /// "I'm in a Jam", sealed to (some of) the author's friends
+    /// (`crate::jam_room::seal_live`).
+    JamLive {
+        sealed: Vec<u8>,
+    },
+    /// The song pinned to the author's profile; `None` takes it down. The
+    /// author's latest one (highest seq) wins.
+    SongOfDay {
+        song: Option<crate::jam_ext::SongOfDay>,
+    },
 }
 
 /// Most pubs a `PubDirectory` lists.
@@ -393,6 +411,10 @@ pub enum ContentKind {
     ProfileAlbum = 19, // feed
     ProfileGrid = 20,  // feed
     Joined = 21,       // account
+    // jam: 80 to 99 (`crate::jam_ext`).
+    JamRelay = 80,
+    JamLive = 81,
+    SongOfDay = 82,
 }
 
 // feed: poll limits.
@@ -557,6 +579,9 @@ impl Content {
             Content::ProfileAlbum { .. } => ContentKind::ProfileAlbum,
             Content::ProfileGrid { .. } => ContentKind::ProfileGrid,
             Content::Joined { .. } => ContentKind::Joined,
+            Content::JamRelay { .. } => ContentKind::JamRelay,
+            Content::JamLive { .. } => ContentKind::JamLive,
+            Content::SongOfDay { .. } => ContentKind::SongOfDay,
         }
     }
 
@@ -639,6 +664,10 @@ impl Content {
             }
             Content::PhotoAlbum { album, .. } => validate_album(album),
             Content::ProfileAlbum { album } => validate_album(album),
+            Content::JamRelay { sealed, .. } | Content::JamLive { sealed } => {
+                crate::jam_ext::validate_sealed(sealed)
+            }
+            Content::SongOfDay { song: Some(s) } => s.validate(),
             _ => Ok(()),
         }
     }
@@ -742,6 +771,24 @@ impl Content {
             Content::Joined { inviter, nonce } => WireContent::Dm {
                 envelope: ext_envelope(&Ext::Joined { inviter, nonce })?,
             },
+            Content::JamRelay { tag, sealed } => WireContent::Dm {
+                envelope: crate::jam_ext::envelope(
+                    crate::jam_ext::EXT_JAM_RELAY,
+                    &crate::jam_ext::RelayBody { tag, sealed },
+                )?,
+            },
+            Content::JamLive { sealed } => WireContent::Dm {
+                envelope: crate::jam_ext::envelope(
+                    crate::jam_ext::EXT_JAM_LIVE,
+                    &crate::jam_ext::LiveBody { sealed },
+                )?,
+            },
+            Content::SongOfDay { song } => WireContent::Dm {
+                envelope: crate::jam_ext::envelope(
+                    crate::jam_ext::EXT_SONG_OF_DAY,
+                    &crate::jam_ext::SongBody { song },
+                )?,
+            },
         })
     }
 
@@ -794,6 +841,32 @@ impl Content {
         let (&tag, body) = envelope.split_first()?;
         if tag != EXT_TAG {
             return None;
+        }
+        // jam: explicit indices 80 to 99.
+        if let Some((index, rest)) = crate::jam_ext::split(body) {
+            let c = match index {
+                crate::jam_ext::EXT_JAM_RELAY => {
+                    let b: crate::jam_ext::RelayBody = crate::jam_ext::body(rest)?;
+                    Content::JamRelay {
+                        tag: b.tag,
+                        sealed: b.sealed,
+                    }
+                }
+                crate::jam_ext::EXT_JAM_LIVE => {
+                    let b: crate::jam_ext::LiveBody = crate::jam_ext::body(rest)?;
+                    Content::JamLive { sealed: b.sealed }
+                }
+                crate::jam_ext::EXT_SONG_OF_DAY => {
+                    let b: crate::jam_ext::SongBody = crate::jam_ext::body(rest)?;
+                    Content::SongOfDay { song: b.song }
+                }
+                _ => return None,
+            };
+            c.validate().ok()?;
+            return match c.to_wire() {
+                Ok(WireContent::Dm { envelope: e }) if e == envelope => Some(c),
+                _ => None,
+            };
         }
         let (ext, rest): (Ext, &[u8]) = postcard::take_from_bytes(body).ok()?;
         if !rest.is_empty() {

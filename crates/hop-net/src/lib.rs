@@ -13,6 +13,7 @@ pub mod call;
 mod conn;
 mod dialer;
 pub mod jam;
+pub mod jam_mesh;
 pub mod presence;
 mod shared;
 
@@ -91,6 +92,9 @@ pub struct NetConfig {
     pub max_members: usize,
     /// jam: speak only `hop/jam/1`, like 0.6 (tests of mixed rooms).
     pub jam_v1_only: bool,
+    /// jam: behave like 0.8 (`hop/jam/2` and `hop/jam/1`, one host; no
+    /// `hop/jam/3`), for tests of rooms with older phones.
+    pub jam_legacy_only: bool,
 }
 
 impl Default for NetConfig {
@@ -118,6 +122,7 @@ impl Default for NetConfig {
             open_joins: true,
             max_members: 100_000,
             jam_v1_only: false,
+            jam_legacy_only: false,
         }
     }
 }
@@ -223,7 +228,11 @@ impl Net {
             // calls: group-call presence (0.4)
             hop_proto::call::PRESENCE_ALPN.to_vec(),
         ];
-        // jam: listen and watch together; hop/jam/2 (0.7) is preferred over hop/jam/1.
+        // jam: listen and watch together; hop/jam/3 (0.9, hostless) first, then
+        // hop/jam/2 (0.7) and hop/jam/1, which a 0.9 phone answers as a bridge.
+        if !cfg.jam_v1_only && !cfg.jam_legacy_only {
+            alpns.push(hop_proto::jam_room::ALPN_V3.to_vec());
+        }
         if !cfg.jam_v1_only {
             alpns.push(hop_proto::jam::ALPN_V2.to_vec());
         }
@@ -446,7 +455,79 @@ impl Net {
 
     // ------------------------------------------------------------- jam
 
-    /// Opens a Jam room hosted here (see [`jam`]). One room at a time.
+    /// Gives the Jam engine the key it signs room events with (call once after start).
+    pub fn jam_set_identity(&self, id: &Identity) {
+        *shared::lock(&self.shared.jams.identity) = Some(id.clone());
+    }
+
+    /// Speaks only the 0.8 Jam protocols (tests).
+    pub fn jam_legacy_only(&self) -> bool {
+        self.shared.jam_legacy_only()
+    }
+
+    /// Opens a 0.9 room (see [`jam_mesh`]); I am its opener and first host.
+    pub fn jam_open(
+        &self,
+        room: hop_proto::jam::RoomId,
+        token: hop_proto::jam::Token,
+        title: String,
+        kind: hop_proto::jam_room::RoomKind,
+    ) -> Result<jam::JamSnapshot, String> {
+        if self.shared.jam_legacy_only() {
+            return self
+                .shared
+                .jam_host(room, token, title, hop_proto::jam::JamState::default());
+        }
+        self.shared.mesh_open(room, token, title, kind)
+    }
+
+    /// Joins a room (0.9 or, failing that, a 0.8 host's): everyone in
+    /// `candidates` (the invite's host first) and in the relay's view of the
+    /// room is asked at once. `relay`: the room's events read from feeds.
+    pub fn jam_join_room(
+        &self,
+        room: hop_proto::jam::RoomId,
+        token: hop_proto::jam::Token,
+        founder: PublicKey,
+        candidates: Vec<PublicKey>,
+        relay: Vec<hop_proto::jam_room::Event>,
+    ) -> impl std::future::Future<Output = Result<jam::JamSnapshot, String>> + Send + use<> {
+        let shared = self.shared.clone();
+        async move {
+            if shared.jam_legacy_only() {
+                return shared.jam_join(room, token, candidates).await;
+            }
+            use std::sync::atomic::Ordering;
+            if shared.jam_snapshot().is_some() || shared.jams.joining.swap(true, Ordering::SeqCst) {
+                return Err("already in a Jam".into());
+            }
+            let out = shared
+                .clone()
+                .mesh_join(room, token, founder, candidates, relay)
+                .await;
+            shared.jams.joining.store(false, Ordering::SeqCst);
+            out
+        }
+    }
+
+    /// Tests: drops out of the room as a phone that dies does: no `Leave`, no
+    /// `Bye`, nothing posted; its links just go quiet.
+    pub fn jam_vanish(&self) {
+        if let Some(m) = shared::lock(&self.shared.jams.mesh).take() {
+            m.vanish();
+        }
+    }
+
+    /// Events of the room I am in, read from a feed (the relay).
+    pub fn jam_relay_in(
+        &self,
+        room: hop_proto::jam::RoomId,
+        events: Vec<hop_proto::jam_room::Event>,
+    ) {
+        self.shared.mesh_relay_in(room, events)
+    }
+
+    /// Opens a Jam room hosted here the 0.8 way (see [`jam`]). One room at a time.
     pub fn jam_host(
         &self,
         room: hop_proto::jam::RoomId,

@@ -672,8 +672,15 @@ impl HopNode {
                 NetEvent::Ingested(list) => {
                     for i in list {
                         karma |= i.new && crate::karma::affects_karma(i.kind);
+                        // jam: a member's events of the room I am in, carried by a feed.
+                        if i.new && i.kind == ContentKind::JamRelay {
+                            self.jam_relay_ingested(&i.id);
+                        }
                         match i.kind {
-                            ContentKind::Dm | ContentKind::Invite | ContentKind::GroupMsg => {}
+                            ContentKind::Dm
+                            | ContentKind::Invite
+                            | ContentKind::GroupMsg
+                            | ContentKind::JamRelay => {}
                             _ => push(&mut out, HopEvent::TimelineChanged),
                         }
                         if i.notified {
@@ -909,6 +916,7 @@ impl HopNode {
             .map_err(|e| HopError::Network { msg: e.to_string() })?;
         net.set_media_sink(lock(&self.inner.media).clone());
         net.set_restoring(self.is_restoring());
+        net.jam_set_identity(&self.inner.identity); // jam: signs room events
         for code in &self.inner.config.pubs {
             if let Ok(inv) = Invite::decode(code) {
                 net.add_peer_addr(inv.inviter, &inv.addr);
