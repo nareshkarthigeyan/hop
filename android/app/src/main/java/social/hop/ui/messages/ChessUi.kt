@@ -145,8 +145,9 @@ internal fun ChessBoard(
                             detectTapGestures { o ->
                                 val s = squareAt(o, cellPx)
                                 val p = pos.at(s)
+                                val live = legal.filter { it.from == selected }.map { it.to }
                                 when {
-                                    selected >= 0 && s in targets -> attempt(selected, s)
+                                    selected >= 0 && s in live -> attempt(selected, s)
                                     p != 0 && (p > 0) == (pos.side > 0) -> { haptics.select(); selected = if (selected == s) -1 else s }
                                     else -> selected = -1
                                 }
@@ -290,7 +291,7 @@ internal fun ChessPlay(chat: String, item: ChatItem, g: GameView.Chess, me: Feed
     LaunchedEffect(Unit) { myName = ChatApps.myName(container) }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         val top = if (flipped) 1 else -1
-        Text(g.status(me, names), style = HopTheme.type.title.copy(fontWeight = FontWeight.Bold), color = c.text, modifier = Modifier.padding(bottom = Space.s).testTag("game-turn"))
+        Text(g.status(me, names, if (social.hop.data.model.ChatIds.isGroup(chat)) null else chat), style = HopTheme.type.title.copy(fontWeight = FontWeight.Bold), color = c.text, modifier = Modifier.padding(bottom = Space.s).testTag("game-turn"))
         Captured(game, top, nameOf(top), shown.side == top && !game.over)
         ChessBoard(
             shown,

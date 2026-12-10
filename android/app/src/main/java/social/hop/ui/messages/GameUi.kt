@@ -135,14 +135,15 @@ internal fun GameView.result(at: Long): GameResult? = when (this) {
 }
 
 /** The line under a game for [me]: "Your move", "Maya won", "You solved it in 3". */
-internal fun GameView.status(me: FeedId?, names: Map<FeedId, String>): String {
+/** [dm]: the other person in a private chat, who takes the open side. */
+internal fun GameView.status(me: FeedId?, names: Map<FeedId, String>, dm: FeedId? = null): String {
     fun name(f: FeedId?) = f?.let { names[it] } ?: "someone"
     return when (this) {
         is GameView.Grid -> when {
             s.winner != 0 -> if (s.player(s.winner) == me) "You won! 🎉" else "${name(s.player(s.winner)).replaceFirstChar { it.uppercase() }} won"
             s.draw -> "It's a draw"
             me != null && s.canMove(me) -> "Your move!"
-            s.turn == 2 && s.player(2) == null -> "Waiting for someone to play"
+            s.turn == 2 && s.player(2) == null -> if (dm != null && dm != me) "${name(dm).replaceFirstChar { it.uppercase() }}'s move" else "Waiting for someone to play"
             else -> "${name(s.player(s.turn)).replaceFirstChar { it.uppercase() }}'s move"
         }
         is GameView.Words -> {
@@ -161,6 +162,7 @@ internal fun GameView.status(me: FeedId?, names: Map<FeedId, String>): String {
                 e != null -> (if (e.winner == me) "You won" else "${name(e.winner).replaceFirstChar { it.uppercase() }} won") + " by ${e.reason.text}" + (if (e.winner == me) "! 🎉" else "")
                 game.drawOffer != null && game.drawOffer != me && game.colorOf(me) != 0 -> "${name(game.drawOffer).replaceFirstChar { it.uppercase() }} offers a draw"
                 me != null && game.canMove(me) -> if (game.position.inCheck()) "Check! Your move" else "Your move!"
+                game.playerOf(game.position.side) == null && dm != null && dm != me -> "${name(dm).replaceFirstChar { it.uppercase() }}'s move"
                 game.playerOf(game.position.side) == null -> "Waiting for someone to play ${if (game.position.side > 0) "white" else "black"}"
                 else -> "${name(game.playerOf(game.position.side)).replaceFirstChar { it.uppercase() }}'s move"
             }
@@ -224,7 +226,7 @@ internal fun GamePickerSheet(onPick: (GameType) -> Unit, onDismiss: () -> Unit) 
 
 /** The game card in the chat: a small live board and whose move it is. Tap to play. */
 @Composable
-internal fun GameCardView(item: ChatItem, g: GameView, me: FeedId?, names: Map<FeedId, String>, onOpen: () -> Unit) {
+internal fun GameCardView(item: ChatItem, g: GameView, me: FeedId?, names: Map<FeedId, String>, dm: FeedId? = null, onOpen: () -> Unit) {
     val c = HopTheme.colors
     val yourTurn = when (g) {
         is GameView.Grid -> me != null && g.s.canMove(me)
@@ -260,7 +262,7 @@ internal fun GameCardView(item: ChatItem, g: GameView, me: FeedId?, names: Map<F
             is GameView.Chess -> ChessBoard(g.game.position, g.game.colorOf(me) < 0, g.game.last, canMove = false, onMove = {}, modifier = Modifier.width(200.dp), small = true)
         }
         Spacer(Modifier.height(10.dp))
-        Text(g.status(me, names), style = HopTheme.type.callout, color = if (yourTurn) c.accentText else c.secondary, modifier = Modifier.testTag("game-status"))
+        Text(g.status(me, names, dm), style = HopTheme.type.callout, color = if (yourTurn) c.accentText else c.secondary, modifier = Modifier.testTag("game-status"))
         Text(if (yourTurn) "Tap to play" else "Tap to open", style = HopTheme.type.caption, color = c.tertiary)
     }
 }
@@ -336,12 +338,16 @@ private fun Piece(type: GameType, side: Int, win: Boolean, cell: Int, fallFrom: 
 // ---- Hop Words --------------------------------------------------------------------
 
 @Composable
+private fun tileInk(s: Int?): Color = if (s == 1) Color(0xFF1C1714) else Color.White
+
+@Composable
 private fun tileColor(s: Int?): Color {
     val c = HopTheme.colors
+    // Text on these stays at 4.5:1 or better (white on green and grey, ink on yellow).
     return when (s) {
-        2 -> Color(0xFF3FA34D)
-        1 -> Color(0xFFD9A400)
-        0 -> c.tertiary
+        2 -> Color(0xFF2E7D3A)
+        1 -> Color(0xFFE0B21F)
+        0 -> Color(0xFF6B6B70)
         else -> c.raised
     }
 }
@@ -480,7 +486,7 @@ private fun Tile(ch: Char?, score: Int?, revealDelay: Int) {
             .testTag("words-tile"),
         contentAlignment = Alignment.Center,
     ) {
-        Text(ch?.uppercase().orEmpty(), style = HopTheme.type.title.copy(fontWeight = FontWeight.Bold), color = if (score == null) c.text else Color.White)
+        Text(ch?.uppercase().orEmpty(), style = HopTheme.type.title.copy(fontWeight = FontWeight.Bold), color = if (score == null) c.text else tileInk(score))
     }
 }
 
@@ -494,7 +500,7 @@ private fun Keyboard(used: Map<Char, Int>, onKey: (Char) -> Unit, onDelete: () -
                 if (r == 2) Key("Enter", 52, c.raised, c.text, "words-enter", onEnter)
                 keys.forEach { k ->
                     val s = used[k]
-                    Key(k.uppercase(), 30, if (s == null) c.raised else tileColor(s), if (s == null) c.text else Color.White, "key-$k") { onKey(k) }
+                    Key(k.uppercase(), 30, if (s == null) c.raised else tileColor(s), if (s == null) c.text else tileInk(s), "key-$k") { onKey(k) }
                 }
                 if (r == 2) Key("⌫", 44, c.raised, c.text, "words-delete", onDelete)
             }
@@ -651,7 +657,7 @@ internal fun GameScreen(chat: String, item: ChatItem, items: List<ChatItem>, me:
                 when (g) {
                     is GameView.Grid -> {
                         val s = g.s
-                        Text(g.status(me, names), style = HopTheme.type.title, color = c.text, modifier = Modifier.padding(vertical = Space.m).testTag("game-turn"))
+                        Text(g.status(me, names, if (social.hop.data.model.ChatIds.isGroup(chat)) null else chat), style = HopTheme.type.title, color = c.text, modifier = Modifier.padding(vertical = Space.m).testTag("game-turn"))
                         val mine = me != null && s.canMove(me) && pending < 0
                         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                             GridBoard(
