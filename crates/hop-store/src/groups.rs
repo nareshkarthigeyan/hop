@@ -431,6 +431,10 @@ pub(crate) fn record_event(
     out: &mut Ingested,
 ) -> Result<()> {
     let gid = plain.group_id;
+    // Deleted on this phone: nothing from before the deletion comes back.
+    if crate::chat::deleted_before(tx, &gid, sort_ts)? {
+        return Ok(());
+    }
     let was_member = state_of(tx, &gid, &my_pk)?.is_some_and(|s| s.members.contains(&my_pk));
     let body = postcard::to_allocvec(&plain.body)
         .map_err(|e| crate::sql_err(&format!("group body: {e}")))?;
@@ -476,6 +480,39 @@ pub(crate) fn record_event(
         out.notified |= add_notif_group(tx, &msg.author, &gid, sort_ts)?;
     }
     Ok(())
+}
+
+/// Why I am not (or no longer) in a group.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GroupExit {
+    /// I left.
+    Left,
+    /// An admin removed me.
+    Removed { by: PublicKey },
+    /// Not a member, and never left or was removed as far as this phone
+    /// knows (e.g. I only hold a message sealed to me before I was added).
+    Out,
+}
+
+/// How I came to be out of the group, from the accepted events (replay
+/// order): the latest `Leave` of mine or `RemoveMembers` naming me.
+fn exit_of(events: &[GroupEvent], accepted: &[usize], me: &PublicKey) -> GroupExit {
+    for &i in accepted.iter().rev() {
+        let e = &events[i];
+        match &e.body {
+            GroupBody::Leave if e.author == *me => return GroupExit::Left,
+            GroupBody::RemoveMembers(list) if list.contains(me) => {
+                return GroupExit::Removed { by: e.author };
+            }
+            GroupBody::Create { .. } | GroupBody::AddMembers(_) if e.author == *me => {
+                return GroupExit::Out;
+            }
+            GroupBody::Create { members, .. } if members.contains(me) => return GroupExit::Out,
+            GroupBody::AddMembers(list) if list.contains(me) => return GroupExit::Out,
+            _ => {}
+        }
+    }
+    GroupExit::Out
 }
 
 fn add_notif_group(tx: &Connection, actor: &PublicKey, gid: &GroupId, ts: i64) -> Result<bool> {
@@ -539,6 +576,67 @@ impl Store {
                 !e.read && e.author != self.my_pk && matches!(e.body, GroupBody::Text(_))
             })
             .count() as u32)
+    }
+
+    /// `None` while I am a member (or the group is unknown); otherwise why
+    /// I am out of it.
+    pub fn group_exit(&self, gid: &GroupId) -> Result<Option<GroupExit>> {
+        let events = load_events(&self.conn, gid)?;
+        let (state, accepted) = replay(gid, &events, &self.my_pk);
+        match state {
+            Some(s) if !s.is_member(&self.my_pk) => {
+                Ok(Some(exit_of(&events, &accepted, &self.my_pk)))
+            }
+            _ => Ok(None),
+        }
+    }
+
+    /// Deletes a group's chat from this phone: its events, chat items,
+    /// receipts and notifications. Only once I am out of the group (a member
+    /// would lose the state the group needs). The group then stays gone,
+    /// unless someone adds me back later (`deleted_chats`). Returns false if
+    /// there was nothing to delete.
+    pub fn delete_group_chat(&mut self, gid: &GroupId) -> Result<bool> {
+        if self
+            .group_state(gid)?
+            .is_some_and(|s| s.is_member(&self.my_pk))
+        {
+            return Err(crate::StoreError::Invalid(hop_proto::ProtoError::Invalid(
+                "leave the group before deleting it".into(),
+            )));
+        }
+        // Everything up to now stays deleted, including my own messages
+        // (whose time can be a little ahead of the clock).
+        let at = hop_proto::now_ms().max(self.latest_group_ts(gid)?);
+        let tx = self.conn.transaction()?;
+        let mut n = tx.execute("DELETE FROM group_events WHERE group_id = ?1", [&gid[..]])?;
+        n += tx.execute("DELETE FROM chat_items WHERE convo = ?1", [&gid[..]])?;
+        tx.execute("DELETE FROM group_seen WHERE grp = ?1", [&gid[..]])?;
+        tx.execute("DELETE FROM receipt_log WHERE grp = ?1", [&gid[..]])?;
+        tx.execute(
+            "DELETE FROM notifications WHERE kind = ?1 AND post = ?2",
+            params![NotifKind::GroupMessage as u8 as i64, &gid[..]],
+        )?;
+        tx.execute(
+            "INSERT INTO deleted_chats (convo, at) VALUES (?1, ?2)
+             ON CONFLICT(convo) DO UPDATE SET at = MAX(at, excluded.at)",
+            params![&gid[..], at],
+        )?;
+        tx.commit()?;
+        Ok(n > 0)
+    }
+
+    /// Newest sort time of anything stored for a group.
+    fn latest_group_ts(&self, gid: &GroupId) -> Result<i64> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT MAX(t) FROM (SELECT MAX(sort_ts) AS t FROM group_events WHERE group_id = ?1
+             UNION ALL SELECT MAX(sort_ts) FROM chat_items WHERE convo = ?1)",
+                [&gid[..]],
+                |r| r.get::<_, Option<i64>>(0),
+            )?
+            .unwrap_or(0))
     }
 
     pub fn mark_group_read(&mut self, gid: &GroupId) -> Result<()> {

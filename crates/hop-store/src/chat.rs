@@ -93,6 +93,8 @@ pub struct ResolvedItem {
     pub jam: Option<JamInvite>,
     /// jam: a "Jam ended" for that room is in this conversation.
     pub jam_ended: bool,
+    /// 0.7: the author labelled it a forwarded copy (`ChatBody::Forwarded`).
+    pub forwarded: bool,
 }
 
 /// Applies annotations to base messages. Rules:
@@ -123,6 +125,7 @@ pub fn resolve(entries: Vec<ChatEntry>) -> Vec<ResolvedItem> {
             nudge: false,
             jam: None,
             jam_ended: false,
+            forwarded: false,
         };
         match &e.kind {
             EntryKind::Text(t) => base.push(item(Some(t.clone()), None, None, vec![], None)),
@@ -192,6 +195,15 @@ pub fn resolve(entries: Vec<ChatEntry>) -> Vec<ResolvedItem> {
                     }
                 }
             }
+            // Only the message's author can label it, and only a message.
+            ChatBody::Forwarded { target } => {
+                if let Some(&i) = index.get(&target) {
+                    let b = &mut base[i];
+                    if b.author == n.author && b.event.is_none() && !b.nudge && b.jam.is_none() {
+                        b.forwarded = true;
+                    }
+                }
+            }
             ChatBody::Message(_) | ChatBody::Nudge | ChatBody::JamInvite(_) => {}
         }
     }
@@ -214,6 +226,7 @@ pub fn resolve(entries: Vec<ChatEntry>) -> Vec<ResolvedItem> {
             b.shared_post = None;
             b.reactions.clear();
             b.jam = None;
+            b.forwarded = false;
         }
     }
     base
@@ -309,6 +322,10 @@ pub(crate) fn record(
     if matches!(body, ChatBody::Nudge) && !matches!(key, ChatKey::Direct(_)) {
         return Ok(());
     }
+    // A chat deleted on this phone takes nothing from before its deletion.
+    if deleted_before(tx, &key.bytes(), sort_ts)? {
+        return Ok(());
+    }
     // Only messages (and Jam invites) from others are unread; annotations (and nudges, which
     // notify on their own) never are.
     let read = from_me || !matches!(body, ChatBody::Message(_) | ChatBody::JamInvite(_));
@@ -347,6 +364,18 @@ pub(crate) fn record(
         }
     }
     Ok(())
+}
+
+/// True if the chat `convo` was deleted on this phone at or after `ts`.
+pub(crate) fn deleted_before(tx: &Connection, convo: &[u8], ts: i64) -> Result<bool> {
+    let at: Option<i64> = tx
+        .query_row(
+            "SELECT at FROM deleted_chats WHERE convo = ?1",
+            [convo],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(at.is_some_and(|at| ts <= at))
 }
 
 /// People whose receipt times are worth keeping: everyone I have a private
@@ -924,6 +953,34 @@ mod tests {
         assert!(out[1].jam.is_none());
         assert_eq!(out[2].jam.as_ref().unwrap().room, [8; 16]);
         assert!(!out[2].jam_ended);
+    }
+
+    #[test]
+    fn forwarded_labels_count_only_from_the_author() {
+        let fwd = |target: u8| EntryKind::Chat(ChatBody::Forwarded { target: id(target) });
+        let entries = vec![
+            entry(1, 1, 1, msg("forwarded")),
+            entry(2, 1, 2, fwd(1)),
+            entry(3, 2, 1, msg("theirs")),
+            entry(4, 1, 3, fwd(3)), // not mine to label
+            entry(5, 1, 4, EntryKind::Text("0.3 text".into())),
+            entry(6, 1, 5, fwd(5)),
+            entry(7, 1, 6, EntryKind::Event(GroupBody::Rename("x".into()))),
+            entry(8, 1, 7, fwd(7)), // events are never forwarded
+            entry(9, 1, 8, msg("then unsent")),
+            entry(10, 1, 9, fwd(9)),
+            entry(
+                11,
+                1,
+                10,
+                EntryKind::Chat(ChatBody::Unsend { target: id(9) }),
+            ),
+            entry(12, 1, 11, fwd(99)), // unknown target
+        ];
+        let out = resolve(entries);
+        assert_eq!(out.len(), 5, "labels are not rows");
+        let flags: Vec<bool> = out.iter().map(|i| i.forwarded).collect();
+        assert_eq!(flags, vec![true, false, true, false, false]);
     }
 
     #[test]

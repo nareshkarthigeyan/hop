@@ -363,4 +363,18 @@ CREATE TABLE karma_firsts (
 ) WITHOUT ROWID;
 "#,
     ),
+    // chat: chats deleted on this phone ("Delete chat" after leaving a
+    // group). Their rows are gone; a group message or chat body for `convo`
+    // whose time is not after `at` is not stored again (a late copy, a
+    // reindex), so the chat stays deleted until something newer arrives
+    // (being added back).
+    (
+        14,
+        r#"
+CREATE TABLE deleted_chats (
+    convo BLOB PRIMARY KEY,
+    at    INTEGER NOT NULL
+) WITHOUT ROWID;
+"#,
+    ),
 ];

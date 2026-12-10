@@ -9,7 +9,7 @@ use hop_proto::message::{
     MAX_AVATAR_BYTES, MAX_IMAGE_BYTES, MAX_IMAGES, MAX_PREVIEW_BYTES, mime_from_name, sniff_image,
 };
 use hop_proto::{AvatarField, Content, Hash, ImageMeta, PublicKey, keys::random_bytes, names};
-use hop_store::{GroupEvent, GroupState};
+use hop_store::{GroupEvent, GroupExit, GroupState};
 
 use crate::node::{HopNode, META_AUTO_NETWORK, META_IMAGE_LIMIT};
 use crate::types::*;
@@ -64,6 +64,14 @@ impl HopNode {
             Some(by) if by != *me => Some(ctx.profile(&by)?),
             _ => None,
         };
+        let (exit, removed_by) = match ctx.store.group_exit(gid)? {
+            None => (None, None),
+            Some(GroupExit::Left) => (Some(GroupExitKind::Left), None),
+            Some(GroupExit::Removed { by }) => {
+                (Some(GroupExitKind::Removed), Some(ctx.profile(&by)?))
+            }
+            Some(GroupExit::Out) => (Some(GroupExitKind::Out), None),
+        };
         Ok(GroupView {
             id: hex(gid),
             name: s.name.clone(),
@@ -96,6 +104,8 @@ impl HopNode {
             can_edit: s.can_edit(me),
             uses_06: s.uses_06,
             added_by,
+            exit,
+            removed_by,
         })
     }
 
@@ -590,12 +600,34 @@ impl HopNode {
         Ok(())
     }
 
+    /// Leaves: the others stop sending to me. The chat and its history stay
+    /// on this phone, read-only (`GroupView::exit`), until
+    /// `delete_group_chat`.
     pub fn leave_group(&self, group_id: String) -> Result<(), HopError> {
         let (gid, s) = self.my_group(&group_id)?;
         if !s.members.contains(&self.inner.me) {
             return Ok(());
         }
         self.send_group(gid, s.epoch, GroupBody::Leave, &s.members)?;
+        Ok(())
+    }
+
+    /// 0.7: deletes a group I am no longer in (left or removed) from this
+    /// phone: its messages, events and notifications. Fails while I am a
+    /// member (leave first). It stays deleted unless someone adds me back.
+    pub fn delete_group_chat(&self, group_id: String) -> Result<(), HopError> {
+        let gid = parse_group(&group_id)?;
+        if self
+            .store()
+            .group_state(&gid)?
+            .is_some_and(|s| s.is_member(&self.inner.me))
+        {
+            return Err(HopError::invalid("leave the group before deleting it"));
+        }
+        self.store().delete_group_chat(&gid)?;
+        self.emit(vec![HopEvent::GroupsChanged {
+            group_id: hex(&gid),
+        }]);
         Ok(())
     }
 

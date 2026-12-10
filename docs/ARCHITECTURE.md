@@ -251,7 +251,8 @@ NotificationGroup { id /* newest member's id */, kind, priority, actors: Vec<Pro
 // Group chats
 fn create_group(name: String, members: Vec<String>) -> GroupView   // members within my 2 hops (or correspondents), not blocked; ≤ 31 + me
 fn group_add(group_id, members: Vec<String>)  fn group_remove(group_id, members: Vec<String>)   // admins (0.6; see below)
-fn group_rename(group_id, name)  /* admins */  fn leave_group(group_id)   // the owner leaving hands the group on (PROTOCOL.md)
+fn group_rename(group_id, name)  /* admins */  fn leave_group(group_id)   // the owner leaving hands the group on (PROTOCOL.md); the chat stays, read-only
+fn delete_group_chat(group_id)                         // 0.7: only once out of it; removes it from this phone for good (late copies are not stored again)
 fn groups() -> Vec<GroupView>                          // current and former groups, most recent first
 fn group_messages(group_id, limit: u32) -> Vec<GroupMessageView>   // oldest first; marks read
 fn send_group_message(group_id, text) -> GroupMessageView
@@ -260,6 +261,8 @@ GroupView { id, name, members: Vec<ProfileView> /* join order */, admin: String 
             admins: Vec<String> /* besides the owner, longest-serving first */, my_role: GroupRole { Owner, Admin, Member, None },
             description: String, photo: Option<GroupPhotoView>, settings: GroupSettingsView,
             can_send: bool, can_add: bool, can_edit: bool, uses_06: bool /* roles/info/settings in use: 0.5 apps see it differently */,
+            // 0.7: why I'm out of it ("You left" / "You were removed"), None while a member
+            exit: Option<GroupExitKind { Left, Removed, Out }>, removed_by: Option<ProfileView>,
             added_by: Option<ProfileView> /* who added me */ }
 // 0.6 roles, info and settings (each is a group message; see PROTOCOL.md "Group chats")
 fn group_promote(group_id, members: Vec<String>)            // owner only
@@ -362,13 +365,19 @@ fn chat_unread_total(exclude: Vec<String>) -> u32   // 0.6: sum of previews' unr
                                                     // with unread rows are resolved); exclude: muted chat ids
 fn chat_item_receipts(chat: String, item_id: String) -> ChatReceipts   // 0.6, my messages only (message info)
 fn set_read_receipts(on: bool)  fn read_receipts() -> bool       // default on (0.4.1+), mutual
+fn chat_forward(chat, message_id, to: Vec<String>) -> Vec<ChatForwardResult { chat, error: Option<String> }>
+    // 0.7: re-sends a message (text, photos, voice, shared post) as mine to ≤ 20 chats, labelled
+    // "Forwarded"; refuses events, nudges, Jam invites and removed messages; media must be on this phone
+fn set_chat_hidden(feeds: Vec<String>)   // 0.7: the app's local block list; every chat view (thread,
+                                         // preview, unread, group last message) leaves them out alike. Memory only.
 fn voice_note_max_ms() -> u32   fn chat_media_max_bytes() -> u32
 
 ChatItemView { id, author, from_me, ts, text?, event?, reply: Option<ChatReplyView>,
                media: Vec<ChatMediaView>, shared_post: Option<SharedPostView { …, in_network, held }>,
                edited, removed, reactions: Vec<ChatReactionView { emoji, author }>,
                tick: Option<ChatTick { Pending | Sent | Delivered | Seen }>,
-               seen_by: u32 /* 0.6: my group messages, members who read it */ }
+               seen_by: u32 /* 0.6: my group messages, members who read it */,
+               forwarded: bool /* 0.7 */ }
 ChatReceipts { tick, sent_at: i64, seen, delivered, waiting: Vec<ChatReceiptView> }
 ChatReceiptView { person: ProfileView, delivered_at: Option<i64>, seen_at: Option<i64> }  // ms, if recorded
 ```
@@ -380,7 +389,9 @@ group and a `SeenGroup` never for a private chat. `chat_messages` on a group
 sends `SeenGroup` to the authors of the unread messages.
 
 Ticks change without a new message: `MessagesChanged` / `GroupsChanged` fire
-when a peer's acknowledged position of my feed moves. See PROTOCOL.md
+when a peer's acknowledged position of my feed moves. An empty `with_feed` /
+`group_id` means "any chat may have changed" (0.7: sent when the event pump
+falls behind and drops events), so open threads reload too. See PROTOCOL.md
 "0.4 chat bodies". Records live in `hop-core/src/chat.rs` (not `types.rs`).
 
 ### Friends and nudges (0.6)

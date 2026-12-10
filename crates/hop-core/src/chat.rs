@@ -7,7 +7,7 @@
 //! `send_message`), so 0.3 apps keep reading it; everything else uses the
 //! versioned chat bodies of `hop_proto::chat`, which 0.3 apps skip.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -142,7 +142,20 @@ pub struct ChatItemView {
     pub nudge: bool,
     /// jam: an invitation to listen or watch together.
     pub jam: Option<crate::jam::JamInviteView>,
+    /// 0.7: a forwarded copy: show a small "Forwarded" label.
+    pub forwarded: bool,
 }
+
+/// 0.7: the outcome of forwarding to one chat.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ChatForwardResult {
+    pub chat: String,
+    /// `None` when it was sent.
+    pub error: Option<String>,
+}
+
+/// Most chats one forward goes to.
+pub const MAX_FORWARD_TARGETS: usize = 20;
 
 /// One recipient of my message, for message info.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -384,6 +397,28 @@ pub(crate) fn summary(ctx: &Ctx, item: &ResolvedItem) -> Result<String, HopError
     Ok(text)
 }
 
+/// 0.7: what forwarding `item` sends: its current text, attachments (the
+/// same encrypted blobs and keys) and shared post, without the reply.
+/// Events, nudges, Jam invites and removed messages are refused.
+pub(crate) fn forwardable(item: &ResolvedItem) -> Result<ChatMessage, HopError> {
+    if item.removed {
+        return Err(HopError::invalid("a removed message cannot be forwarded"));
+    }
+    if item.event.is_some() || item.nudge || item.jam.is_some() {
+        return Err(HopError::invalid("only messages can be forwarded"));
+    }
+    let text = item.text.as_deref().unwrap_or_default().trim().to_string();
+    if text.is_empty() && item.media.is_empty() && item.shared_post.is_none() {
+        return Err(HopError::invalid("nothing to forward"));
+    }
+    Ok(ChatMessage {
+        text,
+        reply_to: None,
+        media: item.media.clone(),
+        shared_post: item.shared_post.clone(),
+    })
+}
+
 /// On unless turned off: "0" is off. 0.4.0 kept "1" for on and no value for
 /// off, so from 0.4.1 everyone without a "0" (all 0.4.0 phones) has it on.
 fn receipts_on(store: &hop_store::Store) -> bool {
@@ -472,10 +507,11 @@ impl HopNode {
         let acks = ctx.store.acks()?;
         let receipts = receipts_on(ctx.store);
         let group_seen = group_seen_of(ctx.store, key)?;
+        let hidden = self.chat_hidden(ctx);
         let by_id: HashMap<MsgId, &ResolvedItem> = items.iter().map(|i| (i.id, i)).collect();
         let mut out = Vec::with_capacity(items.len() - from);
         for item in &items[from..] {
-            if ctx.blocked.contains(&item.author) {
+            if hidden.contains(&item.author) {
                 continue;
             }
             let reply = match &item.reply_to {
@@ -512,7 +548,7 @@ impl HopNode {
                 .collect();
             let mut reactions = Vec::with_capacity(item.reactions.len());
             for (who, emoji) in &item.reactions {
-                if !ctx.blocked.contains(who) {
+                if !hidden.contains(who) {
                     reactions.push(ChatReactionView {
                         emoji: emoji.clone(),
                         author: ctx.profile(who)?,
@@ -553,9 +589,31 @@ impl HopNode {
                     Some(j) => Some(self.jam_invite_view(ctx, j, item.jam_ended)?),
                     None => None,
                 },
+                forwarded: item.forwarded,
             });
         }
         Ok(out)
+    }
+
+    /// Whose chat items are left out: my blocks plus the app's hidden list.
+    pub(crate) fn chat_hidden(&self, ctx: &Ctx) -> HashSet<PublicKey> {
+        let mut out = ctx.blocked.clone();
+        out.extend(lock(&self.inner.chat_hidden).iter().copied());
+        out
+    }
+
+    /// The items of a chat the thread shows (oldest first), in the order the
+    /// thread shows them. The inbox line is the last of these, so the two
+    /// can never disagree about what the newest message is.
+    pub(crate) fn visible_items<'a>(
+        &self,
+        hidden: &HashSet<PublicKey>,
+        items: &'a [ResolvedItem],
+    ) -> Vec<&'a ResolvedItem> {
+        items
+            .iter()
+            .filter(|i| !hidden.contains(&i.author))
+            .collect()
     }
 
     /// Unread messages from others among a chat's visible items.
@@ -569,10 +627,8 @@ impl HopNode {
     /// Inbox line for a chat, from its resolved timeline.
     pub(crate) fn preview_of(&self, ctx: &Ctx, key: &ChatKey) -> Result<ChatPreview, HopError> {
         let items = ctx.store.chat_timeline(key)?;
-        let visible: Vec<&ResolvedItem> = items
-            .iter()
-            .filter(|i| !ctx.blocked.contains(&i.author))
-            .collect();
+        let hidden = self.chat_hidden(ctx);
+        let visible = self.visible_items(&hidden, &items);
         let unread = self.unread_in(&visible);
         let mut out = ChatPreview {
             chat: chat_id(key),
@@ -680,6 +736,23 @@ impl HopNode {
                 Ok(msg)
             }
         }
+    }
+
+    /// Sends a forwarded copy to `key`, then its "Forwarded" label. Plain
+    /// text goes out in the 0.3 format like any plain message, so every app
+    /// reads it; apps before 0.7 skip only the label.
+    fn send_forward(&self, key: &ChatKey, m: &ChatMessage) -> Result<(), HopError> {
+        let id = if m.media.is_empty() && m.shared_post.is_none() {
+            let v = match key {
+                ChatKey::Direct(to) => self.send_message(to.to_feed_id(), m.text.clone())?.id,
+                ChatKey::Group(g) => self.send_group_message(hex(g), m.text.clone())?.id,
+            };
+            parse_msg(&v)?
+        } else {
+            self.send_chat_body(key, ChatBody::Message(m.clone()))?.id
+        };
+        self.send_chat_body(key, ChatBody::Forwarded { target: id })?;
+        Ok(())
     }
 
     fn check_can_message(&self, to: &PublicKey) -> Result<(), HopError> {
@@ -1043,6 +1116,71 @@ impl HopNode {
         Ok(())
     }
 
+    /// 0.7: forwards a message to other chats (private or group): its text,
+    /// photos, voice note or shared post go out as a new message from me,
+    /// labelled "Forwarded". Events, nudges, Jam invites and removed
+    /// messages cannot be forwarded, nor attachments not downloaded yet.
+    /// One result per target, in order; an error is per target, so one chat
+    /// refusing does not stop the others.
+    pub fn chat_forward(
+        &self,
+        chat: String,
+        message_id: String,
+        to: Vec<String>,
+    ) -> Result<Vec<ChatForwardResult>, HopError> {
+        let key = parse_chat(&chat)?;
+        let target = parse_msg(&message_id)?;
+        let item = self.chat_item(&key, &target)?;
+        let message = forwardable(&item)?;
+        {
+            let mut blobs = self.blobs();
+            for m in &message.media {
+                if !blobs.has(&m.hash) {
+                    return Err(HopError::invalid(
+                        "download the photo or voice message before forwarding it",
+                    ));
+                }
+                // I serve it now, so it must not be evicted.
+                blobs.pin(&m.hash);
+            }
+        }
+        let mut chats: Vec<String> = Vec::new();
+        for c in to {
+            let c = c.trim().to_string();
+            if !c.is_empty() && !chats.contains(&c) {
+                chats.push(c);
+            }
+        }
+        if chats.is_empty() {
+            return Err(HopError::invalid("pick a chat to forward to"));
+        }
+        if chats.len() > MAX_FORWARD_TARGETS {
+            return Err(HopError::invalid(format!(
+                "forward to at most {MAX_FORWARD_TARGETS} chats at once"
+            )));
+        }
+        let mut out = Vec::with_capacity(chats.len());
+        for c in chats {
+            let error = parse_chat(&c)
+                .and_then(|k| self.send_forward(&k, &message))
+                .err()
+                .map(|e| e.to_string());
+            out.push(ChatForwardResult { chat: c, error });
+        }
+        Ok(out)
+    }
+
+    /// 0.7: people whose messages, reactions and chats are left out of every
+    /// chat view (the thread, the inbox line, unread counts), on top of the
+    /// people I blocked. The app passes its local block list; memory only.
+    pub fn set_chat_hidden(&self, feeds: Vec<String>) {
+        let set: HashSet<PublicKey> = feeds
+            .iter()
+            .filter_map(|f| PublicKey::parse(f.trim()).ok())
+            .collect();
+        *lock(&self.inner.chat_hidden) = set;
+    }
+
     /// Decrypted attachment bytes if the blob is on this phone.
     pub fn chat_media(&self, hash: String) -> Option<Vec<u8>> {
         let h = parse_hash(&hash).ok()?;
@@ -1070,10 +1208,11 @@ impl HopNode {
         let store = self.store();
         let blobs = self.blobs();
         let ctx = Ctx::new(&store, &blobs)?;
+        let hidden = self.chat_hidden(&ctx);
         let mut keys: Vec<ChatKey> = store
             .direct_chat_peers()?
             .into_iter()
-            .filter(|p| !ctx.blocked.contains(p))
+            .filter(|p| !hidden.contains(p))
             .map(ChatKey::Direct)
             .collect();
         keys.extend(store.group_ids()?.into_iter().map(ChatKey::Group));
@@ -1092,7 +1231,8 @@ impl HopNode {
     pub fn chat_unread_total(&self, exclude: Vec<String>) -> Result<u32, HopError> {
         let skip: Vec<ChatKey> = exclude.iter().filter_map(|c| parse_chat(c).ok()).collect();
         let store = self.store();
-        let blocked = store.blocked_by_me()?;
+        let mut blocked = store.blocked_by_me()?;
+        blocked.extend(lock(&self.inner.chat_hidden).iter().copied());
         let mut total = 0u32;
         for key in store.chats_with_unread()? {
             if skip.contains(&key) {
@@ -1217,6 +1357,7 @@ mod tests {
             nudge: false,
             jam: None,
             jam_ended: false,
+            forwarded: false,
         };
         let media = |kind| ChatMedia {
             kind,

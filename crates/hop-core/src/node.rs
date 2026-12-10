@@ -72,6 +72,9 @@ pub(crate) struct Inner {
     pub(crate) pub_task: Mutex<Option<JoinHandle<()>>>,
     /// jam: the room I am in (memory only).
     pub(crate) jam: Mutex<crate::jam::JamCtx>,
+    /// chat: people the app hides in chats besides my blocks (its local
+    /// block list; memory only, see `set_chat_hidden`).
+    pub(crate) chat_hidden: Mutex<std::collections::HashSet<PublicKey>>,
 }
 
 impl Drop for Inner {
@@ -298,6 +301,7 @@ impl HopNode {
                 pub_health: crate::pubs::new_health(),
                 pub_task: Mutex::new(None),
                 jam: Mutex::default(),
+                chat_hidden: Mutex::default(),
             }),
         });
         // chat: delivery-tick sampler.
@@ -588,7 +592,7 @@ impl HopNode {
                     Err(RecvError::Closed) => return,
                 };
                 let mut batch = first;
-                let lagged = batch.is_empty();
+                let mut lagged = batch.is_empty();
                 // Coalesce bursts (call-state changes go out at once).
                 let urgent = batch
                     .iter()
@@ -607,7 +611,11 @@ impl HopNode {
                                         break;
                                     }
                                 }
-                                Err(RecvError::Lagged(_)) => continue,
+                                // Events were dropped: say so, as for a first recv.
+                                Err(RecvError::Lagged(_)) => {
+                                    lagged = true;
+                                    continue;
+                                }
                                 Err(RecvError::Closed) => break,
                             }
                         }
@@ -646,9 +654,9 @@ impl HopNode {
             }
         };
         if lagged {
-            push(&mut out, HopEvent::TimelineChanged);
-            push(&mut out, HopEvent::NotificationsChanged);
-            push(&mut out, HopEvent::StatusChanged);
+            for e in lag_events() {
+                push(&mut out, e);
+            }
         }
         let restoring = &self.inner.restoring;
         let mut profiles: Vec<String> = Vec::new();
@@ -1514,5 +1522,42 @@ impl HopNode {
             node_id: self.feed_id(),
             relay_url: ns.relay_url,
         })
+    }
+}
+
+/// What the app hears when the pump missed network events (a burst
+/// overflowed its channel): everything may have changed, including any chat.
+/// An empty `with_feed` / `group_id` means "any chat": open chats and the
+/// inbox reload, so a message ingested in the burst cannot stay invisible.
+pub(crate) fn lag_events() -> Vec<HopEvent> {
+    vec![
+        HopEvent::TimelineChanged,
+        HopEvent::NotificationsChanged,
+        HopEvent::StatusChanged,
+        HopEvent::MessagesChanged {
+            with_feed: String::new(),
+        },
+        HopEvent::GroupsChanged {
+            group_id: String::new(),
+        },
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A burst that overflows the pump must not leave an open chat stale: the
+    /// app gets "any chat changed" for private chats and groups.
+    #[test]
+    fn a_lag_reloads_every_chat() {
+        let e = lag_events();
+        assert!(e.contains(&HopEvent::MessagesChanged {
+            with_feed: String::new()
+        }));
+        assert!(e.contains(&HopEvent::GroupsChanged {
+            group_id: String::new()
+        }));
+        assert!(e.contains(&HopEvent::TimelineChanged));
     }
 }

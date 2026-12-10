@@ -854,3 +854,27 @@ ChatLine = { id: u64, from: [u8;32], text (1..=300 chars), ts: i64 }
   candidate, skipping one that does not answer). A host that leaves with
   nobody else in the room, or chooses "End for everyone", sends `End`.
 - Older builds don't serve the ALPN; joining one simply fails.
+
+## Forwarded messages (0.7)
+
+```
+ChatBody = … | 7 Forwarded { target: MsgId }
+```
+
+- A forward is an ordinary new message from me (plain text in the 0.3 format,
+  anything else as `Message`, reusing the photo's or voice message's blob hash
+  and key), followed by `Forwarded { target }` naming it. Only a label from the
+  message's own author counts, and never on events, nudges or Jam invites.
+- 0.4 to 0.6 apps skip the label (unknown variant, as for Jam) and show the
+  message without it. `crates/hop-proto/tests/compat_forward.rs` pins this.
+
+## Leaving and deleting a group (0.7)
+
+Leaving or being removed keeps the group's history on the phone, read-only;
+the exit (left, or removed by whom) comes from the accepted membership events.
+Deleting the chat (only once out of it) removes its events, messages, receipts
+and notifications locally and records a tombstone (`deleted_chats`, migration
+14: convo id and the newest timestamp it covered). Records for that group with
+a timestamp at or before the tombstone are not stored again when peers resend
+them; a later re-add (newer `Welcome`) brings the group back, empty. Nothing is
+sent to the network.
