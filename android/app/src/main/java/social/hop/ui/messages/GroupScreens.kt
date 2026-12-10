@@ -386,7 +386,7 @@ fun NewGroupScreen() {
                 val preview = Group("preview", state.name, state.picked, "", null, null, 0, true)
                 GroupFace(preview, 72.dp)
                 Spacer(Modifier.height(Space.l))
-                Box(Modifier.fillMaxWidth().border(1.dp, c.hairline, RoundedCornerShape(12.dp)).padding(horizontal = 14.dp, vertical = 12.dp)) {
+                Box(Modifier.fillMaxWidth().border(1.dp, c.hairline, RoundedCornerShape(12.dp)).padding(horizontal = Space.l, vertical = Space.m)) {
                     if (state.name.isEmpty()) Text("Group name", style = HopTheme.type.bodyLarge, color = c.tertiary)
                     BasicTextField(
                         state.name, vm::onName,

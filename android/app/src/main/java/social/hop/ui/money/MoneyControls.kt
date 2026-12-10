@@ -177,7 +177,7 @@ fun CurrencyPickerBody(current: String, recent: List<String>, onPick: (String) -
     Text("Currency", style = HopTheme.type.headline, color = c.text)
     Spacer(Modifier.height(Space.m))
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.raised).padding(horizontal = 14.dp, vertical = 12.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.raised).padding(horizontal = Space.l, vertical = Space.m),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(HopIcons.Search, null, Modifier.size(18.dp), tint = c.tertiary)
