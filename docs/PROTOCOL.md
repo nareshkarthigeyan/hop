@@ -714,6 +714,21 @@ same author. Older versions keep the marker as opaque content (like the
 other extensions) and show the post as any post with images; after an upgrade
 the store indexes the markers it kept (`reindexed_ext_v6`).
 
+## Moving pictures (GIFs, 0.7)
+
+No wire change. A GIF (from the gallery, or a chat's keyboard) is sent as an
+**animated WebP** under the existing `MIME_WEBP`, in a post image or a chat
+attachment alike, within the same limits (≤ 200 KB, ≤ 4096 px; the app aims
+for a long edge of 480 px or less, at most 15 frames a second and 150
+frames). GIF itself is never sent: 0.6 phones reject an unknown image mime,
+and a GIF fails `sniff_image`. An animated WebP passes both checks, so 0.6
+phones accept it and show its first frame; 0.7 phones on Android 9+ play it
+(`AnimatedImageDrawable`), older Android shows the first frame. The Android
+app builds the file itself (each frame a still WebP from `Bitmap.compress`,
+put together as `VP8X` + `ANIM` + one `ANMF` per frame); no GIF service is
+involved. An animated WebP that already fits is sent as it is; one that
+cannot be made small enough is sent as a still.
+
 ## Photo albums
 
 A person's photos can be sorted into named albums, shown as tabs on their

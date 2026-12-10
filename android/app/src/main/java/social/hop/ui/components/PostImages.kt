@@ -245,6 +245,13 @@ fun ImageTile(
                 }.testTag("image-full-${image.hash}"),
             )
         }
+        // A GIF (an animated WebP) plays over its first frame.
+        if (full != null && social.hop.ui.common.AnimatedPictures.known(image.hash)) {
+            val bytes by androidx.compose.runtime.produceState<ByteArray?>(null, image.hash) { value = store.bytes(image.hash) }
+            social.hop.ui.common.rememberAnimatedPainter(image.hash, bytes)?.let {
+                Image(it, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().testTag("image-gif-${image.hash}"))
+            }
+        }
         if (!available && full == null) {
             LoadPill(loading)
         }

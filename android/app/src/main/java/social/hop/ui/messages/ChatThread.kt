@@ -44,6 +44,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.content.consume
+import androidx.compose.foundation.content.contentReceiver
+import androidx.compose.foundation.content.hasMediaType
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
@@ -90,7 +94,6 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -208,6 +211,8 @@ data class ChatThreadState(
     val jamLogs: List<social.hop.jam.JamLog> = emptyList(),
     /** chat: feeds of the people typing now, first to start first (empty with the setting off). */
     val typing: List<String> = emptyList(),
+    /** Goes up whenever [draft] is set from here rather than typed (sent, editing, cancelled): the field then takes it. */
+    val draftVersion: Int = 0,
 ) {
     /** Key of the newest row: when it changes, the list scrolls to it. */
     val newestKey: String? get() = rows.lastOrNull()?.key
@@ -335,19 +340,19 @@ class ChatThreadViewModel(private val container: AppContainer, val chat: String)
 
     fun reply(item: ChatItem) = _state.update { it.copy(replyTo = item, editing = null) }
 
-    fun startEdit(item: ChatItem) = _state.update { it.copy(editing = item, replyTo = null, draft = item.text.orEmpty()) }
+    fun startEdit(item: ChatItem) = _state.update { it.copy(editing = item, replyTo = null, draft = item.text.orEmpty(), draftVersion = it.draftVersion + 1) }
 
-    fun cancelStrip() = _state.update { s -> s.copy(replyTo = null, editing = null, draft = if (s.editing != null) "" else s.draft) }
+    fun cancelStrip() = _state.update { s -> s.copy(replyTo = null, editing = null, draft = if (s.editing != null) "" else s.draft, draftVersion = s.draftVersion + 1) }
 
     fun send() {
         val s = _state.value
         if (!s.canSend) return
         val text = s.draft.trim()
         s.editing?.let { target ->
-            _state.update { it.copy(editing = null, draft = "") }
+            _state.update { it.copy(editing = null, draft = "", draftVersion = it.draftVersion + 1) }
             viewModelScope.launch {
                 runCatching { container.backend.chatEdit(chat, target.id, text) }
-                    .onFailure { e -> _state.update { it.copy(draft = text, editing = target) }; container.toast(e.friendly()) }
+                    .onFailure { e -> _state.update { it.copy(draft = text, editing = target, draftVersion = it.draftVersion + 1) }; container.toast(e.friendly()) }
             }
             return
         }
@@ -369,7 +374,7 @@ class ChatThreadViewModel(private val container: AppContainer, val chat: String)
                 tick = ChatTick.Pending,
             )
         }
-        _state.update { it.copy(draft = if (restoreDraft != null) "" else it.draft, replyTo = null, pending = it.pending + listOfNotNull(temp)) }
+        _state.update { it.copy(draft = if (restoreDraft != null) "" else it.draft, draftVersion = it.draftVersion + 1, replyTo = null, pending = it.pending + listOfNotNull(temp)) }
         viewModelScope.launch {
             runCatching { container.backend.chatSend(chat, input) }
                 .onSuccess { sent ->
@@ -378,7 +383,7 @@ class ChatThreadViewModel(private val container: AppContainer, val chat: String)
                     }
                 }
                 .onFailure { e ->
-                    _state.update { it.copy(pending = it.pending - listOfNotNull(temp).toSet(), draft = restoreDraft ?: it.draft, replyTo = reply) }
+                    _state.update { it.copy(pending = it.pending - listOfNotNull(temp).toSet(), draft = restoreDraft ?: it.draft, draftVersion = it.draftVersion + 1, replyTo = reply) }
                     container.toast(e.friendly())
                 }
         }
@@ -406,6 +411,45 @@ class ChatThreadViewModel(private val container: AppContainer, val chat: String)
                 .onSuccess { load() }
                 .onFailure { e -> container.toast(e.friendly()) }
             _state.update { s -> s.copy(sendingMedia = s.sendingMedia - 1) }
+        }
+    }
+
+    /**
+     * A moving picture (a GIF from the gallery or the keyboard): sent as an animated WebP within the
+     * photo limits, so it keeps moving. One that can't be made small enough goes as a still photo.
+     */
+    fun sendAnimated(bytes: ByteArray) {
+        val reply = _state.value.replyTo
+        _state.update { it.copy(sendingMedia = it.sendingMedia + 1, replyTo = null) }
+        viewModelScope.launch {
+            val input = withContext(Dispatchers.Default) {
+                runCatching {
+                    social.hop.media.AnimatedImage.prepare(bytes, ChatLimits.MEDIA_MAX_BYTES)?.let { ChatMediaInput(ChatMediaKind.IMAGE, it.data, it.mime, it.width, it.height, preview = it.preview) }
+                        ?: ImageCodec.decodeBytes(bytes, 1600)?.let { still ->
+                            val img = ImageCodec.postImage(still)
+                            ChatMediaInput(ChatMediaKind.IMAGE, img.data, img.mime, img.width, img.height, preview = img.preview)
+                        }
+                }.getOrNull()
+            }
+            if (input == null) {
+                container.toast("Couldn't prepare that GIF")
+            } else {
+                runCatching { container.backend.chatSend(chat, ChatSend("", replyTo = reply?.id, media = listOf(input))) }
+                    .onSuccess { load() }
+                    .onFailure { e -> container.toast(e.friendly()) }
+            }
+            _state.update { s -> s.copy(sendingMedia = s.sendingMedia - 1) }
+        }
+    }
+
+    /** Pictures from the keyboard (GIFs, stickers) or pasted: bytes already read. Moving ones keep moving. */
+    fun sendReceived(pictures: List<ByteArray>) {
+        val (moving, still) = pictures.partition { social.hop.media.AnimatedImage.isAnimated(it) }
+        moving.forEach(::sendAnimated)
+        if (still.isEmpty()) return
+        viewModelScope.launch {
+            val bitmaps = withContext(Dispatchers.Default) { still.mapNotNull { ImageCodec.decodeBytes(it, 1600) } }
+            if (bitmaps.isEmpty()) container.toast("Couldn't open that picture") else sendPhotos(bitmaps)
         }
     }
 
@@ -965,8 +1009,9 @@ private fun ChatPhoto(media: ChatMedia, shape: RoundedCornerShape) {
     val c = HopTheme.colors
     val store = LocalAppContainer.current.images
     val cached = remember(media.hash) { store.cachedChatPhoto(media.hash) }
-    // Bytes are only read when the photo isn't decoded already.
-    val bytes = if (cached == null) rememberChatMedia(media) else null
+    // Bytes are only read when the photo isn't decoded already, or when it moves (a GIF).
+    val bytes = if (cached == null || social.hop.ui.common.AnimatedPictures.known(media.hash)) rememberChatMedia(media) else null
+    val moving = social.hop.ui.common.rememberAnimatedPainter(media.hash, bytes)
     // Decoded off the main thread, so scrolling a chat full of photos doesn't stutter.
     val decoded by produceState(cached, media.hash, bytes) {
         if (value == null && bytes != null) value = store.chatPhoto(media.hash, bytes)
@@ -1002,6 +1047,8 @@ private fun ChatPhoto(media: ChatMedia, shape: RoundedCornerShape) {
         decoded?.let {
             Image(it, "Photo", Modifier.fillMaxSize().graphicsLayer { alpha = reveal.value }, contentScale = ContentScale.Crop)
         }
+        // A GIF plays over its first frame once its frames are ready.
+        moving?.let { Image(it, "GIF", Modifier.fillMaxSize().testTag("chat-gif"), contentScale = ContentScale.Crop) }
         if (decoded == null && slow) ThinSpinner(18.dp, Color.White)
     }
     if (open && bitmap != null) {
@@ -1012,7 +1059,11 @@ private fun ChatPhoto(media: ChatMedia, shape: RoundedCornerShape) {
                 Modifier.fillMaxSize().background(Color.Black).clickable { open = false }.testTag("chat-photo-viewer"),
                 contentAlignment = Alignment.Center,
             ) {
-                Image(bitmap.asImageBitmap(), "Photo", Modifier.fillMaxWidth(), contentScale = ContentScale.Fit)
+                if (moving != null) {
+                    Image(moving, "GIF", Modifier.fillMaxWidth().aspectRatio(bitmap.width.toFloat() / bitmap.height.coerceAtLeast(1)), contentScale = ContentScale.Fit)
+                } else {
+                    Image(bitmap.asImageBitmap(), "Photo", Modifier.fillMaxWidth(), contentScale = ContentScale.Fit)
+                }
             }
         }
     }
@@ -1142,13 +1193,28 @@ private fun ChatComposer(vm: ChatThreadViewModel, state: ChatThreadState, enable
     val context = LocalContext.current
     val haptics = rememberHaptics()
     val container = LocalAppContainer.current
-    val pickers = rememberImagePickers(maxEdge = 1600, onImages = vm::sendPhotos, onError = container::toast)
-    var field by remember { mutableStateOf(TextFieldValue(state.draft, TextRange(state.draft.length))) }
-    if (field.text != state.draft) field = TextFieldValue(state.draft, TextRange(state.draft.length))
-    val cursor = field.selection.end
-    val suggestions = remember(members, state.draft, cursor) {
-        if (members.isEmpty()) emptyList() else MentionSuggest.active(state.draft, cursor)?.let { MentionSuggest.rank(members, it.query) } ?: emptyList()
+    val pickers = rememberImagePickers(maxEdge = 1600, onImages = vm::sendPhotos, onError = container::toast, onAnimated = vm::sendAnimated)
+    // The field keeps its own text and selection; the draft follows it. A draft set from the
+    // ViewModel (sent, editing, cancelled: draftVersion moves) is put back into the field.
+    val field = androidx.compose.foundation.text.input.rememberTextFieldState(state.draft)
+    LaunchedEffect(field) {
+        androidx.compose.runtime.snapshotFlow { field.text.toString() }.collect { if (it != vm.state.value.draft) vm.onDraft(it) }
     }
+    var shownVersion by remember { mutableIntStateOf(state.draftVersion) }
+    LaunchedEffect(state.draftVersion) {
+        if (state.draftVersion != shownVersion) {
+            shownVersion = state.draftVersion
+            val draft = vm.state.value.draft
+            if (field.text.toString() != draft) field.setTextAndPlaceCursorAtEnd(draft)
+        }
+    }
+    val text = field.text.toString()
+    val cursor = field.selection.end
+    val suggestions = remember(members, text, cursor) {
+        if (members.isEmpty()) emptyList() else MentionSuggest.active(text, cursor)?.let { MentionSuggest.rank(members, it.query) } ?: emptyList()
+    }
+    // GIFs and stickers from the keyboard (Gboard and others) or pasted pictures: sent like photos, moving ones animated.
+    val receiver = remember(vm, enabled) { chatContentReceiver(context, enabled, container::toast, vm::sendReceived) }
     // Voice recording: hold the mic, release to send, slide left to cancel.
     val recorder = remember { VoiceRecorder(context.applicationContext) }
     var recording by remember { mutableStateOf(false) }
@@ -1177,9 +1243,11 @@ private fun ChatComposer(vm: ChatThreadViewModel, state: ChatThreadState, enable
         Hairline()
         if (suggestions.isNotEmpty()) {
             MentionSuggestions(suggestions) { person ->
-                val (text, at) = MentionSuggest.insert(state.draft, MentionSuggest.active(state.draft, cursor)!!, cursor, person.handle)
-                field = TextFieldValue(text, TextRange(at))
-                vm.onDraft(text)
+                val (next, at) = MentionSuggest.insert(text, MentionSuggest.active(text, cursor)!!, cursor, person.handle)
+                field.edit {
+                    replace(0, length, next)
+                    selection = TextRange(at)
+                }
             }
             Hairline()
         }
@@ -1217,7 +1285,7 @@ private fun ChatComposer(vm: ChatThreadViewModel, state: ChatThreadState, enable
                 }
             } else {
                 if (state.editing == null) {
-                    HopIconButton(HopIcons.Photo, "Send a photo", { pickers.pick(ChatLimits.MEDIA_PER_MESSAGE) }, enabled = enabled && state.sendingMedia == 0, modifier = Modifier.testTag("chat-photo-pick"))
+                    HopIconButton(HopIcons.Photo, "Send a photo or GIF", { pickers.pick(ChatLimits.MEDIA_PER_MESSAGE) }, enabled = enabled && state.sendingMedia == 0, modifier = Modifier.testTag("chat-photo-pick"))
                 }
                 Box(
                     Modifier
@@ -1226,7 +1294,7 @@ private fun ChatComposer(vm: ChatThreadViewModel, state: ChatThreadState, enable
                         .background(c.raised, RoundedCornerShape(20.dp))
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                 ) {
-                    if (state.draft.isEmpty()) {
+                    if (text.isEmpty()) {
                         Text(
                             when {
                                 !enabled -> "Out of reach"
@@ -1238,14 +1306,13 @@ private fun ChatComposer(vm: ChatThreadViewModel, state: ChatThreadState, enable
                         )
                     }
                     BasicTextField(
-                        value = field,
-                        onValueChange = { field = it; vm.onDraft(it.text) },
+                        state = field,
                         enabled = enabled,
                         textStyle = HopTheme.type.body.copy(color = c.text),
                         cursorBrush = SolidColor(c.accent),
-                        maxLines = 6,
+                        lineLimits = androidx.compose.foundation.text.input.TextFieldLineLimits.MultiLine(maxHeightInLines = 6),
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                        modifier = Modifier.fillMaxWidth().testTag("chat-field"),
+                        modifier = Modifier.fillMaxWidth().contentReceiver(receiver).testTag("chat-field"),
                     )
                 }
             }
@@ -1316,6 +1383,48 @@ private fun ChatComposer(vm: ChatThreadViewModel, state: ChatThreadState, enable
             }
         }
     }
+}
+
+/** Biggest picture read from the keyboard or the clipboard (it is shrunk before sending). */
+private const val RECEIVED_MAX_BYTES = 25L * 1024 * 1024
+
+/**
+ * Takes pictures the keyboard inserts (Gboard's GIFs and stickers, any keyboard's rich content)
+ * or that are pasted, reads them while the keyboard's read grant lasts, and hands the bytes to
+ * [onPictures]. Text and anything else goes on to the field as usual.
+ */
+internal fun chatContentReceiver(
+    context: android.content.Context,
+    enabled: Boolean,
+    onError: (String) -> Unit,
+    onPictures: (List<ByteArray>) -> Unit,
+) = androidx.compose.foundation.content.ReceiveContentListener { content ->
+    if (!enabled || !content.hasMediaType(androidx.compose.foundation.content.MediaType.Image)) return@ReceiveContentListener content
+    val read = ArrayList<ByteArray>()
+    val rest = content.consume { item ->
+        val uri = item.uri ?: return@consume false
+        val type = context.contentResolver.getType(uri).orEmpty()
+        if (type.isNotEmpty() && !type.startsWith("image/")) return@consume false
+        val bytes = runCatching {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                val out = java.io.ByteArrayOutputStream()
+                val buf = ByteArray(64 * 1024)
+                var total = 0L
+                while (true) {
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    total += n
+                    if (total > RECEIVED_MAX_BYTES) return@use null
+                    out.write(buf, 0, n)
+                }
+                out.toByteArray()
+            }
+        }.getOrNull()
+        if (bytes == null) onError("Couldn't read that picture") else read += bytes
+        true
+    }
+    if (read.isNotEmpty()) onPictures(read)
+    rest
 }
 
 internal fun previewText(item: ChatItem): String = when {

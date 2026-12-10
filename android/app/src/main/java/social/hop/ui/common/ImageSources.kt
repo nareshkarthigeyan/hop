@@ -36,17 +36,38 @@ class ImagePickers(val pick: (max: Int) -> Unit, val takePhoto: () -> Unit)
  * edge near [maxEdge], on the main thread via [onImages].
  */
 @Composable
-fun rememberImagePickers(maxEdge: Int, onImages: (List<Bitmap>) -> Unit, onError: (String) -> Unit = {}): ImagePickers {
+fun rememberImagePickers(
+    maxEdge: Int,
+    onImages: (List<Bitmap>) -> Unit,
+    onError: (String) -> Unit = {},
+    /** Given, moving pictures (GIFs, animated WebP) arrive here as their bytes instead of as a still. */
+    onAnimated: ((ByteArray) -> Unit)? = null,
+): ImagePickers {
     val test = LocalTestImageSource.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     fun decode(uris: List<Uri>) {
         if (uris.isEmpty()) return
         scope.launch {
-            val decoded = withContext(Dispatchers.IO) {
-                uris.mapNotNull { runCatching { ImageCodec.decode(context, it, maxEdge) }.getOrNull() }
+            val (moving, decoded) = withContext(Dispatchers.IO) {
+                val moving = ArrayList<ByteArray>()
+                val stills = uris.mapNotNull { uri ->
+                    if (onAnimated != null) {
+                        val type = context.contentResolver.getType(uri).orEmpty()
+                        if (type == "image/gif" || type == "image/webp") {
+                            val bytes = runCatching { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
+                            if (bytes != null && social.hop.media.AnimatedImage.isAnimated(bytes)) {
+                                moving += bytes
+                                return@mapNotNull null
+                            }
+                        }
+                    }
+                    runCatching { ImageCodec.decode(context, uri, maxEdge) }.getOrNull()
+                }
+                moving to stills
             }
-            if (decoded.isEmpty()) onError("Couldn't open that image") else onImages(decoded)
+            moving.forEach { onAnimated?.invoke(it) }
+            if (decoded.isNotEmpty()) onImages(decoded) else if (moving.isEmpty()) onError("Couldn't open that image")
         }
     }
     val single = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> decode(listOfNotNull(uri)) }

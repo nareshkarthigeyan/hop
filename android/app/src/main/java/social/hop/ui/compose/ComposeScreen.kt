@@ -353,6 +353,37 @@ class ComposeViewModel(
         }
     }
 
+    /**
+     * A GIF from the gallery: attached as an animated WebP within the image limits, so the post's
+     * picture keeps moving (older phones show its first frame). Media posts are cropped, so there,
+     * and when it can't be made small enough, it goes in as a still.
+     */
+    fun addAnimated(bytes: ByteArray) {
+        viewModelScope.launch {
+            val first = withContext(Dispatchers.Default) { runCatching { ImageCodec.decodeBytes(bytes, MEDIA_EDGE) }.getOrNull() }
+            if (first == null) {
+                container.toast("Couldn't open that image")
+                return@launch
+            }
+            if (_state.value.isMedia) {
+                addMedia(listOf(first))
+                return@launch
+            }
+            if (_state.value.roomForImages <= 0) return@launch
+            val a = Attachment(nextKey++, ImageCodec.scaleToFit(first, 360), null)
+            _state.update { it.copy(images = it.images + a) }
+            val input = withContext(Dispatchers.Default) {
+                runCatching { social.hop.media.AnimatedImage.prepare(bytes) ?: ImageCodec.postImage(first) }.getOrNull()
+            }
+            if (input != null) {
+                _state.update { s -> s.copy(images = s.images.map { if (it.key == a.key) it.copy(input = input) else it }) }
+            } else {
+                _state.update { s -> s.copy(images = s.images.filterNot { it.key == a.key }) }
+                container.toast("Couldn't prepare that image")
+            }
+        }
+    }
+
     fun removeImage(key: Long) = _state.update { s -> s.copy(images = s.images.filterNot { it.key == key }) }
 
     fun toast(msg: String) = container.toast(msg)
@@ -466,6 +497,7 @@ fun ComposeScreen(replyTo: String?, quote: String?, draft: String? = null, start
         maxEdge = Limits.IMAGE_LONG_EDGE * 2,
         onImages = { if (vm.state.value.isMedia) vm.addMedia(it) else vm.addImages(it) },
         onError = vm::toast,
+        onAnimated = vm::addAnimated,
     )
     var confirmSwitch by remember { mutableStateOf<ComposeMode?>(null) }
     val switchTo: (ComposeMode) -> Unit = { to ->
@@ -677,7 +709,7 @@ fun ComposeScreen(replyTo: String?, quote: String?, draft: String? = null, start
                     .testTag("add-images"),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(HopIcons.Photo, "Add images", Modifier.size(22.dp), tint = if (room > 0 && state.poll == null) c.text else c.tertiary)
+                Icon(HopIcons.Photo, "Add images or GIFs", Modifier.size(22.dp), tint = if (room > 0 && state.poll == null) c.text else c.tertiary)
             }
             if (state.replyTo == null && state.quote == null) {
                 Box(

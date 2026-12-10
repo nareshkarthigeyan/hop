@@ -119,6 +119,7 @@ class ImageStore(private val backend: HopBackend, private val scope: CoroutineSc
     suspend fun full(hash: String, maxEdge: Int = 1280): ImageBitmap? {
         full.get(hash)?.let { if (maxOf(it.width, it.height) >= maxEdge || maxEdge > 1280) return it }
         val bytes = runCatching { backend.image(hash) }.getOrNull() ?: return null
+        social.hop.ui.common.AnimatedPictures.check(hash, bytes) // a GIF: the tile animates it over this first frame
         val bmp = withContext(Dispatchers.Default) { runCatching { ImageCodec.decodeBytes(bytes, maxEdge) }.getOrNull() } ?: return null
         return bmp.asImageBitmap().also { full.put(hash, it) }
     }
