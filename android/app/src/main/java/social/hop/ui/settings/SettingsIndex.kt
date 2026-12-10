@@ -164,4 +164,5 @@ object SettingsRoutes {
 
     /** mascot: About → Mascot gallery, debug builds only. */
     const val MASCOT_GALLERY = "settingsMascotGallery"
+    const val CONSENT = "settingsConsent"
 }

@@ -3,7 +3,10 @@ package social.hop.ui.onboarding
 /**
  * The first run, aimed at "first friend within a minute":
  *
- *     Welcome → Profile → First friend (or Friend made) → Notifications → Battery → Guidelines → Home
+ *     Welcome → Consent → Profile → First friend (or Friend made) → Notifications → Battery → Guidelines → Home
+ *
+ * - Consent comes before any account exists, for new accounts and restores alike, and only
+ *   while this phone hasn't agreed to the current [Consent.VERSION].
  *
  * - Opened from an invite: the invite is accepted on its own and the friend step is
  *   "You and Aria are now friends".
@@ -12,7 +15,7 @@ package social.hop.ui.onboarding
  * - A permission step appears only while that permission is still needed and was never
  *   asked for on this phone.
  */
-enum class OnboardingStep { Welcome, Restore, Profile, FirstFriend, FriendMade, Notifications, Battery, Guidelines }
+enum class OnboardingStep { Welcome, Consent, Restore, Profile, FirstFriend, FriendMade, Notifications, Battery, Guidelines }
 
 /** What decides which steps a run shows. */
 data class FlowContext(
@@ -48,8 +51,8 @@ object OnboardingFlow {
 
     /** Where Back goes; null when Back should leave the app (or stay put). */
     fun back(step: OnboardingStep, ctx: FlowContext): OnboardingStep? {
-        // Before an identity exists, Restore goes back to Welcome. After, there's no undoing it.
-        if (step == OnboardingStep.Restore) return OnboardingStep.Welcome
+        // Before an identity exists, Consent and Restore go back to Welcome. After, there's no undoing it.
+        if (step == OnboardingStep.Restore || step == OnboardingStep.Consent) return OnboardingStep.Welcome
         if (step == OnboardingStep.Welcome || step == OnboardingStep.Profile) return null
         val seq = steps(ctx)
         val i = seq.indexOf(normalize(step, seq))
@@ -64,7 +67,7 @@ object OnboardingFlow {
 
     /** Progress for the dots: (index, count), or null on steps without dots. */
     fun progress(step: OnboardingStep, ctx: FlowContext): Pair<Int, Int>? {
-        if (step == OnboardingStep.Welcome || step == OnboardingStep.Restore) return null
+        if (step == OnboardingStep.Welcome || step == OnboardingStep.Consent || step == OnboardingStep.Restore) return null
         val seq = steps(ctx).filter { it != OnboardingStep.Restore }
         val i = seq.indexOf(normalize(step, seq))
         return if (i < 0) null else i to seq.size

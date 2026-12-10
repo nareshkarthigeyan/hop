@@ -131,6 +131,26 @@ class Device:
     def back(self):
         self.key("KEYCODE_BACK")
 
+    def swipe_up(self):
+        self.shell("input swipe 540 1700 540 700 300")
+        time.sleep(1)
+
+    CONSENT_TAGS = ["consent-responsible", "consent-decent", "consent-deleting", "consent-words", "consent-warranty"]
+
+    def agree_consent(self, timeout=10):
+        """The consent step after "Get started" (or the interstitial): tick all five, agree.
+        Does nothing if this phone already agreed to the current version."""
+        try:
+            self.wait(tag="consent-agree", timeout=timeout)
+        except TimeoutError:
+            return False
+        for tag in self.CONSENT_TAGS:
+            if self.find(tag=tag) is None:
+                self.swipe_up()
+            self.tap(tag=tag)
+        self.tap(tag="consent-agree")
+        return True
+
     def swipe_down(self):
         self.shell("input swipe 540 700 540 1700 300")
         time.sleep(1)

@@ -126,4 +126,14 @@ class OnboardingShots : ScreenshotTest() {
             }
         }
     }
+
+    @Test
+    fun consent() {
+        shots("consent-1-new") { social.hop.ui.onboarding.ConsentScreen(onAgree = {}, onBack = {}) }
+        shots("consent-2-ticked") {
+            social.hop.ui.onboarding.ConsentScreen(onAgree = {}, onBack = {}, initiallyTicked = social.hop.ui.onboarding.Consent.POINTS.map { it.tag }.toSet())
+        }
+        shots("consent-3-update-interstitial") { social.hop.ui.onboarding.ConsentScreen(onAgree = {}, onBack = null, update = true) }
+        shots("consent-4-settings") { WithApp(onboarded = true) { social.hop.ui.onboarding.ConsentSettingsScreen(onBack = {}) } }
+    }
 }

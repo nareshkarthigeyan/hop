@@ -141,6 +141,8 @@ data class OnboardingState(
     val me: Profile? = null,
     val busy: Boolean = false,
     val error: String? = null,
+    /** Where agreeing on the Consent step leads: Profile (a new account) or Restore. */
+    val afterConsent: OnboardingStep = OnboardingStep.Profile,
     // Restore
     val words: String = "",
     // Profile
@@ -193,7 +195,7 @@ class OnboardingViewModel(
     private fun inviteArrived(code: String) {
         val s = _state.value
         when (s.step) {
-            OnboardingStep.Welcome, OnboardingStep.Restore, OnboardingStep.Profile -> {
+            OnboardingStep.Welcome, OnboardingStep.Consent, OnboardingStep.Restore, OnboardingStep.Profile -> {
                 if (s.ctx.friendMade || s.invite == code) return
                 _state.update { it.copy(invite = code, invitePrefilled = true, inviteError = null, ctx = it.ctx.copy(hasInvite = true)) }
                 viewModelScope.launch { runCatching { container.starter.setPendingInvite(code) } }
@@ -270,7 +272,44 @@ class OnboardingViewModel(
         }
     }
 
-    fun openRestore() = move(OnboardingStep.Restore)
+    /** "Get started": agree first (if this phone hasn't), then make the account. */
+    fun getStarted() {
+        if (_state.value.busy) return
+        viewModelScope.launch {
+            if (Consent.needed(container.prefs.current().consentVersion)) {
+                _state.update { it.copy(afterConsent = OnboardingStep.Profile) }
+                move(OnboardingStep.Consent)
+            } else {
+                create()
+            }
+        }
+    }
+
+    /** "I have backup words": agree first (if this phone hasn't), then enter the words. */
+    fun openRestore() {
+        viewModelScope.launch {
+            if (Consent.needed(container.prefs.current().consentVersion)) {
+                _state.update { it.copy(afterConsent = OnboardingStep.Restore) }
+                move(OnboardingStep.Consent)
+            } else {
+                move(OnboardingStep.Restore)
+            }
+        }
+    }
+
+    /** "I understand and agree": record it with the version and time, then carry on. */
+    fun agree() {
+        viewModelScope.launch {
+            container.prefs.setConsent(Consent.VERSION, container.clock())
+            if (_state.value.afterConsent == OnboardingStep.Restore) {
+                move(OnboardingStep.Restore)
+            } else {
+                // Back on Welcome, which shows the key being made, then on to Profile.
+                move(OnboardingStep.Welcome)
+                create()
+            }
+        }
+    }
 
     fun onWords(text: String) = _state.update { it.copy(words = text, error = null) }
 
@@ -496,7 +535,8 @@ internal fun OnboardingContent(vm: OnboardingViewModel) {
                 modifier = Modifier.weight(1f),
             ) { step ->
                 when (step) {
-                    OnboardingStep.Welcome -> Welcome(state, onCreate = vm::create, onRestore = vm::openRestore)
+                    OnboardingStep.Welcome -> Welcome(state, onCreate = vm::getStarted, onRestore = vm::openRestore)
+                    OnboardingStep.Consent -> ConsentScreen(onAgree = vm::agree, onBack = { vm.back() })
                     OnboardingStep.Restore -> Restore(state, vm::onWords, vm::restore, onBack = { vm.back() })
                     OnboardingStep.Profile -> ProfileStep(state, vm)
                     OnboardingStep.FirstFriend -> FirstFriendStep(state, vm)

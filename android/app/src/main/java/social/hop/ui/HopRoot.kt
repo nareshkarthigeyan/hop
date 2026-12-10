@@ -79,6 +79,8 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
+import androidx.compose.ui.zIndex
+import androidx.compose.foundation.layout.statusBarsPadding
 import social.hop.AppContainer
 import social.hop.data.model.HopEvent
 import social.hop.data.model.Profile
@@ -248,6 +250,7 @@ private fun RootContent(container: AppContainer, nav: Navigator, deepLink: Strin
     val jamExpanded by container.jam.expanded.collectAsStateWithLifecycle()
     val jamBarOffTabs = jamNow != null && !jamExpanded && route !in Routes.tabs
     Box(Modifier.fillMaxSize().background(c.background).semantics { testTagsAsResourceId = true }) {
+        ConsentInterstitial(Modifier.zIndex(10f), onOnboarding = route == Routes.ONBOARDING || route == Routes.SPLASH)
         Column(Modifier.fillMaxSize()) {
             val callBarShown = call != null && callMinimized && call?.ended == false
             AnimatedVisibility(callBarShown, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
@@ -367,6 +370,7 @@ private fun NavGraphBuilder.graph() {
     if (social.hop.BuildConfig.DEBUG) { // mascot
         screen(social.hop.ui.settings.SettingsRoutes.MASCOT_GALLERY) { social.hop.ui.mascot.MascotGalleryScreen(onBack = LocalNavigator.current::back) }
     }
+    screen(social.hop.ui.settings.SettingsRoutes.CONSENT) { social.hop.ui.onboarding.ConsentSettingsScreen(onBack = LocalNavigator.current::back) }
     screen(Routes.EDIT_PROFILE) { EditProfileScreen() }
     // The profile's "Share media": the composer, already in Media mode.
     screen(Routes.NEW_PHOTO) { ComposeScreen(replyTo = null, quote = null, draft = null, startInMedia = true) }
@@ -582,5 +586,26 @@ private fun BlockConfirm(p: social.hop.data.model.Profile, onDismiss: () -> Unit
         dismissButton = {
             androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Cancel", color = c.text, style = HopTheme.type.label) }
         },
+    )
+}
+
+/**
+ * Existing users who haven't agreed to the current [social.hop.ui.onboarding.Consent.VERSION]
+ * see the consent screen once, over everything, and can't continue without agreeing.
+ */
+@Composable
+private fun ConsentInterstitial(modifier: Modifier, onOnboarding: Boolean) {
+    val container = LocalAppContainer.current
+    val settings by container.prefs.settings.collectAsStateWithLifecycle(initialValue = null)
+    val s = settings ?: return
+    if (onOnboarding || !social.hop.ui.onboarding.Consent.interstitial(s)) return
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val activity = androidx.activity.compose.LocalActivity.current
+    androidx.activity.compose.BackHandler { activity?.finish() }
+    social.hop.ui.onboarding.ConsentScreen(
+        onAgree = { scope.launch { container.prefs.setConsent(social.hop.ui.onboarding.Consent.VERSION, container.clock()) } },
+        onBack = null,
+        update = s.consentVersion > 0,
+        modifier = modifier.statusBarsPadding(),
     )
 }
