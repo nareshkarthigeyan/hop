@@ -17,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import org.junit.Test
+import org.robolectric.annotation.Config
 import social.hop.AppContainer
 import social.hop.data.AppSettings
 import social.hop.data.MemoryPrefs
@@ -50,6 +51,9 @@ class JamShowcaseTest : ScreenshotTest() {
     private companion object {
         /** Each person's mascot colour pair (the avatar seed's first byte; see StageColors). */
         val PAIRS = listOf(6, 0, 4, 9, 2, 14, 22, 10)
+
+        /** A small phone, 360 x 640 dp. */
+        const val SMALL_PHONE = "w360dp-h640dp-port-420dpi"
     }
 
     private val now = 1_765_400_000_000L
@@ -151,8 +155,11 @@ class JamShowcaseTest : ScreenshotTest() {
     @Test fun fullVideo() = player("jam-full-video", container(jam(4), mode = JamMode.Video), 1f)
 
     // A small phone (360 x 640 dp): nothing clips, the stage gives way first.
+    @Config(qualifiers = SMALL_PHONE)
     @Test fun smallFullVideo() = player("jam-small-full-video", container(jam(4), mode = JamMode.Video), 1f, Frame.Screen(360, 640))
+    @Config(qualifiers = SMALL_PHONE)
     @Test fun smallFullAudio() = player("jam-small-full-audio-4", container(jam(4)), 1f, Frame.Screen(360, 640))
+    @Config(qualifiers = SMALL_PHONE)
     @Test fun smallSplit() = player("jam-small-split", container(jam(4)), 0f, Frame.Screen(360, 640))
 
     @Test fun transition30() = player("jam-transition-30", container(jam(4)), 0.3f)

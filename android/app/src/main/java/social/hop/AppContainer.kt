@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import social.hop.data.HopBackend
@@ -17,7 +18,6 @@ import social.hop.data.MemorySeenStore
 import social.hop.data.DataStoreSeenStore
 import social.hop.media.ImageStore
 import social.hop.media.NetworkMeter
-import kotlinx.coroutines.launch
 import social.hop.data.model.NodeConfig
 import social.hop.data.model.Profile
 import social.hop.service.HopNotifier
@@ -135,7 +135,14 @@ class AppContainer(
         context?.let { social.hop.jam.JamLogStore.FileStore(java.io.File(it.filesDir, "jam_logs.json")) } ?: social.hop.jam.JamLogStore.Memory(),
         // The head-bob's tempo (Deezer, title and artist only); not in unit tests.
         tempoSource = context?.let { social.hop.jam.JamTempo() },
-    ).also { it.start() }
+    ).also { m ->
+        m.start()
+        // Video or audio is this phone's choice, kept across Jams and restarts.
+        context?.getSharedPreferences("jam", android.content.Context.MODE_PRIVATE)?.let { p ->
+            p.getString("mode", null)?.let { s -> social.hop.jam.JamMode.entries.firstOrNull { it.name == s } }?.let { m.mode.value = it }
+            scope.launch { m.mode.collect { p.edit().putString("mode", it.name).apply() } }
+        }
+    }
     val sync: SyncController? = context?.let { SyncController(it, this) }
     val notifier: HopNotifier? = context?.let { HopNotifier(it, this) }
 

@@ -274,7 +274,7 @@ private fun JamLeaveSheet(m: JamManager, j: Jam, onDismiss: () -> Unit) {
  * the keyboard is up, so a chat's composer never leaves an empty gap where it was. The
  * picture shows only while nothing covers the bar ([showVideo]).
  */
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun JamMiniBar(aboveKeyboard: Boolean = false, showVideo: Boolean = true) {
     val c = HopTheme.colors
@@ -296,10 +296,24 @@ fun JamMiniBar(aboveKeyboard: Boolean = false, showVideo: Boolean = true) {
         ) {
             Hairline()
             val pull = with(LocalDensity.current) { 24.dp.toPx() }
+            val miniMode by m.mode.collectAsStateWithLifecycle()
+            var miniMenu by remember { mutableStateOf(false) }
+            val haptics = rememberHaptics()
+            // Long press: video or audio, without opening the player.
+            HopMenu(miniMenu, { miniMenu = false }) {
+                if (miniMode == JamMode.Video) {
+                    HopMenuItem("Switch to audio", HopIcons.Note) { miniMenu = false; haptics.tick(); m.mode.value = JamMode.Music }
+                } else {
+                    HopMenuItem("Switch to video", HopIcons.Video) { miniMenu = false; haptics.tick(); m.mode.value = JamMode.Video }
+                }
+            }
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .clickable { m.expanded.value = true }
+                    .combinedClickable(
+                        onLongClickLabel = if (miniMode == JamMode.Video) "Switch to audio" else "Switch to video",
+                        onLongClick = { miniMenu = true },
+                    ) { m.expanded.value = true }
                     // Pulled up, it opens the full player (as a tap does).
                     .pointerInput(Unit) {
                         var total = 0f
@@ -483,6 +497,7 @@ private fun ZenScreen(m: JamManager, j: Jam, player: JamPlayer?, mode: JamMode, 
                 }
             }
         }
+        JamModeSwitch(m, Modifier.align(Alignment.TopStart).systemBarsPadding().padding(12.dp), onDark = true)
         HopIconButton(
             HopIcons.Close,
             "Leave Zen mode",

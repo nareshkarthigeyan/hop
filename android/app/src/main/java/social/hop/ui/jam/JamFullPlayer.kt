@@ -167,7 +167,7 @@ internal fun JamFullPlayer(
     var progressPx by remember { mutableFloatStateOf(0f) }
     var transportPx by remember { mutableFloatStateOf(0f) }
     // The block under the stage at this fraction (volume and fixed gaps added) …
-    val blockPx = titlePx + progressPx + transportPx + with(density) { (lerp(0.dp, 46.dp, t) + lerp(12.dp, 20.dp, t)).toPx() }
+    val blockPx = titlePx + progressPx + transportPx + with(density) { (lerp(0.dp, 46.dp, t) + lerp(8.dp, 20.dp, t)).toPx() }
     // … and as it was in the split (it grows with the full player).
     var splitControlsPx by remember { mutableFloatStateOf(0f) }
     if (t < 0.01f && titlePx > 0f) splitControlsPx = blockPx
@@ -248,7 +248,7 @@ internal fun JamFullPlayer(
                     // What the title, progress, controls and volume take, and the least gaps: the
                     // stage gives way first when the room is short (small phones).
                     val restDp = with(density) { blockPx.toDp() }
-                    val minGaps = lerp(4.dp, 24.dp, t)
+                    val minGaps = lerp(0.dp, 24.dp, t)
                     val slot = lerp(splitSlot, fullSlot, t).coerceAtMost((room - restDp - minGaps).coerceAtLeast(splitSlot * 0.5f))
                     Column(Modifier.fillMaxSize()) {
                         // Gaps that share the free room in the full player (none is left in the split).
@@ -371,6 +371,10 @@ private fun Header(m: JamManager, j: Jam, bpm: Int, onPeople: () -> Unit, modifi
                 maxLines = 1,
             )
         }
+        // Video or audio, always in reach.
+        // On narrow phones the pill keeps to its icons so the Jam's name stays readable.
+        JamModeSwitch(m, iconsOnly = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 400)
+        Spacer(Modifier.width(2.dp))
         AvatarStack(
             j.members,
             24.dp,
@@ -389,7 +393,6 @@ private fun Header(m: JamManager, j: Jam, bpm: Int, onPeople: () -> Unit, modifi
 private fun TitleRow(m: JamManager, j: Jam, t: Float, onAdd: () -> Unit, menu: Boolean, onMenu: (Boolean) -> Unit) {
     val c = HopTheme.colors
     val track = j.currentTrack
-    val mode by m.mode.collectAsStateWithLifecycle()
     val big = HopTheme.type.display.copy(fontSize = 28.sp, lineHeight = 34.sp)
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
@@ -416,11 +419,6 @@ private fun TitleRow(m: JamManager, j: Jam, t: Float, onAdd: () -> Unit, menu: B
         Box {
             RoundButton(HopIcons.More, "More", { onMenu(true) }, lerp(34.dp, 40.dp, t), Modifier.testTag("jam-more"))
             HopMenu(menu, { onMenu(false) }) {
-                if (mode == JamMode.Video) {
-                    HopMenuItem("Music only", HopIcons.Note) { onMenu(false); m.mode.value = JamMode.Music }
-                } else {
-                    HopMenuItem("Show the video", HopIcons.Video) { onMenu(false); m.mode.value = JamMode.Video }
-                }
                 HopMenuItem("Zen mode", HopIcons.Fullscreen) { onMenu(false); m.zen.value = true }
                 if (j.canControl && j.upNext.any { it.id != j.current }) {
                     HopMenuItem("Clear up next", HopIcons.Trash, destructive = true) { onMenu(false); m.clearQueue() }
