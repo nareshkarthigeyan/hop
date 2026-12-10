@@ -9,6 +9,8 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -159,8 +161,10 @@ fun HopRefreshBox(
         isRefreshing = refreshing,
         onRefresh = onRefresh,
         state = state,
-        // The disc starts above the top edge: keep it from drawing over the tabs.
-        modifier = modifier.clipToBounds(),
+        // The disc starts above the top edge: keep it from drawing over the tabs. The page colour
+        // is painted here too, so a pull or an overscroll at the top of a list never shows whatever
+        // is behind it (the window, black on a dark phone).
+        modifier = modifier.clipToBounds().background(c.background),
         indicator = {
             Box(
                 Modifier
@@ -171,12 +175,16 @@ fun HopRefreshBox(
                         containerColor = c.surface,
                         threshold = PullToRefreshDefaults.PositionalThreshold,
                     )
+                    // In dark mode the disc (surface on the near-black page) and its shadow barely show:
+                    // a hairline ring keeps it visible from the first pixel of the pull.
+                    .border(1.dp, c.hairline, PullToRefreshDefaults.shape)
                     .testTag("hop-refresh"),
                 contentAlignment = Alignment.Center,
             ) {
                 Canvas(Modifier.size(width = 26.dp, height = 12.dp)) {
                     val pull = state.distanceFraction.coerceIn(0f, 1f)
-                    val shown = if (refreshing) 1f else pull
+                    // Never a blank disc: the nodes show faintly as soon as the pull starts.
+                    val shown = if (refreshing) 1f else if (pull > 0f) pull.coerceAtLeast(0.35f) else 0f
                     val phase = when {
                         refreshing && !reduced -> easeHop(spin.value)
                         refreshing -> 1f

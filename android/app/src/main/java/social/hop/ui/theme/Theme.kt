@@ -1,5 +1,6 @@
 package social.hop.ui.theme
 
+import androidx.compose.ui.graphics.toArgb
 import android.provider.Settings
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.Spring
@@ -75,7 +76,7 @@ fun HopTheme(
     content: @Composable () -> Unit,
 ) {
     val colors = palette.colors(darkTheme)
-    SystemBarIcons(darkTheme)
+    SystemBarIcons(darkTheme, colors.background)
     val context = LocalContext.current
     val reduced = reducedMotion ?: remember(context) {
         runCatching {
@@ -118,10 +119,14 @@ fun HopTheme(
 
 /**
  * Status and navigation bar icons follow the app's light or dark choice, not
- * the system's (the bars themselves are transparent, edge to edge).
+ * the system's (the bars themselves are transparent, edge to edge). So does the
+ * window background: the theme's comes from the system's night mode, so with
+ * Light chosen on a dark phone (or another palette) anything Compose doesn't
+ * paint for a frame, such as an overscroll edge or a screen transition, showed
+ * as a black band.
  */
 @Composable
-private fun SystemBarIcons(dark: Boolean) {
+private fun SystemBarIcons(dark: Boolean, background: androidx.compose.ui.graphics.Color) {
     val view = LocalView.current
     if (view.isInEditMode) return
     SideEffect {
@@ -130,6 +135,10 @@ private fun SystemBarIcons(dark: Boolean) {
         WindowCompat.getInsetsController(window, view).apply {
             isAppearanceLightStatusBars = !dark
             isAppearanceLightNavigationBars = !dark
+        }
+        val argb = background.toArgb()
+        if ((window.decorView.background as? android.graphics.drawable.ColorDrawable)?.color != argb) {
+            window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(argb))
         }
     }
 }
