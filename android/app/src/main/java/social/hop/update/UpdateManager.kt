@@ -88,6 +88,9 @@ class UpdateManager(
     }
 
     fun check(manual: Boolean = false) {
+        // Builds without the updater (F-Droid, Google Play) never look: R8 then drops the
+        // download and install code from them.
+        if (!social.hop.BuildConfig.UPDATER) return
         if (_state.value.checking) return
         _state.update { it.copy(checking = true, error = null) }
         scope.launch {
@@ -139,6 +142,7 @@ class UpdateManager(
 
     /** Downloads, verifies and installs. Asks for "install unknown apps" first if needed. */
     fun update() {
+        if (!social.hop.BuildConfig.UPDATER) return
         val ctx = context ?: return
         val r = _state.value.available ?: return
         if (job?.isActive == true) return

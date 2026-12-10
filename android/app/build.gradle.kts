@@ -108,6 +108,8 @@ android {
         // Empty = GitHub Releases. Only the updateTest build type points elsewhere.
         buildConfigField("String", "UPDATE_FEED_URL", "\"\"")
         buildConfigField("boolean", "UPDATER", (!hopFdroid).toString())
+        // Where this build is installed from: "github" (in-app updater), "fdroid" or "play".
+        buildConfigField("String", "STORE", if (hopFdroid) "\"fdroid\"" else "\"github\"")
     }
 
     signingConfigs {
@@ -149,6 +151,16 @@ android {
             val feed = providers.gradleProperty("hop.updateFeed").orNull ?: "http://10.0.2.2:8765/latest.json"
             buildConfigField("String", "UPDATE_FEED_URL", "\"$feed\"")
             buildConfigField("boolean", "JOIN_DEFAULT_PUBS", "false")
+        }
+        // Google Play (docs/PLAY_STORE.md): a release build without the in-app updater, its
+        // install permission or its receiver (src/playRelease/AndroidManifest.xml), built as
+        // an app bundle: ./gradlew :app:bundlePlayRelease (scripts/build-play.sh). Play
+        // installs the updates. GitHub (assembleRelease) and F-Droid builds are unchanged.
+        create("playRelease") {
+            initWith(getByName("release"))
+            matchingFallbacks += listOf("release")
+            buildConfigField("boolean", "UPDATER", "false")
+            buildConfigField("String", "STORE", "\"play\"")
         }
     }
 
@@ -258,4 +270,4 @@ val checkReleaseCore by tasks.registering {
         }
     }
 }
-tasks.matching { it.name == "preReleaseBuild" }.configureEach { dependsOn(checkReleaseCore) }
+tasks.matching { it.name == "preReleaseBuild" || it.name == "prePlayReleaseBuild" }.configureEach { dependsOn(checkReleaseCore) }

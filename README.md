@@ -300,6 +300,7 @@ Raspberry Pi: [docs/RASPBERRY_PI.md](docs/RASPBERRY_PI.md).
 
 ```sh
 scripts/build-release.sh          # Rust core → Kotlin bindings → APK
+scripts/build-play.sh             # the Google Play bundle (.aab, no updater): docs/PLAY_STORE.md
 cargo test --workspace            # core tests
 cargo run -p hop-cli -- sim       # a multi-node simulation on your machine
 ```
