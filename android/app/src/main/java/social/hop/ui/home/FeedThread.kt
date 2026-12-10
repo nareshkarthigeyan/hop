@@ -56,6 +56,8 @@ import social.hop.ui.components.HopIcons
 import social.hop.ui.components.LocalNow
 import social.hop.ui.components.PostActions
 import social.hop.ui.components.PostRow
+import social.hop.ui.components.ProfileTap
+import social.hop.ui.components.opensProfile
 import social.hop.ui.theme.HopTheme
 import social.hop.ui.theme.Space
 import social.hop.util.Format
@@ -107,7 +109,12 @@ fun FeedThreadRow(
                 PostRow(head, actions, connectBelow = shownReplies.isNotEmpty() || hasFolded, divider = false, justPosted = head.id == justPosted, onTrailFinished = onTrailFinished)
             }
         } else if (item.parent.text != null || showDeleted) {
-            CompactParent(item.parent, connectBelow = true, onClick = { actions.open(item.parent.asPost()) })
+            CompactParent(
+                item.parent,
+                connectBelow = true,
+                onClick = { actions.open(item.parent.asPost()) },
+                onAuthor = { actions.openProfile(item.parent.author, null) },
+            )
         }
         for (reply in item.replies) {
             val show = reply in shownReplies
@@ -146,7 +153,7 @@ private fun <T> snapSpec() = androidx.compose.animation.core.snap<T>()
 
 /** The parent drawn small, with the thread line running down to its replies. */
 @Composable
-private fun CompactParent(parent: QuotedPost, connectBelow: Boolean, onClick: () -> Unit) {
+private fun CompactParent(parent: QuotedPost, connectBelow: Boolean, onClick: () -> Unit, onAuthor: () -> Unit) {
     val c = HopTheme.colors
     val now = LocalNow.current
     Row(
@@ -159,7 +166,13 @@ private fun CompactParent(parent: QuotedPost, connectBelow: Boolean, onClick: ()
     ) {
         Column(Modifier.width(Space.gutter).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
             Spacer(Modifier.height(12.dp))
-            Avatar(parent.author, 26.dp)
+            Avatar(
+                parent.author,
+                26.dp,
+                Modifier
+                    .opensProfile(parent.author, ProfileTap.outset(26.dp), ProfileTap.outset(26.dp), bounded = false, onOpen = onAuthor)
+                    .testTag("compact-parent-avatar-${parent.id}"),
+            )
             if (connectBelow) {
                 Spacer(Modifier.height(4.dp))
                 Box(Modifier.width(2.dp).weight(1f).background(c.hairline))
@@ -168,7 +181,15 @@ private fun CompactParent(parent: QuotedPost, connectBelow: Boolean, onClick: ()
         Spacer(Modifier.width(Space.m))
         Column(Modifier.weight(1f).padding(top = 12.dp, bottom = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(parent.author.name, style = HopTheme.type.label.copy(fontWeight = FontWeight.SemiBold), color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, false))
+                Text(
+                    parent.author.name,
+                    style = HopTheme.type.label.copy(fontWeight = FontWeight.SemiBold),
+                    color = c.secondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    // Reaches up into the row's top padding, not down over the text.
+                    modifier = Modifier.weight(1f, false).opensProfile(parent.author, outsetTop = 12.dp, outsetBottom = 2.dp, onOpen = onAuthor),
+                )
                 Text(" · ${Format.relative(parent.ts, now)}", style = HopTheme.type.caption, color = c.tertiary, maxLines = 1)
             }
             Text(

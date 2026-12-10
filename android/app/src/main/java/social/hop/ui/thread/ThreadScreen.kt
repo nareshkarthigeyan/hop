@@ -69,6 +69,7 @@ import social.hop.ui.components.PostBody
 import social.hop.ui.components.wantsLinkCard
 import social.hop.ui.components.PostRow
 import social.hop.ui.components.QuoteCard
+import social.hop.ui.components.opensProfile
 import social.hop.ui.components.shared
 import social.hop.ui.avatar.Avatar
 import social.hop.ui.theme.HopTheme
@@ -176,14 +177,21 @@ private fun FocalPost(post: Post, actions: PostActions, sharedKey: String?, conn
                     48.dp,
                     Modifier
                         .shared(sharedKey)
-                        .clickable(remember { MutableInteractionSource() }, null) { actions.openProfile(post.author, sharedKey) },
-                    contentDescription = post.author.name,
+                        .opensProfile(post.author, bounded = false) { actions.openProfile(post.author, sharedKey) }
+                        .testTag("focal-avatar"),
                 )
             }
             Spacer(Modifier.width(Space.m))
+            // Name and @handle (39dp tall) open the profile too, reaching into the row's padding to 48dp.
             Column(Modifier.weight(1f).padding(top = if (connectAbove) 12.dp else 0.dp)) {
-                Text(post.author.name, style = HopTheme.type.headline, color = c.text, maxLines = 1)
-                Text("@${post.author.handle}", style = HopTheme.type.callout, color = c.secondary, maxLines = 1)
+                Column(
+                    Modifier
+                        .opensProfile(post.author, outsetTop = 5.dp, outsetBottom = 5.dp) { actions.openProfile(post.author, sharedKey) }
+                        .testTag("focal-author"),
+                ) {
+                    Text(post.author.name, style = HopTheme.type.headline, color = c.text, maxLines = 1)
+                    Text("@${post.author.handle}", style = HopTheme.type.callout, color = c.secondary, maxLines = 1)
+                }
             }
             Box {
                 var menu by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
@@ -222,7 +230,7 @@ private fun FocalPost(post: Post, actions: PostActions, sharedKey: String?, conn
             }
             post.quote?.let { q ->
                 Spacer(Modifier.height(Space.m))
-                QuoteCard(q, onClick = { actions.open(post.copy(id = q.id)) })
+                QuoteCard(q, onClick = { actions.open(post.copy(id = q.id)) }, onAuthor = { actions.openProfile(q.author, null) })
             }
             Spacer(Modifier.height(Space.m))
             Text(Format.full(post.ts), style = HopTheme.type.callout, color = c.secondary)

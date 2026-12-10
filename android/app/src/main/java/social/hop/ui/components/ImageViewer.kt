@@ -160,6 +160,7 @@ fun ImageViewer(request: ViewerRequest, onDismiss: () -> Unit) {
                 PostBar(
                     post,
                     onComments = { onDismiss(); nav.thread(post.id) },
+                    onAuthor = { onDismiss(); nav.profile(post.author.feed) },
                     modifier = Modifier.align(Alignment.BottomCenter).graphicsLayer { alpha = fade * chromeAlpha },
                 )
             }
@@ -169,7 +170,7 @@ fun ImageViewer(request: ViewerRequest, onDismiss: () -> Unit) {
 
 /** Who posted the photo, the caption, and like and comment buttons. */
 @Composable
-private fun PostBar(post: Post, onComments: () -> Unit, modifier: Modifier = Modifier) {
+private fun PostBar(post: Post, onComments: () -> Unit, onAuthor: () -> Unit, modifier: Modifier = Modifier) {
     val container = LocalAppContainer.current
     val scope = rememberCoroutineScope()
     var liked by remember(post.id) { mutableStateOf(post.likedByMe) }
@@ -184,11 +185,20 @@ private fun PostBar(post: Post, onComments: () -> Unit, modifier: Modifier = Mod
             .testTag("viewer-post-bar"),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Avatar(post.author, 32.dp)
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text(post.author.name, style = HopTheme.type.label, color = Color.White, maxLines = 1)
-                Text("@${post.author.handle}", style = HopTheme.type.caption, color = Color.White.copy(alpha = 0.7f), maxLines = 1)
+            // Who posted it: avatar, name and @handle are one target (34dp tall, 7dp more above and below).
+            Row(
+                Modifier
+                    .weight(1f)
+                    .opensProfile(post.author, outsetTop = 7.dp, outsetBottom = 7.dp, onOpen = onAuthor)
+                    .testTag("viewer-author"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Avatar(post.author, 32.dp)
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(post.author.name, style = HopTheme.type.label, color = Color.White, maxLines = 1)
+                    Text("@${post.author.handle}", style = HopTheme.type.caption, color = Color.White.copy(alpha = 0.7f), maxLines = 1)
+                }
             }
             ViewerAction(
                 if (liked) HopIcons.HeartFilled else HopIcons.Heart,

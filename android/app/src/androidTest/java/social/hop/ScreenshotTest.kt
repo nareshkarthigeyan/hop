@@ -353,7 +353,7 @@ class ScreenshotTest {
         val author = kotlinx.coroutines.runBlocking {
             backend.homeTimeline(40).first { !it.author.isMe && it.repostedBy == null && it.replyTo == null }.author
         }
-        rule.onAllNodesWithContentDescription(author.name).onFirst().performClick()
+        rule.onAllNodesWithContentDescription(social.hop.ui.components.ProfileTap.label(author)).onFirst().performClick()
         waitTag("follow-button")
         rule.mainClock.advanceTimeBy(800)
         shot("61_profile_friend")

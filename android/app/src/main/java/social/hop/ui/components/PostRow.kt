@@ -136,7 +136,11 @@ fun PostRow(
     Column(Modifier.fillMaxWidth()) {
         if (post.repostedBy != null) {
             Row(
-                Modifier.padding(start = Space.page + Space.gutter - 18.dp, top = 10.dp, end = Space.page),
+                Modifier
+                    .padding(start = Space.page + Space.gutter - 18.dp, top = 10.dp, end = Space.page)
+                    // The reposter's name opens their profile too; the line keeps its place.
+                    .opensProfile(post.repostedBy, outsetTop = 10.dp, outsetBottom = 10.dp) { actions.openProfile(post.repostedBy, null) }
+                    .testTag("post-reposter-${post.id}"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(HopIcons.Repost, null, Modifier.size(14.dp), tint = c.secondary)
@@ -165,8 +169,8 @@ fun PostRow(
                     40.dp,
                     Modifier
                         .shared(sharedKey)
-                        .clickable(remember { MutableInteractionSource() }, null) { actions.openProfile(post.author, sharedKey) },
-                    contentDescription = post.author.name,
+                        .opensProfile(post.author, ProfileTap.outset(40.dp), ProfileTap.outset(40.dp), bounded = false) { actions.openProfile(post.author, sharedKey) }
+                        .testTag("post-avatar-${post.id}"),
                 )
                 if (connectBelow) {
                     Spacer(Modifier.height(4.dp))
@@ -175,7 +179,7 @@ fun PostRow(
             }
             Spacer(Modifier.width(Space.m))
             Column(Modifier.weight(1f).padding(top = 10.dp)) {
-                PostHeader(post.author, post.ts, onMore = { }, post = post, actions = actions)
+                PostHeader(post.author, post.ts, post = post, actions = actions, sharedKey = sharedKey)
                 if (showReplyContext && post.replyToHandle != null) {
                     Text(
                         buildAnnotatedString {
@@ -201,7 +205,11 @@ fun PostRow(
                 }
                 post.quote?.takeIf { it.text != null || social.hop.ui.common.showDeletedPosts() }?.let { q ->
                     Spacer(Modifier.height(Space.s))
-                    QuoteCard(q, onClick = { actions.open(post.copy(id = q.id, text = q.text, quote = null, repostedBy = null)) })
+                    QuoteCard(
+                        q,
+                        onClick = { actions.open(post.copy(id = q.id, text = q.text, quote = null, repostedBy = null)) },
+                        onAuthor = { actions.openProfile(q.author, null) },
+                    )
                 }
                 ActionBar(post, actions)
                 if (justPosted) {
@@ -250,11 +258,13 @@ private fun PhotoCard(post: Post, actions: PostActions, modifier: Modifier, divi
         ) {
             Avatar(
                 post.author, 36.dp,
-                Modifier.shared(sharedKey).clickable(remember { MutableInteractionSource() }, null) { actions.openProfile(post.author, sharedKey) },
-                contentDescription = post.author.name,
+                Modifier
+                    .shared(sharedKey)
+                    .opensProfile(post.author, ProfileTap.outset(36.dp), ProfileTap.outset(36.dp), bounded = false) { actions.openProfile(post.author, sharedKey) }
+                    .testTag("post-avatar-${post.id}"),
             )
             Spacer(Modifier.width(Space.m))
-            Box(Modifier.weight(1f)) { PostHeader(post.author, post.ts, onMore = { }, post = post, actions = actions) }
+            Box(Modifier.weight(1f)) { PostHeader(post.author, post.ts, post = post, actions = actions, sharedKey = sharedKey) }
         }
         Box(Modifier.fillMaxWidth().background(c.raised)) {
             if (post.images.size == 1) {
@@ -300,29 +310,40 @@ private fun PhotoCard(post: Post, actions: PostActions, modifier: Modifier, divi
 }
 
 @Composable
-private fun PostHeader(author: Profile, ts: Long, onMore: () -> Unit, post: Post, actions: PostActions) {
+private fun PostHeader(author: Profile, ts: Long, post: Post, actions: PostActions, sharedKey: String?) {
     val c = HopTheme.colors
     val now = LocalNow.current
     var menu by remember { mutableStateOf(false) }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            author.name,
-            style = HopTheme.type.headline,
-            color = c.text,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
-        )
-        social.hop.ui.karma.FeedKarmaPill(author.feed, author.isMe, Modifier.padding(start = 5.dp))
-        Spacer(Modifier.width(5.dp))
-        Text(
-            "@${author.handle}",
-            style = HopTheme.type.callout,
-            color = c.secondary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
-        )
+        // Name, karma pill and @handle are one tap target that opens the author's profile (the karma
+        // sheet is on the profile). It reaches up into the row's top padding (and a little down) without
+        // moving the line, but not over the first line of the post: that still opens the thread.
+        Row(
+            Modifier
+                .weight(1f, fill = false)
+                .opensProfile(author, outsetTop = 14.dp, outsetBottom = 6.dp) { actions.openProfile(author, sharedKey) }
+                .testTag("post-author-${post.id}"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                author.name,
+                style = HopTheme.type.headline,
+                color = c.text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            social.hop.ui.karma.FeedKarmaPill(author.feed, author.isMe, Modifier.padding(start = 5.dp), opensSheet = false)
+            Spacer(Modifier.width(5.dp))
+            Text(
+                "@${author.handle}",
+                style = HopTheme.type.callout,
+                color = c.secondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+        }
         Text(" · ${Format.relative(ts, now)}", style = HopTheme.type.callout, color = c.secondary, maxLines = 1)
         Spacer(Modifier.weight(0.001f))
         Box {
@@ -426,7 +447,13 @@ internal fun linkify(
 }
 
 @Composable
-fun QuoteCard(q: QuotedPost, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun QuoteCard(
+    q: QuotedPost,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    /** Tapping the quoted author's avatar or name: null leaves the whole card opening the post. */
+    onAuthor: (() -> Unit)? = null,
+) {
     val c = HopTheme.colors
     val now = LocalNow.current
     Column(
@@ -436,7 +463,14 @@ fun QuoteCard(q: QuotedPost, onClick: () -> Unit, modifier: Modifier = Modifier)
             .clickable(remember { MutableInteractionSource() }, ripple(), onClick = onClick)
             .padding(12.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            if (onAuthor != null) {
+                Modifier.opensProfile(q.author, outsetTop = 12.dp, outsetBottom = 4.dp, onOpen = onAuthor).testTag("quote-author-${q.id}")
+            } else {
+                Modifier
+            },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Avatar(q.author, 18.dp)
             Spacer(Modifier.width(6.dp))
             Text(q.author.name, style = HopTheme.type.label.copy(fontWeight = FontWeight.SemiBold), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))

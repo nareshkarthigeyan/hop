@@ -249,10 +249,19 @@ private fun GainFloat(gain: Long, key: Int, style: TierStyle, reduced: Boolean) 
 /**
  * The pill for [feed], from the app's [social.hop.data.KarmaRepository]: nothing until its
  * total is known (rows don't jump: the pill fades in at the end of the name). Taps open
- * the karma sheet. My own pill animates its rises.
+ * the karma sheet, unless [opensSheet] is false: then the pill takes no taps of its own and
+ * they go to what holds it (a post's author line opens the profile, where the sheet is).
+ * My own pill animates its rises.
  */
 @Composable
-fun FeedKarmaPill(feed: FeedId, isMe: Boolean, modifier: Modifier = Modifier, exact: Boolean = false, large: Boolean = false) {
+fun FeedKarmaPill(
+    feed: FeedId,
+    isMe: Boolean,
+    modifier: Modifier = Modifier,
+    exact: Boolean = false,
+    large: Boolean = false,
+    opensSheet: Boolean = true,
+) {
     val container = LocalAppContainer.current
     val repo = container.karma
     if (isMe) LaunchedEffect(feed) { repo.setMe(feed) }
@@ -268,7 +277,7 @@ fun FeedKarmaPill(feed: FeedId, isMe: Boolean, modifier: Modifier = Modifier, ex
         exact = exact,
         large = large,
         animateChanges = isMe,
-        onClick = { sheet = true },
+        onClick = if (opensSheet) ({ sheet = true }) else null,
     )
     if (sheet) KarmaSheet(feed, isMe, onDismiss = { sheet = false })
 }

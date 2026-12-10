@@ -11,6 +11,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import social.hop.ui.components.opensProfile
 import social.hop.ui.components.AvatarStack
 import social.hop.ui.components.HopTabs
 import androidx.compose.foundation.clickable
@@ -189,7 +190,7 @@ fun NotificationsScreen() {
                                 }
                                 Box(Modifier.animateItem()) {
                                     when (NotificationLogic.style(n)) {
-                                        NotificationStyle.Card -> NotificationCard(n, n.id in state.fresh, open)
+                                        NotificationStyle.Card -> NotificationCard(n, n.id in state.fresh, open, onActor = { nav.profile(it.feed) })
                                         NotificationStyle.Row -> NotificationMediumRow(n, open)
                                         NotificationStyle.Quiet -> NotificationQuietRow(n, open)
                                     }
@@ -232,7 +233,7 @@ fun kindIcon(kind: NotificationKind): Pair<ImageVector, Color> {
 
 /** High: a full card with the post text, marked with a persimmon rule while new. */
 @Composable
-private fun NotificationCard(n: NotificationGroup, isNew: Boolean, onClick: () -> Unit) {
+private fun NotificationCard(n: NotificationGroup, isNew: Boolean, onClick: () -> Unit, onActor: (social.hop.data.model.Profile) -> Unit) {
     val c = HopTheme.colors
     val now = LocalNow.current
     val (icon, tint) = kindIcon(n.kind)
@@ -259,7 +260,17 @@ private fun NotificationCard(n: NotificationGroup, isNew: Boolean, onClick: () -
                 .testTag(if (isNew) "marker-new" else "marker-seen"),
         )
         Row(Modifier.padding(start = 10.dp, end = 14.dp, top = 14.dp, bottom = 14.dp)) {
-            if (actor != null) Avatar(actor, 36.dp)
+            // The person who replied, mentioned or quoted: their avatar opens their profile.
+            if (actor != null) {
+                val o = social.hop.ui.components.ProfileTap.outset(36.dp)
+                Avatar(
+                    actor,
+                    36.dp,
+                    Modifier
+                        .opensProfile(actor, o, o, bounded = false) { onActor(actor) }
+                        .testTag("notification-actor-${actor.handle}"),
+                )
+            }
             Spacer(Modifier.width(Space.m))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
