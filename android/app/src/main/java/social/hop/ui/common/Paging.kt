@@ -61,13 +61,17 @@ class PostPager(
         start()
     }
 
-    /** Pull to refresh. Keeps the indicator up long enough to be read as a gesture result. */
-    fun refresh(minDurationMs: Long = 650) {
+    /**
+     * Pull to refresh. Keeps the indicator up long enough to be read as a gesture result, and no
+     * longer than [maxIndicatorMs]: a load stuck behind a busy store must not leave the list
+     * "refreshing" (which ignores further pulls) for good. The load itself still lands when done.
+     */
+    fun refresh(minDurationMs: Long = 650, maxIndicatorMs: Long = MAX_INDICATOR_MS) {
         if (_state.value.refreshing) return
         _state.update { it.copy(refreshing = true, loadingMore = false) }
         cancelAll()
         started = true
-        job = scope.launch {
+        val load = scope.launch {
             val t0 = System.currentTimeMillis()
             val result = loadCatching { load(pageSize, null) }
             val left = minDurationMs - (System.currentTimeMillis() - t0)
@@ -76,6 +80,12 @@ class PostPager(
                 .onSuccess { items -> _state.value = PagedState(items = items, loading = false, endReached = items.size < pageSize) }
                 .onFailure { e -> _state.update { it.copy(refreshing = false, loading = false, error = if (it.items.isEmpty()) e.friendly() else null) } }
         }
+        job = load
+        val timer = scope.launch {
+            delay(maxIndicatorMs)
+            if (load.isActive) _state.update { it.copy(refreshing = false) }
+        }
+        load.invokeOnCompletion { timer.cancel() }
     }
 
     /** Re-reads what's on screen without a spinner, e.g. after the node received news. */
@@ -132,6 +142,8 @@ class PostPager(
 
     companion object {
         const val PAGE_SIZE = 20
+        /** Longest a pull to refresh shows its indicator. */
+        const val MAX_INDICATOR_MS = 8_000L
     }
 }
 
