@@ -568,6 +568,8 @@ fun ChatThread(
     var overlay by remember { mutableStateOf<OverlayTarget?>(null) }
     var pickerFor by remember { mutableStateOf<ChatItem?>(null) }
     var reactorsFor by remember { mutableStateOf<ChatItem?>(null) }
+    var remindFor by remember { mutableStateOf<ChatItem?>(null) }
+    val reminderBook by rememberReminders().book.collectAsState()
     val callBack = social.hop.ui.call.rememberCallLogCallBack()
     val lastMine = state.lastMineId
     // The newest row changing (not the count: a capped thread keeps its size) brings it into view.
@@ -639,6 +641,8 @@ fun ChatThread(
                                     onReactions = { reactorsFor = m },
                                     onReact = { e -> haptics.tick(); vm.react(m, e) },
                                     onAuthor = { nav.profile(m.author.feed) },
+                                    reminderAt = reminderBook.forMessage(vm.chat, m.id)?.at,
+                                    onReminder = { remindFor = m },
                                 )
                             }
                         }
@@ -667,6 +671,7 @@ fun ChatThread(
                 onEdit = if (mine && (item.sharedPost == null || !item.text.isNullOrEmpty())) ({ vm.startEdit(item) }) else null,
                 onUnsend = if (mine) ({ vm.unsend(item) }) else null,
                 onForward = if (social.hop.data.ChatForward.canForward(item)) ({ nav.go(Routes.forward(vm.chat, item.id)) }) else null,
+                onRemind = { remindFor = item },
             ),
             onDismiss = { overlay = null },
         ) {
@@ -689,6 +694,7 @@ fun ChatThread(
             onRemoveMine = { fresh.reactions.firstOrNull { it.author.isMe }?.let { vm.react(fresh, it.emoji) }; reactorsFor = null },
         )
     }
+    remindFor?.let { item -> RemindSheet(vm.chat, item) { remindFor = null } }
     state.info?.let { info -> MessageInfoSheet(info, vm.isGroup, state.receiptsOn, onDismiss = vm::closeInfo) }
 }
 
@@ -730,6 +736,9 @@ private fun MessageRow(
     onReact: (String) -> Unit,
     /** groups: the sender's avatar or name was tapped (opens their profile). */
     onAuthor: () -> Unit,
+    /** chat: when this phone will remind me about the message, if it will. */
+    reminderAt: Long? = null,
+    onReminder: () -> Unit = {},
 ) {
     val longPress by androidx.compose.runtime.rememberUpdatedState(onLongPress)
     val doubleTap by androidx.compose.runtime.rememberUpdatedState(onDoubleTap)
@@ -831,6 +840,7 @@ private fun MessageRow(
                     HeartPop(heart)
                 }
                 if (m.reactions.isNotEmpty()) ReactionChips(m.id, m.reactions, onToggle = onReact, onOpen = onReactions)
+                if (reminderAt != null) ReminderChip(reminderAt, onReminder)
                 if (m.fromMe && endsGroup) MetaLine(m, pending, seenBy)
                 else if (m.edited && endsGroup) Text("edited", style = HopTheme.type.caption, color = c.tertiary, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
             }

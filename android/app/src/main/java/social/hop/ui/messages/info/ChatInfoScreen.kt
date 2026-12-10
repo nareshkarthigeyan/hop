@@ -178,7 +178,7 @@ fun ChatInfoScreen(feed: String) {
  */
 @Composable
 fun ChatInfoRows(ctx: ChatInfoContext) {
-
+    social.hop.ui.messages.ChatReminders(ctx.chat, ctx.actions.showInChat)
 }
 
 @Composable
