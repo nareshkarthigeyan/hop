@@ -205,10 +205,14 @@ class ProfileViewModel(container: AppContainer, private val feedArg: String?) : 
                     declined = f in container.friendPrefs.declined.value,
                 )
             }.onSuccess { s ->
-                _state.value = s
                 // Albums and the grid layout first, so a visitor's grid opens on the owner's album and layout.
+                // On the first load the loader stays up until both are known: showing the default layout and
+                // then switching made the Media tab jump.
+                val first = _state.value.loading
+                _state.value = if (first) s.copy(loading = true) else s
                 syncAlbums()
                 syncGridStyle(s.profile ?: return@onSuccess)
+                if (first) _state.update { it.copy(loading = false) }
                 posts.start() // the first tab
                 wantedTabs.forEach { pagers()[it].start() }
                 wantedTabs.clear()
