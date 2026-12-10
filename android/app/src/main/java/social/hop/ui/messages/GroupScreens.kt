@@ -459,12 +459,13 @@ fun GroupChatScreen(id: String) {
         if (state.deleted) nav.controller.popBackStack(Routes.MESSAGES, inclusive = false)
     }
 
-    Column(Modifier.fillMaxSize().background(c.background).imePadding().testTag("group-chat")) {
+    ChatScaffold(modifier = Modifier.testTag("group-chat"), header = {
         if (ts.searchOpen) {
             ChatSearchBar(ts, thread::onQuery, onOlder = { thread.step(older = true) }, onNewer = { thread.step(older = false) }, onClose = thread::closeSearch)
         } else {
             GroupHeader(state.group, onBack = nav::back, onInfo = { nav.go(Routes.groupInfo(id)) }, onCall = { video -> state.group?.let { startGroupCall(it, video) } }, onSearch = thread::openSearch)
         }
+    }) {
         if (state.group?.iAmMember == true) social.hop.ui.call.OngoingGroupCallBanner(id)
         when {
             state.loading || (ts.loading && state.group != null) -> Box(Modifier.weight(1f)) { CenteredLoader() }

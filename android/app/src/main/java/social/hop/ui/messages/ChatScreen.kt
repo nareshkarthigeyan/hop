@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -119,8 +118,8 @@ fun ChatScreen(feed: String) {
     val nav = LocalNavigator.current
     val c = HopTheme.colors
 
-    Column(Modifier.fillMaxSize().background(c.background).imePadding()) {
-        val startCall = social.hop.ui.call.rememberCallStarter()
+    val startCall = social.hop.ui.call.rememberCallStarter()
+    ChatScaffold(header = {
         if (ts.searchOpen) {
             ChatSearchBar(ts, thread::onQuery, onOlder = { thread.step(older = true) }, onNewer = { thread.step(older = false) }, onClose = thread::closeSearch)
         } else {
@@ -132,6 +131,7 @@ fun ChatScreen(feed: String) {
                 onSearch = thread::openSearch,
             )
         }
+    }) {
         if (state.loading || ts.loading) {
             Box(Modifier.weight(1f)) { CenteredLoader() }
         } else {
