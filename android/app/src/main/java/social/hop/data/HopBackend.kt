@@ -276,6 +276,9 @@ interface HopBackend {
     suspend fun setReadReceipts(on: Boolean) {}
     suspend fun readReceipts(): Boolean = false
 
+    /** chat: tells the people in [chat] I'm typing (ephemeral, live connections only); [HopEvent.Typing] on their side. */
+    suspend fun chatTyping(chat: String) {}
+
     // ---- growth: network health (0.4) --------------------------------------
 
     /**

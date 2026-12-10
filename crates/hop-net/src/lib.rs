@@ -179,6 +179,12 @@ pub enum NetEvent {
         group: [u8; 16],
         seq: u64,
     },
+    /// chat: `peer` is typing to me (`group: None`) or in `group`
+    /// (ephemeral; lapses after a few seconds without another).
+    Typing {
+        peer: PublicKey,
+        group: Option<[u8; 16]>,
+    },
     /// jam: the room I am in changed, said something, or ended.
     Jam(jam::JamEvent),
 }
@@ -343,6 +349,12 @@ impl Net {
     /// connection, and only to nodes that understand it.
     pub fn send_seen_group(&self, author: PublicKey, group: [u8; 16], seq: u64) {
         self.shared.send_seen_group(author, group, seq);
+    }
+
+    /// chat: tells `peer` (ephemerally) that I am typing to them, or in
+    /// `group`. Only over a live connection; returns whether it went out.
+    pub fn send_typing(&self, peer: PublicKey, group: Option<[u8; 16]>) -> bool {
+        self.shared.send_typing(peer, group)
     }
 
     /// Download a blob from whoever has it (`hints`: likely holders).

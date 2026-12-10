@@ -53,6 +53,8 @@ fun ChatPrivacySettings() {
     val vm = hopViewModel { ChatSettingsViewModel(it) }
     val seen by vm.seen.collectAsStateWithLifecycle()
     val c = HopTheme.colors
+    val prefs = social.hop.ui.common.LocalAppContainer.current.chatPrefs
+    val typing by prefs.typing.collectAsStateWithLifecycle()
     Row(Modifier.fillMaxWidth().padding(horizontal = Space.page, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text("Read receipts", style = HopTheme.type.headline, color = c.text)
@@ -69,6 +71,25 @@ fun ChatPrivacySettings() {
             onCheckedChange = vm::setSeen,
             colors = SwitchDefaults.colors(checkedTrackColor = c.accent, checkedThumbColor = c.onAccent, uncheckedTrackColor = c.raised, uncheckedBorderColor = c.hairline, uncheckedThumbColor = c.secondary),
             modifier = Modifier.testTag("read-receipts"),
+        )
+    }
+    // chat: "typing…", sent only to people connected right now and never stored. Mutual like receipts.
+    Row(Modifier.fillMaxWidth().padding(horizontal = Space.page, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Send typing indicator", style = HopTheme.type.headline, color = c.text)
+            Text(
+                "Show \"typing…\" to the people in a chat while you write, and see it from them. Off: you send none and see none.",
+                style = HopTheme.type.callout,
+                color = c.secondary,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+        }
+        Spacer(Modifier.width(Space.m))
+        Switch(
+            checked = typing,
+            onCheckedChange = prefs::setTyping,
+            colors = SwitchDefaults.colors(checkedTrackColor = c.accent, checkedThumbColor = c.onAccent, uncheckedTrackColor = c.raised, uncheckedBorderColor = c.hairline, uncheckedThumbColor = c.secondary),
+            modifier = Modifier.testTag("typing-indicator"),
         )
     }
 }

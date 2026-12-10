@@ -3,14 +3,14 @@
 //! so a slow peer can never deadlock us.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
 use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use hop_proto::PublicKey;
 use hop_proto::wire::{
-    Frame, HELLO_FLAG_GROUP_RECEIPTS, HELLO_FLAG_PUB, HELLO_FLAG_RECEIPTS, MAX_BATCH,
-    MAX_BATCH_BYTES, MAX_FRAME, PROTOCOL_VERSION,
+    Frame, HELLO_FLAG_GROUP_RECEIPTS, HELLO_FLAG_PUB, HELLO_FLAG_RECEIPTS, HELLO_FLAG_TYPING,
+    MAX_BATCH, MAX_BATCH_BYTES, MAX_FRAME, PROTOCOL_VERSION,
 };
 use iroh::endpoint::{Connection, RecvStream, SendStream};
 use tokio::sync::{Notify, mpsc};
@@ -80,7 +80,8 @@ impl Writer {
         } else {
             0
         } | HELLO_FLAG_RECEIPTS
-            | HELLO_FLAG_GROUP_RECEIPTS; // chat
+            | HELLO_FLAG_GROUP_RECEIPTS
+            | HELLO_FLAG_TYPING; // chat
         self.hello_pending = false;
         self.last_hello = Instant::now();
         self.write(&Frame::Hello {
@@ -309,6 +310,8 @@ async fn reader(
                     .store(flags & HELLO_FLAG_RECEIPTS != 0, Ordering::Relaxed);
                 peer.group_receipts
                     .store(flags & HELLO_FLAG_GROUP_RECEIPTS != 0, Ordering::Relaxed);
+                peer.typing
+                    .store(flags & HELLO_FLAG_TYPING != 0, Ordering::Relaxed);
                 peer.got_hello.store(true, Ordering::Relaxed);
                 peer.answer.notify_one();
             }
@@ -339,6 +342,7 @@ async fn reader(
             Frame::DmNotify(raw) => shared.handle_dm_notify(peer.remote, &raw),
             Frame::Seen { seq } => shared.handle_seen(peer.remote, seq),
             Frame::SeenGroup { group, seq } => shared.handle_seen_group(peer.remote, group, seq),
+            Frame::Typing { group } => shared.handle_typing(&peer, group),
         }
     }
 }
@@ -367,6 +371,8 @@ pub(crate) async fn run(
         is_pub: false.into(),
         receipts: false.into(),
         group_receipts: false.into(),
+        typing: false.into(),
+        typing_at: Mutex::new(None),
         dirty: dirty_tx,
         rehello: Notify::new(),
         answer: Notify::new(),

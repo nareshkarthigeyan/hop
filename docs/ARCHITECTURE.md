@@ -371,6 +371,10 @@ fn chat_forward(chat, message_id, to: Vec<String>) -> Vec<ChatForwardResult { ch
 fn set_chat_hidden(feeds: Vec<String>)   // 0.7: the app's local block list; every chat view (thread,
                                          // preview, unread, group last message) leaves them out alike. Memory only.
 fn voice_note_max_ms() -> u32   fn chat_media_max_bytes() -> u32
+fn chat_typing(chat: String) -> u32   // 0.7: "I'm typing" to the chat's connected people (ephemeral
+                                      // `Typing` frame; returns how many it reached). The app calls it
+                                      // at most every 3 s while typing, only with its typing setting on;
+                                      // others get HopEvent::Typing { chat, from_feed } and let it lapse ~6 s
 
 ChatItemView { id, author, from_me, ts, text?, event?, reply: Option<ChatReplyView>,
                media: Vec<ChatMediaView>, shared_post: Option<SharedPostView { …, in_network, held }>,
@@ -387,6 +391,11 @@ Group ticks (0.6): `Seen` once every current member has read the message
 `seen_by` counts the members who have. A private `Seen` never counts for a
 group and a `SeenGroup` never for a private chat. `chat_messages` on a group
 sends `SeenGroup` to the authors of the unread messages.
+
+Unread (0.7): a group I am out of (left, removed) counts 0 in `chat_previews`,
+`GroupView.unread` and `chat_unread_total`, however its rows are flagged (a
+restore replays its history unread). `chat_messages` marks every unread row
+of the chat read, including ones its timeline does not show.
 
 Ticks change without a new message: `MessagesChanged` / `GroupsChanged` fire
 when a peer's acknowledged position of my feed moves. An empty `with_feed` /

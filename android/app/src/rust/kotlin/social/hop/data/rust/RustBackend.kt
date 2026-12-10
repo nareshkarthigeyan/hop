@@ -294,6 +294,7 @@ class RustBackend(
         if (RustChat.AVAILABLE) call { RustChat.receipts(this, chat, messageId) } else null
     override suspend fun setReadReceipts(on: Boolean) = call { RustChat.setReadReceipts(this, on) }
     override suspend fun readReceipts(): Boolean = call { RustChat.readReceipts(this) }
+    override suspend fun chatTyping(chat: String) = call { RustChat.typing(this, chat) }
 
     // ---- 0.6: friends and nudges (mapped in RustFriends; older bindings use the defaults) ----
 

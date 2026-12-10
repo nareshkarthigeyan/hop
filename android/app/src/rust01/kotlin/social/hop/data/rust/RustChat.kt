@@ -26,4 +26,5 @@ internal object RustChat {
     fun receipts(n: HopNode, chat: String, id: String): social.hop.data.model.ChatReceipts? = null
     fun setReadReceipts(n: HopNode, on: Boolean) {}
     fun readReceipts(n: HopNode): Boolean = false
+    fun typing(n: HopNode, chat: String) {}
 }

@@ -92,6 +92,11 @@ pub(crate) struct Peer {
     /// chat: the peer's Hello set `HELLO_FLAG_GROUP_RECEIPTS` (it decodes
     /// `SeenGroup`).
     pub group_receipts: AtomicBool,
+    /// chat: the peer's Hello set `HELLO_FLAG_TYPING` (it decodes `Typing`).
+    pub typing: AtomicBool,
+    /// chat: when the peer's last `Typing` was passed on (memory only; at
+    /// most one per `TYPING_MIN_GAP`).
+    pub typing_at: Mutex<Option<Instant>>,
     /// Feeds with new data for this peer.
     pub dirty: mpsc::Sender<PublicKey>,
     /// Our replication set changed: send a new Hello.
@@ -169,6 +174,9 @@ pub(crate) struct Shared {
 
 /// Group read receipts kept for peers we are not connected to.
 pub(crate) const MAX_PENDING_SEEN_GROUP: usize = 4096;
+
+/// chat: `Typing` frames from one peer closer together than this are ignored.
+pub(crate) const TYPING_MIN_GAP: std::time::Duration = std::time::Duration::from_millis(1000);
 
 /// New members a pub accepts per minute.
 pub(crate) const JOINS_PER_MINUTE: usize = 30;
@@ -817,6 +825,52 @@ impl Shared {
             peer: remote,
             group,
             seq,
+        });
+    }
+
+    /// Tells `peer` that I am typing to them (`group: None`) or in `group`.
+    /// Only over a live connection to a peer that understands it: never
+    /// queued, never a reason to dial. Returns whether it went out.
+    pub(crate) fn send_typing(&self, peer: PublicKey, group: Option<[u8; 16]>) -> bool {
+        if peer == self.me {
+            return false;
+        }
+        let p = lock(&self.conns).get(&peer).cloned();
+        p.is_some_and(|p| {
+            p.typing.load(Ordering::Relaxed) && p.control.try_send(Frame::Typing { group }).is_ok()
+        })
+    }
+
+    /// `peer` says it is typing to me, or in `group`. Passed on only if it
+    /// is not blocked and, for a group, we are both current members.
+    pub(crate) fn handle_typing(&self, peer: &Peer, group: Option<[u8; 16]>) {
+        {
+            let mut at = lock(&peer.typing_at);
+            if at.is_some_and(|t| t.elapsed() < TYPING_MIN_GAP) {
+                return;
+            }
+            *at = Some(Instant::now());
+        }
+        let remote = peer.remote;
+        {
+            let store = self.store();
+            if store.is_blocked(&remote).unwrap_or(true) {
+                return;
+            }
+            if let Some(g) = &group {
+                let ok = store
+                    .group_state(g)
+                    .ok()
+                    .flatten()
+                    .is_some_and(|s| s.is_member(&remote) && s.is_member(&self.me));
+                if !ok {
+                    return;
+                }
+            }
+        }
+        self.emit(NetEvent::Typing {
+            peer: remote,
+            group,
         });
     }
 

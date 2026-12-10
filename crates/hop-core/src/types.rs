@@ -506,6 +506,13 @@ pub enum HopEvent {
         from: ProfileView,
         title: String,
     },
+    /// chat: `from_feed` is typing in `chat` (their feed id for our private
+    /// chat, or a group id). Ephemeral: arrives every few seconds while they
+    /// type; treat it as over about 6 s after the last one.
+    Typing {
+        chat: String,
+        from_feed: String,
+    },
 }
 
 #[uniffi::export(callback_interface)]

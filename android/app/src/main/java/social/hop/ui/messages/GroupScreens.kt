@@ -463,7 +463,10 @@ fun GroupChatScreen(id: String) {
         if (ts.searchOpen) {
             ChatSearchBar(ts, thread::onQuery, onOlder = { thread.step(older = true) }, onNewer = { thread.step(older = false) }, onClose = thread::closeSearch)
         } else {
-            GroupHeader(state.group, onBack = nav::back, onInfo = { nav.go(Routes.groupInfo(id)) }, onCall = { video -> state.group?.let { startGroupCall(it, video) } }, onSearch = thread::openSearch)
+            val typing = state.group?.let { g ->
+                social.hop.data.ChatTyping.label(ts.typing.mapNotNull { f -> g.members.firstOrNull { it.feed == f }?.name?.substringBefore(' ') }, group = true)
+            }
+            GroupHeader(state.group, typing, onBack = nav::back, onInfo = { nav.go(Routes.groupInfo(id)) }, onCall = { video -> state.group?.let { startGroupCall(it, video) } }, onSearch = thread::openSearch)
         }
     }) {
         if (state.group?.iAmMember == true) social.hop.ui.call.OngoingGroupCallBanner(id)
@@ -520,7 +523,7 @@ fun GroupChatScreen(id: String) {
 }
 
 @Composable
-private fun GroupHeader(group: Group?, onBack: () -> Unit, onInfo: () -> Unit, onCall: (video: Boolean) -> Unit, onSearch: () -> Unit) {
+private fun GroupHeader(group: Group?, typing: String?, onBack: () -> Unit, onInfo: () -> Unit, onCall: (video: Boolean) -> Unit, onSearch: () -> Unit) {
     val c = HopTheme.colors
     Column(Modifier.background(c.background).windowInsetsPadding(WindowInsets.statusBars)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -534,12 +537,14 @@ private fun GroupHeader(group: Group?, onBack: () -> Unit, onInfo: () -> Unit, o
                     Spacer(Modifier.width(10.dp))
                     Column {
                         Text(group.name, style = HopTheme.type.headline, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        // chat: "Aria is typing…" while someone types, else who's in the group.
                         Text(
-                            group.members.sortedBy { !it.isMe }.joinToString { if (it.isMe) "You" else it.name.substringBefore(' ') },
+                            typing ?: group.members.sortedBy { !it.isMe }.joinToString { if (it.isMe) "You" else it.name.substringBefore(' ') },
                             style = HopTheme.type.caption,
-                            color = c.secondary,
+                            color = if (typing != null) c.accentText else c.secondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
+                            modifier = if (typing != null) Modifier.testTag("chat-typing") else Modifier,
                         )
                     }
                 }

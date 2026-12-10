@@ -904,6 +904,26 @@ impl HopNode {
         })
     }
 
+    /// Someone is typing to me or in a group (hop-net checked blocks and
+    /// membership). People hidden from chats are left out.
+    pub(crate) fn chat_typing_event(
+        &self,
+        peer: PublicKey,
+        group: Option<[u8; 16]>,
+    ) -> Option<HopEvent> {
+        if lock(&self.inner.chat_hidden).contains(&peer) {
+            return None;
+        }
+        let chat = match group {
+            Some(g) => hex(&g),
+            None => peer.to_feed_id(),
+        };
+        Some(HopEvent::Typing {
+            chat,
+            from_feed: peer.to_feed_id(),
+        })
+    }
+
     /// A read receipt arrived.
     pub(crate) fn chat_seen(&self, peer: PublicKey, seq: u64) -> Option<HopEvent> {
         self.store().record_seen(&peer, seq).ok().flatten()?;
@@ -1329,6 +1349,44 @@ impl HopNode {
         out.delivered
             .sort_by_key(|v| std::cmp::Reverse(v.delivered_at.unwrap_or(0)));
         Ok(out)
+    }
+
+    /// 0.7: tells the people in a chat that I am typing, over live
+    /// connections only (nothing is stored or queued; people not connected
+    /// or on older versions simply don't see it). The app calls this at most
+    /// every few seconds while I type, and only with the typing setting on.
+    /// Returns how many people it went to.
+    pub fn chat_typing(&self, chat: String) -> Result<u32, HopError> {
+        let key = parse_chat(&chat)?;
+        let me = self.inner.me;
+        let to: Vec<PublicKey> = {
+            let store = self.store();
+            match &key {
+                ChatKey::Direct(p) => {
+                    if store.is_blocked(p)? {
+                        return Ok(0);
+                    }
+                    vec![*p]
+                }
+                ChatKey::Group(g) => match store.group_state(g)? {
+                    Some(s) if s.is_member(&me) => {
+                        let blocked = store.blocked_by_me()?;
+                        s.members
+                            .into_iter()
+                            .filter(|m| *m != me && !blocked.contains(m))
+                            .collect()
+                    }
+                    _ => return Ok(0),
+                },
+            }
+        };
+        let group = match key {
+            ChatKey::Group(g) => Some(g),
+            ChatKey::Direct(_) => None,
+        };
+        Ok(self
+            .with_net(|net| to.iter().filter(|p| net.send_typing(**p, group)).count() as u32)
+            .unwrap_or(0))
     }
 
     /// Read receipts ("Seen"): on by default. Mutual: with them off I send

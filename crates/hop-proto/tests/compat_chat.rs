@@ -14,7 +14,9 @@
 //! - never send a 0.3 node a sync frame it cannot decode.
 
 use hop_proto::chat::{ChatBody, ChatMedia, ChatMessage, MEDIA_IMAGE, MEDIA_VOICE};
-use hop_proto::wire::{Frame, HELLO_FLAG_GROUP_RECEIPTS, HELLO_FLAG_PUB, HELLO_FLAG_RECEIPTS};
+use hop_proto::wire::{
+    Frame, HELLO_FLAG_GROUP_RECEIPTS, HELLO_FLAG_PUB, HELLO_FLAG_RECEIPTS, HELLO_FLAG_TYPING,
+};
 use hop_proto::{Content, Hash, Identity, Message, dm, group};
 use proptest::prelude::*;
 
@@ -664,4 +666,78 @@ fn group_management_bodies_are_skipped_quietly_by_05() {
         v03::group::open(&b, &a.public(), &env).unwrap().body,
         v03::group::GroupBody::AddMembers(vec![b.public()])
     );
+}
+
+/// The 0.6 sync frame enum (0.5's plus `SeenGroup`), frozen.
+mod v06_net {
+    use hop_proto::PublicKey;
+    use serde::{Deserialize, Serialize};
+
+    #[derive(Debug, PartialEq, Serialize, Deserialize)]
+    pub enum Frame {
+        Hello {
+            version: u16,
+            heads: Vec<(PublicKey, u64)>,
+            flags: u32,
+        },
+        Messages(Vec<Vec<u8>>),
+        Done {
+            round: u32,
+        },
+        Push(Vec<u8>),
+        AcceptInvite {
+            nonce: [u8; 16],
+        },
+        InviteAccepted {
+            nonce: [u8; 16],
+        },
+        DmNotify(Vec<u8>),
+        Seen {
+            seq: u64,
+        },
+        SeenGroup {
+            group: [u8; 16],
+            seq: u64,
+        },
+    }
+}
+
+#[test]
+fn typing_is_gated_for_06() {
+    // 0.6 decodes a 0.7 Hello and keeps the bits it knows ...
+    let hello = Frame::Hello {
+        version: 1,
+        heads: vec![],
+        flags: HELLO_FLAG_RECEIPTS | HELLO_FLAG_GROUP_RECEIPTS | HELLO_FLAG_TYPING,
+    };
+    let enc = hello.encode().unwrap();
+    let old: v06_net::Frame = postcard::from_bytes(&enc[4..]).unwrap();
+    assert!(matches!(old, v06_net::Frame::Hello { flags, .. }
+        if flags & HELLO_FLAG_GROUP_RECEIPTS != 0));
+    // ... every 0.6 frame encodes the same on 0.7 ...
+    let g = Frame::SeenGroup {
+        group: [1; 16],
+        seq: 5,
+    }
+    .encode()
+    .unwrap();
+    assert_eq!(
+        postcard::from_bytes::<v06_net::Frame>(&g[4..]).unwrap(),
+        v06_net::Frame::SeenGroup {
+            group: [1; 16],
+            seq: 5
+        }
+    );
+    // ... but `Typing` does not decode there: it only goes to peers whose
+    // Hello sets HELLO_FLAG_TYPING.
+    for t in [
+        Frame::Typing { group: None },
+        Frame::Typing {
+            group: Some([2; 16]),
+        },
+    ] {
+        let enc = t.encode().unwrap();
+        assert!(postcard::from_bytes::<v06_net::Frame>(&enc[4..]).is_err());
+        assert!(postcard::from_bytes::<v05_net::Frame>(&enc[4..]).is_err());
+    }
 }

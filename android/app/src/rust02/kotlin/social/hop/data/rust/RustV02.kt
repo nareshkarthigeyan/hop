@@ -56,6 +56,7 @@ internal object RustV02 {
             ),
         )
         is CoreEvent.JamChanged, is CoreEvent.JamChat, is CoreEvent.JamEnded, is CoreEvent.JamInvited -> RustJam.event(e)
+        is CoreEvent.Typing -> HopEvent.Typing(e.chat, e.fromFeed)
     }
 
     private fun CoreCallState.toApp(): CallState = when (this) {

@@ -25,6 +25,9 @@ pub const HELLO_FLAG_RECEIPTS: u32 = 2;
 /// 0.6+: this node understands [`Frame::SeenGroup`]. Never send `SeenGroup`
 /// to a peer whose Hello lacks it (same reason as above).
 pub const HELLO_FLAG_GROUP_RECEIPTS: u32 = 4;
+/// 0.7+: this node understands [`Frame::Typing`]. Never send `Typing` to a
+/// peer whose Hello lacks it (same reason as above).
+pub const HELLO_FLAG_TYPING: u32 = 8;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Frame {
@@ -57,6 +60,12 @@ pub enum Frame {
     /// sent to peers that set [`HELLO_FLAG_GROUP_RECEIPTS`], under the same
     /// read-receipts setting as `Seen`, and never stored in a feed.
     SeenGroup { group: [u8; 16], seq: u64 },
+    /// 0.7+, ephemeral typing signal: "I am typing to you" (`group: None`,
+    /// our private chat) or "in this group". Only sent to peers that set
+    /// [`HELLO_FLAG_TYPING`], only over a live connection (never queued,
+    /// never dialled for), at most every few seconds while typing, and never
+    /// stored. Receivers let it lapse after a few seconds without another.
+    Typing { group: Option<[u8; 16]> },
 }
 
 impl Frame {
@@ -119,6 +128,14 @@ mod tests {
             seq: 9,
         };
         assert_eq!(Frame::decode(&g.encode().unwrap()[4..]).unwrap(), g);
+        for t in [
+            Frame::Typing { group: None },
+            Frame::Typing {
+                group: Some([3; 16]),
+            },
+        ] {
+            assert_eq!(Frame::decode(&t.encode().unwrap()[4..]).unwrap(), t);
+        }
     }
 
     #[test]

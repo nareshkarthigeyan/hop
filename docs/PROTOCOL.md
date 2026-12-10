@@ -121,6 +121,7 @@ Frame = 0 Hello { version: u16 (=1), heads: Vec<([u8;32], u64)>, flags: u32 }  /
       | 6 DmNotify(raw)
       | 7 Seen { seq }                // 0.4, only to peers with Hello flags & 2
       | 8 SeenGroup { group: [u8;16], seq }  // 0.6, only to peers with Hello flags & 4
+      | 9 Typing { group: Option<[u8;16]> }  // 0.7, only to peers with Hello flags & 8
 ```
 
 Both sides run the same symmetric state machine with **independent reader and
@@ -472,6 +473,31 @@ Message info times: when a recipient's delivered position, private `Seen` or
 (`receipt_log`, local, kept for people I chat with only). The time a message
 at `s` reached M is the earliest logged time at a seq ≥ `s`; messages sent
 before 0.6 have no times.
+
+### Typing indicator (0.7)
+
+"Typing…" is an ephemeral frame, like `Seen`, never stored in a feed:
+
+```
+Frame = … | 9 Typing { group: Option<[u8;16]> }   // None: "I'm typing to you" (our private chat);
+                                                   // Some(g): "I'm typing in group g"
+Hello.flags & 8 = HELLO_FLAG_TYPING                // "I understand Typing"
+```
+
+- Sent only to peers whose Hello set flag 8 (0.4 to 0.6 nodes would drop the
+  connection on frame 9, so they never receive it), and only over a
+  connection that is already up: it is never queued and never a reason to
+  dial. A private chat sends it to the other person; a group to each current
+  member (the sender must be one) except people I blocked.
+- The app sends one at most every 3 s while the text field changes, and none
+  with its "Send typing indicator" setting off (it then also shows none). A
+  receiver shows "typing…" (a group: "Name is typing…") until 6 s pass
+  without another, or that person's message arrives.
+- A receiver passes on at most one `Typing` per connection per second, drops
+  it from blocked peers, and for a group only from a current member of a
+  group it is in itself.
+- `compat_chat.rs` (`typing_is_gated_for_06`) pins that 0.6 decodes the new
+  Hello and every 0.6 frame unchanged, and cannot decode `Typing`.
 
 ## Blob transfer `hop/blob/1`
 

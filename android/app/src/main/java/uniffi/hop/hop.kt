@@ -875,6 +875,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_chat_send(
     ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_chat_typing(
+    ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_chat_unread_total(
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_chat_unsend(
@@ -1190,6 +1192,8 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_hop_core_fn_method_hopnode_chat_send(`ptr`: Long,`chat`: RustBuffer.ByValue,`input`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_hop_core_fn_method_hopnode_chat_typing(`ptr`: Long,`chat`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Int
     external fun uniffi_hop_core_fn_method_hopnode_chat_unread_total(`ptr`: Long,`exclude`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Int
     external fun uniffi_hop_core_fn_method_hopnode_chat_unsend(`ptr`: Long,`chat`: RustBuffer.ByValue,`messageId`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -1637,6 +1641,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_chat_send() and 0xFFFF) != 38093) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_chat_typing() and 0xFFFF) != 59230) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_chat_unread_total() and 0xFFFF) != 30543) {
@@ -2680,6 +2687,15 @@ public interface HopNodeInterface {
      * use a 0.4 chat body (0.3 apps skip it).
      */
     fun `chatSend`(`chat`: kotlin.String, `input`: ChatSendInput): ChatItemView
+    
+    /**
+     * 0.7: tells the people in a chat that I am typing, over live
+     * connections only (nothing is stored or queued; people not connected
+     * or on older versions simply don't see it). The app calls this at most
+     * every few seconds while I type, and only with the typing setting on.
+     * Returns how many people it went to.
+     */
+    fun `chatTyping`(`chat`: kotlin.String): kotlin.UInt
     
     /**
      * Unread messages across every private chat and group (0.3 and 0.4
@@ -3897,6 +3913,28 @@ open class HopNode: Disposable, AutoCloseable, HopNodeInterface
         
         FfiConverterString.lower(`chat`),
         FfiConverterTypeChatSendInput.lower(`input`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * 0.7: tells the people in a chat that I am typing, over live
+     * connections only (nothing is stored or queued; people not connected
+     * or on older versions simply don't see it). The app calls this at most
+     * every few seconds while I type, and only with the typing setting on.
+     * Returns how many people it went to.
+     */
+    @Throws(HopException::class)override fun `chatTyping`(`chat`: kotlin.String): kotlin.UInt {
+            return FfiConverterUInt.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_chat_typing(
+        it,
+        
+        FfiConverterString.lower(`chat`),_status)
 }
     }
     )
@@ -9456,6 +9494,21 @@ sealed class HopEvent {
         companion object
     }
     
+    /**
+     * chat: `from_feed` is typing in `chat` (their feed id for our private
+     * chat, or a group id). Ephemeral: arrives every few seconds while they
+     * type; treat it as over about 6 s after the last one.
+     */
+    data class Typing(
+        val `chat`: kotlin.String, 
+        val `fromFeed`: kotlin.String) : HopEvent()
+        
+    {
+        
+
+        companion object
+    }
+    
 
     
 
@@ -9521,6 +9574,10 @@ public object FfiConverterTypeHopEvent : FfiConverterRustBuffer<HopEvent>{
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterTypeProfileView.read(buf),
+                FfiConverterString.read(buf),
+                )
+            15 -> HopEvent.Typing(
+                FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 )
             else -> throw RuntimeException("invalid enum value, something is very wrong!!")
@@ -9638,6 +9695,14 @@ public object FfiConverterTypeHopEvent : FfiConverterRustBuffer<HopEvent>{
                 + FfiConverterString.allocationSize(value.`title`)
             )
         }
+        is HopEvent.Typing -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`chat`)
+                + FfiConverterString.allocationSize(value.`fromFeed`)
+            )
+        }
     }
 
     override fun write(value: HopEvent, buf: ByteBuffer) {
@@ -9722,6 +9787,12 @@ public object FfiConverterTypeHopEvent : FfiConverterRustBuffer<HopEvent>{
                 FfiConverterString.write(value.`messageId`, buf)
                 FfiConverterTypeProfileView.write(value.`from`, buf)
                 FfiConverterString.write(value.`title`, buf)
+                Unit
+            }
+            is HopEvent.Typing -> {
+                buf.putInt(15)
+                FfiConverterString.write(value.`chat`, buf)
+                FfiConverterString.write(value.`fromFeed`, buf)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }

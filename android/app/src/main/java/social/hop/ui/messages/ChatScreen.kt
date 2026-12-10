@@ -125,6 +125,7 @@ fun ChatScreen(feed: String) {
         } else {
             ChatHeader(
                 state.peer,
+                typing = ts.typing.isNotEmpty(),
                 onBack = nav::back,
                 onProfile = { state.peer?.let { nav.profile(it.feed) } },
                 onCall = { video -> state.peer?.let { startCall(it, video) } },
@@ -148,7 +149,7 @@ fun ChatScreen(feed: String) {
 }
 
 @Composable
-private fun ChatHeader(peer: Profile?, onBack: () -> Unit, onProfile: () -> Unit, onCall: (Boolean) -> Unit, onSearch: () -> Unit) {
+private fun ChatHeader(peer: Profile?, typing: Boolean, onBack: () -> Unit, onProfile: () -> Unit, onCall: (Boolean) -> Unit, onSearch: () -> Unit) {
     val c = HopTheme.colors
     Column(Modifier.background(c.background).windowInsetsPadding(WindowInsets.statusBars)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -161,11 +162,16 @@ private fun ChatHeader(peer: Profile?, onBack: () -> Unit, onProfile: () -> Unit
                     Avatar(peer, 32.dp)
                     Spacer(Modifier.width(10.dp))
                     Column {
-                        Text(peer.name, style = HopTheme.type.headline, color = c.text, maxLines = 1)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(HopIcons.Lock, null, Modifier.size(11.dp), tint = c.secondary)
-                            Spacer(Modifier.width(4.dp))
-                            Text("Private to you two", style = HopTheme.type.caption, color = c.secondary)
+                        Text(peer.name, style = HopTheme.type.headline, color = c.text, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        // chat: "typing…" while they type (and I have the setting on).
+                        if (typing) {
+                            Text(social.hop.data.ChatTyping.label(listOf(peer.name), group = false)!!, style = HopTheme.type.caption, color = c.accentText, maxLines = 1, modifier = Modifier.testTag("chat-typing"))
+                        } else {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(HopIcons.Lock, null, Modifier.size(11.dp), tint = c.secondary)
+                                Spacer(Modifier.width(4.dp))
+                                Text("Private to you two", style = HopTheme.type.caption, color = c.secondary, maxLines = 1)
+                            }
                         }
                     }
                 }

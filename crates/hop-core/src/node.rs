@@ -773,6 +773,11 @@ impl HopNode {
                         push(&mut out, e);
                     }
                 }
+                NetEvent::Typing { peer, group } => {
+                    if let Some(e) = self.chat_typing_event(peer, group) {
+                        out.push(e);
+                    }
+                }
             }
         }
         if !profiles.is_empty() {

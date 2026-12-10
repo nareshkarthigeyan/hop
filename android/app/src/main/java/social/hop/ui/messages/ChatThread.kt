@@ -206,6 +206,8 @@ data class ChatThreadState(
     val info: MessageInfoState? = null,
     /** jam: saved Jam chats in this conversation. */
     val jamLogs: List<social.hop.jam.JamLog> = emptyList(),
+    /** chat: feeds of the people typing now, first to start first (empty with the setting off). */
+    val typing: List<String> = emptyList(),
 ) {
     /** Key of the newest row: when it changes, the list scrolls to it. */
     val newestKey: String? get() = rows.lastOrNull()?.key
@@ -247,6 +249,10 @@ class ChatThreadViewModel(private val container: AppContainer, val chat: String)
     val scrollTo = MutableSharedFlow<String>(extraBufferCapacity = 4)
     private var me: Profile? = null
     val isGroup = ChatIds.isGroup(chat)
+    /** chat: who's typing here, and when I last told them I am. */
+    private val typing = social.hop.data.TypingTracker()
+    private val typingOut = social.hop.data.TypingThrottle()
+    private var typingExpiry: kotlinx.coroutines.Job? = null
 
     init {
         load()
@@ -264,7 +270,16 @@ class ChatThreadViewModel(private val container: AppContainer, val chat: String)
                     load()
                     _state.value.info?.let { loadInfo(it.item) }
                 }
+                if (e is HopEvent.Typing && e.chat == chat && container.chatPrefs.typing.value) {
+                    val newest = _state.value.items.lastOrNull { it.author.feed == e.fromFeed }?.id
+                    typing.onTyping(e.fromFeed, container.clock(), newest)
+                    publishTyping()
+                }
             }
+        }
+        // With the setting off, nobody shows as typing.
+        viewModelScope.launch {
+            container.chatPrefs.typing.collect { on -> if (!on) { typing.clear(); publishTyping() } }
         }
         viewModelScope.launch {
             runCatching { container.backend.readReceipts() }.onSuccess { on -> _state.update { it.copy(receiptsOn = on) } }
@@ -282,6 +297,11 @@ class ChatThreadViewModel(private val container: AppContainer, val chat: String)
         runCatching { container.backend.chatMessages(chat, 500) }
             .onSuccess { m ->
                 _state.update { it.copy(items = m, loading = false, error = null) }
+                // Someone whose message just arrived has stopped typing.
+                if (_state.value.typing.isNotEmpty()) {
+                    typing.onItems(m.filter { !it.fromMe }.associate { it.author.feed to it.id })
+                    publishTyping()
+                }
                 // Opening the chat marked it read: unread badges refresh (debounced there).
                 val others = m.count { !it.fromMe }
                 if (others != fromOthers) {
@@ -292,7 +312,26 @@ class ChatThreadViewModel(private val container: AppContainer, val chat: String)
             .onFailure { e -> _state.update { it.copy(loading = false, error = e.friendly()) } }
     }
 
-    fun onDraft(text: String) = _state.update { it.copy(draft = text) }
+    fun onDraft(text: String) {
+        _state.update { it.copy(draft = text) }
+        // chat: "typing…" for the others, at most every few seconds, never while editing a sent message.
+        if (_state.value.editing == null && container.chatPrefs.typing.value && typingOut.onDraft(text, container.clock())) {
+            viewModelScope.launch { runCatching { container.backend.chatTyping(chat) } }
+        }
+    }
+
+    /** Shows who's typing now and wakes up when the next of them lapses. */
+    private fun publishTyping() {
+        val now = container.clock()
+        val active = typing.active(now)
+        _state.update { if (it.typing == active) it else it.copy(typing = active) }
+        typingExpiry?.cancel()
+        val next = typing.nextExpiry() ?: return
+        typingExpiry = viewModelScope.launch {
+            delay((next - now).coerceAtLeast(50))
+            publishTyping()
+        }
+    }
 
     fun reply(item: ChatItem) = _state.update { it.copy(replyTo = item, editing = null) }
 
@@ -312,6 +351,7 @@ class ChatThreadViewModel(private val container: AppContainer, val chat: String)
             }
             return
         }
+        typingOut.reset()
         submit(ChatSend(text, replyTo = s.replyTo?.id), text)
     }
 

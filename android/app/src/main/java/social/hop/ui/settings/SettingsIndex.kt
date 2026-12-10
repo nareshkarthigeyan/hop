@@ -71,6 +71,7 @@ object SettingsIndex {
         SettingsEntry("handle", "Handle", SettingsSection.Account, listOf("username", "@")),
         // Privacy & safety
         SettingsEntry("read-receipts", "Read receipts", SettingsSection.Privacy, listOf("seen", "ticks", "chat", "messages")),
+        SettingsEntry("typing-indicator", "Send typing indicator", SettingsSection.Privacy, listOf("typing", "chat", "messages")),
         SettingsEntry("link-previews", "Link previews", SettingsSection.Privacy, listOf("links", "youtube", "embed", "preview", "browser")),
         SettingsEntry("block-screenshots", "Block screenshots of media", SettingsSection.Privacy, listOf("screenshot", "screen", "capture", "record", "secure", "photos", "media")),
         SettingsEntry("who-can-call", "Who can call you", SettingsSection.Privacy, listOf("calls", "mutual", "follow")),

@@ -69,6 +69,7 @@ internal object RustChat {
     }
     fun setReadReceipts(n: HopNode, on: Boolean) = n.setReadReceipts(on)
     fun readReceipts(n: HopNode): Boolean = n.readReceipts()
+    fun typing(n: HopNode, chat: String) { n.chatTyping(chat) }
 
     private fun CoreTick.toApp(): ChatTick = when (this) {
         CoreTick.PENDING -> ChatTick.Pending
