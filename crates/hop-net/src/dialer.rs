@@ -23,6 +23,9 @@ pub(crate) const PUB_BACKOFF_MAX: Duration = Duration::from_secs(30);
 pub(crate) const GROUP_BACKOFF_MAX: Duration = Duration::from_secs(120);
 /// How far back a group message of mine keeps me reaching for its members.
 const GROUP_REACH_WINDOW: Duration = Duration::from_secs(7 * 24 * 3600);
+/// groups (0.8): how long the admins of a group I asked to join (through an
+/// invite link) stay dial candidates, so the request reaches one of them.
+pub(crate) const JOIN_REACH_WINDOW: Duration = Duration::from_secs(14 * 24 * 3600);
 
 impl Shared {
     pub(crate) async fn accept_loop(self: Arc<Self>) {
@@ -128,6 +131,12 @@ impl Shared {
             push(pk, &mut out);
         }
         for (pk, _) in store.pending_accepts().unwrap_or_default() {
+            push(pk, &mut out);
+        }
+        // groups (0.8): admins of groups I asked to join, like pending
+        // inviters: they have no other reason to talk to me yet.
+        let join_since = hop_proto::now_ms().saturating_sub(JOIN_REACH_WINDOW.as_millis() as i64);
+        for pk in store.pending_join_admins(join_since).unwrap_or_default() {
             push(pk, &mut out);
         }
         for pk in store.dm_recipients().unwrap_or_default() {

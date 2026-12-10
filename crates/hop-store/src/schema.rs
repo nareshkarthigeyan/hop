@@ -443,4 +443,39 @@ ALTER TABLE posts ADD COLUMN private INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE post_images ADD COLUMN key BLOB;
 "#,
     ),
+    // profile: group invite links (#68). `pending_group_joins`: groups I asked to
+    // join through a link (the signed link and my request message), until I
+    // am in or give up. `declined_group_joins`: requests an admin declined on
+    // this phone (local, like declining a friend request).
+    (
+        53,
+        r#"
+CREATE TABLE pending_group_joins (
+    grp     BLOB PRIMARY KEY,
+    token   BLOB NOT NULL,
+    request BLOB NOT NULL,
+    at      INTEGER NOT NULL
+) WITHOUT ROWID;
+CREATE TABLE declined_group_joins (
+    grp     BLOB NOT NULL,
+    request BLOB NOT NULL,
+    PRIMARY KEY (grp, request)
+) WITHOUT ROWID;
+"#,
+    ),
+    // profile: public groups (#97). Each author's latest listing per group:
+    // the signed invite link, or NULL once they took it off the list.
+    (
+        54,
+        r#"
+CREATE TABLE public_groups (
+    feed BLOB NOT NULL,
+    grp  BLOB NOT NULL,
+    seq  INTEGER NOT NULL,
+    ts   INTEGER NOT NULL,
+    link BLOB,
+    PRIMARY KEY (feed, grp)
+) WITHOUT ROWID;
+"#,
+    ),
 ];

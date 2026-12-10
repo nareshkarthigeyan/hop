@@ -83,6 +83,7 @@
                 <data android:host="hop.nareshkarthigeyan.com" />
                 <data android:pathPrefix="/@" />
                 <data android:pathPrefix="/i" />
+                <data android:pathPrefix="/g" />
             </intent-filter>
             <!-- growth: text, links and pictures shared to Hop: post them or send them in a chat.
                  An invite message shared from a chat app still opens the invite screen. -->

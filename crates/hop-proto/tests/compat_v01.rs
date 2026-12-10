@@ -441,7 +441,34 @@ fn profile_contents() -> Vec<Content> {
             epoch: 3,
             sealed: vec![5; 700],
         },
+        public_group(),
+        Content::PublicGroup {
+            group: [7; 16],
+            link: None,
+        },
     ]
+}
+
+/// profile (#97): a group listed with its signed invite link.
+fn public_group() -> Content {
+    let admin = hop_proto::Identity::generate();
+    let link = hop_proto::group_link::GroupLink {
+        group: [7; 16],
+        id: [1; 16],
+        admin: admin.public(),
+        admins: vec![admin.public()],
+        name: "Sunday runs".into(),
+        members: 6,
+        created_ms: 1_700_000_000_000,
+        expires_ms: 0,
+        max_uses: 0,
+        approval: true,
+        relay_url: None,
+    };
+    Content::PublicGroup {
+        group: [7; 16],
+        link: Some(link.sign(&admin).unwrap()),
+    }
 }
 
 /// Every extension message 0.2 and later can publish.

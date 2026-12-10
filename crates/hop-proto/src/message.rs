@@ -283,6 +283,14 @@ pub enum Content {
         epoch: u32,
         sealed: Vec<u8>,
     },
+    /// A group the author (an admin) lists for people around them (#97): its
+    /// signed invite link (`crate::group_link`), so friends and friends of
+    /// friends can find it and ask to join. `None` takes it off the list.
+    /// The author's latest one per group wins.
+    PublicGroup {
+        group: crate::group::GroupId,
+        link: Option<Vec<u8>>,
+    },
 }
 
 /// Most pubs a `PubDirectory` lists.
@@ -432,6 +440,7 @@ pub enum ContentKind {
     Birthday = 52,
     ProfilePrivacy = 53,
     PrivatePhoto = 54,
+    PublicGroup = 55,
 }
 
 // feed: poll limits.
@@ -601,6 +610,7 @@ impl Content {
             Content::Birthday { .. } => ContentKind::Birthday,
             Content::ProfilePrivacy { .. } => ContentKind::ProfilePrivacy,
             Content::PrivatePhoto { .. } => ContentKind::PrivatePhoto,
+            Content::PublicGroup { .. } => ContentKind::PublicGroup,
         }
     }
 
@@ -687,6 +697,9 @@ impl Content {
             Content::FriendKeys { envelope } => crate::profile_ext::validate_sealed(envelope),
             Content::Birthday { sealed, .. } => crate::profile_ext::validate_sealed(sealed),
             Content::PrivatePhoto { sealed, .. } => crate::profile_ext::validate_sealed(sealed),
+            Content::PublicGroup { group, link } => {
+                crate::profile_ext::validate_public_group(group, link.as_deref())
+            }
             _ => Ok(()),
         }
     }
@@ -820,6 +833,12 @@ impl Content {
                     &crate::profile_ext::BirthdayBody { epoch, sealed },
                 )?,
             },
+            Content::PublicGroup { group, link } => WireContent::Dm {
+                envelope: crate::profile_ext::envelope(
+                    crate::profile_ext::EXT_PUBLIC_GROUP,
+                    &crate::profile_ext::PublicGroupBody { group, link },
+                )?,
+            },
         })
     }
 
@@ -903,6 +922,13 @@ impl Content {
                     Content::PrivatePhoto {
                         epoch: b.epoch,
                         sealed: b.sealed,
+                    }
+                }
+                crate::profile_ext::EXT_PUBLIC_GROUP => {
+                    let b: crate::profile_ext::PublicGroupBody = crate::profile_ext::body(rest)?;
+                    Content::PublicGroup {
+                        group: b.group,
+                        link: b.link,
                     }
                 }
                 _ => return None,

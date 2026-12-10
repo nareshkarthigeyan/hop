@@ -35,6 +35,7 @@ use zeroize::Zeroizing;
 
 use crate::ProtoError;
 use crate::chat::{ChatBody, ChatMedia, MEDIA_IMAGE};
+use crate::group_link::{GroupLink, LinkId};
 use crate::keys::{Identity, PublicKey, random_bytes, x25519_public};
 use crate::message::bad_chars;
 
@@ -88,6 +89,116 @@ pub enum GroupBody {
     /// founding `Create` (it was sealed before they were in), so this is
     /// where their copy of the group starts.
     Welcome(Box<GroupSnapshot>),
+    // Variants 13 to 49 are kept for other work so numbers don't clash
+    // between branches; nothing sends them, and they never decode (see
+    // [`Unused`]), so a message carrying one is skipped like any unknown.
+    #[doc(hidden)]
+    Reserved13(Unused),
+    #[doc(hidden)]
+    Reserved14(Unused),
+    #[doc(hidden)]
+    Reserved15(Unused),
+    #[doc(hidden)]
+    Reserved16(Unused),
+    #[doc(hidden)]
+    Reserved17(Unused),
+    #[doc(hidden)]
+    Reserved18(Unused),
+    #[doc(hidden)]
+    Reserved19(Unused),
+    #[doc(hidden)]
+    Reserved20(Unused),
+    #[doc(hidden)]
+    Reserved21(Unused),
+    #[doc(hidden)]
+    Reserved22(Unused),
+    #[doc(hidden)]
+    Reserved23(Unused),
+    #[doc(hidden)]
+    Reserved24(Unused),
+    #[doc(hidden)]
+    Reserved25(Unused),
+    #[doc(hidden)]
+    Reserved26(Unused),
+    #[doc(hidden)]
+    Reserved27(Unused),
+    #[doc(hidden)]
+    Reserved28(Unused),
+    #[doc(hidden)]
+    Reserved29(Unused),
+    #[doc(hidden)]
+    Reserved30(Unused),
+    #[doc(hidden)]
+    Reserved31(Unused),
+    #[doc(hidden)]
+    Reserved32(Unused),
+    #[doc(hidden)]
+    Reserved33(Unused),
+    #[doc(hidden)]
+    Reserved34(Unused),
+    #[doc(hidden)]
+    Reserved35(Unused),
+    #[doc(hidden)]
+    Reserved36(Unused),
+    #[doc(hidden)]
+    Reserved37(Unused),
+    #[doc(hidden)]
+    Reserved38(Unused),
+    #[doc(hidden)]
+    Reserved39(Unused),
+    #[doc(hidden)]
+    Reserved40(Unused),
+    #[doc(hidden)]
+    Reserved41(Unused),
+    #[doc(hidden)]
+    Reserved42(Unused),
+    #[doc(hidden)]
+    Reserved43(Unused),
+    #[doc(hidden)]
+    Reserved44(Unused),
+    #[doc(hidden)]
+    Reserved45(Unused),
+    #[doc(hidden)]
+    Reserved46(Unused),
+    #[doc(hidden)]
+    Reserved47(Unused),
+    #[doc(hidden)]
+    Reserved48(Unused),
+    #[doc(hidden)]
+    Reserved49(Unused),
+    // profile (#68), variants 50..: 0.7 and older cannot decode these and
+    // skip them. None of them changes membership, so every version agrees on
+    // who is in.
+    /// Admins: the group's invite link, a token signed by the sender (see
+    /// [`crate::group_link`]). Replaces any earlier link of the group.
+    InviteLink(Vec<u8>),
+    /// Admins: turns the link with this id off.
+    RevokeInviteLink(LinkId),
+    /// From someone who is not (yet) a member, sealed for the admins the
+    /// link names: "let me in". Carries the signed link it was made from.
+    /// An admin answers with the ordinary `Welcome` + `AddMembers`.
+    JoinRequest(Vec<u8>),
+    /// profile (#97), admins: whether the group is public (listed for the
+    /// admins' friends and friends of friends, see `Content::PublicGroup`) or
+    /// private (the default; never listed anywhere).
+    SetPublic(bool),
+}
+
+/// A placeholder that never decodes: postcard reads an enum as its index,
+/// so [`GroupBody`] keeps unused indexes with this and none of them parse.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Unused {}
+
+impl Serialize for Unused {
+    fn serialize<S: serde::Serializer>(&self, _: S) -> Result<S::Ok, S::Error> {
+        match *self {}
+    }
+}
+
+impl<'de> Deserialize<'de> for Unused {
+    fn deserialize<D: serde::Deserializer<'de>>(_: D) -> Result<Self, D::Error> {
+        Err(serde::de::Error::custom("unused group body"))
+    }
 }
 
 /// 0.6: the state of a group, handed to people joining it.
@@ -245,6 +356,22 @@ impl GroupPlain {
                     m.validate()?;
                 }
             }
+            GroupBody::InviteLink(token) => {
+                let l = GroupLink::verify(token)?;
+                if l.group != self.group_id || l.admin != self.from {
+                    return bad("a group link is shared by the admin who made it");
+                }
+            }
+            GroupBody::RevokeInviteLink(_) => {}
+            GroupBody::JoinRequest(token) => {
+                let l = GroupLink::verify(token)?;
+                if l.group != self.group_id || l.admins.contains(&self.from) {
+                    return bad("bad join request");
+                }
+            }
+            GroupBody::SetPublic(_) => {}
+            // The kept indexes never decode (an `Unused` can't exist).
+            _ => return bad("unused group body"),
         }
         Ok(())
     }
@@ -476,18 +603,29 @@ pub fn open_chat(me: &Identity, author: &PublicKey, envelope: &[u8]) -> Option<G
     }
 }
 
+/// Decodes the whole of `bytes` as a `T`, only in its canonical encoding:
+/// postcard also reads over-long varints (`[0x88, 0x00]` is 8), so one
+/// value could otherwise arrive as several byte strings.
+fn decode_canonical<T: Serialize + for<'de> Deserialize<'de>>(bytes: &[u8]) -> Option<T> {
+    let (v, rest): (T, &[u8]) = postcard::take_from_bytes(bytes).ok()?;
+    if !rest.is_empty() || postcard::to_allocvec(&v).ok().as_deref() != Some(bytes) {
+        return None;
+    }
+    Some(v)
+}
+
 /// Opens either version. Never panics.
 pub fn open_any(me: &Identity, author: &PublicKey, envelope: &[u8]) -> Option<OpenedGroup> {
     let (version, plain) = open_raw(me, envelope, &[VERSION, VERSION_CHAT], GROUP_WRAP_INFO)?;
     if version == VERSION {
-        let (p, rest): (GroupPlain, &[u8]) = postcard::take_from_bytes(&plain).ok()?;
-        if !rest.is_empty() || p.from != *author || p.validate().is_err() {
+        let p: GroupPlain = decode_canonical(&plain)?;
+        if p.from != *author || p.validate().is_err() {
             return None;
         }
         return Some(OpenedGroup::V1(p));
     }
-    let (p, rest): (GroupChatPlain, &[u8]) = postcard::take_from_bytes(&plain).ok()?;
-    if !rest.is_empty() || p.from != *author || p.body.validate().is_err() {
+    let p: GroupChatPlain = decode_canonical(&plain)?;
+    if p.from != *author || p.body.validate().is_err() {
         return None;
     }
     Some(OpenedGroup::Chat(p))
@@ -773,6 +911,37 @@ mod tests {
         assert_eq!(tags, vec![6, 7, 8, 9, 9, 10, 10, 11]);
     }
 
+    #[test]
+    fn over_long_encodings_are_refused() {
+        // `[0x88, 0x00]` is an over-long 8 (TransferOwnership); postcard
+        // reads it.
+        let mut long = vec![0x88, 0x00];
+        long.extend([0; 32]);
+        assert!(postcard::from_bytes::<GroupBody>(&long).is_ok());
+        assert_eq!(decode_canonical::<GroupBody>(&long), None);
+        assert!(
+            decode_canonical::<GroupBody>(&long[1..]).is_none(),
+            "a plain 0x00 is Text, which needs its string"
+        );
+        let mut short = vec![0x08];
+        short.extend([0; 32]);
+        assert_eq!(
+            decode_canonical::<GroupBody>(&short),
+            Some(GroupBody::TransferOwnership(PublicKey([0; 32])))
+        );
+        // A sealed message carrying one is not opened.
+        let a = Identity::generate();
+        let gid = group_id(&a.public(), &[1; 16]);
+        let mut plain = postcard::to_allocvec(&text(&a, gid, "x")).unwrap();
+        let body_at = plain.len()
+            - postcard::to_allocvec(&GroupBody::Text("x".into()))
+                .unwrap()
+                .len();
+        plain.splice(body_at..body_at + 1, [0x80, 0x00]); // Text, over-long
+        assert!(postcard::from_bytes::<GroupPlain>(&plain).is_ok());
+        assert_eq!(decode_canonical::<GroupPlain>(&plain), None);
+    }
+
     proptest! {
         #[test]
         fn open_never_panics(bytes in proptest::collection::vec(any::<u8>(), 0..2000)) {
@@ -793,12 +962,11 @@ mod tests {
         }
 
         /// Arbitrary plaintext bytes never panic the body decoder, and what
-        /// decodes re-encodes to the same bytes.
+        /// it accepts re-encodes to the same bytes.
         #[test]
         fn body_decoder_is_canonical(bytes in proptest::collection::vec(any::<u8>(), 0..300)) {
-            if let Ok((b, rest)) = postcard::take_from_bytes::<GroupBody>(&bytes) {
-                let used = bytes.len() - rest.len();
-                prop_assert_eq!(postcard::to_allocvec(&b).unwrap(), bytes[..used].to_vec());
+            if let Some(b) = decode_canonical::<GroupBody>(&bytes) {
+                prop_assert_eq!(postcard::to_allocvec(&b).unwrap(), bytes);
             }
         }
 

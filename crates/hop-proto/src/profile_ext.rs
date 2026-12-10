@@ -17,6 +17,7 @@
 //! | 52 | [`crate::Content::Birthday`] | birthday sealed to friends (#101) |
 //! | 53 | [`crate::Content::ProfilePrivacy`] | public or private profile (#76) |
 //! | 54 | [`crate::Content::PrivatePhoto`] | media post sealed to friends (#76) |
+//! | 55 | [`crate::Content::PublicGroup`] | a group listed for people around (#97) |
 
 use serde::{Deserialize, Serialize};
 
@@ -33,6 +34,8 @@ pub const EXT_BIRTHDAY: u32 = 52;
 pub const EXT_PROFILE_PRIVACY: u32 = 53;
 /// `Content::PrivatePhoto`.
 pub const EXT_PRIVATE_PHOTO: u32 = 54;
+/// `Content::PublicGroup`.
+pub const EXT_PUBLIC_GROUP: u32 = 55;
 /// The indices this module owns.
 pub const EXT_RANGE: std::ops::RangeInclusive<u32> = 50..=59;
 
@@ -120,6 +123,28 @@ pub(crate) struct BirthdayBody {
 #[derive(Serialize, Deserialize)]
 pub(crate) struct PrivacyBody {
     pub private: bool,
+}
+
+#[derive(Serialize, Deserialize)]
+pub(crate) struct PublicGroupBody {
+    pub group: crate::group::GroupId,
+    pub link: Option<Vec<u8>>,
+}
+
+/// A listed group's link must be a valid signed link to that group.
+pub fn validate_public_group(
+    group: &crate::group::GroupId,
+    link: Option<&[u8]>,
+) -> Result<(), ProtoError> {
+    if let Some(token) = link {
+        let l = crate::group_link::GroupLink::verify(token)?;
+        if l.group != *group {
+            return Err(ProtoError::Invalid(
+                "a listed group's link is to another group".into(),
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// A sealed payload's size: 1 byte up to what fits in a message.

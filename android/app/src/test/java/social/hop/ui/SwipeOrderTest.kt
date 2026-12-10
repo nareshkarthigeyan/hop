@@ -9,10 +9,10 @@ class SwipeOrderTest {
     private val order = SwipeOrder.pages
 
     @Test
-    fun theOrderIsFollowingNetworkExploreNotificationsAllMentionsMessagesThenProfile() {
+    fun theOrderIsHomeExploreNotificationsAllMentionsMessagesThenProfile() {
         assertEquals(
             listOf(
-                SwipePage(Routes.HOME, 0), SwipePage(Routes.HOME, 1),
+                SwipePage(Routes.HOME, 0),
                 SwipePage(Routes.DISCOVER), SwipePage(Routes.NOTIFICATIONS, 0), SwipePage(Routes.NOTIFICATIONS, 1),
                 SwipePage(Routes.MESSAGES, 0), SwipePage(Routes.MESSAGES, 1), SwipePage(Routes.MESSAGES, 2),
                 SwipePage(Routes.ME),
@@ -41,9 +41,11 @@ class SwipeOrderTest {
     }
 
     @Test
-    fun swipingBackWalksItInReverseAndStopsAtFollowing() {
+    fun swipingBackWalksItInReverseAndStopsAtHome() {
         assertNull(SwipeOrder.neighbour(0, forward = false))
-        assertEquals(SwipePage(Routes.HOME, 1), SwipeOrder.neighbour(SwipeOrder.indexOf(Routes.DISCOVER), forward = false))
+        // profile (#97): Home has one page; Network is gone.
+        assertEquals(SwipePage(Routes.HOME, 0), SwipeOrder.neighbour(SwipeOrder.indexOf(Routes.DISCOVER), forward = false))
+        assertEquals(-1, SwipeOrder.indexOf(Routes.HOME, 1))
         assertEquals(SwipePage(Routes.MESSAGES, 2), SwipeOrder.neighbour(SwipeOrder.indexOf(Routes.ME), forward = false))
         // Back from Messages All lands on Mentions, then All, then Explore.
         assertEquals(SwipePage(Routes.NOTIFICATIONS, 1), SwipeOrder.neighbour(SwipeOrder.indexOf(Routes.MESSAGES, 0), forward = false))
@@ -53,8 +55,8 @@ class SwipeOrderTest {
 
     @Test
     fun crossingBetweenTabsLandsOnTheRightInnerPage() {
-        // Network to Explore, Notifications into Messages All, Groups into Profile.
-        assertEquals(SwipePage(Routes.DISCOVER), SwipeOrder.neighbour(SwipeOrder.indexOf(Routes.HOME, 1), true))
+        // Home to Explore, Notifications into Messages All, Groups into Profile.
+        assertEquals(SwipePage(Routes.DISCOVER), SwipeOrder.neighbour(SwipeOrder.indexOf(Routes.HOME, 0), true))
         assertEquals(SwipePage(Routes.NOTIFICATIONS, 0), SwipeOrder.neighbour(SwipeOrder.indexOf(Routes.DISCOVER), true))
         assertEquals(SwipePage(Routes.NOTIFICATIONS, 1), SwipeOrder.neighbour(SwipeOrder.indexOf(Routes.NOTIFICATIONS, 0), true))
         assertEquals(SwipePage(Routes.MESSAGES, 0), SwipeOrder.neighbour(SwipeOrder.indexOf(Routes.NOTIFICATIONS, 1), true))
@@ -119,7 +121,7 @@ class SwipeOrderTest {
     @Test
     fun tappingATabIconReturnsToThePagePickedByHandNotOneASwipePassed() {
         val s = TabSwipe()
-        // Following -> Network -> Explore by swiping, then a tap on Home: Following, not Network.
+        // A swipe that set a Home page the screen took, then a tap on Home: its first page.
         s.select(SwipePage(Routes.HOME, 1))
         s.homePage.value = null // the screen took it
         s.reset(Routes.HOME)

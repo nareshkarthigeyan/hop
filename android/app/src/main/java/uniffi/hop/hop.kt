@@ -911,6 +911,26 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_nudge_interval_ms(
     ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_approve_group_join(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_cancel_group_join(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_create_group_invite_link(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_decline_group_join(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_group_invite_link(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_group_join_requests(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_group_link_preview(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_join_group_by_link(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_pending_group_joins(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_revoke_group_invite_link(
+    ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_network_health(
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_jam_chat(
@@ -1028,6 +1048,16 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_hop_core_checksum_method_hopnode_set_profile_links(
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_set_profile_private(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_friends_online(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_group_public(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_popular_with_friends(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_public_groups(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_set_group_public(
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_auto_pubs_enabled(
     ): Int
@@ -1248,6 +1278,26 @@ internal object UniffiLib {
     ): Long
     external fun uniffi_hop_core_fn_method_hopnode_nudge_interval_ms(`ptr`: Long,uniffi_out_err: Pointer, 
     ): Long
+    external fun uniffi_hop_core_fn_method_hopnode_approve_group_join(`ptr`: Long,`groupId`: RustBuffer.ByValue,`feed`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_hop_core_fn_method_hopnode_cancel_group_join(`ptr`: Long,`groupId`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_hop_core_fn_method_hopnode_create_group_invite_link(`ptr`: Long,`groupId`: RustBuffer.ByValue,`approval`: Byte,`expiresAt`: Long,`maxUses`: Int,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_hop_core_fn_method_hopnode_decline_group_join(`ptr`: Long,`groupId`: RustBuffer.ByValue,`feed`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_hop_core_fn_method_hopnode_group_invite_link(`ptr`: Long,`groupId`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_hop_core_fn_method_hopnode_group_join_requests(`ptr`: Long,`groupId`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_hop_core_fn_method_hopnode_group_link_preview(`ptr`: Long,`code`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_hop_core_fn_method_hopnode_join_group_by_link(`ptr`: Long,`code`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_hop_core_fn_method_hopnode_pending_group_joins(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_hop_core_fn_method_hopnode_revoke_group_invite_link(`ptr`: Long,`groupId`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
     external fun uniffi_hop_core_fn_method_hopnode_network_health(`ptr`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_hop_core_fn_method_hopnode_jam_chat(`ptr`: Long,`text`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -1365,6 +1415,16 @@ internal object UniffiLib {
     external fun uniffi_hop_core_fn_method_hopnode_set_profile_links(`ptr`: Long,`links`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Unit
     external fun uniffi_hop_core_fn_method_hopnode_set_profile_private(`ptr`: Long,`private`: Byte,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_hop_core_fn_method_hopnode_friends_online(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_hop_core_fn_method_hopnode_group_public(`ptr`: Long,`groupId`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Byte
+    external fun uniffi_hop_core_fn_method_hopnode_popular_with_friends(`ptr`: Long,`limit`: Int,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_hop_core_fn_method_hopnode_public_groups(`ptr`: Long,`limit`: Int,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_hop_core_fn_method_hopnode_set_group_public(`ptr`: Long,`groupId`: RustBuffer.ByValue,`public`: Byte,uniffi_out_err: Pointer, 
     ): Unit
     external fun uniffi_hop_core_fn_method_hopnode_auto_pubs_enabled(`ptr`: Long,uniffi_out_err: Pointer, 
     ): Byte
@@ -1737,6 +1797,36 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_hop_core_checksum_method_hopnode_nudge_interval_ms() and 0xFFFF) != 63266) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_approve_group_join() and 0xFFFF) != 31099) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_cancel_group_join() and 0xFFFF) != 17122) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_create_group_invite_link() and 0xFFFF) != 35178) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_decline_group_join() and 0xFFFF) != 4718) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_group_invite_link() and 0xFFFF) != 108) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_group_join_requests() and 0xFFFF) != 24338) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_group_link_preview() and 0xFFFF) != 20617) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_join_group_by_link() and 0xFFFF) != 42538) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_pending_group_joins() and 0xFFFF) != 41365) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_revoke_group_invite_link() and 0xFFFF) != 27054) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_network_health() and 0xFFFF) != 21279) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1912,6 +2002,21 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_set_profile_private() and 0xFFFF) != 29448) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_friends_online() and 0xFFFF) != 61146) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_group_public() and 0xFFFF) != 50640) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_popular_with_friends() and 0xFFFF) != 26617) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_public_groups() and 0xFFFF) != 13682) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_set_group_public() and 0xFFFF) != 16227) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_auto_pubs_enabled() and 0xFFFF) != 9635) {
@@ -2869,6 +2974,68 @@ public interface HopNodeInterface {
     fun `nudgeIntervalMs`(): kotlin.Long
     
     /**
+     * 0.8: approves a join request (admins): adds the person the normal
+     * way, so they get the group like anyone added.
+     */
+    fun `approveGroupJoin`(`groupId`: kotlin.String, `feed`: kotlin.String)
+    
+    /**
+     * 0.8: stops waiting to join a group (this phone stops reaching its
+     * admins). An admin who already has the request may still add me.
+     */
+    fun `cancelGroupJoin`(`groupId`: kotlin.String)
+    
+    /**
+     * 0.8: makes a new invite link (admins only). It replaces the current
+     * one, which stops working. `expires_at`: Unix ms, 0 = never.
+     * `max_uses`: 0 = no limit. `approval`: an admin approves each request.
+     */
+    fun `createGroupInviteLink`(`groupId`: kotlin.String, `approval`: kotlin.Boolean, `expiresAt`: kotlin.Long, `maxUses`: kotlin.UInt): GroupInviteLinkView
+    
+    /**
+     * 0.8: declines a join request (admins). Only hidden on this phone;
+     * nothing is sent. A new request from them shows again.
+     */
+    fun `declineGroupJoin`(`groupId`: kotlin.String, `feed`: kotlin.String)
+    
+    /**
+     * 0.8: the group's current invite link. `None` if there is none, or I
+     * am not an admin.
+     */
+    fun `groupInviteLink`(`groupId`: kotlin.String): GroupInviteLinkView?
+    
+    /**
+     * 0.8: people waiting to join a group I am an admin of, oldest first
+     * (empty if I am not an admin).
+     */
+    fun `groupJoinRequests`(`groupId`: kotlin.String): List<GroupJoinRequestView>
+    
+    /**
+     * 0.8: what a group link says, for the join screen. Fails on anything
+     * that is not a valid, signed group link.
+     */
+    fun `groupLinkPreview`(`code`: kotlin.String): GroupLinkPreview
+    
+    /**
+     * 0.8: asks to join the group a link is for: a `JoinRequest` sealed for
+     * the admins the link names, handed to them directly. Returns
+     * `Requested` (an admin, or an admin's phone, adds me later) or
+     * `Member` if I am in already.
+     */
+    fun `joinGroupByLink`(`code`: kotlin.String): GroupJoinState
+    
+    /**
+     * 0.8: groups I asked to join and am not in yet, newest first.
+     */
+    fun `pendingGroupJoins`(): List<PendingGroupJoinView>
+    
+    /**
+     * 0.8: turns the group's invite link off (admins only). People already
+     * waiting stay in the requests list.
+     */
+    fun `revokeGroupInviteLink`(`groupId`: kotlin.String)
+    
+    /**
      * Kotlin: `networkHealth`. How reachable this phone and its posts are.
      */
     fun `networkHealth`(): NetworkHealth
@@ -3107,6 +3274,39 @@ public interface HopNodeInterface {
      * unseal what was shared privately. Publishes only on change.
      */
     fun `setProfilePrivate`(`private`: kotlin.Boolean)
+    
+    /**
+     * profile (#97): friends whose phones are connected to mine right now.
+     */
+    fun `friendsOnline`(): List<ProfileView>
+    
+    /**
+     * profile (#97): whether the group is public (listed in Discover for the
+     * admins' friends and friends of friends).
+     */
+    fun `groupPublic`(`groupId`: kotlin.String): kotlin.Boolean
+    
+    /**
+     * profile (#97): posts my friends liked or reposted this week, the most
+     * friends first. Not my own posts, not replies; blocked people are left
+     * out, as likers and as authors.
+     */
+    fun `popularWithFriends`(`limit`: kotlin.UInt): List<PopularPostView>
+    
+    /**
+     * profile (#97): public groups listed by people around me (friends and
+     * friends of friends), newest first. Groups whose link is past its
+     * expiry, or listed by someone I blocked, are left out.
+     */
+    fun `publicGroups`(`limit`: kotlin.UInt): List<PublicGroupView>
+    
+    /**
+     * profile (#97): makes the group public or private (admins only). A
+     * public group needs an invite link: if it has none, one is made that
+     * asks an admin to approve each request. Making it private takes it off
+     * the list and keeps the link (people it was shared with can still ask).
+     */
+    fun `setGroupPublic`(`groupId`: kotlin.String, `public`: kotlin.Boolean)
     
     fun `autoPubsEnabled`(): kotlin.Boolean
     
@@ -4391,6 +4591,198 @@ open class HopNode: Disposable, AutoCloseable, HopNodeInterface
 
     
     /**
+     * 0.8: approves a join request (admins): adds the person the normal
+     * way, so they get the group like anyone added.
+     */
+    @Throws(HopException::class)override fun `approveGroupJoin`(`groupId`: kotlin.String, `feed`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_approve_group_join(
+        it,
+        
+        FfiConverterString.lower(`groupId`),
+        FfiConverterString.lower(`feed`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * 0.8: stops waiting to join a group (this phone stops reaching its
+     * admins). An admin who already has the request may still add me.
+     */
+    @Throws(HopException::class)override fun `cancelGroupJoin`(`groupId`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_cancel_group_join(
+        it,
+        
+        FfiConverterString.lower(`groupId`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * 0.8: makes a new invite link (admins only). It replaces the current
+     * one, which stops working. `expires_at`: Unix ms, 0 = never.
+     * `max_uses`: 0 = no limit. `approval`: an admin approves each request.
+     */
+    @Throws(HopException::class)override fun `createGroupInviteLink`(`groupId`: kotlin.String, `approval`: kotlin.Boolean, `expiresAt`: kotlin.Long, `maxUses`: kotlin.UInt): GroupInviteLinkView {
+            return FfiConverterTypeGroupInviteLinkView.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_create_group_invite_link(
+        it,
+        
+        FfiConverterString.lower(`groupId`),
+        FfiConverterBoolean.lower(`approval`),
+        FfiConverterLong.lower(`expiresAt`),
+        FfiConverterUInt.lower(`maxUses`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * 0.8: declines a join request (admins). Only hidden on this phone;
+     * nothing is sent. A new request from them shows again.
+     */
+    @Throws(HopException::class)override fun `declineGroupJoin`(`groupId`: kotlin.String, `feed`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_decline_group_join(
+        it,
+        
+        FfiConverterString.lower(`groupId`),
+        FfiConverterString.lower(`feed`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * 0.8: the group's current invite link. `None` if there is none, or I
+     * am not an admin.
+     */
+    @Throws(HopException::class)override fun `groupInviteLink`(`groupId`: kotlin.String): GroupInviteLinkView? {
+            return FfiConverterOptionalTypeGroupInviteLinkView.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_group_invite_link(
+        it,
+        
+        FfiConverterString.lower(`groupId`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * 0.8: people waiting to join a group I am an admin of, oldest first
+     * (empty if I am not an admin).
+     */
+    @Throws(HopException::class)override fun `groupJoinRequests`(`groupId`: kotlin.String): List<GroupJoinRequestView> {
+            return FfiConverterSequenceTypeGroupJoinRequestView.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_group_join_requests(
+        it,
+        
+        FfiConverterString.lower(`groupId`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * 0.8: what a group link says, for the join screen. Fails on anything
+     * that is not a valid, signed group link.
+     */
+    @Throws(HopException::class)override fun `groupLinkPreview`(`code`: kotlin.String): GroupLinkPreview {
+            return FfiConverterTypeGroupLinkPreview.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_group_link_preview(
+        it,
+        
+        FfiConverterString.lower(`code`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * 0.8: asks to join the group a link is for: a `JoinRequest` sealed for
+     * the admins the link names, handed to them directly. Returns
+     * `Requested` (an admin, or an admin's phone, adds me later) or
+     * `Member` if I am in already.
+     */
+    @Throws(HopException::class)override fun `joinGroupByLink`(`code`: kotlin.String): GroupJoinState {
+            return FfiConverterTypeGroupJoinState.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_join_group_by_link(
+        it,
+        
+        FfiConverterString.lower(`code`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * 0.8: groups I asked to join and am not in yet, newest first.
+     */
+    @Throws(HopException::class)override fun `pendingGroupJoins`(): List<PendingGroupJoinView> {
+            return FfiConverterSequenceTypePendingGroupJoinView.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_pending_group_joins(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * 0.8: turns the group's invite link off (admins only). People already
+     * waiting stay in the requests list.
+     */
+    @Throws(HopException::class)override fun `revokeGroupInviteLink`(`groupId`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_revoke_group_invite_link(
+        it,
+        
+        FfiConverterString.lower(`groupId`),_status)
+}
+    }
+    
+    
+
+    
+    /**
      * Kotlin: `networkHealth`. How reachable this phone and its posts are.
      */
     @Throws(HopException::class)override fun `networkHealth`(): NetworkHealth {
@@ -5370,6 +5762,103 @@ open class HopNode: Disposable, AutoCloseable, HopNodeInterface
         it,
         
         FfiConverterBoolean.lower(`private`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * profile (#97): friends whose phones are connected to mine right now.
+     */
+    @Throws(HopException::class)override fun `friendsOnline`(): List<ProfileView> {
+            return FfiConverterSequenceTypeProfileView.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_friends_online(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * profile (#97): whether the group is public (listed in Discover for the
+     * admins' friends and friends of friends).
+     */
+    @Throws(HopException::class)override fun `groupPublic`(`groupId`: kotlin.String): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_group_public(
+        it,
+        
+        FfiConverterString.lower(`groupId`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * profile (#97): posts my friends liked or reposted this week, the most
+     * friends first. Not my own posts, not replies; blocked people are left
+     * out, as likers and as authors.
+     */
+    @Throws(HopException::class)override fun `popularWithFriends`(`limit`: kotlin.UInt): List<PopularPostView> {
+            return FfiConverterSequenceTypePopularPostView.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_popular_with_friends(
+        it,
+        
+        FfiConverterUInt.lower(`limit`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * profile (#97): public groups listed by people around me (friends and
+     * friends of friends), newest first. Groups whose link is past its
+     * expiry, or listed by someone I blocked, are left out.
+     */
+    @Throws(HopException::class)override fun `publicGroups`(`limit`: kotlin.UInt): List<PublicGroupView> {
+            return FfiConverterSequenceTypePublicGroupView.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_public_groups(
+        it,
+        
+        FfiConverterUInt.lower(`limit`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * profile (#97): makes the group public or private (admins only). A
+     * public group needs an invite link: if it has none, one is made that
+     * asks an admin to approve each request. Making it private takes it off
+     * the list and keeps the link (people it was shared with can still ask).
+     */
+    @Throws(HopException::class)override fun `setGroupPublic`(`groupId`: kotlin.String, `public`: kotlin.Boolean)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_set_group_public(
+        it,
+        
+        FfiConverterString.lower(`groupId`),
+        FfiConverterBoolean.lower(`public`),_status)
 }
     }
     
@@ -7153,6 +7642,225 @@ public object FfiConverterTypeFriendBirthdayView: FfiConverterRustBuffer<FriendB
 
 
 
+/**
+ * The group's current invite link, as an admin sees it.
+ */
+data class GroupInviteLinkView (
+    /**
+     * `hopg1.…`; the app wraps it in a web link or a QR code.
+     */
+    var `code`: kotlin.String
+    , 
+    /**
+     * Each request waits for an admin (otherwise people join directly).
+     */
+    var `approval`: kotlin.Boolean
+    , 
+    /**
+     * Unix ms; 0 = never.
+     */
+    var `expiresAt`: kotlin.Long
+    , 
+    /**
+     * 0 = no limit.
+     */
+    var `maxUses`: kotlin.UInt
+    , 
+    /**
+     * People who joined through it so far.
+     */
+    var `uses`: kotlin.UInt
+    , 
+    /**
+     * Still lets people in (not expired, not used up).
+     */
+    var `open`: kotlin.Boolean
+    , 
+    var `createdBy`: ProfileView
+    , 
+    var `createdAt`: kotlin.Long
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeGroupInviteLinkView: FfiConverterRustBuffer<GroupInviteLinkView> {
+    override fun read(buf: ByteBuffer): GroupInviteLinkView {
+        return GroupInviteLinkView(
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterTypeProfileView.read(buf),
+            FfiConverterLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: GroupInviteLinkView) = (
+            FfiConverterString.allocationSize(value.`code`) +
+            FfiConverterBoolean.allocationSize(value.`approval`) +
+            FfiConverterLong.allocationSize(value.`expiresAt`) +
+            FfiConverterUInt.allocationSize(value.`maxUses`) +
+            FfiConverterUInt.allocationSize(value.`uses`) +
+            FfiConverterBoolean.allocationSize(value.`open`) +
+            FfiConverterTypeProfileView.allocationSize(value.`createdBy`) +
+            FfiConverterLong.allocationSize(value.`createdAt`)
+    )
+
+    override fun write(value: GroupInviteLinkView, buf: ByteBuffer) {
+            FfiConverterString.write(value.`code`, buf)
+            FfiConverterBoolean.write(value.`approval`, buf)
+            FfiConverterLong.write(value.`expiresAt`, buf)
+            FfiConverterUInt.write(value.`maxUses`, buf)
+            FfiConverterUInt.write(value.`uses`, buf)
+            FfiConverterBoolean.write(value.`open`, buf)
+            FfiConverterTypeProfileView.write(value.`createdBy`, buf)
+            FfiConverterLong.write(value.`createdAt`, buf)
+    }
+}
+
+
+
+/**
+ * A request to join a group I am an admin of.
+ */
+data class GroupJoinRequestView (
+    var `groupId`: kotlin.String
+    , 
+    var `from`: ProfileView
+    , 
+    var `ts`: kotlin.Long
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeGroupJoinRequestView: FfiConverterRustBuffer<GroupJoinRequestView> {
+    override fun read(buf: ByteBuffer): GroupJoinRequestView {
+        return GroupJoinRequestView(
+            FfiConverterString.read(buf),
+            FfiConverterTypeProfileView.read(buf),
+            FfiConverterLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: GroupJoinRequestView) = (
+            FfiConverterString.allocationSize(value.`groupId`) +
+            FfiConverterTypeProfileView.allocationSize(value.`from`) +
+            FfiConverterLong.allocationSize(value.`ts`)
+    )
+
+    override fun write(value: GroupJoinRequestView, buf: ByteBuffer) {
+            FfiConverterString.write(value.`groupId`, buf)
+            FfiConverterTypeProfileView.write(value.`from`, buf)
+            FfiConverterLong.write(value.`ts`, buf)
+    }
+}
+
+
+
+/**
+ * What the join screen shows for a link, before joining.
+ */
+data class GroupLinkPreview (
+    var `groupId`: kotlin.String
+    , 
+    /**
+     * The group's name and size when the link was made (I cannot see the
+     * group itself before joining).
+     */
+    var `name`: kotlin.String
+    , 
+    var `memberCount`: kotlin.UInt
+    , 
+    var `approval`: kotlin.Boolean
+    , 
+    /**
+     * The admin who made the link.
+     */
+    var `admin`: ProfileView
+    , 
+    /**
+     * Unix ms; 0 = never.
+     */
+    var `expiresAt`: kotlin.Long
+    , 
+    /**
+     * Past its expiry by this phone's clock.
+     */
+    var `expired`: kotlin.Boolean
+    , 
+    var `state`: GroupJoinState
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeGroupLinkPreview: FfiConverterRustBuffer<GroupLinkPreview> {
+    override fun read(buf: ByteBuffer): GroupLinkPreview {
+        return GroupLinkPreview(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterTypeProfileView.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterTypeGroupJoinState.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: GroupLinkPreview) = (
+            FfiConverterString.allocationSize(value.`groupId`) +
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterUInt.allocationSize(value.`memberCount`) +
+            FfiConverterBoolean.allocationSize(value.`approval`) +
+            FfiConverterTypeProfileView.allocationSize(value.`admin`) +
+            FfiConverterLong.allocationSize(value.`expiresAt`) +
+            FfiConverterBoolean.allocationSize(value.`expired`) +
+            FfiConverterTypeGroupJoinState.allocationSize(value.`state`)
+    )
+
+    override fun write(value: GroupLinkPreview, buf: ByteBuffer) {
+            FfiConverterString.write(value.`groupId`, buf)
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterUInt.write(value.`memberCount`, buf)
+            FfiConverterBoolean.write(value.`approval`, buf)
+            FfiConverterTypeProfileView.write(value.`admin`, buf)
+            FfiConverterLong.write(value.`expiresAt`, buf)
+            FfiConverterBoolean.write(value.`expired`, buf)
+            FfiConverterTypeGroupJoinState.write(value.`state`, buf)
+    }
+}
+
+
+
 data class GroupMessageView (
     var `id`: kotlin.String
     , 
@@ -8656,6 +9364,57 @@ public object FfiConverterTypeNotificationView: FfiConverterRustBuffer<Notificat
 
 
 /**
+ * A group I asked to join and am not in yet.
+ */
+data class PendingGroupJoinView (
+    var `groupId`: kotlin.String
+    , 
+    var `name`: kotlin.String
+    , 
+    var `approval`: kotlin.Boolean
+    , 
+    var `requestedAt`: kotlin.Long
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypePendingGroupJoinView: FfiConverterRustBuffer<PendingGroupJoinView> {
+    override fun read(buf: ByteBuffer): PendingGroupJoinView {
+        return PendingGroupJoinView(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: PendingGroupJoinView) = (
+            FfiConverterString.allocationSize(value.`groupId`) +
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterBoolean.allocationSize(value.`approval`) +
+            FfiConverterLong.allocationSize(value.`requestedAt`)
+    )
+
+    override fun write(value: PendingGroupJoinView, buf: ByteBuffer) {
+            FfiConverterString.write(value.`groupId`, buf)
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterBoolean.write(value.`approval`, buf)
+            FfiConverterLong.write(value.`requestedAt`, buf)
+    }
+}
+
+
+
+/**
  * A poll on a post. Counts include every vote this phone holds (votes are
  * public feed messages); each voter's latest vote before `closes_at` counts.
  */
@@ -8729,6 +9488,52 @@ public object FfiConverterTypePollView: FfiConverterRustBuffer<PollView> {
             FfiConverterLong.write(value.`closesAt`, buf)
             FfiConverterBoolean.write(value.`ended`, buf)
             FfiConverterOptionalUByte.write(value.`myVote`, buf)
+    }
+}
+
+
+
+/**
+ * profile (#97): a post friends liked or reposted lately, and who did.
+ */
+data class PopularPostView (
+    var `post`: PostView
+    , 
+    var `likedBy`: List<ProfileView>
+    , 
+    var `repostedBy`: List<ProfileView>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypePopularPostView: FfiConverterRustBuffer<PopularPostView> {
+    override fun read(buf: ByteBuffer): PopularPostView {
+        return PopularPostView(
+            FfiConverterTypePostView.read(buf),
+            FfiConverterSequenceTypeProfileView.read(buf),
+            FfiConverterSequenceTypeProfileView.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: PopularPostView) = (
+            FfiConverterTypePostView.allocationSize(value.`post`) +
+            FfiConverterSequenceTypeProfileView.allocationSize(value.`likedBy`) +
+            FfiConverterSequenceTypeProfileView.allocationSize(value.`repostedBy`)
+    )
+
+    override fun write(value: PopularPostView, buf: ByteBuffer) {
+            FfiConverterTypePostView.write(value.`post`, buf)
+            FfiConverterSequenceTypeProfileView.write(value.`likedBy`, buf)
+            FfiConverterSequenceTypeProfileView.write(value.`repostedBy`, buf)
     }
 }
 
@@ -9196,6 +10001,89 @@ public object FfiConverterTypePubInfo: FfiConverterRustBuffer<PubInfo> {
             FfiConverterOptionalString.write(value.`name`, buf)
             FfiConverterBoolean.write(value.`auto`, buf)
             FfiConverterBoolean.write(value.`connected`, buf)
+    }
+}
+
+
+
+/**
+ * A public group someone around me listed.
+ */
+data class PublicGroupView (
+    var `groupId`: kotlin.String
+    , 
+    var `name`: kotlin.String
+    , 
+    /**
+     * Members when its link was made (the current count once I'm in).
+     */
+    var `memberCount`: kotlin.UInt
+    , 
+    /**
+     * An admin approves each request ("Request"); otherwise "Join".
+     */
+    var `approval`: kotlin.Boolean
+    , 
+    /**
+     * The admin who listed it.
+     */
+    var `listedBy`: ProfileView
+    , 
+    var `listedAt`: kotlin.Long
+    , 
+    var `state`: GroupJoinState
+    , 
+    /**
+     * The `hopg1.` code to join with (`join_group_by_link`).
+     */
+    var `code`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypePublicGroupView: FfiConverterRustBuffer<PublicGroupView> {
+    override fun read(buf: ByteBuffer): PublicGroupView {
+        return PublicGroupView(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterTypeProfileView.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterTypeGroupJoinState.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: PublicGroupView) = (
+            FfiConverterString.allocationSize(value.`groupId`) +
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterUInt.allocationSize(value.`memberCount`) +
+            FfiConverterBoolean.allocationSize(value.`approval`) +
+            FfiConverterTypeProfileView.allocationSize(value.`listedBy`) +
+            FfiConverterLong.allocationSize(value.`listedAt`) +
+            FfiConverterTypeGroupJoinState.allocationSize(value.`state`) +
+            FfiConverterString.allocationSize(value.`code`)
+    )
+
+    override fun write(value: PublicGroupView, buf: ByteBuffer) {
+            FfiConverterString.write(value.`groupId`, buf)
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterUInt.write(value.`memberCount`, buf)
+            FfiConverterBoolean.write(value.`approval`, buf)
+            FfiConverterTypeProfileView.write(value.`listedBy`, buf)
+            FfiConverterLong.write(value.`listedAt`, buf)
+            FfiConverterTypeGroupJoinState.write(value.`state`, buf)
+            FfiConverterString.write(value.`code`, buf)
     }
 }
 
@@ -9756,6 +10644,53 @@ public object FfiConverterTypeGroupExitKind: FfiConverterRustBuffer<GroupExitKin
 
 
 /**
+ * 0.8: where I stand with a group whose link I opened.
+ */
+
+enum class GroupJoinState {
+    
+    /**
+     * Not asked yet.
+     */
+    NONE,
+    /**
+     * Asked; waiting for an admin (or for an admin's phone to add me).
+     */
+    REQUESTED,
+    /**
+     * I am in.
+     */
+    MEMBER;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeGroupJoinState: FfiConverterRustBuffer<GroupJoinState> {
+    override fun read(buf: ByteBuffer) = try {
+        GroupJoinState.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: GroupJoinState) = 4UL
+
+    override fun write(value: GroupJoinState, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+/**
  * 0.6: my place in a group.
  */
 
@@ -10126,6 +11061,21 @@ sealed class HopEvent {
         companion object
     }
     
+    /**
+     * groups (0.8): someone asked to join a group I am an admin of through
+     * its invite link and waits for approval (`group_join_requests`).
+     */
+    data class GroupJoinRequested(
+        val `groupId`: kotlin.String, 
+        val `groupName`: kotlin.String, 
+        val `from`: uniffi.hop.ProfileView) : HopEvent()
+        
+    {
+        
+
+        companion object
+    }
+    
 
     
 
@@ -10199,6 +11149,11 @@ public object FfiConverterTypeHopEvent : FfiConverterRustBuffer<HopEvent>{
             16 -> HopEvent.Typing(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
+                )
+            17 -> HopEvent.GroupJoinRequested(
+                FfiConverterString.read(buf),
+                FfiConverterString.read(buf),
+                FfiConverterTypeProfileView.read(buf),
                 )
             else -> throw RuntimeException("invalid enum value, something is very wrong!!")
         }
@@ -10330,6 +11285,15 @@ public object FfiConverterTypeHopEvent : FfiConverterRustBuffer<HopEvent>{
                 + FfiConverterString.allocationSize(value.`fromFeed`)
             )
         }
+        is HopEvent.GroupJoinRequested -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`groupId`)
+                + FfiConverterString.allocationSize(value.`groupName`)
+                + FfiConverterTypeProfileView.allocationSize(value.`from`)
+            )
+        }
     }
 
     override fun write(value: HopEvent, buf: ByteBuffer) {
@@ -10425,6 +11389,13 @@ public object FfiConverterTypeHopEvent : FfiConverterRustBuffer<HopEvent>{
                 buf.putInt(16)
                 FfiConverterString.write(value.`chat`, buf)
                 FfiConverterString.write(value.`fromFeed`, buf)
+                Unit
+            }
+            is HopEvent.GroupJoinRequested -> {
+                buf.putInt(17)
+                FfiConverterString.write(value.`groupId`, buf)
+                FfiConverterString.write(value.`groupName`, buf)
+                FfiConverterTypeProfileView.write(value.`from`, buf)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
@@ -11438,6 +12409,38 @@ public object FfiConverterOptionalTypeChatReplyView: FfiConverterRustBuffer<Chat
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeGroupInviteLinkView: FfiConverterRustBuffer<GroupInviteLinkView?> {
+    override fun read(buf: ByteBuffer): GroupInviteLinkView? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeGroupInviteLinkView.read(buf)
+    }
+
+    override fun allocationSize(value: GroupInviteLinkView?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeGroupInviteLinkView.allocationSize(value)
+        }
+    }
+
+    override fun write(value: GroupInviteLinkView?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeGroupInviteLinkView.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypeGroupPhotoView: FfiConverterRustBuffer<GroupPhotoView?> {
     override fun read(buf: ByteBuffer): GroupPhotoView? {
         if (buf.get().toInt() == 0) {
@@ -12242,6 +13245,34 @@ public object FfiConverterSequenceTypeFriendBirthdayView: FfiConverterRustBuffer
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeGroupJoinRequestView: FfiConverterRustBuffer<List<GroupJoinRequestView>> {
+    override fun read(buf: ByteBuffer): List<GroupJoinRequestView> {
+        val len = buf.getInt()
+        return List<GroupJoinRequestView>(len) {
+            FfiConverterTypeGroupJoinRequestView.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<GroupJoinRequestView>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeGroupJoinRequestView.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<GroupJoinRequestView>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeGroupJoinRequestView.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeGroupMessageView: FfiConverterRustBuffer<List<GroupMessageView>> {
     override fun read(buf: ByteBuffer): List<GroupMessageView> {
         val len = buf.getInt()
@@ -12550,6 +13581,62 @@ public object FfiConverterSequenceTypeNotificationView: FfiConverterRustBuffer<L
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypePendingGroupJoinView: FfiConverterRustBuffer<List<PendingGroupJoinView>> {
+    override fun read(buf: ByteBuffer): List<PendingGroupJoinView> {
+        val len = buf.getInt()
+        return List<PendingGroupJoinView>(len) {
+            FfiConverterTypePendingGroupJoinView.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<PendingGroupJoinView>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypePendingGroupJoinView.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<PendingGroupJoinView>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypePendingGroupJoinView.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypePopularPostView: FfiConverterRustBuffer<List<PopularPostView>> {
+    override fun read(buf: ByteBuffer): List<PopularPostView> {
+        val len = buf.getInt()
+        return List<PopularPostView>(len) {
+            FfiConverterTypePopularPostView.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<PopularPostView>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypePopularPostView.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<PopularPostView>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypePopularPostView.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypePostView: FfiConverterRustBuffer<List<PostView>> {
     override fun read(buf: ByteBuffer): List<PostView> {
         val len = buf.getInt()
@@ -12680,6 +13767,34 @@ public object FfiConverterSequenceTypePubInfo: FfiConverterRustBuffer<List<PubIn
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypePubInfo.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypePublicGroupView: FfiConverterRustBuffer<List<PublicGroupView>> {
+    override fun read(buf: ByteBuffer): List<PublicGroupView> {
+        val len = buf.getInt()
+        return List<PublicGroupView>(len) {
+            FfiConverterTypePublicGroupView.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<PublicGroupView>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypePublicGroupView.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<PublicGroupView>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypePublicGroupView.write(it, buf)
         }
     }
 }

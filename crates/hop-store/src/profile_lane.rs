@@ -80,6 +80,15 @@ pub(crate) fn index(
             )?;
             out.profile_changed = true;
         }
+        Content::PublicGroup { group, link } => {
+            tx.execute(
+                "INSERT INTO public_groups (feed, grp, seq, ts, link) VALUES (?1, ?2, ?3, ?4, ?5)
+                 ON CONFLICT(feed, grp) DO UPDATE SET seq = excluded.seq, ts = excluded.ts,
+                    link = excluded.link
+                 WHERE excluded.seq > public_groups.seq",
+                params![a, &group[..], seq, msg.ts, link],
+            )?;
+        }
         Content::PrivatePhoto { epoch, .. } => {
             tx.execute(
                 "INSERT OR IGNORE INTO sealed_posts (id, author, epoch, opened)
@@ -288,13 +297,74 @@ fn reapply_annotations(tx: &Connection, post: &Message) -> Result<()> {
 pub(crate) fn prune(tx: &Connection, feed: &[u8]) -> Result<()> {
     tx.execute("DELETE FROM profile_links WHERE feed = ?1", [feed])?;
     tx.execute("DELETE FROM profile_privacy WHERE feed = ?1", [feed])?;
+    tx.execute("DELETE FROM public_groups WHERE feed = ?1", [feed])?;
     tx.execute("DELETE FROM sealed_posts WHERE author = ?1", [feed])?;
     tx.execute("DELETE FROM friend_keys WHERE owner = ?1", [feed])?;
     tx.execute("DELETE FROM birthdays WHERE feed = ?1", [feed])?;
     Ok(())
 }
 
+/// A group someone around me lists (#97): the newest listing of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PublicGroupRow {
+    pub group: [u8; 16],
+    /// Who listed it (an admin when they did).
+    pub by: PublicKey,
+    pub ts: i64,
+    /// The signed invite link.
+    pub link: Vec<u8>,
+}
+
 impl Store {
+    /// Groups listed by the people whose feeds I hold (friends and friends
+    /// of friends), newest first. Per group only the newest listing counts,
+    /// whoever made it: when that one took the group off the list, it's
+    /// off.
+    pub fn public_groups(&self, limit: u32) -> Result<Vec<PublicGroupRow>> {
+        let mut st = self.conn.prepare_cached(
+            "SELECT grp, feed, ts, link FROM public_groups p
+             WHERE NOT EXISTS (SELECT 1 FROM public_groups q WHERE q.grp = p.grp
+                 AND (q.ts > p.ts OR (q.ts = p.ts AND q.feed > p.feed)))
+               AND link IS NOT NULL
+             ORDER BY ts DESC LIMIT ?1",
+        )?;
+        let rows = st.query_map([limit.min(200)], |r| {
+            let g: Vec<u8> = r.get(0)?;
+            let f: Vec<u8> = r.get(1)?;
+            Ok((g, f, r.get::<_, i64>(2)?, r.get::<_, Vec<u8>>(3)?))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (g, f, ts, link) = row?;
+            let (Ok(group), Ok(by)) = (
+                <[u8; 16]>::try_from(g.as_slice()),
+                <[u8; 32]>::try_from(f.as_slice()),
+            ) else {
+                continue;
+            };
+            out.push(PublicGroupRow {
+                group,
+                by: PublicKey(by),
+                ts,
+                link,
+            });
+        }
+        Ok(out)
+    }
+
+    /// My own latest listing of `group`: whether I list it now.
+    pub fn my_public_group_listed(&self, me: &PublicKey, group: &[u8; 16]) -> Result<bool> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT link IS NOT NULL FROM public_groups WHERE feed = ?1 AND grp = ?2",
+                params![&me.0[..], &group[..]],
+                |r| r.get::<_, bool>(0),
+            )
+            .optional()?
+            .unwrap_or(false))
+    }
+
     /// Whether `feed`'s profile is private (#76; none: public).
     pub fn profile_private(&self, feed: &PublicKey) -> Result<bool> {
         Ok(self

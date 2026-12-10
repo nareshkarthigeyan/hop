@@ -408,6 +408,8 @@ sealed interface HopEvent {
     data class JamInvited(val chat: String, val messageId: String, val from: Profile, val title: String) : HopEvent
     /** chat: [fromFeed] is typing in [chat] (their feed for a private chat, or a group id). Lapses after a few seconds. */
     data class Typing(val chat: String, val fromFeed: FeedId) : HopEvent
+    /** profile (#68): [from] asked to join [groupId] (I'm an admin) through its link and waits for approval. */
+    data class GroupJoinRequested(val groupId: String, val groupName: String, val from: Profile) : HopEvent
 }
 
 /** Mirrors `HopError` from the core. */

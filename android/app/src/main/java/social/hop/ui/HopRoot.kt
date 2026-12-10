@@ -378,6 +378,9 @@ private fun NavGraphBuilder.graph() {
     screen(Routes.GROUP, listOf(navArgument("id") { type = NavType.StringType })) { social.hop.ui.messages.GroupChatScreen(it.arguments!!.getString("id")!!) }
     screen(Routes.GROUP_INFO, listOf(navArgument("id") { type = NavType.StringType })) { social.hop.ui.messages.GroupInfoScreen(it.arguments!!.getString("id")!!) }
     screen(Routes.GROUP_ADD, listOf(navArgument("id") { type = NavType.StringType })) { social.hop.ui.messages.GroupAddScreen(it.arguments!!.getString("id")!!) }
+    // profile (#68)
+    screen(Routes.GROUP_INVITE, listOf(navArgument("id") { type = NavType.StringType })) { social.hop.ui.groups.GroupInviteScreen(it.arguments!!.getString("id")!!) }
+    screen(Routes.JOIN_GROUP, listOf(navArgument("code") { type = NavType.StringType; defaultValue = "" })) { social.hop.ui.groups.JoinGroupScreen(it.arguments!!.getString("code").orEmpty()) }
     // chat
     screen(Routes.SHARE_TO_CHAT, listOf(navArgument("post") { type = NavType.StringType })) { social.hop.ui.messages.ShareToChatScreen(it.arguments!!.getString("post")!!) }
     screen(Routes.FORWARD, listOf(navArgument("chat") { type = NavType.StringType }, navArgument("id") { type = NavType.StringType })) {

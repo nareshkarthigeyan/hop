@@ -55,6 +55,10 @@ class HopNotifier(private val context: Context, private val container: AppContai
                     runCatching { onNudged(event) }
                     return@collect
                 }
+                if (event is HopEvent.GroupJoinRequested) { // profile (#68)
+                    runCatching { onJoinRequested(event) }
+                    return@collect
+                }
                 if (container.sync?.appInForeground == true) return@collect
                 runCatching {
                     when (event) {
@@ -133,6 +137,18 @@ class HopNotifier(private val context: Context, private val container: AppContai
             container.toast("$name nudged you")
         } else {
             NudgeNotifications.show(context, event.fromFeed, name, event.ts)
+        }
+    }
+
+    /** profile (#68): someone asked to join a group I'm an admin of. Muted groups stay silent. */
+    private fun onJoinRequested(event: HopEvent.GroupJoinRequested) {
+        if (!container.session.opened) return
+        if (container.chatPrefs.isMuted(event.groupId)) return
+        val text = GroupJoinNotifications.title(event.from.name, event.groupName)
+        if (container.sync?.appInForeground == true) {
+            container.toast(text)
+        } else {
+            GroupJoinNotifications.show(context, event.groupId, text)
         }
     }
 

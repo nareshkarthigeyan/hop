@@ -149,6 +149,10 @@ class FakeBackend(
         var addedBy: FeedId? = null
         /** chat: the admin who removed me, if one did. */
         var removedBy: FeedId? = null
+        // profile (#68, #97)
+        var link: social.hop.data.GroupInviteLink? = null
+        var public = false
+        val joinRequests = ArrayList<Pair<FeedId, Long>>()
 
         fun isAdmin(f: FeedId) = f in members && (f == admin || f in admins)
 
@@ -1705,6 +1709,280 @@ class FakeBackend(
 
     override suspend fun sealedPhotoCount(feed: FeedId): Int = io {
         posts.count { it.author == feed && it.text != null && sealedLocked(it) }
+    }
+
+    // ---- profile (#68, #97): group invite links and public groups ------------------------------
+
+    /** A public group listed by someone around me that I'm not in (yet): only its link is on this phone. */
+    private class ListedGroup(
+        val id: String,
+        val name: String,
+        val members: List<FeedId>,
+        val approval: Boolean,
+        val listedBy: FeedId,
+        val ts: Long,
+        val code: String,
+    )
+    private val listedGroups = ArrayList<ListedGroup>()
+    private val pendingJoins = LinkedHashMap<String, Long>()
+    private var demoGroupsSeeded = false
+
+    private fun demoCode(seed: String) = "hopg1." + FakeIds.base32(FakeIds.sha256("demo-link:$seed")) + FakeIds.base32(FakeIds.sha256("demo-link2:$seed"))
+
+    /** Demo: groups listed around me, once there's a network. */
+    private fun seedListedGroupsLocked() {
+        if (demoGroupsSeeded || !slugs.containsKey("ama")) return
+        demoGroupsSeeded = true
+        val now = clock()
+        fun listed(key: String, name: String, by: String, members: List<String>, approval: Boolean, minutesAgo: Long) {
+            listedGroups += ListedGroup(
+                FakeIds.base32(FakeIds.sha256("demo-group:$key")).take(26), name, members.map(::feed), approval,
+                feed(by), now - minutesAgo * MINUTE, demoCode(key),
+            )
+        }
+        listed("zines", "Zine swap", "ama", listOf("ama", "ines", "sofia", "kenji"), approval = true, minutesAgo = 40)
+        listed("allotment", "Allotment neighbours", "maya", listOf("maya", "theo", "ama"), approval = false, minutesAgo = 300)
+        groupRecs.values.firstOrNull { it.name == "Sunday ride" }?.let { ride ->
+            ride.public = true
+            ride.link = social.hop.data.GroupInviteLink(demoCode("ride"), true, 0, 0, 0, true, profileLocked(ride.admin), now - DAY)
+        }
+    }
+
+    private fun linkCodesLocked(): Map<String, Any> {
+        seedListedGroupsLocked()
+        val out = HashMap<String, Any>()
+        listedGroups.forEach { out[it.code] = it }
+        groupRecs.values.forEach { g -> g.link?.let { out[it.code] = g } }
+        return out
+    }
+
+    private fun adminGroupLocked(groupId: String): GroupRec {
+        val g = requireGroup(groupId)
+        if (!g.isAdmin(requireMe()) || g.left) throw HopException.Invalid("Only admins can manage the invite link")
+        return g
+    }
+
+    override suspend fun groupInviteLink(groupId: String): social.hop.data.GroupInviteLink? = io {
+        seedListedGroupsLocked()
+        val g = requireGroup(groupId)
+        if (!g.isAdmin(requireMe())) null else g.link
+    }
+
+    override suspend fun createGroupInviteLink(groupId: String, approval: Boolean, expiresAt: Long, maxUses: Int): social.hop.data.GroupInviteLink {
+        val link = io {
+            val g = adminGroupLocked(groupId)
+            if (expiresAt != 0L && expiresAt <= clock()) throw HopException.Invalid("Pick an expiry in the future")
+            val made = social.hop.data.GroupInviteLink(demoCode("${g.id}:${nextId("l")}"), approval, expiresAt, maxUses, 0, true, profileLocked(requireMe()), clock())
+            g.link = made
+            g.messages += GroupMsgRec(nextId("g"), requireMe(), null, "You made a new invite link", clock())
+            made
+        }
+        emit(HopEvent.GroupsChanged(groupId))
+        if (simulateActivity) simulateJoinRequest(groupId)
+        return link
+    }
+
+    override suspend fun revokeGroupInviteLink(groupId: String) {
+        io {
+            val g = adminGroupLocked(groupId)
+            if (g.link == null) return@io
+            g.link = null
+            g.messages += GroupMsgRec(nextId("g"), requireMe(), null, "You turned off the invite link", clock())
+        }
+        emit(HopEvent.GroupsChanged(groupId))
+    }
+
+    override suspend fun groupLinkPreview(code: String): social.hop.data.GroupLinkPreview = io {
+        val m = requireMe()
+        when (val target = linkCodesLocked()[code.trim().lowercase()]) {
+            is ListedGroup -> social.hop.data.GroupLinkPreview(
+                target.id, target.name, target.members.size, target.approval, profileLocked(target.listedBy), 0, false,
+                when {
+                    groupRecs[target.id]?.let { m in it.members && !it.left } == true -> social.hop.data.GroupJoinState.Member
+                    target.id in pendingJoins -> social.hop.data.GroupJoinState.Requested
+                    else -> social.hop.data.GroupJoinState.None
+                },
+            )
+            is GroupRec -> {
+                val l = target.link!!
+                social.hop.data.GroupLinkPreview(
+                    target.id, target.name, target.members.size, l.approval, l.createdBy, l.expiresAt, false,
+                    if (m in target.members && !target.left) social.hop.data.GroupJoinState.Member else social.hop.data.GroupJoinState.None,
+                )
+            }
+            else -> throw HopException.Invalid("This group link is incomplete or damaged. Copy the whole link and try again.")
+        }
+    }
+
+    override suspend fun joinGroupByLink(code: String): social.hop.data.GroupJoinState {
+        val (state, groupId, wait) = io {
+            val m = requireMe()
+            when (val target = linkCodesLocked()[code.trim().lowercase()]) {
+                is GroupRec -> if (m in target.members && !target.left) {
+                    Triple(social.hop.data.GroupJoinState.Member, target.id, false)
+                } else {
+                    throw HopException.Invalid("This is your own group's link")
+                }
+                is ListedGroup -> {
+                    if (groupRecs[target.id]?.let { m in it.members && !it.left } == true) {
+                        Triple(social.hop.data.GroupJoinState.Member, target.id, false)
+                    } else if (target.approval) {
+                        pendingJoins[target.id] = clock()
+                        Triple(social.hop.data.GroupJoinState.Requested, target.id, true)
+                    } else {
+                        letInLocked(target)
+                        Triple(social.hop.data.GroupJoinState.Member, target.id, false)
+                    }
+                }
+                else -> throw HopException.Invalid("This group link is incomplete or damaged. Copy the whole link and try again.")
+            }
+        }
+        emit(HopEvent.GroupsChanged(groupId))
+        if (wait && simulateActivity) {
+            // Demo: the admin approves a little later.
+            scope.launch {
+                delay(4_000)
+                val let = io {
+                    val t = listedGroups.firstOrNull { it.id == groupId } ?: return@io false
+                    if (pendingJoins.remove(groupId) == null) return@io false
+                    letInLocked(t)
+                    true
+                }
+                if (let) emit(HopEvent.GroupsChanged(groupId))
+            }
+        }
+        return state
+    }
+
+    /** Adds me to a listed group, the way an admin's Welcome would. */
+    private fun letInLocked(t: ListedGroup) {
+        val m = requireMe()
+        val g = groupRecs.getOrPut(t.id) { GroupRec(t.id, t.name, t.listedBy, (t.members + m).distinct().toMutableList()) }
+        g.left = false
+        if (m !in g.members) g.members += m
+        g.public = true
+        g.addedBy = t.listedBy
+        g.messages += GroupMsgRec(nextId("g"), t.listedBy, null, "${shortName(t.listedBy)} added you", clock())
+        pendingJoins.remove(t.id)
+    }
+
+    override suspend fun cancelGroupJoin(groupId: String) {
+        io { pendingJoins.remove(groupId) }
+        emit(HopEvent.GroupsChanged(groupId))
+    }
+
+    override suspend fun groupJoinRequests(groupId: String): List<social.hop.data.GroupJoinRequest> = io {
+        val g = requireGroup(groupId)
+        if (!g.isAdmin(requireMe())) emptyList() else g.joinRequests.map { (f, ts) -> social.hop.data.GroupJoinRequest(groupId, profileLocked(f), ts) }
+    }
+
+    override suspend fun approveGroupJoin(groupId: String, feed: FeedId) {
+        io {
+            val g = adminGroupLocked(groupId)
+            if (g.joinRequests.none { it.first == feed }) throw HopException.Invalid("They're not waiting to join")
+            if (g.members.size >= Limits.GROUP_MAX_MEMBERS) throw HopException.Invalid("Groups have up to ${Limits.GROUP_MAX_MEMBERS} people")
+            g.joinRequests.removeAll { it.first == feed }
+            g.members += feed
+            g.link = g.link?.let { it.copy(uses = it.uses + 1) }
+            g.messages += GroupMsgRec(nextId("g"), requireMe(), null, "You added ${shortName(feed)}", clock())
+        }
+        emit(HopEvent.GroupsChanged(groupId))
+    }
+
+    override suspend fun declineGroupJoin(groupId: String, feed: FeedId) {
+        io { requireGroup(groupId).joinRequests.removeAll { it.first == feed } }
+        emit(HopEvent.GroupsChanged(groupId))
+    }
+
+    override suspend fun groupPublic(groupId: String): Boolean = io {
+        seedListedGroupsLocked()
+        requireGroup(groupId).public
+    }
+
+    override suspend fun setGroupPublic(groupId: String, public: Boolean) {
+        val made = io {
+            val g = adminGroupLocked(groupId)
+            if (g.public == public) return@io false
+            g.public = public
+            g.messages += GroupMsgRec(nextId("g"), requireMe(), null, if (public) "You made the group public" else "You made the group private", clock())
+            if (public && g.link?.open != true) {
+                g.link = social.hop.data.GroupInviteLink(demoCode("${g.id}:${nextId("l")}"), true, 0, 0, 0, true, profileLocked(requireMe()), clock())
+                true
+            } else {
+                false
+            }
+        }
+        emit(HopEvent.GroupsChanged(groupId))
+        if (made && simulateActivity) simulateJoinRequest(groupId)
+    }
+
+    override suspend fun publicGroups(limit: Int): List<social.hop.data.PublicGroup> = io {
+        seedListedGroupsLocked()
+        val m = requireMe()
+        val mine = groupRecs.values.filter { it.public && it.link?.open == true && it.id !in listedGroups.map { l -> l.id } }.map { g ->
+            social.hop.data.PublicGroup(
+                g.id, g.name, g.members.size, g.link!!.approval, g.link!!.createdBy, g.link!!.createdAt,
+                if (m in g.members && !g.left) social.hop.data.GroupJoinState.Member else social.hop.data.GroupJoinState.None, g.link!!.code,
+            )
+        }
+        val listed = listedGroups.filter { it.listedBy !in blocked }.map { t ->
+            val g = groupRecs[t.id]
+            val member = g != null && m in g.members && !g.left
+            social.hop.data.PublicGroup(
+                t.id, t.name, g?.takeIf { member }?.members?.size ?: t.members.size, t.approval, profileLocked(t.listedBy), t.ts,
+                when {
+                    member -> social.hop.data.GroupJoinState.Member
+                    t.id in pendingJoins -> social.hop.data.GroupJoinState.Requested
+                    else -> social.hop.data.GroupJoinState.None
+                },
+                t.code,
+            )
+        }
+        (listed + mine).sortedByDescending { it.listedAt }.take(limit)
+    }
+
+    override suspend fun popularWithFriends(limit: Int): List<social.hop.ui.discover.PopularPost> = io {
+        val m = requireMe()
+        val since = clock() - social.hop.ui.discover.AroundYou.WEEK_MS
+        val friends = follows.getValue(m).filter { isFriendLocked(m, it) && it !in blocked }.toSet()
+        val liked = likes.filter { it.by in friends && it.ts >= since }.groupBy { it.target }
+        val reposted = reposts.filter { it.by in friends && it.ts >= since }.groupBy { it.target }
+        (liked.keys + reposted.keys).mapNotNull { id ->
+            val p = postsById[id]?.takeIf { it.text != null && it.author != m && it.replyTo == null && it.author !in blocked && it.id !in archivedIds }
+                ?: return@mapNotNull null
+            val l = liked[id].orEmpty().map { it.by }.distinct()
+            val r = reposted[id].orEmpty().map { it.by }.distinct()
+            val last = (liked[id].orEmpty().map { it.ts } + reposted[id].orEmpty().map { it.ts }).max()
+            Triple(p, l to r, last)
+        }
+            .sortedWith(compareByDescending<Triple<PostRec, Pair<List<FeedId>, List<FeedId>>, Long>> { (it.second.first + it.second.second).distinct().size }.thenByDescending { it.third })
+            .take(limit)
+            .map { (p, lr, _) -> social.hop.ui.discover.PopularPost(postLocked(p, null), lr.first.map(::profileLocked), lr.second.map(::profileLocked)) }
+    }
+
+    override suspend fun friendsOnline(): List<Profile> = io {
+        val m = requireMe()
+        // Demo: a few friends are always around.
+        follows.getValue(m).filter { isFriendLocked(m, it) && it !in blocked }.take(3).map(::profileLocked)
+    }
+
+    /** Demo: someone a couple of hops away asks to join a group of mine through its link. */
+    private fun simulateJoinRequest(groupId: String) {
+        scope.launch {
+            delay(3_000)
+            val asked = io {
+                val g = groupRecs[groupId] ?: return@io null
+                if (g.link?.approval != true) return@io null
+                val who = listOf("ama", "kenji", "sofia", "priya").mapNotNull { slugs[it] }.firstOrNull { it !in g.members && g.joinRequests.none { r -> r.first == it } }
+                    ?: return@io null
+                g.joinRequests += who to clock()
+                HopEvent.GroupJoinRequested(groupId, g.name, profileLocked(who))
+            }
+            if (asked != null) {
+                emit(asked)
+                emit(HopEvent.GroupsChanged(groupId))
+            }
+        }
     }
 
     override suspend fun profileLinks(feed: FeedId): List<social.hop.data.ProfileLink> = io {

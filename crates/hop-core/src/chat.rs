@@ -357,6 +357,13 @@ pub(crate) fn describe_event(
         GroupBody::SetSettings(_) => format!("{who} changed the group settings"),
         // Never in a timeline (replay uses it as a starting point).
         GroupBody::Welcome(w) => format!("{who} shared \u{201c}{}\u{201d}", w.name),
+        // 0.8 invite links: never in a timeline either (they change no membership).
+        GroupBody::InviteLink(_) => format!("{who} made a new invite link"),
+        GroupBody::RevokeInviteLink(_) => format!("{who} turned off the invite link"),
+        GroupBody::JoinRequest(_) => format!("{who} asked to join"),
+        GroupBody::SetPublic(true) => format!("{who} made the group public"),
+        GroupBody::SetPublic(false) => format!("{who} made the group private"),
+        _ => String::new(), // profile (#68): kept indexes never decode
     })
 }
 

@@ -535,6 +535,24 @@ fn profile_private(feed: String) -> bool     // anyone can tell; only friends op
 fn sealed_photo_count(feed: String) -> u32   // their private photos here that I can't open
 ```
 
+Groups by link and public groups (#68, #97; `group_links.rs`, `public_groups.rs`):
+
+```text
+fn create_group_invite_link(group_id, approval, expires_ms, max_uses) -> GroupInviteLinkView // admins; replaces the old link
+fn group_invite_link(group_id) -> Option<GroupInviteLinkView>
+fn revoke_group_invite_link(group_id)
+fn group_link_preview(code) -> GroupLinkPreview          // name, size, who shared it, my state; verifies the signature
+fn join_group_by_link(code) -> GroupJoinState            // Member (no approval, an admin's phone said yes) or Requested
+fn cancel_group_join(group_id) / pending_group_joins()
+fn group_join_requests(group_id) / approve_group_join(group_id, feed) / decline_group_join(group_id, feed)
+fn set_group_public(group_id, public) / group_public(group_id) -> bool   // admins; lists the open link (makes one, with approval, if none)
+fn public_groups(limit) -> Vec<PublicGroupView>          // listed by friends and friends of friends, newest first
+fn popular_with_friends(limit) -> Vec<PopularPostView>   // posts friends liked or reposted this week, most friends first
+fn friends_online() -> Vec<ProfileView>                  // friends connected to this phone now
+```
+
+Events: `GroupJoinRequested { group_id, group_name, from }` reaches admins.
+
 Friend keys (`profile_lane.rs`): `friend_epoch()` picks the epoch to seal
 with (rotating when a holder is no longer a friend); `sync_friend_keys_soon()`
 runs on start, after a restore, after `follow`, and when ingested follows,

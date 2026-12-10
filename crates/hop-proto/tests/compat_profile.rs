@@ -115,7 +115,34 @@ fn profile_records() -> Vec<Content> {
             epoch: 2,
             sealed: vec![4; 900],
         },
+        public_group(),
+        Content::PublicGroup {
+            group: [7; 16],
+            link: None,
+        },
     ]
+}
+
+/// profile (#97): a group listed with its signed invite link.
+fn public_group() -> Content {
+    let admin = hop_proto::Identity::generate();
+    let link = hop_proto::group_link::GroupLink {
+        group: [7; 16],
+        id: [1; 16],
+        admin: admin.public(),
+        admins: vec![admin.public()],
+        name: "Sunday runs".into(),
+        members: 6,
+        created_ms: 1_700_000_000_000,
+        expires_ms: 0,
+        max_uses: 0,
+        approval: true,
+        relay_url: None,
+    };
+    Content::PublicGroup {
+        group: [7; 16],
+        link: Some(link.sign(&admin).unwrap()),
+    }
 }
 
 #[test]
@@ -222,4 +249,27 @@ proptest! {
         // Either this version reads it as a valid record, or it is an opaque Dm; never a panic.
         let _ = Message::create(&id, 1, None, 1, Content::Dm { envelope: env });
     }
+}
+
+#[test]
+fn a_listed_group_must_carry_a_link_to_itself() {
+    let Content::PublicGroup { link, .. } = public_group() else {
+        unreachable!()
+    };
+    let wrong = Content::PublicGroup {
+        group: [8; 16],
+        link: link.clone(),
+    };
+    assert!(wrong.validate().is_err(), "a link to another group");
+    let mut bad = link.unwrap();
+    bad[3] ^= 1;
+    assert!(
+        Content::PublicGroup {
+            group: [7; 16],
+            link: Some(bad),
+        }
+        .validate()
+        .is_err(),
+        "a tampered link"
+    );
 }

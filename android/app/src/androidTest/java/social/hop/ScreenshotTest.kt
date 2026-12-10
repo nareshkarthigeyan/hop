@@ -147,17 +147,6 @@ class ScreenshotTest {
     }
 
     @Test
-    fun networkImagesTapToLoad() {
-        val backend = start()
-        waitTag("compose-fab")
-        rule.onNodeWithText("Network").performClick()
-        waitTag("home-network")
-        rule.onNodeWithTag("home-network").performScrollToKey(imagePost(backend, network = true).rowKey)
-        rule.mainClock.advanceTimeBy(1_000)
-        shot("34_network_tap_to_load")
-    }
-
-    @Test
     fun notifications() {
         start()
         waitTag("compose-fab")

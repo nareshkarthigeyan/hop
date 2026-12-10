@@ -122,6 +122,8 @@ class MainActivity : ComponentActivity() {
         // profile (#105): a profile link opens the profile (it offers Add friend when we aren't friends).
         if (intent.action == Intent.ACTION_VIEW) {
             social.hop.data.HandleLinks.parse(intent.dataString)?.let { return social.hop.ui.Routes.profile(it.feed) }
+            // profile (#68): a group link opens the join screen.
+            social.hop.data.GroupLinks.parse(intent.dataString)?.let { return social.hop.ui.Routes.joinGroup(it) }
         }
         val invite = when {
             intent.action == Intent.ACTION_VIEW && intent.data?.scheme == "hop" -> intent.dataString

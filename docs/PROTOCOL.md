@@ -261,6 +261,10 @@ GroupBody  = 0 Text(String) | 1 Create { name, salt: [u8;16], members: Vec<feed>
            | 6 Promote(Vec<feed>) | 7 Demote(Vec<feed>) | 8 TransferOwnership(feed)
            | 9 SetDescription(String) | 10 SetPhoto(Option<ChatMedia>)
            | 11 SetSettings(GroupSettings) | 12 Welcome(GroupSnapshot)
+           // 13 ..= 49 are kept unused and never decode
+           // 0.8 group links and public groups (#68, #97)
+           | 50 InviteLink(token) | 51 RevokeInviteLink([u8;16])
+           | 52 JoinRequest(token) | 53 SetPublic(bool)
 GroupSettings = { members_can_add: bool, members_can_edit: bool, admins_only_send: bool }
 GroupSnapshot = { founder: feed, salt: [u8;16], name, members: Vec<feed>, owner: feed,
                   admins: Vec<feed>, description, photo: Option<ChatMedia>,
@@ -911,6 +915,45 @@ they see earlier private photos); the author's `Delete`, `Archive` and
 `Album` messages for it are applied then. Going public again seals nothing
 new and unseals nothing. Older versions keep both as opaque content
 (`reindexed_ext_private` after an upgrade).
+
+### Group invite links (#68)
+
+```
+code      = "hopg1." ‖ base32_lower(token)        // shared as https://hop.nareshkarthigeyan.com/g#<code>
+token     = postcard(GroupLink) ‖ sig[64]
+sig       = ed25519_sign(admin, "hop/group-link/1" ‖ postcard(GroupLink))
+GroupLink = { group: [u8;16], id: [u8;16], admin: feed, admins: Vec<feed> (≤ 4, admin first),
+              name, members: u16, created_ms: i64, expires_ms: i64 (0 never),
+              max_uses: u32 (0 unlimited), approval: bool, relay_url: Option<String> }
+```
+
+A link grants nothing by itself. An admin posts `InviteLink(token)` in the
+group (it replaces the earlier link; `RevokeInviteLink(id)` turns it off).
+Someone who opens the link sends `JoinRequest(token)` in a group message
+sealed only for the admins the link names, and dials them directly. An
+admin's phone checks the token against the group's current link (same id,
+not revoked, not expired, uses left): with `approval` off it answers at once
+with the ordinary `Welcome` + `AddMembers`; with it on, an admin taps Let in.
+Links carry no IP addresses; `relay_url` is a dialing hint only.
+
+Group bodies are decoded canonically: an over-long varint or trailing bytes
+are refused, so one body has exactly one encoding.
+
+### Public groups (#97)
+
+```
+55 PublicGroup { group: [u8;16], link: Option<bytes> }  // a signed GroupLink token
+```
+
+Groups are private unless an admin sends `SetPublic(true)`. That admin's app
+then publishes `PublicGroup` with the group's current open link (and again
+whenever the link changes); `link: None` unlists it. The link must verify and
+be for `group`. Readers keep the newest listing per (author, group) and show
+a group when some listing still carries a valid, unexpired link and the lister
+is not blocked. Since listings are ordinary feed messages, they reach the
+lister's friends and friends of friends and nobody further. Older versions
+keep `PublicGroup` as opaque content (`reindexed_ext_public_groups`) and skip
+group messages with the new bodies, which they cannot decode.
 
 ## Photo archive
 

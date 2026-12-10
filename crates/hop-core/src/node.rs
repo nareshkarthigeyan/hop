@@ -530,7 +530,7 @@ impl HopNode {
     /// My current addresses. Right after `start()` the endpoint may not have
     /// connected to its home relay yet; wait briefly for it so invites carry
     /// a relay URL (the path that works across NATs).
-    fn my_addr_settled(&self) -> hop_proto::InviteAddr {
+    pub(crate) fn my_addr_settled(&self) -> hop_proto::InviteAddr {
         let deadline = Instant::now() + INVITE_ADDR_WAIT;
         loop {
             let addr = lock(&self.inner.net).as_ref().map(|n| n.my_addr());
@@ -667,6 +667,7 @@ impl HopNode {
         let mut profiles: Vec<String> = Vec::new();
         let mut images: Vec<(PublicKey, [u8; 32], u32)> = Vec::new();
         let mut chat_media: Vec<(PublicKey, [u8; 32], u32)> = Vec::new(); // chat
+        let mut join_requests: Vec<([u8; 16], hop_proto::MsgId)> = Vec::new(); // groups (0.8)
         let mut karma = false; // karma: something that may change my karma
         let mut friends_may_change = false; // profile: friend keys
         for e in batch {
@@ -706,6 +707,10 @@ impl HopNode {
                                     group_id: crate::views::hex(&g),
                                 },
                             );
+                            // groups (0.8): someone asked to join through a link.
+                            if i.join_request && i.new {
+                                join_requests.push((g, i.id));
+                            }
                         }
                         if i.profile_changed {
                             let f = i.author.to_feed_id();
@@ -789,6 +794,17 @@ impl HopNode {
         }
         if !profiles.is_empty() {
             push(&mut out, HopEvent::ProfilesChanged { feeds: profiles });
+        }
+        // groups (0.8): let people in through an open link, or tell the app.
+        let mut groups: Vec<[u8; 16]> = join_requests.iter().map(|(g, _)| *g).collect();
+        groups.dedup();
+        for g in groups {
+            let ids: Vec<hop_proto::MsgId> = join_requests
+                .iter()
+                .filter(|(x, _)| *x == g)
+                .map(|(_, id)| *id)
+                .collect();
+            out.extend(self.on_join_requests(g, &ids));
         }
         if karma && let Some(e) = self.karma_event() {
             out.push(e);

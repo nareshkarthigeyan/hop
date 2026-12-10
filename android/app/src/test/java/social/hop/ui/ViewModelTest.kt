@@ -46,13 +46,12 @@ class ViewModelTest {
     fun tearDown() = Dispatchers.resetMain()
 
     @Test
-    fun homeLoadsBothTabsAndPaginates() = runTest(dispatcher) {
+    fun homeLoadsFriendsAndPaginates() = runTest(dispatcher) {
         val vm = HomeViewModel(container)
         advanceUntilIdle()
         val first = vm.following.state.value
         assertFalse(first.loading)
         assertEquals(20, first.items.size)
-        assertTrue(vm.network.state.value.items.isNotEmpty())
         vm.following.loadMore()
         advanceUntilIdle()
         val more = vm.following.state.value

@@ -7,6 +7,7 @@ pub mod chat;
 pub mod dm;
 pub mod friend_keys; // profile
 pub mod group;
+pub mod group_link;
 pub mod invite;
 pub mod jam;
 pub mod keys;

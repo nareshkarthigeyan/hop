@@ -462,8 +462,13 @@ class PubNode:
 
 
 def network_has(dev, text):
-    tab(dev, "home")
-    dev.tap(contains="Network")
+    """Whether a post from the network (friends of friends) is on the phone: Home is friends only since
+    #97, so search for it in Discover. Types the first half and looks for the whole text in the results."""
+    tab(dev, "discover")
+    dev.tap(tag="search-field")
+    dev.clear_field()
+    dev.type(text[: max(4, len(text) // 2)])
+    time.sleep(1.5)  # the search is debounced
     return dev.find(contains=text) is not None
 
 
@@ -539,8 +544,7 @@ class PeerScenario:
     @step("block: A blocks C; C's posts disappear and stop arriving")
     def block(self):
         self.c = CliNode("C", os.path.join(self.workdir, "c"))
-        tab(self.a, "home")
-        self.a.tap(contains="Network")
+        assert network_has(self.a, self.c_post), "C's post is in A's search"
         self.a.tap(desc="Cli Carol", timeout=30)  # the avatar opens the profile
         self.a.tap(desc="More")
         self.a.tap(contains="Block")
