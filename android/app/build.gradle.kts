@@ -4,6 +4,7 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.roborazzi)
 }
 
 // The Rust core ships as a uniffi-generated Kotlin file plus libhop_core.so.
@@ -176,6 +177,8 @@ android {
 
     testOptions {
         unitTests.isReturnDefaultValues = true
+        // Robolectric (the screenshot tests) reads the merged resources and manifest.
+        unitTests.isIncludeAndroidResources = true
         animationsDisabled = true
     }
 
@@ -250,6 +253,15 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.org.json)
     testImplementation(libs.kotlinx.coroutines.test)
+    // Screenshot tests on the JVM (src/test/java/social/hop/screenshots, docs/E2E.md).
+    testImplementation(platform(libs.compose.bom))
+    testImplementation(libs.compose.ui.test.junit4)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.roborazzi)
+    testImplementation(libs.roborazzi.compose)
+    testImplementation(libs.roborazzi.junit.rule)
+    testImplementation(libs.androidx.test.core)
+    testImplementation(libs.androidx.test.ext.junit)
 
     androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.compose.ui.test.junit4)
@@ -271,3 +283,26 @@ val checkReleaseCore by tasks.registering {
     }
 }
 tasks.matching { it.name == "preReleaseBuild" || it.name == "prePlayReleaseBuild" }.configureEach { dependsOn(checkReleaseCore) }
+
+// ---- Screenshots without an emulator (docs/E2E.md) ----
+// Roborazzi renders composables on the JVM through Robolectric:
+//   ./gradlew :app:recordRoborazziDebug     writes PNGs to android/app/screenshots/
+//   ./gradlew :app:verifyRoborazziDebug     compares against them
+// The screenshot tests (package social.hop.screenshots) only run for a Roborazzi
+// task or with -Phop.screenshots=true, so :app:testDebugUnitTest stays fast.
+roborazzi {
+    outputDir.set(layout.projectDirectory.dir("screenshots"))
+}
+val hopScreenshots: Boolean = providers.gradleProperty("hop.screenshots").orNull == "true" ||
+    gradle.startParameter.taskNames.any { it.contains("Roborazzi", ignoreCase = true) }
+tasks.withType<Test>().configureEach {
+    if (!hopScreenshots) exclude("social/hop/screenshots/**")
+    // Robolectric's native graphics, so Compose draws real pixels.
+    systemProperty("robolectric.graphicsMode", "NATIVE")
+    systemProperty("robolectric.pixelCopyRenderMode", "hardware")
+    if (hopScreenshots) {
+        // Shots render in parallel; two forks is plenty on a shared machine.
+        maxParallelForks = 2
+        maxHeapSize = "2g"
+    }
+}
