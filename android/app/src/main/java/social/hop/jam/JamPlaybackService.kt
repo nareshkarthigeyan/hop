@@ -9,7 +9,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
@@ -27,7 +26,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import social.hop.HopApp
 import social.hop.R
 import social.hop.data.model.Jam
@@ -186,18 +184,7 @@ class JamPlaybackService : Service() {
         if (artLoading == videoId || !JamLinks.isVideoId(videoId)) return null
         artLoading = videoId
         scope.launch {
-            val b = withContext(Dispatchers.IO) {
-                runCatching {
-                    val c = java.net.URL("https://i.ytimg.com/vi/$videoId/hqdefault.jpg").openConnection() as java.net.HttpURLConnection
-                    c.connectTimeout = 8_000
-                    c.readTimeout = 8_000
-                    try {
-                        c.inputStream.use { BitmapFactory.decodeStream(it) }
-                    } finally {
-                        c.disconnect()
-                    }
-                }.getOrNull()
-            }
+            val b = JamArt.load(videoId)
             if (artLoading == videoId) artLoading = null
             art = videoId to b
             update()

@@ -29,6 +29,8 @@ object Edition {
      * app (a media-playback foreground service and lock-screen controls). Off on Play: YouTube's
      * embedded-player terms don't allow playing a video nobody can see, so there the Jam
      * pauses on this phone when hidden and picture-in-picture is the way to keep watching.
+     * Audio mode never opens picture-in-picture, so on Play leaving the app in audio mode
+     * pauses the Jam on this phone; elsewhere it plays on behind the media notification.
      */
     val jamBackgroundPlay: Boolean get() = BuildConfig.STORE != STORE_PLAY
 

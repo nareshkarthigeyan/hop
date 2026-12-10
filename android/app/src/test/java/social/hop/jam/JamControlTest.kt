@@ -160,9 +160,11 @@ class JamControlTest {
         val b = backend()
         hosting(b)
         val j = b.jamCurrent()!!
-        assertTrue(JamPip.wanted(j))
-        assertFalse(JamPip.wanted(j.copy(playing = false)))
-        assertFalse(JamPip.wanted(j.copy(current = null)))
-        assertFalse(JamPip.wanted(null))
+        assertTrue(JamPip.wanted(j, JamMode.Video))
+        assertFalse(JamPip.wanted(j.copy(playing = false), JamMode.Video))
+        assertFalse(JamPip.wanted(j.copy(current = null), JamMode.Video))
+        assertFalse(JamPip.wanted(null, JamMode.Video))
+        // Audio mode has nothing to watch: no window (background play, or a pause in the Play build).
+        assertFalse(JamPip.wanted(j, JamMode.Music))
     }
 }

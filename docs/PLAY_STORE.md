@@ -35,7 +35,7 @@ difference in the app's code goes through `social.hop.Edition`
 | Feature | GitHub | F-Droid | Play | Reason |
 |---|---|---|---|---|
 | In-app updates (`Edition.updater`) | On | Off | Off | F-Droid and Play install updates themselves; Play forbids apps that update themselves, so `REQUEST_INSTALL_PACKAGES` and the install receiver are removed from the manifest too. |
-| Jam keeps playing in the background (`Edition.jamBackgroundPlay`) | On | On | Off | YouTube's embedded-player terms don't allow playing a video nobody can see. On Play a Jam pauses on the phone when Hop is hidden and picture-in-picture is the way to keep watching; the `mediaPlayback` service and its permission are removed from the Play manifest. |
+| Jam keeps playing in the background (`Edition.jamBackgroundPlay`) | On | On | Off | YouTube's embedded-player terms don't allow playing a video nobody can see. On Play a Jam pauses on the phone when Hop is hidden and picture-in-picture is the way to keep watching; the `mediaPlayback` service and its permission are removed from the Play manifest. Audio mode never opens picture-in-picture (there's nothing to watch): elsewhere it plays on behind the media notification, on Play it pauses on the phone when Hop is left. |
 | "Updates come from …" in Settings (`Edition.updatesFrom`) | Update checker | F-Droid | Google Play | Follows the updater. |
 
 ## Building and signing

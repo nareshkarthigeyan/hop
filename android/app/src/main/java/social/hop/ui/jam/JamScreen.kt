@@ -79,6 +79,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -287,7 +288,9 @@ fun JamMiniBar(aboveKeyboard: Boolean = false, showVideo: Boolean = true) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 val p = player
-                if (p != null && showVideo && !pip && jam != null && j.currentTrack != null) {
+                val mode by m.mode.collectAsStateWithLifecycle()
+                val art = j.currentTrack?.takeIf { mode == JamMode.Music }?.videoId?.let { rememberJamArt(it) }
+                if (p != null && showVideo && !pip && jam != null && j.currentTrack != null && mode == JamMode.Video) {
                     Box(
                         Modifier
                             .size(if (compact) 48.dp else 64.dp, if (compact) 27.dp else 36.dp)
@@ -297,6 +300,18 @@ fun JamMiniBar(aboveKeyboard: Boolean = false, showVideo: Boolean = true) {
                             .testTag("jam-mini-video"),
                     )
                     DisposableEffect(p) { onDispose { p.release(JamSlot.Mini) } }
+                } else if (art != null) {
+                    // Audio mode: the artwork; the player plays on unseen.
+                    LaunchedEffect(p) { p?.release(JamSlot.Mini) }
+                    androidx.compose.foundation.Image(
+                        art,
+                        null,
+                        Modifier
+                            .size(if (compact) 27.dp else 36.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .testTag("jam-mini-art"),
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    )
                 } else {
                     LaunchedEffect(p) { p?.release(JamSlot.Mini) }
                     JamLogo(if (compact) 24.dp else 34.dp, bobbing = j.playing)
@@ -336,6 +351,15 @@ fun JamMiniBar(aboveKeyboard: Boolean = false, showVideo: Boolean = true) {
             }
         }
     }
+}
+
+/** The video's thumbnail as artwork: null until it arrives (or if it can't). */
+@Composable
+private fun rememberJamArt(videoId: String): androidx.compose.ui.graphics.ImageBitmap? {
+    val art by androidx.compose.runtime.produceState(social.hop.jam.JamArt.cached(videoId)?.asImageBitmap(), videoId) {
+        if (value == null) value = social.hop.jam.JamArt.load(videoId)?.asImageBitmap()
+    }
+    return art
 }
 
 // ---- The Jam screen -------------------------------------------------------------------------

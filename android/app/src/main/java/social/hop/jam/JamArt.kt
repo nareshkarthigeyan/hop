@@ -1,0 +1,34 @@
+package social.hop.jam
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.LruCache
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/** A video's YouTube thumbnail, the artwork of audio mode (mini-player, notification), kept for a while. */
+object JamArt {
+    private val cache = LruCache<String, Bitmap>(8)
+
+    fun cached(videoId: String): Bitmap? = cache.get(videoId)
+
+    /** Null if it isn't a video id or the picture can't be fetched. */
+    suspend fun load(videoId: String): Bitmap? {
+        cache.get(videoId)?.let { return it }
+        if (!JamLinks.isVideoId(videoId)) return null
+        val b = withContext(Dispatchers.IO) {
+            runCatching {
+                val c = java.net.URL("https://i.ytimg.com/vi/$videoId/hqdefault.jpg").openConnection() as java.net.HttpURLConnection
+                c.connectTimeout = 8_000
+                c.readTimeout = 8_000
+                try {
+                    c.inputStream.use { BitmapFactory.decodeStream(it) }
+                } finally {
+                    c.disconnect()
+                }
+            }.getOrNull()
+        }
+        if (b != null) cache.put(videoId, b)
+        return b
+    }
+}

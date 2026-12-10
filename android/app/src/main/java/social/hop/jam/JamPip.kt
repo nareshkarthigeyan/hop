@@ -27,15 +27,19 @@ object JamPip {
     /** True while the app is a picture-in-picture window for the Jam. */
     val active = MutableStateFlow(false)
 
-    /** A Jam is playing something: leaving the app should shrink it, not hide it. */
-    fun wanted(j: Jam?): Boolean = j != null && j.playing && j.currentTrack != null
+    /**
+     * A Jam is playing something in video mode: leaving the app should shrink it, not hide it.
+     * In audio mode there is nothing to watch: it plays on behind the media notification
+     * (or, in the Play build, pauses on this phone like any hidden player).
+     */
+    fun wanted(j: Jam?, mode: JamMode): Boolean = mode == JamMode.Video && j != null && j.playing && j.currentTrack != null
 
     private var applied: Boolean? = null
 
     /** Keeps the activity's picture-in-picture settings in step with the Jam. */
-    fun sync(activity: Activity, j: Jam?) {
+    fun sync(activity: Activity, j: Jam?, mode: JamMode) {
         if (Build.VERSION.SDK_INT < 26 || !supported(activity)) return
-        val w = wanted(j)
+        val w = wanted(j, mode)
         if (w == applied) return
         applied = w
         runCatching { activity.setPictureInPictureParams(params(w)) }
@@ -47,8 +51,8 @@ object JamPip {
     }
 
     /** Android 8–11: the user is leaving the app; shrink a playing Jam into a window. */
-    fun onUserLeaveHint(activity: Activity, j: Jam?) {
-        if (Build.VERSION.SDK_INT < 26 || Build.VERSION.SDK_INT >= 31 || !supported(activity) || !wanted(j)) return
+    fun onUserLeaveHint(activity: Activity, j: Jam?, mode: JamMode) {
+        if (Build.VERSION.SDK_INT < 26 || Build.VERSION.SDK_INT >= 31 || !supported(activity) || !wanted(j, mode)) return
         runCatching { activity.enterPictureInPictureMode(params(true)) }
     }
 

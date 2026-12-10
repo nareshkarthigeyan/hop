@@ -52,13 +52,18 @@ class MainActivity : ComponentActivity() {
         }
         // calls and jam: a live call owns picture-in-picture; otherwise a playing Jam does.
         lifecycleScope.launch {
-            combine(container.calls.state, container.jam.jam) { call, jam -> call to jam }.collect { (call, jam) ->
+            combine(container.calls.state, container.jam.jam, container.jam.mode) { call, jam, mode -> Triple(call, jam, mode) }.collect { (call, jam, mode) ->
                 if (call != null && !call.ended) {
                     social.hop.jam.JamPip.invalidate()
                     social.hop.call.CallPip.sync(this@MainActivity, call)
                 } else {
                     social.hop.call.CallPip.invalidate()
-                    social.hop.jam.JamPip.sync(this@MainActivity, jam)
+                    social.hop.jam.JamPip.sync(this@MainActivity, jam, mode)
+                    // Switched to audio mode in the window: close it (the Jam plays on behind
+                    // the notification, or pauses here in the Play build).
+                    if (mode == social.hop.jam.JamMode.Music && android.os.Build.VERSION.SDK_INT >= 26 && isInPictureInPictureMode && social.hop.jam.JamPip.active.value) {
+                        moveTaskToBack(true)
+                    }
                 }
             }
         }
@@ -75,7 +80,7 @@ class MainActivity : ComponentActivity() {
         if (social.hop.call.CallPip.wanted(call)) {
             social.hop.call.CallPip.onUserLeaveHint(this, call)
         } else if (call == null || call.ended) {
-            social.hop.jam.JamPip.onUserLeaveHint(this, container.jam.jam.value)
+            social.hop.jam.JamPip.onUserLeaveHint(this, container.jam.jam.value, container.jam.mode.value)
         }
     }
 
