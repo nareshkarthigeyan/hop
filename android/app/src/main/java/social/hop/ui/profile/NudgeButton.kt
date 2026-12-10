@@ -12,6 +12,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -47,8 +51,46 @@ fun rememberNudgeWait(lastSent: Long?): Long {
 }
 
 @Composable
-fun NudgeButton(name: String, wait: Long, onNudge: () -> Unit, modifier: Modifier = Modifier) {
+fun NudgeButton(name: String, wait: Long, onNudge: () -> Unit, modifier: Modifier = Modifier, feed: String? = null) {
     val haptics = rememberHaptics()
+    // chat lane (#99): a long press picks a kind (wave, hug, high five…); it works during a
+    // cool-down too, since a reply in a nudge war is always allowed.
+    var kinds by remember { mutableStateOf(false) }
+    val container = LocalAppContainer.current
+    val send = social.hop.ui.messages.rememberNudgeSender()
+    if (kinds && feed != null) {
+        social.hop.ui.messages.NudgeKindSheet(
+            name,
+            container.nudges.wakeUsed(feed),
+            onPick = { k -> kinds = false; send(feed, name, k) },
+            onDismiss = { kinds = false },
+        )
+    }
+    val longPress = if (feed == null) {
+        Modifier
+    } else {
+        Modifier.pointerInput(feed) {
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                val released = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                    while (true) {
+                        if (awaitPointerEvent(PointerEventPass.Initial).changes.all { !it.pressed }) break
+                    }
+                    true
+                }
+                if (released == null) {
+                    haptics.longPress()
+                    kinds = true
+                    // Swallow the rest so the tap doesn't also send a poke.
+                    while (true) {
+                        val e = awaitPointerEvent(PointerEventPass.Initial)
+                        e.changes.forEach { it.consume() }
+                        if (e.changes.all { !it.pressed }) break
+                    }
+                }
+            }
+        }
+    }
     val reduced = HopTheme.reducedMotion
     val angle = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
@@ -87,8 +129,9 @@ fun NudgeButton(name: String, wait: Long, onNudge: () -> Unit, modifier: Modifie
         style = ButtonStyle.Outline,
         small = true,
         modifier = modifier
+            .then(longPress)
             .graphicsLayer { rotationZ = angle.value }
-            .semantics { contentDescription = if (wait <= 0) "Nudge $name" else NudgeRules.waitText(wait).orEmpty() }
+            .semantics { contentDescription = (if (wait <= 0) "Nudge $name" else NudgeRules.waitText(wait).orEmpty()) + if (feed != null) ". Long press for more kinds" else "" }
             .testTag("nudge-button"),
     )
 }

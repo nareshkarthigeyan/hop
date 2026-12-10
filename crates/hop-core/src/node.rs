@@ -715,6 +715,23 @@ impl HopNode {
                         }
                         // chat: attachments of new chat messages.
                         chat_media.extend(i.chat_media.iter().map(|(h, s)| (i.author, *h, *s)));
+                        // chat lane: app records from others (moves, list edits, nudge kinds).
+                        if !i.chat_apps.is_empty() {
+                            let key = match (i.dm_with, i.group) {
+                                (_, Some(g)) => Some(hop_store::ChatKey::Group(g)),
+                                (Some(p), None) => Some(hop_store::ChatKey::Direct(p)),
+                                _ => None,
+                            };
+                            if let Some(k) = key {
+                                for rec in &i.chat_apps {
+                                    // chat lane (#121): fetch a view-once attachment (ciphertext).
+                                    if let Some((_, h, size)) = rec.view_once() {
+                                        chat_media.push((i.author, h, size));
+                                    }
+                                    out.push(self.chat_app_event(&i.author, k, rec));
+                                }
+                            }
+                        }
                         // jam: someone invited me to a Jam.
                         if i.jam_invite {
                             let key = match (i.dm_with, i.group) {

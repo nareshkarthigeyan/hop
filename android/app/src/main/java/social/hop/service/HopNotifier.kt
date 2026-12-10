@@ -47,10 +47,17 @@ class HopNotifier(private val context: Context, private val container: AppContai
 
     fun start() {
         createChannels(context)
+        container.scope.launch { runCatching { container.viewOnce.sweep() } } // chat lane (#121): 14-day expiry
         container.scope.launch {
             container.backend.events.collect { event ->
                 // Clearing runs in the foreground too: replying in the app takes the notification away.
                 runCatching { clearAnswered(event) }
+                container.nudges.onEvent(event) // chat lane (#99): nudge kinds
+                runCatching { container.viewOnce.onEvent(event) } // chat lane (#121): view-once keys and receipts
+                runCatching { countdownArrived(event) } // chat lane (#103)
+                if (event is HopEvent.ChatApp && event.kind == social.hop.data.model.ChatAppKind.GAME_MOVE && container.sync?.appInForeground != true) {
+                    runCatching { yourMove(event) } // chat lane (#104)
+                }
                 if (event is HopEvent.Nudged) {
                     runCatching { onNudged(event) }
                     return@collect
@@ -115,25 +122,53 @@ class HopNotifier(private val context: Context, private val container: AppContai
         if (social.hop.jam.JamNotifications.isInviteSummary(text)) return // jam: its own notification
         shownMessages[feed] = lastTs
         val title = convo?.peer?.name ?: container.backend.profile(feed).name
-        MessageNotifications.showIncoming(context, ChatThread(group = false, target = feed, title = title), text, lastTs)
+        MessageNotifications.showIncoming(context, ChatThread(group = false, target = feed, title = title), cardLine(text), lastTs)
     }
 
     /**
      * 0.6: a friend nudged me. At most one alert per friend per hour (the nudge still shows in
      * the chat); muted chats stay silent. In the foreground it's a toast, not a notification.
      */
+    /** chat lane (#104): a move that makes it my turn (its sender says whose turn is next; the game checks). */
+    private suspend fun yourMove(e: HopEvent.ChatApp) {
+        if (!container.session.opened || container.chatPrefs.isMuted(e.chat)) return
+        val m = runCatching { org.json.JSONObject(e.data) }.getOrNull() ?: return
+        val me = container.backend.me().feed
+        if (m.optString("next") != me) return
+        val game = social.hop.data.GameType.of(m.optString("g"))?.title ?: return
+        val name = runCatching { container.backend.profile(e.fromFeed).name }.getOrDefault("Someone")
+        GameNotifications.show(context, e.chat, e.target, name, game, container.clock())
+    }
+
+    /** chat lane: a card's text reads as its first line (the rest is for older apps). */
+    private fun cardLine(text: String): String = text.substringBefore("\nUpdate Hop")
+
+    /** chat lane (#103): someone started a countdown: set its "Today! 🎉" alert. */
+    private fun countdownArrived(event: HopEvent) {
+        if (event !is HopEvent.ChatApp || event.kind != social.hop.data.model.ChatAppKind.COUNTDOWN) return
+        val rec = social.hop.data.model.ChatApp(event.fromFeed, false, 0, 0, event.kind, event.data)
+        val cd = social.hop.data.Countdowns.resolve(event.fromFeed, listOf(rec)) ?: return
+        social.hop.ui.messages.syncCountdownAlerts(context, event.chat, listOf(event.target to cd), container.clock())
+    }
+
     private suspend fun onNudged(event: HopEvent.Nudged) {
         if (!container.session.opened) return
         if (container.chatPrefs.isMuted(event.fromFeed)) return
         val prefs = container.friendPrefs
-        if (!social.hop.data.NudgeRules.shouldNotify(prefs.lastNudgeNotified(event.fromFeed), event.ts, container.clock())) return
-        prefs.setNudgeNotified(event.fromFeed, event.ts)
+        val now = container.clock()
+        if (now - event.ts > social.hop.data.NudgeRules.INTERVAL_MS) return // an old one, only now arrived
         val name = runCatching { container.backend.profile(event.fromFeed).name }.getOrDefault("A friend")
+        // chat lane (#99): its kind and the nudge war; in front, the pop-up (every nudge, so wars
+        // flow); behind, one alert an hour, or every reply in a war.
+        val nudge = container.nudges.received(event.fromFeed, event.ts, name)
         if (container.sync?.appInForeground == true) {
-            container.toast("$name nudged you")
-        } else {
-            NudgeNotifications.show(context, event.fromFeed, name, event.ts)
+            container.nudges.popUp(nudge)
+            return
         }
+        if (nudge.war < 2 && !social.hop.data.NudgeRules.shouldNotify(prefs.lastNudgeNotified(event.fromFeed), event.ts, now)) return
+        prefs.setNudgeNotified(event.fromFeed, event.ts)
+        NudgeNotifications.show(context, event.fromFeed, name, event.ts, nudge.kind, nudge.war)
+        container.nudges.buzz(nudge.kind, social.hop.data.NudgeWar.tier(nudge.war))
     }
 
     private suspend fun notifyGroup(groupId: String) { // growth
@@ -146,7 +181,7 @@ class HopNotifier(private val context: Context, private val container: AppContai
         if (!group.iAmMember || group.unread == 0 || shownGroups[groupId] == ts) return
         if (social.hop.jam.JamNotifications.isInviteSummary(text)) return // jam: its own notification
         shownGroups[groupId] = ts
-        MessageNotifications.showIncoming(context, ChatThread(group = true, target = groupId, title = group.name), text, ts)
+        MessageNotifications.showIncoming(context, ChatThread(group = true, target = groupId, title = group.name), cardLine(text), ts)
     }
 
     // jam: "Aria started a Jam · Join", in place of the message notification.

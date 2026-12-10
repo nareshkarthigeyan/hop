@@ -387,7 +387,13 @@ ChatItemView { id, author, from_me, ts, text?, event?, reply: Option<ChatReplyVi
                edited, removed, reactions: Vec<ChatReactionView { emoji, author }>,
                tick: Option<ChatTick { Pending | Sent | Delivered | Seen }>,
                seen_by: u32 /* 0.6: my group messages, members who read it */,
-               forwarded: bool /* 0.7 */ }
+               forwarded: bool /* 0.7 */,
+               app_card: Option<u8> /* chat lane: a card of this kind (30-39) */,
+               apps: Vec<ChatAppView { author_feed, from_me, ts, seq, kind, data }> /* its app records */ }
+fn chat_card_send(chat, kind: u8 /* 30-39 */, text: String, data: Vec<u8>) -> ChatItemView
+    // chat lane: plain text for older apps (0.3 format), then a card record naming it
+fn chat_app_send(chat, target: String, kind: u8 /* 30-49 */, data: Vec<u8>)   // a move, an edit
+HopEvent::ChatApp { chat, from_feed, kind, target, data }   // a record from someone else arrived
 ChatReceipts { tick, sent_at: i64, seen, delivered, waiting: Vec<ChatReceiptView> }
 ChatReceiptView { person: ProfileView, delivered_at: Option<i64>, seen_at: Option<i64> }  // ms, if recorded
 ```
@@ -419,7 +425,8 @@ fn friends_count(feed) -> Option<u32>        // None unless feed is me or within
 fn friend_requests() -> Vec<Profile>         // follow me, I don't follow back (no pubs), newest first
 fn friend_requests_sent() -> Vec<Profile>    // I follow, they don't follow back
 fn friends_timeline(limit, before_ts) -> Vec<Post>   // Home "Friends": me, friends, requests I sent
-fn nudge(feed) -> i64                        // friends only, once an hour; returns ts
+fn nudge(feed) -> i64                        // friends only, once an hour (or a nudge-war reply); returns ts
+fn nudge_with(feed, kind: u8 /* 40-49 */, data) -> i64   // chat lane: a nudge plus a record with its kind
 fn last_nudge_sent(feed) -> Option<i64>      fn nudge_interval_ms() -> i64
 
 HopEvent::Nudged { from_feed, ts }           // a new nudge from a friend

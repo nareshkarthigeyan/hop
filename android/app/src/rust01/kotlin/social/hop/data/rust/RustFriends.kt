@@ -18,5 +18,6 @@ internal object RustFriends {
     fun requestsSent(n: HopNode): List<Profile> = old()
     fun timeline(n: HopNode, limit: Int, beforeTs: Long?): List<Post> = old()
     fun nudge(n: HopNode, feed: FeedId): Long = old()
+    fun nudgeWith(n: HopNode, feed: FeedId, kind: Int, data: String): Long = old()
     fun lastNudgeSent(n: HopNode, feed: FeedId): Long? = null
 }

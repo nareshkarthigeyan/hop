@@ -10,6 +10,7 @@ crate-type = ["lib", "cdylib", "staticlib"]
 
 [dependencies]
 hop-proto.workspace = true
+zeroize.workspace = true
 hop-store.workspace = true
 hop-net.workspace = true
 uniffi.workspace = true

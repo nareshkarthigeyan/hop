@@ -1,5 +1,6 @@
 package social.hop.ui
 
+import social.hop.ui.messages.nudgeShake
 import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -251,7 +252,7 @@ private fun RootContent(container: AppContainer, nav: Navigator, deepLink: Strin
     val jamBarOffTabs = jamNow != null && !jamExpanded && route !in Routes.tabs
     Box(Modifier.fillMaxSize().background(c.background).semantics { testTagsAsResourceId = true }) {
         ConsentInterstitial(Modifier.zIndex(10f), onOnboarding = route == Routes.ONBOARDING || route == Routes.SPLASH)
-        Column(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().nudgeShake()) { // chat lane (#99): a nudge shakes the screen
             val callBarShown = call != null && callMinimized && call?.ended == false
             AnimatedVisibility(callBarShown, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
                 val last = remember { mutableStateOf(call) }
@@ -308,6 +309,7 @@ private fun RootContent(container: AppContainer, nav: Navigator, deepLink: Strin
         }
         social.hop.ui.karma.KarmaCelebrationHost(container.karma, Modifier.align(Alignment.TopCenter))
         social.hop.ui.jam.JamOverlay() // jam
+        social.hop.ui.messages.NudgePopupHost(Modifier.align(Alignment.TopCenter)) // chat lane (#99)
         SnackbarHost(
             snackbar,
             Modifier
@@ -383,6 +385,7 @@ private fun NavGraphBuilder.graph() {
     screen(Routes.GROUP_INFO, listOf(navArgument("id") { type = NavType.StringType })) { social.hop.ui.messages.GroupInfoScreen(it.arguments!!.getString("id")!!) }
     screen(Routes.GROUP_ADD, listOf(navArgument("id") { type = NavType.StringType })) { social.hop.ui.messages.GroupAddScreen(it.arguments!!.getString("id")!!) }
     // chat
+    screen(Routes.CHAT_INFO, listOf(navArgument("feed") { type = NavType.StringType })) { social.hop.ui.messages.info.ChatInfoScreen(it.arguments!!.getString("feed")!!) } // chat
     screen(Routes.SHARE_TO_CHAT, listOf(navArgument("post") { type = NavType.StringType })) { social.hop.ui.messages.ShareToChatScreen(it.arguments!!.getString("post")!!) }
     screen(Routes.FORWARD, listOf(navArgument("chat") { type = NavType.StringType }, navArgument("id") { type = NavType.StringType })) {
         social.hop.ui.messages.ForwardScreen(it.arguments!!.getString("chat")!!, it.arguments!!.getString("id")!!)

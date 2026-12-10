@@ -29,7 +29,7 @@ class MessageActionReceiver : BroadcastReceiver() {
             val pending = goAsync()
             container.scope.launch {
                 try {
-                    withTimeoutOrNull(BUDGET_MS) { nudgeBack(app, container, feed, NudgeNotifications.nameOf(intent)) }
+                    withTimeoutOrNull(BUDGET_MS) { nudgeBack(app, container, feed, NudgeNotifications.nameOf(intent), NudgeNotifications.kindOf(intent)) }
                         ?: NudgeNotifications.showResult(app, feed, NudgeNotifications.nameOf(intent), "Couldn't nudge back (timed out)", container.clock())
                 } finally {
                     pending.finish()
@@ -81,13 +81,14 @@ class MessageActionReceiver : BroadcastReceiver() {
     }
 
     /** 0.6: "Nudge back" on a nudge notification. */
-    private suspend fun nudgeBack(context: Context, container: AppContainer, feed: String, name: String) {
+    private suspend fun nudgeBack(context: Context, container: AppContainer, feed: String, name: String, kind: social.hop.data.NudgeKind) {
         val now = container.clock()
         if (runCatching { container.session.ensureOpen() }.getOrNull() == null) {
             NudgeNotifications.showResult(context, feed, name, "Open Hop to nudge back", now)
             return
         }
-        runCatching { container.backend.nudge(feed) }
+        // chat lane (#99): back with the same kind (a second "Wake up" today is a poke).
+        runCatching { container.nudges.send(feed, social.hop.data.NudgeWar.backKind(kind, container.nudges.wakeUsed(feed))) }
             .onSuccess {
                 NudgeNotifications.cancel(context, feed)
                 deliver(context, container)

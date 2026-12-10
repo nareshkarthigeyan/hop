@@ -70,6 +70,19 @@ internal object RustChat {
     fun setReadReceipts(n: HopNode, on: Boolean) = n.setReadReceipts(on)
     fun readReceipts(n: HopNode): Boolean = n.readReceipts()
     fun typing(n: HopNode, chat: String) { n.chatTyping(chat) }
+    fun cardSend(n: HopNode, chat: String, kind: Int, text: String, data: String): ChatItem =
+        n.chatCardSend(chat, kind.toUByte(), text, data.toByteArray()).toApp(chat)
+    fun viewOnceSend(n: HopNode, chat: String, media: ByteArray, details: String): ChatItem =
+        n.chatViewOnceSend(chat, social.hop.data.ViewOnce.fallback(), media, details.toByteArray()).toApp(chat).also { media.fill(0) }
+    fun viewOnceHeld(n: HopNode, hash: String): Boolean = n.viewOnceHeld(hash)
+    fun viewOnceFetch(n: HopNode, hash: String, size: Int, author: String) = n.viewOnceFetch(hash, size.toUInt(), author)
+    fun viewOnceOpen(n: HopNode, hash: String, key: ByteArray): ByteArray? = n.viewOnceOpen(hash, key)
+    fun viewOnceForget(n: HopNode, hash: String) { n.viewOnceForget(hash) }
+    /** chat lane (#121): a view-once record's bytes carry a binary key; the app reads it as JSON. */
+    fun appData(kind: Int, data: ByteArray): String =
+        if (kind == social.hop.data.ViewOnce.KIND) social.hop.data.ViewOnce.recordJson(data).also { data.fill(0) } else data.decodeToString()
+    fun appSend(n: HopNode, chat: String, target: String, kind: Int, data: String) =
+        n.chatAppSend(chat, target, kind.toUByte(), data.toByteArray())
 
     private fun CoreTick.toApp(): ChatTick = when (this) {
         CoreTick.PENDING -> ChatTick.Pending
@@ -110,5 +123,7 @@ internal object RustChat {
         nudge = nudge,
         jam = RustJam.invite(jam, chat),
         forwarded = forwarded,
+        appCard = appCard?.toInt(),
+        apps = apps.map { social.hop.data.model.ChatApp(it.authorFeed, it.fromMe, it.ts, it.seq.toLong(), it.kind.toInt(), appData(it.kind.toInt(), it.data)) },
     )
 }

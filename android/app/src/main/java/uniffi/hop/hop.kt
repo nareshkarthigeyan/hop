@@ -895,6 +895,12 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_voice_note_max_ms(
     ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_chat_app_send(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_chat_card_send(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_nudge_with(
+    ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_friend_requests(
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_friend_requests_sent(
@@ -1079,6 +1085,16 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_storage_usage(
     ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_chat_view_once_send(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_view_once_fetch(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_view_once_forget(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_view_once_held(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_view_once_open(
+    ): Int
     external fun uniffi_hop_core_checksum_constructor_hopnode_open(
     ): Int
     external fun uniffi_hop_core_checksum_constructor_hopnode_restore(
@@ -1216,6 +1232,12 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_hop_core_fn_method_hopnode_voice_note_max_ms(`ptr`: Long,uniffi_out_err: Pointer, 
     ): Int
+    external fun uniffi_hop_core_fn_method_hopnode_chat_app_send(`ptr`: Long,`chat`: RustBuffer.ByValue,`target`: RustBuffer.ByValue,`kind`: Byte,`data`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_hop_core_fn_method_hopnode_chat_card_send(`ptr`: Long,`chat`: RustBuffer.ByValue,`kind`: Byte,`text`: RustBuffer.ByValue,`data`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_hop_core_fn_method_hopnode_nudge_with(`ptr`: Long,`feed`: RustBuffer.ByValue,`kind`: Byte,`data`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Long
     external fun uniffi_hop_core_fn_method_hopnode_friend_requests(`ptr`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_hop_core_fn_method_hopnode_friend_requests_sent(`ptr`: Long,uniffi_out_err: Pointer, 
@@ -1399,6 +1421,16 @@ internal object UniffiLib {
     external fun uniffi_hop_core_fn_method_hopnode_set_network_metered(`ptr`: Long,`metered`: Byte,uniffi_out_err: Pointer, 
     ): Unit
     external fun uniffi_hop_core_fn_method_hopnode_storage_usage(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_hop_core_fn_method_hopnode_chat_view_once_send(`ptr`: Long,`chat`: RustBuffer.ByValue,`text`: RustBuffer.ByValue,`media`: RustBuffer.ByValue,`details`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_hop_core_fn_method_hopnode_view_once_fetch(`ptr`: Long,`hash`: RustBuffer.ByValue,`size`: Int,`author`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_hop_core_fn_method_hopnode_view_once_forget(`ptr`: Long,`hash`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Byte
+    external fun uniffi_hop_core_fn_method_hopnode_view_once_held(`ptr`: Long,`hash`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Byte
+    external fun uniffi_hop_core_fn_method_hopnode_view_once_open(`ptr`: Long,`hash`: RustBuffer.ByValue,`key`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_hop_core_fn_init_callback_vtable_callmedialistener(`vtable`: UniffiVTableCallbackInterfaceCallMediaListener,
     ): Unit
@@ -1681,6 +1713,15 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_hop_core_checksum_method_hopnode_voice_note_max_ms() and 0xFFFF) != 44159) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_chat_app_send() and 0xFFFF) != 35016) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_chat_card_send() and 0xFFFF) != 12162) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_nudge_with() and 0xFFFF) != 32099) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_friend_requests() and 0xFFFF) != 12421) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1699,7 +1740,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_hop_core_checksum_method_hopnode_last_nudge_sent() and 0xFFFF) != 45614) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_hop_core_checksum_method_hopnode_nudge() and 0xFFFF) != 5455) {
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_nudge() and 0xFFFF) != 33824) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_nudge_interval_ms() and 0xFFFF) != 63266) {
@@ -1955,6 +1996,21 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_storage_usage() and 0xFFFF) != 40389) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_chat_view_once_send() and 0xFFFF) != 24651) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_view_once_fetch() and 0xFFFF) != 21787) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_view_once_forget() and 0xFFFF) != 51110) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_view_once_held() and 0xFFFF) != 6139) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_view_once_open() and 0xFFFF) != 39485) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_constructor_hopnode_open() and 0xFFFF) != 63211) {
@@ -2768,6 +2824,27 @@ public interface HopNodeInterface {
     fun `voiceNoteMaxMs`(): kotlin.UInt
     
     /**
+     * chat lane: sends an app record of `kind` (30-49) about message `target` in a chat (a move,
+     * an edit to a list, a nudge's kind). Delivered like any chat body.
+     */
+    fun `chatAppSend`(`chat`: kotlin.String, `target`: kotlin.String, `kind`: kotlin.UByte, `data`: kotlin.ByteArray)
+    
+    /**
+     * chat lane: starts a card in a chat: `text` (shown as is by apps that predate cards, its
+     * first line by newer ones in the inbox) followed by a card record of `kind` (30-39) with
+     * `data`. Plain text goes in the oldest format every app reads. Returns the card.
+     */
+    fun `chatCardSend`(`chat`: kotlin.String, `kind`: kotlin.UByte, `text`: kotlin.String, `data`: kotlin.ByteArray): ChatItemView
+    
+    /**
+     * chat lane: nudges a friend with a kind (an app record of `kind` 40-49 and `data` right
+     * after the nudge; apps before it see a plain nudge). Besides the hourly nudge, a reply to
+     * their newest nudge is always allowed while it is under [`WAR_WINDOW_MS`] old, at most one
+     * every [`WAR_REPLY_GAP_MS`] (nudge wars). Returns when it was sent.
+     */
+    fun `nudgeWith`(`feed`: kotlin.String, `kind`: kotlin.UByte, `data`: kotlin.ByteArray): kotlin.Long
+    
+    /**
      * People who follow me and whom I do not follow (friend requests to
      * me), newest first. Pubs and blocked feeds are left out.
      */
@@ -2803,7 +2880,8 @@ public interface HopNodeInterface {
     
     /**
      * Nudges a friend: a nudge in our private chat. Friends only, once an
-     * hour per friend. Returns the time it was sent (Unix ms).
+     * hour per friend, or as a reply in a nudge war (see `nudge_with`).
+     * Returns the time it was sent (Unix ms).
      */
     fun `nudge`(`feed`: kotlin.String): kotlin.Long
     
@@ -3166,6 +3244,36 @@ public interface HopNodeInterface {
     fun `setNetworkMetered`(`metered`: kotlin.Boolean)
     
     fun `storageUsage`(): StorageUsage
+    
+    /**
+     * chat lane (#121): sends a view-once photo or video. `media` is the plaintext (it is sealed
+     * here and only the ciphertext is kept); `details` is the app's JSON (kind, size, mime;
+     * never a preview). `text` is the line older apps show. Returns the card.
+     */
+    fun `chatViewOnceSend`(`chat`: kotlin.String, `text`: kotlin.String, `media`: kotlin.ByteArray, `details`: kotlin.ByteArray): ChatItemView
+    
+    /**
+     * chat lane (#121): asks the sender (`author`) for a view-once attachment again.
+     */
+    fun `viewOnceFetch`(`hash`: kotlin.String, `size`: kotlin.UInt, `author`: kotlin.String)
+    
+    /**
+     * chat lane (#121): drops a view-once attachment's ciphertext (the sender, once it was
+     * opened or after 14 days; the recipient, when the card goes away).
+     */
+    fun `viewOnceForget`(`hash`: kotlin.String): kotlin.Boolean
+    
+    /**
+     * chat lane (#121): the view-once ciphertext is on this phone.
+     */
+    fun `viewOnceHeld`(`hash`: kotlin.String): kotlin.Boolean
+    
+    /**
+     * chat lane (#121): opens a view-once attachment once. The ciphertext is read, deleted from
+     * disk, then decrypted in memory; the plaintext is only ever returned, never stored. `None`
+     * if it isn't here (already opened, or not downloaded) or the key doesn't match.
+     */
+    fun `viewOnceOpen`(`hash`: kotlin.String, `key`: kotlin.ByteArray): kotlin.ByteArray?
     
     companion object
 }
@@ -4139,6 +4247,73 @@ open class HopNode: Disposable, AutoCloseable, HopNodeInterface
 
     
     /**
+     * chat lane: sends an app record of `kind` (30-49) about message `target` in a chat (a move,
+     * an edit to a list, a nudge's kind). Delivered like any chat body.
+     */
+    @Throws(HopException::class)override fun `chatAppSend`(`chat`: kotlin.String, `target`: kotlin.String, `kind`: kotlin.UByte, `data`: kotlin.ByteArray)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_chat_app_send(
+        it,
+        
+        FfiConverterString.lower(`chat`),
+        FfiConverterString.lower(`target`),
+        FfiConverterUByte.lower(`kind`),
+        FfiConverterByteArray.lower(`data`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * chat lane: starts a card in a chat: `text` (shown as is by apps that predate cards, its
+     * first line by newer ones in the inbox) followed by a card record of `kind` (30-39) with
+     * `data`. Plain text goes in the oldest format every app reads. Returns the card.
+     */
+    @Throws(HopException::class)override fun `chatCardSend`(`chat`: kotlin.String, `kind`: kotlin.UByte, `text`: kotlin.String, `data`: kotlin.ByteArray): ChatItemView {
+            return FfiConverterTypeChatItemView.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_chat_card_send(
+        it,
+        
+        FfiConverterString.lower(`chat`),
+        FfiConverterUByte.lower(`kind`),
+        FfiConverterString.lower(`text`),
+        FfiConverterByteArray.lower(`data`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * chat lane: nudges a friend with a kind (an app record of `kind` 40-49 and `data` right
+     * after the nudge; apps before it see a plain nudge). Besides the hourly nudge, a reply to
+     * their newest nudge is always allowed while it is under [`WAR_WINDOW_MS`] old, at most one
+     * every [`WAR_REPLY_GAP_MS`] (nudge wars). Returns when it was sent.
+     */
+    @Throws(HopException::class)override fun `nudgeWith`(`feed`: kotlin.String, `kind`: kotlin.UByte, `data`: kotlin.ByteArray): kotlin.Long {
+            return FfiConverterLong.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_nudge_with(
+        it,
+        
+        FfiConverterString.lower(`feed`),
+        FfiConverterUByte.lower(`kind`),
+        FfiConverterByteArray.lower(`data`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * People who follow me and whom I do not follow (friend requests to
      * me), newest first. Pubs and blocked feeds are left out.
      */
@@ -4251,7 +4426,8 @@ open class HopNode: Disposable, AutoCloseable, HopNodeInterface
     
     /**
      * Nudges a friend: a nudge in our private chat. Friends only, once an
-     * hour per friend. Returns the time it was sent (Unix ms).
+     * hour per friend, or as a reply in a nudge war (see `nudge_with`).
+     * Returns the time it was sent (Unix ms).
      */
     @Throws(HopException::class)override fun `nudge`(`feed`: kotlin.String): kotlin.Long {
             return FfiConverterLong.lift(
@@ -5696,6 +5872,103 @@ open class HopNode: Disposable, AutoCloseable, HopNodeInterface
     
 
     
+    /**
+     * chat lane (#121): sends a view-once photo or video. `media` is the plaintext (it is sealed
+     * here and only the ciphertext is kept); `details` is the app's JSON (kind, size, mime;
+     * never a preview). `text` is the line older apps show. Returns the card.
+     */
+    @Throws(HopException::class)override fun `chatViewOnceSend`(`chat`: kotlin.String, `text`: kotlin.String, `media`: kotlin.ByteArray, `details`: kotlin.ByteArray): ChatItemView {
+            return FfiConverterTypeChatItemView.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_chat_view_once_send(
+        it,
+        
+        FfiConverterString.lower(`chat`),
+        FfiConverterString.lower(`text`),
+        FfiConverterByteArray.lower(`media`),
+        FfiConverterByteArray.lower(`details`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * chat lane (#121): asks the sender (`author`) for a view-once attachment again.
+     */
+    @Throws(HopException::class)override fun `viewOnceFetch`(`hash`: kotlin.String, `size`: kotlin.UInt, `author`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_view_once_fetch(
+        it,
+        
+        FfiConverterString.lower(`hash`),
+        FfiConverterUInt.lower(`size`),
+        FfiConverterString.lower(`author`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * chat lane (#121): drops a view-once attachment's ciphertext (the sender, once it was
+     * opened or after 14 days; the recipient, when the card goes away).
+     */override fun `viewOnceForget`(`hash`: kotlin.String): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_view_once_forget(
+        it,
+        
+        FfiConverterString.lower(`hash`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * chat lane (#121): the view-once ciphertext is on this phone.
+     */override fun `viewOnceHeld`(`hash`: kotlin.String): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_view_once_held(
+        it,
+        
+        FfiConverterString.lower(`hash`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * chat lane (#121): opens a view-once attachment once. The ciphertext is read, deleted from
+     * disk, then decrypted in memory; the plaintext is only ever returned, never stored. `None`
+     * if it isn't here (already opened, or not downloaded) or the key doesn't match.
+     */override fun `viewOnceOpen`(`hash`: kotlin.String, `key`: kotlin.ByteArray): kotlin.ByteArray? {
+            return FfiConverterOptionalByteArray.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_view_once_open(
+        it,
+        
+        FfiConverterString.lower(`hash`),
+        FfiConverterByteArray.lower(`key`),_status)
+}
+    }
+    )
+    }
+    
+
+    
 
     
 
@@ -5949,6 +6222,73 @@ public object FfiConverterTypeCallStats: FfiConverterRustBuffer<CallStats> {
 
 
 /**
+ * One app record on a chat item.
+ */
+data class ChatAppView (
+    var `authorFeed`: kotlin.String
+    , 
+    var `fromMe`: kotlin.Boolean
+    , 
+    /**
+     * When its author sent it (their clock, Unix ms).
+     */
+    var `ts`: kotlin.Long
+    , 
+    /**
+     * Its author's feed seq (orders one person's records).
+     */
+    var `seq`: kotlin.ULong
+    , 
+    var `kind`: kotlin.UByte
+    , 
+    var `data`: kotlin.ByteArray
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeChatAppView: FfiConverterRustBuffer<ChatAppView> {
+    override fun read(buf: ByteBuffer): ChatAppView {
+        return ChatAppView(
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterUByte.read(buf),
+            FfiConverterByteArray.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: ChatAppView) = (
+            FfiConverterString.allocationSize(value.`authorFeed`) +
+            FfiConverterBoolean.allocationSize(value.`fromMe`) +
+            FfiConverterLong.allocationSize(value.`ts`) +
+            FfiConverterULong.allocationSize(value.`seq`) +
+            FfiConverterUByte.allocationSize(value.`kind`) +
+            FfiConverterByteArray.allocationSize(value.`data`)
+    )
+
+    override fun write(value: ChatAppView, buf: ByteBuffer) {
+            FfiConverterString.write(value.`authorFeed`, buf)
+            FfiConverterBoolean.write(value.`fromMe`, buf)
+            FfiConverterLong.write(value.`ts`, buf)
+            FfiConverterULong.write(value.`seq`, buf)
+            FfiConverterUByte.write(value.`kind`, buf)
+            FfiConverterByteArray.write(value.`data`, buf)
+    }
+}
+
+
+
+/**
  * 0.7: the outcome of forwarding to one chat.
  */
 data class ChatForwardResult (
@@ -6058,6 +6398,18 @@ data class ChatItemView (
      * 0.7: a forwarded copy: show a small "Forwarded" label.
      */
     var `forwarded`: kotlin.Boolean
+    , 
+    /**
+     * chat lane: the message is a card of this kind (30-39); `text` is then the line for
+     * older apps, and `apps` holds the card's records.
+     */
+    var `appCard`: kotlin.UByte?
+    , 
+    /**
+     * chat lane: app records on this item (card data, moves, edits, a nudge's kind), in
+     * (ts, author, seq) order.
+     */
+    var `apps`: List<ChatAppView>
     
 ){
     
@@ -6091,6 +6443,8 @@ public object FfiConverterTypeChatItemView: FfiConverterRustBuffer<ChatItemView>
             FfiConverterBoolean.read(buf),
             FfiConverterOptionalTypeJamInviteView.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterOptionalUByte.read(buf),
+            FfiConverterSequenceTypeChatAppView.read(buf),
         )
     }
 
@@ -6111,7 +6465,9 @@ public object FfiConverterTypeChatItemView: FfiConverterRustBuffer<ChatItemView>
             FfiConverterUInt.allocationSize(value.`seenBy`) +
             FfiConverterBoolean.allocationSize(value.`nudge`) +
             FfiConverterOptionalTypeJamInviteView.allocationSize(value.`jam`) +
-            FfiConverterBoolean.allocationSize(value.`forwarded`)
+            FfiConverterBoolean.allocationSize(value.`forwarded`) +
+            FfiConverterOptionalUByte.allocationSize(value.`appCard`) +
+            FfiConverterSequenceTypeChatAppView.allocationSize(value.`apps`)
     )
 
     override fun write(value: ChatItemView, buf: ByteBuffer) {
@@ -6132,6 +6488,8 @@ public object FfiConverterTypeChatItemView: FfiConverterRustBuffer<ChatItemView>
             FfiConverterBoolean.write(value.`nudge`, buf)
             FfiConverterOptionalTypeJamInviteView.write(value.`jam`, buf)
             FfiConverterBoolean.write(value.`forwarded`, buf)
+            FfiConverterOptionalUByte.write(value.`appCard`, buf)
+            FfiConverterSequenceTypeChatAppView.write(value.`apps`, buf)
     }
 }
 
@@ -9741,6 +10099,23 @@ sealed class HopEvent {
         companion object
     }
     
+    /**
+     * chat lane: an app record from someone else arrived in `chat` (a move, a list edit, a
+     * nudge's kind): `target` is the message it is about.
+     */
+    data class ChatApp(
+        val `chat`: kotlin.String, 
+        val `fromFeed`: kotlin.String, 
+        val `kind`: kotlin.UByte, 
+        val `target`: kotlin.String, 
+        val `data`: kotlin.ByteArray) : HopEvent()
+        
+    {
+        
+
+        companion object
+    }
+    
 
     
 
@@ -9814,6 +10189,13 @@ public object FfiConverterTypeHopEvent : FfiConverterRustBuffer<HopEvent>{
             16 -> HopEvent.Typing(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
+                )
+            17 -> HopEvent.ChatApp(
+                FfiConverterString.read(buf),
+                FfiConverterString.read(buf),
+                FfiConverterUByte.read(buf),
+                FfiConverterString.read(buf),
+                FfiConverterByteArray.read(buf),
                 )
             else -> throw RuntimeException("invalid enum value, something is very wrong!!")
         }
@@ -9945,6 +10327,17 @@ public object FfiConverterTypeHopEvent : FfiConverterRustBuffer<HopEvent>{
                 + FfiConverterString.allocationSize(value.`fromFeed`)
             )
         }
+        is HopEvent.ChatApp -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`chat`)
+                + FfiConverterString.allocationSize(value.`fromFeed`)
+                + FfiConverterUByte.allocationSize(value.`kind`)
+                + FfiConverterString.allocationSize(value.`target`)
+                + FfiConverterByteArray.allocationSize(value.`data`)
+            )
+        }
     }
 
     override fun write(value: HopEvent, buf: ByteBuffer) {
@@ -10040,6 +10433,15 @@ public object FfiConverterTypeHopEvent : FfiConverterRustBuffer<HopEvent>{
                 buf.putInt(16)
                 FfiConverterString.write(value.`chat`, buf)
                 FfiConverterString.write(value.`fromFeed`, buf)
+                Unit
+            }
+            is HopEvent.ChatApp -> {
+                buf.putInt(17)
+                FfiConverterString.write(value.`chat`, buf)
+                FfiConverterString.write(value.`fromFeed`, buf)
+                FfiConverterUByte.write(value.`kind`, buf)
+                FfiConverterString.write(value.`target`, buf)
+                FfiConverterByteArray.write(value.`data`, buf)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
@@ -11507,6 +11909,34 @@ public object FfiConverterSequenceTypeAlbumView: FfiConverterRustBuffer<List<Alb
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeAlbumView.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeChatAppView: FfiConverterRustBuffer<List<ChatAppView>> {
+    override fun read(buf: ByteBuffer): List<ChatAppView> {
+        val len = buf.getInt()
+        return List<ChatAppView>(len) {
+            FfiConverterTypeChatAppView.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<ChatAppView>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeChatAppView.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<ChatAppView>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeChatAppView.write(it, buf)
         }
     }
 }

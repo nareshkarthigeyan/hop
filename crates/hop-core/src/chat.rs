@@ -144,6 +144,12 @@ pub struct ChatItemView {
     pub jam: Option<crate::jam::JamInviteView>,
     /// 0.7: a forwarded copy: show a small "Forwarded" label.
     pub forwarded: bool,
+    /// chat lane: the message is a card of this kind (30-39); `text` is then the line for
+    /// older apps, and `apps` holds the card's records.
+    pub app_card: Option<u8>,
+    /// chat lane: app records on this item (card data, moves, edits, a nudge's kind), in
+    /// (ts, author, seq) order.
+    pub apps: Vec<crate::chat_apps::ChatAppView>,
 }
 
 /// 0.7: the outcome of forwarding to one chat.
@@ -269,6 +275,10 @@ pub(crate) fn chat_id(key: &ChatKey) -> String {
     }
 }
 
+pub(crate) fn parse_msg_id(s: &str) -> Result<MsgId, HopError> {
+    parse_msg(s)
+}
+
 fn parse_msg(s: &str) -> Result<MsgId, HopError> {
     Hash::parse(s.trim()).map_err(|_| HopError::invalid("not a message id"))
 }
@@ -380,6 +390,10 @@ pub(crate) fn summary(ctx: &Ctx, item: &ResolvedItem) -> Result<String, HopError
         return Ok(format!("Started a Jam: {}", j.title));
     }
     let text = item.text.clone().unwrap_or_default();
+    // chat lane: a card reads as its first line (the rest is for older apps).
+    if item.app_card.is_some() {
+        return Ok(crate::chat_apps::card_title(&text).to_string());
+    }
     if !text.trim().is_empty() {
         return Ok(text);
     }
@@ -590,6 +604,20 @@ impl HopNode {
                     None => None,
                 },
                 forwarded: item.forwarded,
+                app_card: item.app_card,
+                apps: item
+                    .apps
+                    .iter()
+                    .filter(|a| !hidden.contains(&a.author))
+                    .map(|a| crate::chat_apps::ChatAppView {
+                        author_feed: a.author.to_feed_id(),
+                        from_me: a.author == self.inner.me,
+                        ts: a.ts,
+                        seq: a.seq,
+                        kind: a.kind,
+                        data: a.data.clone(),
+                    })
+                    .collect(),
             });
         }
         Ok(out)
@@ -796,7 +824,7 @@ impl HopNode {
             .ok_or(HopError::NotFound)
     }
 
-    fn one_view(&self, key: &ChatKey, id: &MsgId) -> Result<ChatItemView, HopError> {
+    pub(crate) fn one_view(&self, key: &ChatKey, id: &MsgId) -> Result<ChatItemView, HopError> {
         let store = self.store();
         let blobs = self.blobs();
         let ctx = Ctx::new(&store, &blobs)?;
@@ -1437,6 +1465,8 @@ mod tests {
             jam: None,
             jam_ended: false,
             forwarded: false,
+            app_card: None,
+            apps: vec![],
         };
         let media = |kind| ChatMedia {
             kind,

@@ -1,10 +1,6 @@
 package social.hop.ui.messages
 
-import android.Manifest
-import android.content.pm.PackageManager
 import android.graphics.Bitmap
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -52,12 +48,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -99,7 +93,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlin.math.abs
@@ -129,7 +122,6 @@ import social.hop.data.model.Profile
 import social.hop.data.model.SharedPost
 import social.hop.media.ImageCodec
 import social.hop.media.VoicePlayer
-import social.hop.media.VoiceRecorder
 import social.hop.ui.common.LocalAppContainer
 import social.hop.ui.LocalNavigator
 import social.hop.ui.Routes
@@ -234,7 +226,7 @@ data class ChatThreadState(
     val matches: List<String> get() {
         val q = query.trim()
         if (q.isEmpty()) return emptyList()
-        return items.filter { it.event == null && it.text?.contains(q, ignoreCase = true) == true }.map { it.id }.asReversed()
+        return items.filter { it.event == null && !social.hop.data.ViewOnce.isViewOnce(it) && it.text?.contains(q, ignoreCase = true) == true }.map { it.id }.asReversed()
     }
 
     val canSend: Boolean get() {
@@ -269,6 +261,7 @@ class ChatThreadViewModel(private val container: AppContainer, val chat: String)
             }
         }
         viewModelScope.launch { container.jam.logs.forChat(chat).collect { l -> _state.update { it.copy(jamLogs = l) } } }
+        viewModelScope.launch { ChatApps.changed.collect { if (it == chat) load() } } // chat lane
         viewModelScope.launch {
             container.backend.events.collect { e ->
                 val mine = ChatRefresh.concerns(chat, e) { _state.value.items.flatMapTo(HashSet()) { i -> i.media.map { it.hash } } }
@@ -387,6 +380,20 @@ class ChatThreadViewModel(private val container: AppContainer, val chat: String)
                     _state.update { it.copy(pending = it.pending - listOfNotNull(temp).toSet(), draft = restoreDraft ?: it.draft, draftVersion = it.draftVersion + 1, replyTo = reply) }
                     container.toast(e.friendly())
                 }
+        }
+    }
+
+    /** chat lane (#121): a view-once photo: encoded like any photo, sealed by the core, never kept in the clear. */
+    fun sendViewOnce(bitmap: Bitmap) {
+        _state.update { it.copy(sendingMedia = it.sendingMedia + 1) }
+        viewModelScope.launch {
+            runCatching {
+                val img = withContext(Dispatchers.Default) { ImageCodec.postImage(bitmap) }
+                val item = container.backend.viewOnceSend(chat, img.data, social.hop.data.ViewOnce.details(social.hop.data.ViewOnce.PHOTO, img.width, img.height))
+                img.data.fill(0)
+                container.viewOnce.sent(item)
+            }.onSuccess { load() }.onFailure { container.toast(it.friendly()) }
+            _state.update { s -> s.copy(sendingMedia = s.sendingMedia - 1) }
         }
     }
 
@@ -576,14 +583,75 @@ fun ChatThread(
     var overlay by remember { mutableStateOf<OverlayTarget?>(null) }
     var pickerFor by remember { mutableStateOf<ChatItem?>(null) }
     var reactorsFor by remember { mutableStateOf<ChatItem?>(null) }
+    var remindFor by remember { mutableStateOf<ChatItem?>(null) }
+    val reminderBook by rememberReminders().book.collectAsState()
     val callBack = social.hop.ui.call.rememberCallLogCallBack()
     val lastMine = state.lastMineId
+    // chat lane (#99): nudge-war counts and high-five combos, from this chat's own nudges.
+    val nudges = remember(state.items) { nudgeStates(state.items) }
+    val gameAsk by GameOpen.pending.collectAsState()
+    // chat lane (#103): lists and countdowns.
+    val names = remember(state.items) { chatNames(state.items) }
+    val admins = rememberChatAdmins(vm.chat)
+    val myFeed = rememberMyFeed()
+    var listFor by remember { mutableStateOf<String?>(null) }
+    // chat lane (#109): doodles (on a photo from the chat) and live canvases.
+    var doodleBg by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var doodling by remember { mutableStateOf(false) }
+    var canvasFor by remember { mutableStateOf<String?>(null) }
+    val drawScope = rememberCoroutineScope()
+    val drawOn: (String) -> Unit = { hash ->
+        drawScope.launch {
+            val bmp = runCatching {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    container.backend.chatMedia(hash)?.let { social.hop.media.ImageCodec.decodeBytes(it, 1600) }
+                }
+            }.getOrNull()
+            if (bmp == null) container.toast("Couldn't open that photo") else { doodleBg = bmp; doodling = true }
+        }
+    }
+    val doodleAsk by DoodleOpen.pending.collectAsState()
+    LaunchedEffect(doodleAsk) {
+        val a = doodleAsk ?: return@LaunchedEffect
+        if (a.chat == vm.chat) { doodleBg = a.background; doodling = true; DoodleOpen.clear() }
+    }
+    if (doodling) {
+        DoodleEditor(doodleBg, onSend = { bmp -> doodling = false; doodleBg = null; vm.sendPhotos(listOf(bmp)) }, onDismiss = { doodling = false; doodleBg = null })
+    }
+    LaunchedEffect(gameAsk, state.items) {
+        val a = gameAsk ?: return@LaunchedEffect
+        val item = state.items.firstOrNull { it.id == a.second && a.first == vm.chat } ?: return@LaunchedEffect
+        if (item.appCard == social.hop.data.model.ChatAppKind.CANVAS) { canvasFor = item.id; GameOpen.clear() }
+    }
+    canvasFor?.let { id ->
+        val live = state.items.firstOrNull { it.id == id }
+        if (live == null) canvasFor = null else LiveCanvasScreen(vm.chat, live, myFeed, onSave = { bmp -> vm.sendPhotos(listOf(bmp)); container.toast("Saved to the chat") }, onDismiss = { canvasFor = null })
+    }
+    // chat lane (#104): the game open full screen (from its card, or just started).
+    var gameFor by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(gameAsk, state.items) {
+        val a = gameAsk ?: return@LaunchedEffect
+        if (a.first == vm.chat && state.items.any { it.id == a.second && it.appCard == social.hop.data.model.ChatAppKind.GAME }) { gameFor = a.second; GameOpen.clear() }
+    }
+    gameFor?.let { id ->
+        val live = state.items.firstOrNull { it.id == id }
+        if (live == null) gameFor = null else GameScreen(vm.chat, live, state.items, myFeed, names, onDismiss = { gameFor = null })
+    }
+    listFor?.let { id ->
+        val live = state.items.firstOrNull { it.id == id }
+        if (live == null) listFor = null else ListSheet(vm.chat, live, names, onDismiss = { listFor = null })
+    }
     // The newest row changing (not the count: a capped thread keeps its size) brings it into view.
     LaunchedEffect(state.newestKey) { if (rows.isNotEmpty() && state.highlight == null) list.animateScrollToItem(0) }
     // Coming back to the chat catches up on anything missed meanwhile.
     androidx.lifecycle.compose.LifecycleResumeEffect(vm) {
         vm.load()
         onPauseOrDispose { }
+    }
+    // A message asked for from elsewhere (the info page, a reminder) comes into view once loaded.
+    val jump by ChatJump.pending.collectAsState()
+    LaunchedEffect(jump, state.loading) {
+        if (!state.loading && state.items.isNotEmpty()) ChatJump.take(vm.chat)?.let { id -> delay(120); vm.jumpTo(id) }
     }
     LaunchedEffect(vm) {
         vm.scrollTo.collect { id ->
@@ -597,6 +665,7 @@ fun ChatThread(
     Column(modifier) {
         // jam: the chat's live Jam stays in reach above the messages.
         social.hop.ui.jam.JamChatBar(vm.chat, state.items)
+        CountdownBar(vm.chat, state.items, myFeed) // chat lane (#103)
         Box(Modifier.weight(1f).chatWallpaper(wallpaper, colors)) {
             LazyColumn(
                 Modifier.fillMaxSize().testTag("chat"),
@@ -612,7 +681,8 @@ fun ChatThread(
                         if (showTime) TimeDivider(row.ts)
                         when (row) {
                             is ChatRow.System -> if (row.item.nudge) {
-                                NudgeNote(row.item, peerName)
+                                val (war, combo) = nudges[row.item.id] ?: (1 to false)
+                                NudgeSticker(row.item, peerName, war, combo)
                             } else {
                                 SystemNote(row.item.event.orEmpty())
                             }
@@ -621,7 +691,26 @@ fun ChatThread(
                             is ChatRow.Message -> {
                                 val m = row.item
                                 fun same(o: ChatRow?) = o is ChatRow.Message && o.item.author.feed == m.author.feed && abs(o.ts - m.ts) <= 10 * 60_000
-                                MessageRow(
+                                // chat lane: cards (lists, countdowns); a card that doesn't read shows its text.
+                                val cardLongPress = { b: androidx.compose.ui.geometry.Rect -> if (!row.pending && !m.removed) { haptics.longPress(); overlay = OverlayTarget(m, b) } }
+                                val list = if (m.appCard == social.hop.data.model.ChatAppKind.LIST) m.sharedList() else null
+                                val countdown = if (m.appCard == social.hop.data.model.ChatAppKind.COUNTDOWN) m.countdown(admins) else null
+                                val game = if (m.appCard == social.hop.data.model.ChatAppKind.GAME) m.game() else null
+                                val canvas = if (m.appCard == social.hop.data.model.ChatAppKind.CANVAS) m.canvasStrokes() else null
+                                val once = social.hop.data.ViewOnce.of(m)
+                                if (once != null) {
+                                    CardRow(m, vm.isGroup && !m.fromMe, cardLongPress) {
+                                        ViewOnceCardFor(vm.chat, m, once, myFeed, names, if (vm.isGroup) members.count { !it.isMe } else 1)
+                                    }
+                                } else if (canvas != null) {
+                                    CardRow(m, vm.isGroup && !m.fromMe, cardLongPress) { CanvasCard(canvas) { canvasFor = m.id } }
+                                } else if (game != null) {
+                                    CardRow(m, vm.isGroup && !m.fromMe, cardLongPress) { GameCardView(m, game, myFeed, names, if (vm.isGroup) null else vm.chat) { gameFor = m.id } }
+                                } else if (list != null) {
+                                    CardRow(m, vm.isGroup && !m.fromMe, cardLongPress) { ListCard(vm.chat, m, list, names) { listFor = m.id } }
+                                } else if (countdown != null) {
+                                    CardRow(m, vm.isGroup && !m.fromMe, cardLongPress) { CountdownCard(vm.chat, m, countdown, myFeed, admins) }
+                                } else MessageRow(
                                     m,
                                     showAuthor = vm.isGroup && !m.fromMe,
                                     startsGroup = !same(older),
@@ -642,6 +731,8 @@ fun ChatThread(
                                     onReactions = { reactorsFor = m },
                                     onReact = { e -> haptics.tick(); vm.react(m, e) },
                                     onAuthor = { nav.profile(m.author.feed) },
+                                    reminderAt = reminderBook.forMessage(vm.chat, m.id)?.at,
+                                    onReminder = { remindFor = m },
                                 )
                             }
                         }
@@ -659,21 +750,38 @@ fun ChatThread(
     overlay?.let { target ->
         val item = state.items.firstOrNull { it.id == target.item.id } ?: target.item
         val mine = item.fromMe
+        // chat lane: a card is reacted to, replied to and reminded about, never copied, edited or forwarded as text.
+        val cardList = if (item.appCard == social.hop.data.model.ChatAppKind.LIST) item.sharedList() else null
+        val cardCountdown = if (item.appCard == social.hop.data.model.ChatAppKind.COUNTDOWN) item.countdown(admins) else null
+        val cardGame = if (item.appCard == social.hop.data.model.ChatAppKind.GAME) item.game() else null
+        val cardCanvas = if (item.appCard == social.hop.data.model.ChatAppKind.CANVAS) item.canvasStrokes() else null
+        // chat lane (#121): a view-once photo is never quoted, copied, forwarded or drawn on.
+        val viewOnce = social.hop.data.ViewOnce.isViewOnce(item)
+        val isCard = cardList != null || cardCountdown != null || cardGame != null || cardCanvas != null || viewOnce
         MessageOverlay(
             target.copy(item = item),
             OverlayActions(
                 onReact = { e -> haptics.tick(); vm.react(item, e) },
                 onMoreEmoji = { pickerFor = item },
-                onReply = if (enabled) ({ vm.reply(item) }) else null,
-                onCopy = if (!item.text.isNullOrEmpty()) ({ clipboard.setText(AnnotatedString(item.text)); container.toast("Copied") }) else null,
+                onReply = if (enabled && !viewOnce) ({ vm.reply(item) }) else null,
+                onCopy = if (!isCard && !item.text.isNullOrEmpty()) ({ clipboard.setText(AnnotatedString(item.text)); container.toast("Copied") }) else null,
                 onInfo = if (mine) ({ vm.openInfo(item) }) else null,
-                onEdit = if (mine && (item.sharedPost == null || !item.text.isNullOrEmpty())) ({ vm.startEdit(item) }) else null,
+                onEdit = if (!isCard && mine && (item.sharedPost == null || !item.text.isNullOrEmpty())) ({ vm.startEdit(item) }) else null,
                 onUnsend = if (mine) ({ vm.unsend(item) }) else null,
-                onForward = if (social.hop.data.ChatForward.canForward(item)) ({ nav.go(Routes.forward(vm.chat, item.id)) }) else null,
+                onForward = if (!isCard && social.hop.data.ChatForward.canForward(item)) ({ nav.go(Routes.forward(vm.chat, item.id)) }) else null,
+                onRemind = { remindFor = item },
+                onDraw = item.media.firstOrNull { it.kind == ChatMediaKind.IMAGE && it.available }?.takeIf { !isCard }?.let { m -> { drawOn(m.hash) } },
             ),
             onDismiss = { overlay = null },
         ) {
-            Bubble(item, startsGroup = true, endsGroup = true, pending = false, query = "", onQuote = {}, interactive = false)
+            when {
+                cardList != null -> ListCard(vm.chat, item, cardList, names) {}
+                cardGame != null -> GameCardView(item, cardGame, myFeed, names) {}
+                cardCanvas != null -> CanvasCard(cardCanvas) {}
+                cardCountdown != null -> CountdownCard(vm.chat, item, cardCountdown, myFeed, admins)
+                viewOnce -> social.hop.data.ViewOnce.of(item)?.let { ViewOnceBubble(item, if (item.fromMe) ViewOnceLook.Sent else ViewOnceLook.Opened, emptyList(), 1, emptyList()) {} }
+                else -> Bubble(item, startsGroup = true, endsGroup = true, pending = false, query = "", onQuote = {}, interactive = false)
+            }
         }
     }
     pickerFor?.let { item ->
@@ -692,6 +800,7 @@ fun ChatThread(
             onRemoveMine = { fresh.reactions.firstOrNull { it.author.isMe }?.let { vm.react(fresh, it.emoji) }; reactorsFor = null },
         )
     }
+    remindFor?.let { item -> RemindSheet(vm.chat, item) { remindFor = null } }
     state.info?.let { info -> MessageInfoSheet(info, vm.isGroup, state.receiptsOn, onDismiss = vm::closeInfo) }
 }
 
@@ -704,13 +813,6 @@ internal fun SystemNote(text: String) {
         textAlign = TextAlign.Center,
         modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp).testTag("system-line"),
     )
-}
-
-/** 0.6: "Aria nudged you · 9:41" / "You nudged Aria · 9:41", centred like a system line. */
-@Composable
-internal fun NudgeNote(item: ChatItem, peerName: String?) {
-    val name = if (item.fromMe) peerName ?: "them" else item.author.name
-    SystemNote(social.hop.data.NudgeRules.rowText(item.fromMe, name) + " · " + Format.chat(item.ts, LocalNow.current))
 }
 
 @Composable
@@ -733,6 +835,9 @@ private fun MessageRow(
     onReact: (String) -> Unit,
     /** groups: the sender's avatar or name was tapped (opens their profile). */
     onAuthor: () -> Unit,
+    /** chat: when this phone will remind me about the message, if it will. */
+    reminderAt: Long? = null,
+    onReminder: () -> Unit = {},
 ) {
     val longPress by androidx.compose.runtime.rememberUpdatedState(onLongPress)
     val doubleTap by androidx.compose.runtime.rememberUpdatedState(onDoubleTap)
@@ -834,6 +939,7 @@ private fun MessageRow(
                     HeartPop(heart)
                 }
                 if (m.reactions.isNotEmpty()) ReactionChips(m.id, m.reactions, onToggle = onReact, onOpen = onReactions)
+                if (reminderAt != null) ReminderChip(reminderAt, onReminder)
                 if (m.fromMe && endsGroup) MetaLine(m, pending, seenBy)
                 else if (m.edited && endsGroup) Text("edited", style = HopTheme.type.caption, color = c.tertiary, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
             }
@@ -1170,10 +1276,7 @@ private fun Waveform(levels: ByteArray, progress: Float, ink: Color, modifier: M
     }
 }
 
-private fun clock(ms: Long): String {
-    val s = (ms / 1000).coerceAtLeast(0)
-    return "%d:%02d".format(s / 60, s % 60)
-}
+private fun clock(ms: Long): String = voiceClock(ms)
 
 @Composable
 private fun SharedPostCard(post: SharedPost, ink: Color, onOpen: () -> Unit, onAuthor: () -> Unit) {
@@ -1245,29 +1348,91 @@ private fun ChatComposer(vm: ChatThreadViewModel, state: ChatThreadState, enable
     }
     // GIFs and stickers from the keyboard (Gboard and others) or pasted pictures: sent like photos, moving ones animated.
     val receiver = remember(vm, enabled) { chatContentReceiver(context, enabled, container::toast, vm::sendReceived) }
-    // Voice recording: hold the mic, release to send, slide left to cancel.
-    val recorder = remember { VoiceRecorder(context.applicationContext) }
-    var recording by remember { mutableStateOf(false) }
-    var cancelArmed by remember { mutableStateOf(false) }
-    var elapsed by remember { mutableLongStateOf(0L) }
-    var level by remember { mutableFloatStateOf(0f) }
-    DisposableEffect(Unit) { onDispose { recorder.cancel() } }
-    LaunchedEffect(recording) {
-        while (recording) {
-            level = recorder.sample()
-            elapsed = recorder.elapsedMs
-            if (elapsed >= ChatLimits.VOICE_MAX_MS) {
-                recording = false
-                recorder.finish()?.let { vm.sendVoice(it.bytes, it.durationMs, it.waveform) }
-                haptics.send()
-            }
-            delay(100)
+    // Voice notes: hold the mic, release to send, slide left to cancel, slide up to lock (VoiceMic.kt).
+    val mic = remember { VoiceMicState() }
+    val recording = mic.recording
+    // chat lane: the "+" sheet and what it opens.
+    val scope = rememberCoroutineScope()
+    var plusOpen by remember { mutableStateOf(false) }
+    var chessSetup by remember { mutableStateOf(false) }
+    if (chessSetup) {
+        ChessSetupSheet(
+            onStart = { white, tc ->
+                chessSetup = false
+                scope.launch {
+                    runCatching { startGame(container, vm.chat, social.hop.data.GameType.CHESS, white, tc) }
+                        .onSuccess { GameOpen.request(vm.chat, it.id) }
+                        .onFailure { container.toast(it.friendly()) }
+                }
+            },
+            onDismiss = { chessSetup = false },
+        )
+    }
+    val doodlePicker = rememberImagePickers(maxEdge = 1600, onImages = { b -> b.firstOrNull()?.let { DoodleOpen.request(vm.chat, it) } }, onError = container::toast)
+    // chat lane (#121): a view-once photo, previewed with its "1" toggle before it goes.
+    var oncePhoto by remember { mutableStateOf<Bitmap?>(null) }
+    val oncePicker = rememberImagePickers(maxEdge = 1600, onImages = { b -> oncePhoto = b.firstOrNull() }, onError = container::toast)
+    oncePhoto?.let { photo ->
+        ViewOncePreviewSheet(
+            photo,
+            onSend = { once -> oncePhoto = null; if (once) vm.sendViewOnce(photo) else vm.sendPhotos(listOf(photo)) },
+            onDismiss = { oncePhoto = null },
+        )
+    }
+    var plusAction by remember { mutableStateOf<PlusAction?>(null) }
+    val plusAvailable = remember(vm.isGroup) {
+        if (vm.isGroup) {
+            setOf(PlusAction.ViewOnce, PlusAction.Game, PlusAction.List, PlusAction.Countdown, PlusAction.Doodle, PlusAction.Canvas)
+        } else {
+            setOf(PlusAction.ViewOnce, PlusAction.Nudge, PlusAction.Game, PlusAction.List, PlusAction.Countdown, PlusAction.Doodle, PlusAction.Canvas)
         }
     }
-    val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        if (!ok) container.toast("Hop needs the microphone to record a voice message")
+    if (plusOpen) {
+        ChatPlusSheet(vm.chat, vm.isGroup, plusAvailable, onPick = { plusOpen = false; plusAction = it }, onDismiss = { plusOpen = false })
     }
-    fun hasMic() = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+    when (plusAction) {
+        PlusAction.Nudge -> {
+            val name by androidx.compose.runtime.produceState("them", vm.chat) { value = runCatching { container.backend.profile(vm.chat).name }.getOrDefault("them") }
+            val send = rememberNudgeSender()
+            NudgeKindSheet(name, container.nudges.wakeUsed(vm.chat), onPick = { k -> plusAction = null; send(vm.chat, name, k) }, onDismiss = { plusAction = null })
+        }
+        PlusAction.List -> NewListSheet(vm.chat, onDismiss = { plusAction = null })
+        PlusAction.ViewOnce -> LaunchedEffect(Unit) { plusAction = null; oncePicker.pick(1) }
+        PlusAction.Game -> GamePickerSheet(
+            onPick = { t ->
+                plusAction = null
+                if (t == social.hop.data.GameType.CHESS) { chessSetup = true; return@GamePickerSheet }
+                // Today's Hop Words: one per chat a day, so open it if it's there.
+                val today = java.time.LocalDate.now().toEpochDay()
+                val existing = if (t == social.hop.data.GameType.WORDS) state.items.lastOrNull { (it.game() as? GameView.Words)?.card?.day == today } else null
+                if (existing != null) {
+                    GameOpen.request(vm.chat, existing.id)
+                } else {
+                    scope.launch {
+                        runCatching { startGame(container, vm.chat, t) }
+                            .onSuccess { GameOpen.request(vm.chat, it.id) }
+                            .onFailure { container.toast(it.friendly()) }
+                    }
+                }
+            },
+            onDismiss = { plusAction = null },
+        )
+        PlusAction.Countdown -> CountdownEditor(vm.chat, null, onDismiss = { plusAction = null })
+        PlusAction.Doodle -> DoodleStartSheet(
+            onBlank = { plusAction = null; DoodleOpen.request(vm.chat, null) },
+            onPhoto = { plusAction = null; doodlePicker.pick(1) },
+            onDismiss = { plusAction = null },
+        )
+        PlusAction.Canvas -> {
+            LaunchedEffect(Unit) {
+                plusAction = null
+                runCatching { ChatApps.start(container, vm.chat, social.hop.data.model.ChatAppKind.CANVAS, social.hop.data.LiveCanvas.fallback(ChatApps.myName(container)), social.hop.data.LiveCanvas.card()) }
+                    .onSuccess { GameOpen.request(vm.chat, it.id) }
+                    .onFailure { container.toast(it.friendly()) }
+            }
+        }
+        else -> Unit
+    }
 
     Column(Modifier.background(c.background).windowInsetsPadding(WindowInsets.navigationBars)) {
         Hairline()
@@ -1299,21 +1464,11 @@ private fun ChatComposer(vm: ChatThreadViewModel, state: ChatThreadState, enable
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.Bottom) {
             if (recording) {
-                Row(
-                    Modifier.weight(1f).heightIn(min = 40.dp).background(c.raised, RoundedCornerShape(20.dp)).padding(horizontal = 16.dp, vertical = 10.dp).testTag("recording"),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(Modifier.size((8 + 6 * level).dp).background(c.danger, CircleShape))
-                    Spacer(Modifier.width(10.dp))
-                    Text(clock(elapsed), style = HopTheme.type.callout, color = c.text)
-                    Spacer(Modifier.weight(1f))
-                    Text(
-                        if (cancelArmed) "Release to cancel" else "‹ Slide to cancel",
-                        style = HopTheme.type.caption,
-                        color = if (cancelArmed) c.danger else c.secondary,
-                    )
-                }
+                RecordingStrip(mic, onDelete = { mic.onDelete() }, modifier = Modifier.weight(1f))
             } else {
+                if (state.editing == null && plusAvailable.isNotEmpty()) {
+                    HopIconButton(ChatIcons.Plus, "Start something", { haptics.tick(); plusOpen = true }, enabled = enabled, modifier = Modifier.testTag("chat-plus"))
+                }
                 if (state.editing == null) {
                     HopIconButton(HopIcons.Photo, "Send a photo or GIF", { pickers.pick(ChatLimits.MEDIA_PER_MESSAGE) }, enabled = enabled && state.sendingMedia == 0, modifier = Modifier.testTag("chat-photo-pick"))
                     // Only while the field is empty: typing gives the text the room.
@@ -1363,55 +1518,7 @@ private fun ChatComposer(vm: ChatThreadViewModel, state: ChatThreadState, enable
                     Icon(if (state.editing != null) HopIcons.Check else HopIcons.Send, null, Modifier.size(20.dp), tint = if (state.canSend) c.onAccent else c.tertiary)
                 }
             } else {
-                val cancelPx = with(LocalDensity.current) { 96.dp.toPx() }
-                Box(
-                    Modifier
-                        .size(40.dp)
-                        .background(if (recording) c.danger else c.accent, CircleShape)
-                        .pointerInput(enabled) {
-                            if (!enabled) return@pointerInput
-                            awaitEachGesture {
-                                val down = awaitFirstDown()
-                                if (!hasMic()) {
-                                    micPermission.launch(Manifest.permission.RECORD_AUDIO)
-                                    return@awaitEachGesture
-                                }
-                                if (!recorder.start()) {
-                                    container.toast("Couldn't start recording")
-                                    return@awaitEachGesture
-                                }
-                                haptics.threshold()
-                                cancelArmed = false
-                                recording = true
-                                var cancelled = false
-                                while (true) {
-                                    val ev = awaitPointerEvent()
-                                    val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
-                                    val dx = ch.position.x - down.position.x
-                                    val armedNow = dx < -cancelPx
-                                    if (armedNow != cancelArmed) { cancelArmed = armedNow; haptics.select() }
-                                    if (!ch.pressed) { cancelled = armedNow; break }
-                                    ch.consume()
-                                }
-                                if (!recording) return@awaitEachGesture // hit the time limit and was sent
-                                recording = false
-                                cancelArmed = false
-                                if (cancelled) {
-                                    recorder.cancel()
-                                    haptics.reject()
-                                } else {
-                                    val clip = recorder.finish()
-                                    if (clip == null) container.toast("Hold to record a voice message")
-                                    else { haptics.send(); vm.sendVoice(clip.bytes, clip.durationMs, clip.waveform) }
-                                }
-                            }
-                        }
-                        .semantics { contentDescription = "Hold to record a voice message" }
-                        .testTag("chat-mic"),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(HopIcons.Mic, null, Modifier.size(20.dp), tint = c.onAccent)
-                }
+                VoiceMicButton(mic, enabled) { bytes, ms, wave -> vm.sendVoice(bytes, ms, wave) }
             }
         }
     }

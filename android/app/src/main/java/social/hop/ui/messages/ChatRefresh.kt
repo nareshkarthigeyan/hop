@@ -27,6 +27,7 @@ object ChatRefresh {
         is HopEvent.GroupsChanged -> e.groupId == chat || e.groupId.isEmpty()
         is HopEvent.ProfilesChanged -> true
         is HopEvent.ImageReady -> e.hash in mediaHashes()
+        is HopEvent.ChatApp -> e.chat == chat // chat lane: a move, a list edit
         else -> false
     }
 }

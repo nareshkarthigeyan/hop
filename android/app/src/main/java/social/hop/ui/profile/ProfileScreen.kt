@@ -993,7 +993,7 @@ private fun ProfileHeader(
         Row(horizontalArrangement = Arrangement.spacedBy(Space.l), verticalAlignment = Alignment.CenterVertically) {
             // 0.6: friends (mutual follows) replace following and followers.
             friends.count?.let { n -> Count(n, if (n == 1) "friend" else "friends", onFriends) }
-            if (canNudge) NudgeButton(p.name, nudgeWait, onNudge)
+            if (canNudge) NudgeButton(p.name, nudgeWait, onNudge, feed = p.feed)
             if (me != null && !p.blocked && (p.isMe || p.hop != null)) {
                 HopBadge(
                     p.hop ?: 0,

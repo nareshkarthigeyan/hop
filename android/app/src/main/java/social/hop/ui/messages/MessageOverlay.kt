@@ -81,6 +81,10 @@ internal class OverlayActions(
     val onUnsend: (() -> Unit)?,
     /** chat: forward to other chats (messages only). */
     val onForward: (() -> Unit)? = null,
+    /** chat: remind me about this message later (#113). */
+    val onRemind: (() -> Unit)? = null,
+    /** chat lane (#109): draw on this photo. */
+    val onDraw: (() -> Unit)? = null,
 )
 
 private val BAR_HEIGHT = 52.dp
@@ -143,7 +147,7 @@ internal fun MessageOverlay(
             val h = constraints.maxHeight.toFloat()
             val px = { d: androidx.compose.ui.unit.Dp -> with(density) { d.toPx() } }
             val b = target.bounds.translate(-o.x, -o.y)
-            val menuRows = listOfNotNull(actions.onReply, actions.onForward, actions.onCopy, actions.onInfo, actions.onEdit, actions.onUnsend).size
+            val menuRows = listOfNotNull(actions.onReply, actions.onForward, actions.onCopy, actions.onRemind, actions.onDraw, actions.onInfo, actions.onEdit, actions.onUnsend).size
             val menuH = px(MENU_ROW) * menuRows + px(12.dp)
             val margin = px(12.dp)
             val room = h - topInset - bottomInset - 2 * margin - px(BAR_HEIGHT) - menuH - 2 * px(GAP)
@@ -239,6 +243,8 @@ internal fun MessageOverlay(
                     actions.onReply?.let { a -> MenuRow("Reply", HopIcons.Reply) { close(a) } }
                     actions.onForward?.let { a -> MenuRow("Forward", HopIcons.Forward) { close(a) } }
                     actions.onCopy?.let { a -> MenuRow("Copy", HopIcons.Copy) { close(a) } }
+                    actions.onRemind?.let { a -> MenuRow("Remind me", ChatIcons.Alarm) { close(a) } }
+                    actions.onDraw?.let { a -> MenuRow("Draw on it", ChatIcons.Brush) { close(a) } }
                     actions.onInfo?.let { a -> MenuRow("Info", HopIcons.Info) { close(a) } }
                     actions.onEdit?.let { a -> MenuRow("Edit", HopIcons.Pen) { close(a) } }
                     actions.onUnsend?.let { MenuRow("Unsend", HopIcons.Trash, destructive = true) { confirmUnsend = true } }

@@ -17,6 +17,11 @@
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- chat lane (#121): tell the sender when a view-once photo's screen is captured (Android 14+). -->
+    <uses-permission android:name="android.permission.DETECT_SCREEN_CAPTURE" />
+    <!-- chat: message reminders ring on time when the user allows exact alarms, and come back after a restart. -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
@@ -103,6 +108,15 @@
             android:theme="@style/Theme.Hop" />
 
         <!-- Portrait-locked scanner from zxing-android-embedded. -->
+        <!-- chat lane (#121): the view-once viewer (secure window, never in Recents). -->
+        <activity
+            android:name=".ui.messages.ViewOnceActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode" />
+
         <activity
             android:name="com.journeyapps.barcodescanner.CaptureActivity"
             android:screenOrientation="portrait"
@@ -147,6 +161,20 @@
         <receiver
             android:name=".service.MessageActionReceiver"
             android:exported="false" />
+
+        <!-- chat: message reminders. Exported for the system's boot, update and clock broadcasts;
+             a reminder only rings once its time has come, whoever sends the intent. -->
+        <receiver
+            android:name=".service.ReminderReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
+            </intent-filter>
+        </receiver>
 
         <!-- Pictures handed to other apps: shared posts (cache/shared) and camera shots (cache/camera). -->
         <provider

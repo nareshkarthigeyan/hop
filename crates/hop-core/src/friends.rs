@@ -197,26 +197,10 @@ impl HopNode {
     }
 
     /// Nudges a friend: a nudge in our private chat. Friends only, once an
-    /// hour per friend. Returns the time it was sent (Unix ms).
+    /// hour per friend, or as a reply in a nudge war (see `nudge_with`).
+    /// Returns the time it was sent (Unix ms).
     pub fn nudge(&self, feed: String) -> Result<i64, HopError> {
-        let pk = parse_feed(&feed)?;
-        if pk == self.inner.me {
-            return Err(HopError::invalid("you cannot nudge yourself"));
-        }
-        if !self.my_friends()?.contains(&pk) {
-            return Err(HopError::invalid("you can only nudge friends"));
-        }
-        if let Some(last) = self.store().last_nudge(&pk, &self.inner.me)? {
-            let wait = last + NUDGE_EVERY_MS - now_ms();
-            if wait > 0 {
-                let mins = (wait + 59_999) / 60_000;
-                return Err(HopError::invalid(format!(
-                    "you can nudge them again in {mins} min"
-                )));
-            }
-        }
-        let msg = self.send_chat_body(&ChatKey::Direct(pk), ChatBody::Nudge)?;
-        Ok(msg.ts)
+        Ok(self.nudge_message(&feed, now_ms())?.0)
     }
 
     /// When I last nudged `feed` (Unix ms), if ever.
@@ -228,5 +212,38 @@ impl HopNode {
     /// Shortest time between two nudges to one friend, in milliseconds.
     pub fn nudge_interval_ms(&self) -> i64 {
         NUDGE_EVERY_MS
+    }
+}
+
+pub(crate) fn parse_feed_id(s: &str) -> Result<PublicKey, HopError> {
+    parse_feed(s)
+}
+
+impl HopNode {
+    /// Sends a nudge to a friend if the rules allow it (hourly, or a reply in a nudge war; see
+    /// `chat_apps::nudge_allowed`). Returns when it was sent and its id.
+    pub(crate) fn nudge_message(
+        &self,
+        feed: &str,
+        now: i64,
+    ) -> Result<(i64, hop_proto::MsgId), HopError> {
+        let pk = parse_feed(feed)?;
+        if pk == self.inner.me {
+            return Err(HopError::invalid("you cannot nudge yourself"));
+        }
+        if !self.my_friends()?.contains(&pk) {
+            return Err(HopError::invalid("you can only nudge friends"));
+        }
+        let (mine, theirs) = {
+            let store = self.store();
+            (
+                store.last_nudge(&pk, &self.inner.me)?,
+                store.last_nudge(&pk, &pk)?,
+            )
+        };
+        crate::chat_apps::nudge_allowed(now, mine, theirs, NUDGE_EVERY_MS)
+            .map_err(HopError::invalid)?;
+        let msg = self.send_chat_body(&ChatKey::Direct(pk), ChatBody::Nudge)?;
+        Ok((msg.ts, msg.id))
     }
 }

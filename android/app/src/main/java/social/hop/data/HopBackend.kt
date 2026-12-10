@@ -401,6 +401,47 @@ interface HopBackend {
     /** Nudges a friend (a nudge in our chat). Friends only, once an hour each. Returns when it was sent. */
     suspend fun nudge(feed: FeedId): Long = throw social.hop.data.model.HopException.Invalid("Nudges need a newer version.")
 
+    /**
+     * chat lane: a nudge with a kind ([social.hop.data.model.ChatAppKind.NUDGE_KIND] record, [data]
+     * JSON). Older cores send a plain nudge. Besides the hourly nudge, replying to their fresh nudge
+     * is allowed (nudge wars).
+     */
+    suspend fun nudgeWith(feed: FeedId, kind: Int, data: String): Long = nudge(feed)
+
+    /**
+     * chat lane: starts a card ([kind] 30-39) in [chat]: [text] is what older apps show (its first
+     * line is the card's title in the inbox), [data] the card's JSON.
+     */
+    suspend fun chatCardSend(chat: String, kind: Int, text: String, data: String): social.hop.data.model.ChatItem =
+        throw social.hop.data.model.HopException.Unavailable("This needs a newer Hop core.")
+
+    /** chat lane: an app record ([kind] 30-49) about message [target] in [chat]: a move, a list edit. */
+    suspend fun chatAppSend(chat: String, target: String, kind: Int, data: String): Unit =
+        throw social.hop.data.model.HopException.Unavailable("This needs a newer Hop core.")
+
+    /**
+     * chat lane (#121): sends [media] (plaintext, sealed by the core; only ciphertext is kept) as a
+     * view-once card in [chat]. [details] is [social.hop.data.ViewOnce.details]. The returned card's
+     * record carries no key.
+     */
+    suspend fun viewOnceSend(chat: String, media: ByteArray, details: String): social.hop.data.model.ChatItem =
+        throw social.hop.data.model.HopException.Unavailable("This needs a newer Hop core.")
+
+    /** chat lane (#121): the view-once ciphertext [hash] is on this phone. */
+    suspend fun viewOnceHeld(hash: String): Boolean = false
+
+    /** chat lane (#121): asks [author] for the ciphertext again. */
+    suspend fun viewOnceFetch(hash: String, size: Int, author: FeedId): Unit = Unit
+
+    /**
+     * chat lane (#121): opens it once: the core deletes the ciphertext, then decrypts in memory.
+     * Null if it isn't here or [key] doesn't match. Nothing is written anywhere.
+     */
+    suspend fun viewOnceOpen(hash: String, key: ByteArray): ByteArray? = null
+
+    /** chat lane (#121): deletes the ciphertext (sender: once opened, or after 14 days). */
+    suspend fun viewOnceForget(hash: String): Unit = Unit
+
     /** When I last nudged [feed], if ever. */
     suspend fun lastNudgeSent(feed: FeedId): Long? = null
 

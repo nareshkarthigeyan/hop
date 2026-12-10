@@ -686,6 +686,7 @@ class FakeBackend(
     /** When each follow started, for "newest first" and "accepted your request" (demo: follow order). */
     private val followTs = HashMap<Pair<FeedId, FeedId>, Long>()
     private val nudgesSent = HashMap<FeedId, Long>()
+    private val nudgesFrom = HashMap<FeedId, Long>()
 
     override suspend fun friends(feed: FeedId): List<Profile> = io {
         val m = requireMe()
@@ -717,16 +718,24 @@ class FakeBackend(
         timeline(limit, beforeTs) { it == m || (it !in blocked && it in follows.getValue(m)) }
     }
 
-    override suspend fun nudge(feed: FeedId): Long {
+    override suspend fun nudge(feed: FeedId): Long = nudgeWith(feed, 0, "")
+
+    override suspend fun nudgeWith(feed: FeedId, kind: Int, data: String): Long {
         val ts = io {
             val m = requireMe()
             if (feed == m) throw HopException.Invalid("You can't nudge yourself")
             if (!isFriendLocked(m, feed) || feed in blocked) throw HopException.Invalid("You can only nudge friends")
+            if (kind != 0 && (kind <= social.hop.data.model.ChatAppKind.CARD_MAX || kind > 49)) throw HopException.Invalid("Not a nudge kind")
             val now = clock()
-            val wait = social.hop.data.NudgeRules.waitMs(nudgesSent[feed], now)
-            if (wait > 0) throw HopException.Invalid("You can nudge them again in ${social.hop.data.NudgeRules.waitMinutes(wait)} min")
+            val rules = social.hop.data.NudgeRules
+            val wait = rules.waitMs(now, nudgesSent[feed], nudgesFrom[feed])
+            if (wait > 0) {
+                if (rules.isReply(now, nudgesSent[feed], nudgesFrom[feed])) throw HopException.Invalid("Easy, wait a few seconds")
+                throw HopException.Invalid("You can nudge them again in ${rules.waitMinutes(wait)} min")
+            }
             nudgesSent[feed] = now
-            addChatEntryLocked(feed, m, social.hop.data.ChatResolver.Body.Nudge)
+            val id = addChatEntryLocked(feed, m, social.hop.data.ChatResolver.Body.Nudge)
+            if (kind != 0) addChatEntryLocked(feed, m, social.hop.data.ChatResolver.Body.App(id, kind, data))
             now
         }
         emitChat(feed)
@@ -741,16 +750,62 @@ class FakeBackend(
 
     override suspend fun lastNudgeSent(feed: FeedId): Long? = io { nudgesSent[feed] }
 
-    /** Test and demo hook: a friend nudges me. */
-    fun simulateNudgeFrom(feed: FeedId) {
-        val ts = synchronized(lock) {
+    /** Test and demo hook: a friend nudges me, with a kind record ([kind] 0: none). */
+    fun simulateNudgeFrom(feed: FeedId, kind: Int = 0, data: String = "") {
+        val (ts, id) = synchronized(lock) {
             val m = me ?: return
             if (!isFriendLocked(m, feed)) return
-            addChatEntryLocked(feed, feed, social.hop.data.ChatResolver.Body.Nudge)
-            clock()
+            val id = addChatEntryLocked(feed, feed, social.hop.data.ChatResolver.Body.Nudge)
+            if (kind != 0) addChatEntryLocked(feed, feed, social.hop.data.ChatResolver.Body.App(id, kind, data))
+            nudgesFrom[feed] = clock()
+            clock() to id
         }
         emitChat(feed)
+        if (kind != 0) emit(HopEvent.ChatApp(feed, feed, kind, id, data))
         emit(HopEvent.Nudged(feed, ts))
+    }
+
+    override suspend fun chatCardSend(chat: String, kind: Int, text: String, data: String): social.hop.data.model.ChatItem {
+        if (kind !in 30..social.hop.data.model.ChatAppKind.CARD_MAX) throw HopException.Invalid("Not a card kind")
+        if (data.toByteArray().size > social.hop.data.model.ChatAppKind.MAX_DATA) throw HopException.Invalid("That's too large to send in a chat")
+        if (text.isBlank()) throw HopException.Invalid("A card needs a line of text")
+        val id = if (social.hop.data.model.ChatIds.isGroup(chat)) sendGroupMessage(chat, text.trim()).id else sendMessage(chat, text.trim()).id
+        val item = io {
+            addChatEntryLocked(chat, requireMe(), social.hop.data.ChatResolver.Body.App(id, kind, data))
+            chatItemsLocked(chat).first { it.id == id }
+        }
+        emitChat(chat)
+        return item
+    }
+
+    override suspend fun chatAppSend(chat: String, target: String, kind: Int, data: String) {
+        if (kind !in 30..49) throw HopException.Invalid("Unknown app record kind")
+        if (data.toByteArray().size > social.hop.data.model.ChatAppKind.MAX_DATA) throw HopException.Invalid("That's too large to send in a chat")
+        io {
+            requireChatMemberLocked(chat)
+            if (chatItemsLocked(chat).none { it.id == target }) throw HopException.NotFound("That message isn't in this chat")
+            addChatEntryLocked(chat, requireMe(), social.hop.data.ChatResolver.Body.App(target, kind, data))
+        }
+        emitChat(chat)
+    }
+
+    /** Test and demo hook: someone in [chat] sends an app record about [target]. */
+    fun simulateChatApp(chat: String, from: FeedId, target: String, kind: Int, data: String) {
+        synchronized(lock) { addChatEntryLocked(chat, from, social.hop.data.ChatResolver.Body.App(target, kind, data)) }
+        emitChat(chat)
+        emit(HopEvent.ChatApp(chat, from, kind, target, data))
+    }
+
+    /** Test and demo hook: someone in [chat] starts a card. Returns its id. */
+    fun simulateChatCard(chat: String, from: FeedId, kind: Int, text: String, data: String): String {
+        val id = synchronized(lock) {
+            val id = addChatEntryLocked(chat, from, social.hop.data.ChatResolver.Body.Text(text))
+            addChatEntryLocked(chat, from, social.hop.data.ChatResolver.Body.App(id, kind, data))
+            id
+        }
+        emitChat(chat)
+        emit(HopEvent.ChatApp(chat, from, kind, id, data))
+        return id
     }
 
     /** How many of the people I follow also follow [feed]. */
@@ -1890,6 +1945,9 @@ class FakeBackend(
                     social.hop.data.model.JamInvite(chat, j.room, j.title, profileLocked(j.host), j.ended || j.room in jamEnded, jam?.room == j.room)
                 },
                 forwarded = r.forwarded,
+                appCard = r.appCard,
+                apps = r.apps.filter { it.author !in blocked && it.author !in chatHidden }
+                    .map { social.hop.data.model.ChatApp(it.author, it.author == me, it.ts, it.seq, it.kind, it.data) },
             )
         }
     }
@@ -2040,6 +2098,58 @@ class FakeBackend(
     }
 
     override suspend fun chatMedia(hash: String): ByteArray? = io { chatMediaBytes[hash] }
+
+    // chat lane (#121): view-once, with real AES-GCM so the demo and tests hold the same promises.
+    private val viewOnceBlobs = HashMap<String, ByteArray>()
+
+    private fun sealViewOnce(media: ByteArray): Triple<String, ByteArray, ByteArray> {
+        val key = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
+        val c = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+        c.init(javax.crypto.Cipher.ENCRYPT_MODE, javax.crypto.spec.SecretKeySpec(key, "AES"), javax.crypto.spec.GCMParameterSpec(128, ByteArray(12)))
+        val ct = c.doFinal(media)
+        val hash = social.hop.data.ViewOnce.hex(java.security.MessageDigest.getInstance("SHA-256").digest(ct))
+        return Triple(hash, key, ct)
+    }
+
+    private fun viewOnceRecord(key: ByteArray?, hash: String, size: Int, details: String): String =
+        org.json.JSONObject().put("k", key?.let { social.hop.data.ViewOnce.hex(it) } ?: "").put("h", hash).put("n", size)
+            .put("d", runCatching { org.json.JSONObject(details) }.getOrDefault(org.json.JSONObject())).toString()
+
+    override suspend fun viewOnceSend(chat: String, media: ByteArray, details: String): social.hop.data.model.ChatItem {
+        val (hash, key, ct) = sealViewOnce(media)
+        media.fill(0)
+        key.fill(0)
+        synchronized(lock) { viewOnceBlobs[hash] = ct }
+        return chatCardSend(chat, social.hop.data.ViewOnce.KIND, social.hop.data.ViewOnce.fallback(), viewOnceRecord(null, hash, ct.size, details))
+    }
+
+    /** Test and demo hook: [from] sends me a view-once photo in [chat]; the key comes in the event only. */
+    fun simulateViewOnce(chat: String, from: FeedId, media: ByteArray, details: String, held: Boolean = true): String {
+        val (hash, key, ct) = sealViewOnce(media)
+        val id = synchronized(lock) {
+            if (held) viewOnceBlobs[hash] = ct
+            val id = addChatEntryLocked(chat, from, social.hop.data.ChatResolver.Body.Text(social.hop.data.ViewOnce.fallback()))
+            addChatEntryLocked(chat, from, social.hop.data.ChatResolver.Body.App(id, social.hop.data.ViewOnce.KIND, viewOnceRecord(null, hash, ct.size, details)))
+            id
+        }
+        emitChat(chat)
+        emit(HopEvent.ChatApp(chat, from, social.hop.data.ViewOnce.KIND, id, viewOnceRecord(key, hash, ct.size, details)))
+        key.fill(0)
+        return id
+    }
+
+    override suspend fun viewOnceHeld(hash: String): Boolean = io { hash in viewOnceBlobs }
+
+    override suspend fun viewOnceOpen(hash: String, key: ByteArray): ByteArray? = io {
+        val ct = viewOnceBlobs.remove(hash) ?: return@io null
+        runCatching {
+            val c = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+            c.init(javax.crypto.Cipher.DECRYPT_MODE, javax.crypto.spec.SecretKeySpec(key, "AES"), javax.crypto.spec.GCMParameterSpec(128, ByteArray(12)))
+            c.doFinal(ct)
+        }.getOrNull().also { ct.fill(0) }
+    }
+
+    override suspend fun viewOnceForget(hash: String) { io { viewOnceBlobs.remove(hash)?.fill(0) } }
 
     override suspend fun fetchChatMedia(hash: String) {
         if (io { hash in chatMediaBytes }) emit(HopEvent.ImageReady(hash))

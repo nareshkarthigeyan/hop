@@ -1,0 +1,201 @@
+package social.hop.data
+
+import org.json.JSONObject
+import social.hop.data.model.ChatApp
+import social.hop.data.model.ChatAppKind
+import social.hop.data.model.FeedId
+
+/** chat lane (#104): the games a chat can play. */
+enum class GameType(val id: String, val title: String, val emoji: String, val blurb: String) {
+    TTT("ttt", "Tic-tac-toe", "❌", "Three in a row"),
+    C4("c4", "Connect Four", "🔴", "Four in a row, drop by drop"),
+    WORDS("words", "Hop Words", "🟩", "Today's five-letter word"),
+    TRIVIA("trivia", "Trivia", "🧠", "Five quick questions"),
+    CHESS("chess", "Chess", "♟️", "Take your time, move by move"),
+    ;
+
+    /** The text older apps show for the card (its first line is the card's title in the inbox). */
+    fun fallback(name: String): String = when (this) {
+        TTT -> "$name started a game of tic-tac-toe"
+        C4 -> "$name started a game of Connect Four"
+        WORDS -> "$name is playing Hop Words"
+        TRIVIA -> "$name started a trivia round"
+        CHESS -> "$name started a game of chess"
+    } + "\nUpdate Hop to play"
+
+    companion object {
+        fun of(id: String?): GameType? = entries.firstOrNull { it.id == id }
+    }
+}
+
+/**
+ * A game card's settings: its type, and for the day's word or a trivia round, which ones.
+ * Everything else comes from the moves, checked on every phone.
+ */
+data class GameCard(
+    val type: GameType,
+    val day: Long = 0,
+    val seed: Long = 0,
+    /** Chess: does the creator play white, and the time per move (0: none). */
+    val creatorWhite: Boolean = true,
+    val perMove: Long = 0,
+) {
+    fun encode(): String = JSONObject().put("g", type.id).apply {
+        if (type == GameType.WORDS) put("day", day)
+        if (type == GameType.TRIVIA) put("seed", seed)
+        if (type == GameType.CHESS) put("cw", creatorWhite).put("tc", perMove)
+    }.toString()
+
+    companion object {
+        fun decode(data: String): GameCard? {
+            val o = runCatching { JSONObject(data) }.getOrNull() ?: return null
+            val type = GameType.of(o.optString("g")) ?: return null
+            val tc = o.optLong("tc", 0L).takeIf { it == 0L || it == ChessGame.DAY } ?: 0L
+            return GameCard(type, o.optLong("day", 0L), o.optLong("seed", 0L), o.optBoolean("cw", true), tc)
+        }
+
+        /** The card on a game item by [creator], from its records. */
+        fun of(creator: FeedId, apps: List<ChatApp>): GameCard? =
+            apps.firstOrNull { it.kind == ChatAppKind.GAME && it.author == creator }?.let { decode(it.data) }
+    }
+}
+
+/** A chess game's moves with their times. */
+internal fun chessMoves(apps: List<ChatApp>): List<Triple<FeedId, JSONObject, Long>> =
+    apps.filter { it.kind == ChatAppKind.GAME_MOVE }.mapNotNull { r -> runCatching { JSONObject(r.data) }.getOrNull()?.let { Triple(r.author, it, r.ts) } }
+
+/** The moves of a game (its [ChatAppKind.GAME_MOVE] records), in the order every phone sees them. */
+internal fun gameMoves(apps: List<ChatApp>): List<Pair<FeedId, JSONObject>> =
+    apps.filter { it.kind == ChatAppKind.GAME_MOVE }.mapNotNull { r -> runCatching { JSONObject(r.data) }.getOrNull()?.let { r.author to it } }
+
+/**
+ * A board game on a grid (tic-tac-toe, Connect Four). The one who starts it plays first (1);
+ * the first other person to move takes the other side (2): in a private chat, the other person.
+ * A move counts only if it is its player's turn, on a free cell (or a column with room) and
+ * the game isn't over. Anything else is ignored, the same on every phone.
+ */
+data class GridState(
+    val type: GameType,
+    val cols: Int,
+    val rows: Int,
+    /** Row-major, 0 empty, 1 the starter, 2 the other side. */
+    val cells: List<Int>,
+    val players: List<FeedId>,
+    val moves: Int,
+    val winner: Int = 0,
+    /** The winning cells. */
+    val line: List<Int> = emptyList(),
+    val last: Int = -1,
+) {
+    val draw: Boolean get() = winner == 0 && cells.none { it == 0 }
+    val over: Boolean get() = winner != 0 || draw
+
+    /** Whose turn (1 or 2), 0 once over. */
+    val turn: Int get() = if (over) 0 else if (moves % 2 == 0) 1 else 2
+
+    /** Who plays [side], if known yet. */
+    fun player(side: Int): FeedId? = players.getOrNull(side - 1)
+
+    fun sideOf(feed: FeedId?): Int = when (feed) {
+        null -> 0
+        players.getOrNull(0) -> 1
+        players.getOrNull(1) -> 2
+        else -> 0
+    }
+
+    /** Can [feed] move now? The second side is open to anyone but the starter until taken. */
+    fun canMove(feed: FeedId): Boolean = when (turn) {
+        0 -> false
+        1 -> feed == players[0]
+        else -> players.getOrNull(1)?.let { it == feed } ?: (feed != players[0])
+    }
+
+    /** The cell a move at [col] (Connect Four) or [cell] (tic-tac-toe) fills, or -1 if it can't. */
+    fun target(at: Int): Int = when (type) {
+        GameType.TTT -> if (at in cells.indices && cells[at] == 0) at else -1
+        GameType.C4 -> if (at !in 0 until cols) -1 else (rows - 1 downTo 0).map { it * cols + at }.firstOrNull { cells[it] == 0 } ?: -1
+        else -> -1
+    }
+
+    companion object {
+        fun start(type: GameType, creator: FeedId): GridState = when (type) {
+            GameType.TTT -> GridState(type, 3, 3, List(9) { 0 }, listOf(creator), 0)
+            GameType.C4 -> GridState(type, 7, 6, List(42) { 0 }, listOf(creator), 0)
+            else -> error("not a grid game")
+        }
+
+        private fun need(type: GameType) = if (type == GameType.TTT) 3 else 4
+
+        /** Plays [moves] ({"at": cell or column}) from [creator]'s start. */
+        fun play(type: GameType, creator: FeedId, moves: List<Pair<FeedId, JSONObject>>): GridState {
+            var s = start(type, creator)
+            for ((author, m) in moves) {
+                if (!m.has("at")) continue
+                val at = m.optInt("at", -1)
+                if (!s.canMove(author)) continue
+                val cell = s.target(at)
+                if (cell < 0) continue
+                s = s.apply(author, cell)
+            }
+            return s
+        }
+    }
+
+    /** [author] plays [cell] (already checked). */
+    fun apply(author: FeedId, cell: Int): GridState {
+        val side = turn
+        val cs = cells.toMutableList().also { it[cell] = side }
+        val ps = if (side == 2 && players.size == 1) players + author else players
+        val line = winLine(cs, cell)
+        return copy(cells = cs, players = ps, moves = moves + 1, winner = if (line.isNotEmpty()) side else 0, line = line, last = cell)
+    }
+
+    private fun winLine(cs: List<Int>, cell: Int): List<Int> {
+        val side = cs[cell]
+        val r0 = cell / cols
+        val c0 = cell % cols
+        val n = need(type)
+        for ((dr, dc) in listOf(0 to 1, 1 to 0, 1 to 1, 1 to -1)) {
+            val run = ArrayList<Int>()
+            run += cell
+            for (sign in listOf(1, -1)) {
+                var r = r0 + dr * sign
+                var c = c0 + dc * sign
+                while (r in 0 until rows && c in 0 until cols && cs[r * cols + c] == side) {
+                    run += r * cols + c
+                    r += dr * sign
+                    c += dc * sign
+                }
+            }
+            if (run.size >= n) return run.sorted()
+        }
+        return emptyList()
+    }
+}
+
+/** One finished game for the pair's score: who won (null: a draw) and when it ended. */
+data class GameResult(val winner: FeedId?, val at: Long)
+
+/** chat lane (#104): the score and streak between two people. */
+object GameStats {
+    data class Score(val mine: Int, val theirs: Int, val draws: Int, val streakDays: Int)
+
+    /**
+     * [results] of finished games between me and them. The streak counts the days in a row,
+     * ending today or yesterday, on which they finished a game.
+     */
+    fun score(results: List<GameResult>, me: FeedId, now: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): Score {
+        val mine = results.count { it.winner == me }
+        val draws = results.count { it.winner == null }
+        val theirs = results.size - mine - draws
+        val days = results.map { java.time.Instant.ofEpochMilli(it.at).atZone(zone).toLocalDate() }.toSet()
+        var d = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+        if (d !in days) d = d.minusDays(1)
+        var streak = 0
+        while (d in days) {
+            streak++
+            d = d.minusDays(1)
+        }
+        return Score(mine, theirs, draws, streak)
+    }
+}

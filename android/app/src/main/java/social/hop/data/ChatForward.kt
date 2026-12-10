@@ -14,6 +14,7 @@ object ChatForward {
      */
     fun canForward(item: ChatItem): Boolean =
         !item.removed && item.event == null && !item.nudge && item.jam == null && !item.id.startsWith("pending-") &&
+            !ViewOnce.isViewOnce(item) && // chat lane (#121)
             (!item.text.isNullOrBlank() || item.media.isNotEmpty() || item.sharedPost != null)
 
     /** Picks or unpicks [chat]; refuses to go past [MAX_TARGETS]. Returns the new selection, or null when full. */

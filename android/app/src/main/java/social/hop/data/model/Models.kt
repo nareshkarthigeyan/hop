@@ -408,6 +408,8 @@ sealed interface HopEvent {
     data class JamInvited(val chat: String, val messageId: String, val from: Profile, val title: String) : HopEvent
     /** chat: [fromFeed] is typing in [chat] (their feed for a private chat, or a group id). Lapses after a few seconds. */
     data class Typing(val chat: String, val fromFeed: FeedId) : HopEvent
+    /** chat lane: [fromFeed] sent an app record (a move, a list edit, a nudge's kind) about [target] in [chat]. */
+    data class ChatApp(val chat: String, val fromFeed: FeedId, val kind: Int, val target: String, val data: String) : HopEvent
 }
 
 /** Mirrors `HopError` from the core. */
