@@ -493,6 +493,10 @@ pub enum HopEvent {
     JamChat {
         line: crate::jam::JamChatLine,
     },
+    /// jam: someone changed the Jam: "Maya skipped to Song" (who did what).
+    JamAction {
+        action: crate::jam::JamAction,
+    },
     /// jam: I am no longer in the Jam. `reason`: "left", "ended" (for everyone) or "lost".
     JamEnded {
         room: String,

@@ -134,6 +134,7 @@ class JamManager(
                 when (e) {
                     is HopEvent.JamChanged -> onChanged(e.jam)
                     is HopEvent.JamChat -> _lines.update { l -> if (l.any { it.id == e.line.id }) l else (l + e.line).takeLast(LINES_KEPT) }
+                    is HopEvent.JamAction -> if (_jam.value != null) note(JamActivity.of(e.action))
                     is HopEvent.JamEnded -> onEnded(e.chat, e.reason)
                     is HopEvent.JamInvited -> ring(JamRinging(e.chat, e.messageId, e.from, e.title))
                     else -> Unit
@@ -155,7 +156,41 @@ class JamManager(
         if (was != null && was.room == j.room && j.rev < was.rev && j.connected == was.connected && j.members == was.members) return
         if (was == null || was.room != j.room) startedAt = clock()
         _jam.value = j
+        if (was != null) JamActivity.diff(was, j).forEach(::note)
     }
+
+    /** True while the Jam's chat is on screen: what others do shows there, not as a toast. */
+    val chatOpen = MutableStateFlow(false)
+    private var lastNote: Pair<Long, JamActivity.Entry>? = null
+    private var pendingToast: JamActivity.Entry? = null
+    private var toastJob: kotlinx.coroutines.Job? = null
+    private var nextSystemId = -1L
+
+    /** Writes who did what into the chat (a burst of adds stays one line) and toasts what others do. */
+    private fun note(e: JamActivity.Entry) {
+        val now = clock()
+        val prev = lastNote?.takeIf { now - it.first < COALESCE_MS }
+        val merged = prev?.let { JamActivity.merge(it.second, e) }
+        if (merged != null) {
+            lastNote = now to merged
+            _lines.update { l -> l.map { if (it.id == prevLineId) it.copy(text = merged.text, ts = now) else it } }
+        } else {
+            lastNote = now to e
+            prevLineId = nextSystemId--
+            val line = JamChatLine(prevLineId, e.by, e.fromMe, e.text, now, system = true)
+            _lines.update { l -> (l + line).takeLast(LINES_KEPT) }
+        }
+        val shown = merged ?: e
+        if (!JamActivity.toasts(shown) || (expanded.value && chatOpen.value)) return
+        pendingToast = shown
+        toastJob?.cancel()
+        toastJob = scope.launch {
+            delay(TOAST_SETTLE_MS)
+            pendingToast?.let { messages.tryEmit(it.text) }
+            pendingToast = null
+        }
+    }
+    private var prevLineId = 0L
 
     private fun onEnded(chat: String, reason: String) {
         val j = _jam.value ?: return
@@ -174,7 +209,8 @@ class JamManager(
             "ended" -> if (!j.amHost) messages.tryEmit("${j.host.name} ended the Jam")
             "lost" -> messages.tryEmit("Lost the Jam: nobody could be reached")
         }
-        if (lines.isNotEmpty()) ended.value = JamEndedSession(chat, j.title, startedAt, clock(), lines, reason)
+        val said = lines.filter { !it.system }
+        if (said.isNotEmpty()) ended.value = JamEndedSession(chat, j.title, startedAt, clock(), said, reason)
     }
 
     private fun ring(r: JamRinging) {
@@ -488,6 +524,10 @@ class JamManager(
 
     companion object {
         const val RING_MS = 30_000L
+        /** Adds by one person this close together are one line ("added 37 songs"). */
+        const val COALESCE_MS = 5_000L
+        /** A toast waits this long for more of the same burst. */
+        const val TOAST_SETTLE_MS = 1_200L
         const val LINES_KEPT = 500
         /** How long a swiped-away track can be put back before it goes for everyone. */
         const val UNDO_MS = 4_000L

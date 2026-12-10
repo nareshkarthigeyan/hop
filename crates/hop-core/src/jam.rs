@@ -164,6 +164,22 @@ pub enum JamCommand {
     },
 }
 
+/// Who did what in the Jam, for its chat ("Maya skipped to Song") and a toast.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct JamAction {
+    pub by: ProfileView,
+    pub from_me: bool,
+    /// "added", "added_next", "removed", "moved", "picked", "played",
+    /// "paused", "seeked", "next", "prev", "cleared" or "shuffled".
+    pub kind: String,
+    /// The track it was about (the first one added), or the one now playing after next / prev.
+    pub title: Option<String>,
+    /// Tracks added.
+    pub count: u32,
+    /// Where "seeked" went.
+    pub position_ms: u64,
+}
+
 /// A Jam invite in a chat timeline.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct JamInviteView {
@@ -364,6 +380,42 @@ impl HopNode {
                     && let Ok(line) = self.jam_line(&ctx, &line)
                 {
                     out.push(HopEvent::JamChat { line });
+                }
+            }
+            JamEvent::Did { by, cmd, title } => {
+                let (kind, count, position_ms) = match &cmd {
+                    Command::Add { tracks, next } => (
+                        if *next { "added_next" } else { "added" },
+                        tracks.len() as u32,
+                        0,
+                    ),
+                    Command::Remove { .. } => ("removed", 0, 0),
+                    Command::Move { .. } => ("moved", 0, 0),
+                    Command::Select { .. } => ("picked", 0, 0),
+                    Command::Play => ("played", 0, 0),
+                    Command::Pause => ("paused", 0, 0),
+                    Command::Seek { position_ms } => ("seeked", 0, *position_ms),
+                    Command::Next => ("next", 0, 0),
+                    Command::Prev => ("prev", 0, 0),
+                    Command::Clear => ("cleared", 0, 0),
+                    Command::Shuffle { .. } => ("shuffled", 0, 0),
+                    Command::Ended { .. } => return out,
+                };
+                let store = self.store();
+                let blobs = self.blobs();
+                if let Ok(ctx) = Ctx::new(&store, &blobs)
+                    && let Ok(p) = ctx.profile(&by)
+                {
+                    out.push(HopEvent::JamAction {
+                        action: JamAction {
+                            by: p,
+                            from_me: by == self.inner.me,
+                            kind: kind.into(),
+                            title,
+                            count,
+                            position_ms,
+                        },
+                    });
                 }
             }
             JamEvent::Ended {

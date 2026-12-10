@@ -113,6 +113,36 @@ pub enum JamEvent {
         reason: JamEndReason,
         was_host: bool,
     },
+    /// `by` changed the room with `cmd` (for "who did what"). `title` names the
+    /// track it was about: the one added (first of them), removed, moved or
+    /// picked, or the one now playing after Next / Prev. Not sent for `Ended`
+    /// (nobody did that) nor where the host doesn't say who (a 0.6 host).
+    Did {
+        by: PublicKey,
+        cmd: Command,
+        title: Option<String>,
+    },
+}
+
+/// The track a command is about, before it is applied (it may be gone after).
+fn title_before(cmd: &Command, s: &JamState) -> Option<String> {
+    match cmd {
+        Command::Remove { item } | Command::Move { item, .. } | Command::Select { item } => s
+            .queue
+            .iter()
+            .find(|t| t.id == *item)
+            .map(|t| t.title.clone()),
+        Command::Add { tracks, .. } => tracks.first().map(|t| t.title.clone()),
+        _ => None,
+    }
+}
+
+/// What playing after Next / Prev.
+fn title_after(cmd: &Command, s: &JamState) -> Option<String> {
+    match cmd {
+        Command::Next | Command::Prev => s.current_index().map(|i| s.queue[i].title.clone()),
+        _ => None,
+    }
 }
 
 /// One live link to a peer: frames for it go through `tx`; cancelling `cancel` drops it.
@@ -403,6 +433,15 @@ impl Shared {
         self.jam_emit(JamEvent::Changed(room.snapshot(self.me)));
     }
 
+    /// Says who changed the room with `cmd` (an end of a track is nobody's doing).
+    fn jam_did(&self, by: PublicKey, cmd: Command, before: Option<String>, after: &JamState) {
+        if matches!(cmd, Command::Ended { .. }) {
+            return;
+        }
+        let title = before.or_else(|| title_after(&cmd, after));
+        self.jam_emit(JamEvent::Did { by, cmd, title });
+    }
+
     pub(crate) fn jam_snapshot(&self) -> Option<JamSnapshot> {
         lock(&self.jams.room).as_ref().map(|r| r.snapshot(self.me))
     }
@@ -469,9 +508,11 @@ impl Shared {
             Role::Host { .. } => {
                 let now = now_ms();
                 let controls = r.control.can_control(&self.me.0, &r.host.0);
+                let before = title_before(&cmd, &r.state);
                 if r.state.apply_as(&cmd, self.me.0, now, controls) {
                     r.broadcast_change(&cmd, self.me, now);
                     self.jam_changed(r);
+                    self.jam_did(self.me, cmd, before, &r.state);
                 }
                 Ok(())
             }
@@ -860,9 +901,11 @@ impl Shared {
                     } else {
                         let now = now_ms();
                         let controls = r.control.can_control(&remote.0, &r.host.0);
+                        let before = title_before(&cmd, &r.state);
                         if r.state.apply_as(&cmd, remote.0, now, controls) {
                             r.broadcast_change(&cmd, remote, now);
                             self.jam_changed(r);
+                            self.jam_did(remote, cmd, before, &r.state);
                         }
                     }
                 }
@@ -1295,6 +1338,7 @@ impl Shared {
                 at_ms,
                 rev,
             } => {
+                let before = title_before(&cmd, &r.state);
                 if rev <= r.state.rev || r.resyncing {
                     // Old news, or the whole state is on its way.
                 } else if rev == r.state.rev + 1
@@ -1303,6 +1347,7 @@ impl Shared {
                     && r.state.rev == rev
                 {
                     self.jam_changed(r);
+                    self.jam_did(PublicKey(by), cmd, before, &r.state);
                 } else {
                     // Missed something: ask for the whole state.
                     tracing::debug!("jam: out of step with the host; resyncing");

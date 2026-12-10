@@ -835,3 +835,70 @@ fn a_shuffle_reaches_everyone_and_works_with_a_0_6_host() {
         );
     }
 }
+
+/// Who did what, as `n` heard it: (who, kind, title, count).
+fn actions(log: &Arc<Mutex<Vec<HopEvent>>>) -> Vec<(String, String, Option<String>, u32, bool)> {
+    log.lock()
+        .unwrap()
+        .iter()
+        .filter_map(|e| match e {
+            HopEvent::JamAction { action: a } => Some((
+                a.by.feed.clone(),
+                a.kind.clone(),
+                a.title.clone(),
+                a.count,
+                a.from_me,
+            )),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn everyone_hears_who_did_what() {
+    let mut net = Net::new();
+    let (a, b) = (node(&mut net), node(&mut net));
+    friends(&a, &b);
+    let (a_log, b_log) = (listen(&a), listen(&b));
+    a.jam_start(b.feed_id(), "Who".into()).unwrap();
+    assert!(wait_until(T, || invite(&b, &a.feed_id()).is_some()).is_some());
+    b.jam_join(a.feed_id(), invite(&b, &a.feed_id()).unwrap().id)
+        .unwrap();
+    assert!(wait_until(T, || jam(&a).is_some_and(|v| v.members.len() == 2)).is_some());
+
+    // B adds two songs (a 0.7 member): A, the host, and B both hear it was B.
+    b.jam_command(JamCommand::Add {
+        tracks: vec![track("aaaaaaaaaaa", "One"), track("bbbbbbbbbbb", "Two")],
+        play_next: false,
+    })
+    .unwrap();
+    let added = (b.feed_id(), "added".to_string(), Some("One".to_string()), 2);
+    for (log, me) in [(&a_log, false), (&b_log, true)] {
+        assert!(
+            wait_until(T, || actions(log).iter().any(|x| (
+                x.0.clone(),
+                x.1.clone(),
+                x.2.clone(),
+                x.3
+            ) == added
+                && x.4 == me))
+            .is_some(),
+            "{:?}",
+            actions(log)
+        );
+    }
+    // A skips: B hears A skipped to Two; an end of a track is nobody's doing.
+    a.jam_command(JamCommand::Next).unwrap();
+    assert!(
+        wait_until(T, || actions(&b_log).iter().any(|x| x.0 == a.feed_id()
+            && x.1 == "next"
+            && x.2.as_deref() == Some("Two")))
+        .is_some(),
+        "{:?}",
+        actions(&b_log)
+    );
+    let item = jam(&b).unwrap().current.unwrap();
+    b.jam_command(JamCommand::Ended { item }).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    assert!(!actions(&a_log).iter().any(|x| x.1 == "ended"));
+}

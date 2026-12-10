@@ -116,6 +116,18 @@ data class JamChatLine(
     val fromMe: Boolean,
     val text: String,
     val ts: Long,
+    /** "Maya skipped to …": who did what, kept on this phone only (not said in the room, not saved). */
+    val system: Boolean = false,
+)
+
+/** Who did what in the Jam (the core's `JamAction`). [kind]: see [social.hop.jam.JamActivity]. */
+data class JamAction(
+    val by: Profile,
+    val fromMe: Boolean,
+    val kind: String,
+    val title: String?,
+    val count: Int,
+    val positionMs: Long,
 )
 
 /** What a Jam invite in a chat shows. */

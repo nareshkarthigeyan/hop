@@ -7312,6 +7312,80 @@ public object FfiConverterTypeInviteInfo: FfiConverterRustBuffer<InviteInfo> {
 
 
 
+/**
+ * Who did what in the Jam, for its chat ("Maya skipped to Song") and a toast.
+ */
+data class JamAction (
+    var `by`: ProfileView
+    , 
+    var `fromMe`: kotlin.Boolean
+    , 
+    /**
+     * "added", "added_next", "removed", "moved", "picked", "played",
+     * "paused", "seeked", "next", "prev", "cleared" or "shuffled".
+     */
+    var `kind`: kotlin.String
+    , 
+    /**
+     * The track it was about (the first one added), or the one now playing after next / prev.
+     */
+    var `title`: kotlin.String?
+    , 
+    /**
+     * Tracks added.
+     */
+    var `count`: kotlin.UInt
+    , 
+    /**
+     * Where "seeked" went.
+     */
+    var `positionMs`: kotlin.ULong
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeJamAction: FfiConverterRustBuffer<JamAction> {
+    override fun read(buf: ByteBuffer): JamAction {
+        return JamAction(
+            FfiConverterTypeProfileView.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterULong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: JamAction) = (
+            FfiConverterTypeProfileView.allocationSize(value.`by`) +
+            FfiConverterBoolean.allocationSize(value.`fromMe`) +
+            FfiConverterString.allocationSize(value.`kind`) +
+            FfiConverterOptionalString.allocationSize(value.`title`) +
+            FfiConverterUInt.allocationSize(value.`count`) +
+            FfiConverterULong.allocationSize(value.`positionMs`)
+    )
+
+    override fun write(value: JamAction, buf: ByteBuffer) {
+            FfiConverterTypeProfileView.write(value.`by`, buf)
+            FfiConverterBoolean.write(value.`fromMe`, buf)
+            FfiConverterString.write(value.`kind`, buf)
+            FfiConverterOptionalString.write(value.`title`, buf)
+            FfiConverterUInt.write(value.`count`, buf)
+            FfiConverterULong.write(value.`positionMs`, buf)
+    }
+}
+
+
+
 data class JamChatLine (
     var `id`: kotlin.ULong
     , 
@@ -9612,6 +9686,18 @@ sealed class HopEvent {
     }
     
     /**
+     * jam: someone changed the Jam: "Maya skipped to Song" (who did what).
+     */
+    data class JamAction(
+        val `action`: uniffi.hop.JamAction) : HopEvent()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
      * jam: I am no longer in the Jam. `reason`: "left", "ended" (for everyone) or "lost".
      */
     data class JamEnded(
@@ -9711,18 +9797,21 @@ public object FfiConverterTypeHopEvent : FfiConverterRustBuffer<HopEvent>{
             12 -> HopEvent.JamChat(
                 FfiConverterTypeJamChatLine.read(buf),
                 )
-            13 -> HopEvent.JamEnded(
+            13 -> HopEvent.JamAction(
+                FfiConverterTypeJamAction.read(buf),
+                )
+            14 -> HopEvent.JamEnded(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 )
-            14 -> HopEvent.JamInvited(
+            15 -> HopEvent.JamInvited(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterTypeProfileView.read(buf),
                 FfiConverterString.read(buf),
                 )
-            15 -> HopEvent.Typing(
+            16 -> HopEvent.Typing(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 )
@@ -9820,6 +9909,13 @@ public object FfiConverterTypeHopEvent : FfiConverterRustBuffer<HopEvent>{
             (
                 4UL
                 + FfiConverterTypeJamChatLine.allocationSize(value.`line`)
+            )
+        }
+        is HopEvent.JamAction -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterTypeJamAction.allocationSize(value.`action`)
             )
         }
         is HopEvent.JamEnded -> {
@@ -9920,15 +10016,20 @@ public object FfiConverterTypeHopEvent : FfiConverterRustBuffer<HopEvent>{
                 FfiConverterTypeJamChatLine.write(value.`line`, buf)
                 Unit
             }
-            is HopEvent.JamEnded -> {
+            is HopEvent.JamAction -> {
                 buf.putInt(13)
+                FfiConverterTypeJamAction.write(value.`action`, buf)
+                Unit
+            }
+            is HopEvent.JamEnded -> {
+                buf.putInt(14)
                 FfiConverterString.write(value.`room`, buf)
                 FfiConverterString.write(value.`chat`, buf)
                 FfiConverterString.write(value.`reason`, buf)
                 Unit
             }
             is HopEvent.JamInvited -> {
-                buf.putInt(14)
+                buf.putInt(15)
                 FfiConverterString.write(value.`chat`, buf)
                 FfiConverterString.write(value.`messageId`, buf)
                 FfiConverterTypeProfileView.write(value.`from`, buf)
@@ -9936,7 +10037,7 @@ public object FfiConverterTypeHopEvent : FfiConverterRustBuffer<HopEvent>{
                 Unit
             }
             is HopEvent.Typing -> {
-                buf.putInt(15)
+                buf.putInt(16)
                 FfiConverterString.write(value.`chat`, buf)
                 FfiConverterString.write(value.`fromFeed`, buf)
                 Unit

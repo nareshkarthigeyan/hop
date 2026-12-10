@@ -395,6 +395,10 @@ private fun JamScreen(m: JamManager, j: Jam, player: JamPlayer?) {
 private fun MainScreen(m: JamManager, j: Jam, player: JamPlayer?, mode: JamMode, now: Long, active: Boolean, tabState: androidx.compose.runtime.MutableIntState) {
     val c = HopTheme.colors
     var tab by tabState
+    DisposableEffect(tab) {
+        m.chatOpen.value = tab == 1
+        onDispose { m.chatOpen.value = false }
+    }
     var adding by remember { mutableStateOf(false) }
     var people by remember { mutableStateOf(false) }
     var inputHeight by remember { mutableStateOf(0.dp) }
@@ -1423,6 +1427,19 @@ private fun ChatInput(m: JamManager, modifier: Modifier) {
 @Composable
 private fun ChatLine(l: JamChatLine) {
     val c = HopTheme.colors
+    if (l.system) {
+        // Who did what: a quiet centred line.
+        Text(
+            l.text,
+            style = HopTheme.type.caption,
+            color = c.tertiary,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp).testTag("jam-activity"),
+        )
+        return
+    }
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.Top) {
         Avatar(l.author, 24.dp)
         Spacer(Modifier.width(8.dp))
