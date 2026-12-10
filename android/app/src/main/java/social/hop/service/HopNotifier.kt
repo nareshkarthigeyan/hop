@@ -53,6 +53,9 @@ class HopNotifier(private val context: Context, private val container: AppContai
                 runCatching { clearAnswered(event) }
                 container.nudges.onEvent(event) // chat lane (#99): nudge kinds
                 runCatching { countdownArrived(event) } // chat lane (#103)
+                if (event is HopEvent.ChatApp && event.kind == social.hop.data.model.ChatAppKind.GAME_MOVE && container.sync?.appInForeground != true) {
+                    runCatching { yourMove(event) } // chat lane (#104)
+                }
                 if (event is HopEvent.Nudged) {
                     runCatching { onNudged(event) }
                     return@collect
@@ -124,6 +127,17 @@ class HopNotifier(private val context: Context, private val container: AppContai
      * 0.6: a friend nudged me. At most one alert per friend per hour (the nudge still shows in
      * the chat); muted chats stay silent. In the foreground it's a toast, not a notification.
      */
+    /** chat lane (#104): a move that makes it my turn (its sender says whose turn is next; the game checks). */
+    private suspend fun yourMove(e: HopEvent.ChatApp) {
+        if (!container.session.opened || container.chatPrefs.isMuted(e.chat)) return
+        val m = runCatching { org.json.JSONObject(e.data) }.getOrNull() ?: return
+        val me = container.backend.me().feed
+        if (m.optString("next") != me) return
+        val game = social.hop.data.GameType.of(m.optString("g"))?.title ?: return
+        val name = runCatching { container.backend.profile(e.fromFeed).name }.getOrDefault("Someone")
+        GameNotifications.show(context, e.chat, e.target, name, game, container.clock())
+    }
+
     /** chat lane: a card's text reads as its first line (the rest is for older apps). */
     private fun cardLine(text: String): String = text.substringBefore("\nUpdate Hop")
 

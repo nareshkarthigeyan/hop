@@ -580,6 +580,17 @@ fun ChatThread(
     val admins = rememberChatAdmins(vm.chat)
     val myFeed = rememberMyFeed()
     var listFor by remember { mutableStateOf<String?>(null) }
+    // chat lane (#104): the game open full screen (from its card, or just started).
+    var gameFor by remember { mutableStateOf<String?>(null) }
+    val gameAsk by GameOpen.pending.collectAsState()
+    LaunchedEffect(gameAsk, state.items) {
+        val a = gameAsk ?: return@LaunchedEffect
+        if (a.first == vm.chat && state.items.any { it.id == a.second }) { gameFor = a.second; GameOpen.clear() }
+    }
+    gameFor?.let { id ->
+        val live = state.items.firstOrNull { it.id == id }
+        if (live == null) gameFor = null else GameScreen(vm.chat, live, state.items, myFeed, names, onDismiss = { gameFor = null })
+    }
     listFor?.let { id ->
         val live = state.items.firstOrNull { it.id == id }
         if (live == null) listFor = null else ListSheet(vm.chat, live, names, onDismiss = { listFor = null })
@@ -638,7 +649,10 @@ fun ChatThread(
                                 val cardLongPress = { b: androidx.compose.ui.geometry.Rect -> if (!row.pending && !m.removed) { haptics.longPress(); overlay = OverlayTarget(m, b) } }
                                 val list = if (m.appCard == social.hop.data.model.ChatAppKind.LIST) m.sharedList() else null
                                 val countdown = if (m.appCard == social.hop.data.model.ChatAppKind.COUNTDOWN) m.countdown(admins) else null
-                                if (list != null) {
+                                val game = if (m.appCard == social.hop.data.model.ChatAppKind.GAME) m.game() else null
+                                if (game != null) {
+                                    CardRow(m, vm.isGroup && !m.fromMe, cardLongPress) { GameCardView(m, game, myFeed, names) { gameFor = m.id } }
+                                } else if (list != null) {
                                     CardRow(m, vm.isGroup && !m.fromMe, cardLongPress) { ListCard(vm.chat, m, list, names) { listFor = m.id } }
                                 } else if (countdown != null) {
                                     CardRow(m, vm.isGroup && !m.fromMe, cardLongPress) { CountdownCard(vm.chat, m, countdown, myFeed, admins) }
@@ -685,7 +699,8 @@ fun ChatThread(
         // chat lane: a card is reacted to, replied to and reminded about, never copied, edited or forwarded as text.
         val cardList = if (item.appCard == social.hop.data.model.ChatAppKind.LIST) item.sharedList() else null
         val cardCountdown = if (item.appCard == social.hop.data.model.ChatAppKind.COUNTDOWN) item.countdown(admins) else null
-        val isCard = cardList != null || cardCountdown != null
+        val cardGame = if (item.appCard == social.hop.data.model.ChatAppKind.GAME) item.game() else null
+        val isCard = cardList != null || cardCountdown != null || cardGame != null
         MessageOverlay(
             target.copy(item = item),
             OverlayActions(
@@ -703,6 +718,7 @@ fun ChatThread(
         ) {
             when {
                 cardList != null -> ListCard(vm.chat, item, cardList, names) {}
+                cardGame != null -> GameCardView(item, cardGame, myFeed, names) {}
                 cardCountdown != null -> CountdownCard(vm.chat, item, cardCountdown, myFeed, admins)
                 else -> Bubble(item, startsGroup = true, endsGroup = true, pending = false, query = "", onQuote = {}, interactive = false)
             }
@@ -1276,10 +1292,11 @@ private fun ChatComposer(vm: ChatThreadViewModel, state: ChatThreadState, enable
     val mic = remember { VoiceMicState() }
     val recording = mic.recording
     // chat lane: the "+" sheet and what it opens.
+    val scope = rememberCoroutineScope()
     var plusOpen by remember { mutableStateOf(false) }
     var plusAction by remember { mutableStateOf<PlusAction?>(null) }
     val plusAvailable = remember(vm.isGroup) {
-        if (vm.isGroup) setOf(PlusAction.List, PlusAction.Countdown) else setOf(PlusAction.Nudge, PlusAction.List, PlusAction.Countdown)
+        if (vm.isGroup) setOf(PlusAction.Game, PlusAction.List, PlusAction.Countdown) else setOf(PlusAction.Nudge, PlusAction.Game, PlusAction.List, PlusAction.Countdown)
     }
     if (plusOpen) {
         ChatPlusSheet(vm.chat, vm.isGroup, plusAvailable, onPick = { plusOpen = false; plusAction = it }, onDismiss = { plusOpen = false })
@@ -1291,6 +1308,24 @@ private fun ChatComposer(vm: ChatThreadViewModel, state: ChatThreadState, enable
             NudgeKindSheet(name, container.nudges.wakeUsed(vm.chat), onPick = { k -> plusAction = null; send(vm.chat, name, k) }, onDismiss = { plusAction = null })
         }
         PlusAction.List -> NewListSheet(vm.chat, onDismiss = { plusAction = null })
+        PlusAction.Game -> GamePickerSheet(
+            onPick = { t ->
+                plusAction = null
+                // Today's Hop Words: one per chat a day, so open it if it's there.
+                val today = java.time.LocalDate.now().toEpochDay()
+                val existing = if (t == social.hop.data.GameType.WORDS) state.items.lastOrNull { (it.game() as? GameView.Words)?.card?.day == today } else null
+                if (existing != null) {
+                    GameOpen.request(vm.chat, existing.id)
+                } else {
+                    scope.launch {
+                        runCatching { startGame(container, vm.chat, t) }
+                            .onSuccess { GameOpen.request(vm.chat, it.id) }
+                            .onFailure { container.toast(it.friendly()) }
+                    }
+                }
+            },
+            onDismiss = { plusAction = null },
+        )
         PlusAction.Countdown -> CountdownEditor(vm.chat, null, onDismiss = { plusAction = null })
         else -> Unit
     }

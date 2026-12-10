@@ -1,0 +1,671 @@
+package social.hop.ui.messages
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.launch
+import org.json.JSONObject
+import social.hop.data.GameCard
+import social.hop.data.GameResult
+import social.hop.data.GameStats
+import social.hop.data.GameType
+import social.hop.data.GridState
+import social.hop.data.HopWords
+import social.hop.data.Trivia
+import social.hop.data.gameMoves
+import social.hop.data.model.ChatAppKind
+import social.hop.data.model.ChatItem
+import social.hop.data.model.ChatSend
+import social.hop.data.model.FeedId
+import social.hop.ui.common.LocalAppContainer
+import social.hop.ui.common.friendly
+import social.hop.ui.components.ButtonStyle
+import social.hop.ui.components.HopIconButton
+import social.hop.ui.components.HopIcons
+import social.hop.ui.components.HopSheet
+import social.hop.ui.components.PillButton
+import social.hop.ui.theme.HopTheme
+import social.hop.ui.theme.Space
+import social.hop.util.rememberHaptics
+import java.time.LocalDate
+import java.time.ZoneId
+
+// ---- State ------------------------------------------------------------------------
+
+/** chat lane (#104): a game card worked out from its records, the same on every phone. */
+internal sealed interface GameView {
+    val card: GameCard
+
+    data class Grid(override val card: GameCard, val s: GridState) : GameView
+    data class Words(override val card: GameCard, val day: LocalDate, val players: Map<FeedId, HopWords.Player>) : GameView
+    data class Quiz(override val card: GameCard, val round: List<Trivia.Question>, val players: Map<FeedId, Trivia.Player>) : GameView
+}
+
+internal fun ChatItem.game(): GameView? {
+    if (appCard != ChatAppKind.GAME || removed) return null
+    val card = GameCard.of(author.feed, apps) ?: return null
+    val moves = gameMoves(apps)
+    return when (card.type) {
+        GameType.TTT, GameType.C4 -> GameView.Grid(card, GridState.play(card.type, author.feed, moves))
+        GameType.WORDS -> LocalDate.ofEpochDay(card.day).let { d -> GameView.Words(card, d, HopWords.play(d, moves)) }
+        GameType.TRIVIA -> Trivia.round(card.seed).let { r -> GameView.Quiz(card, r, Trivia.play(moves)) }
+    }
+}
+
+/** A finished game's result for the pair score, if it is finished (both played, for words and trivia). */
+internal fun GameView.result(at: Long): GameResult? = when (this) {
+    is GameView.Grid -> if (!s.over) null else GameResult(if (s.winner == 0) null else s.player(s.winner), at)
+    is GameView.Words -> {
+        val done = players.values.filter { it.done }
+        if (done.size < 2 || done.size != players.size) {
+            null
+        } else {
+            val best = HopWords.ranking(done)
+            val a = best[0]
+            val b = best[1]
+            val tie = a.solved == b.solved && (!a.solved || a.guesses.size == b.guesses.size)
+            GameResult(if (tie) null else a.feed, at)
+        }
+    }
+    is GameView.Quiz -> {
+        val done = players.values.filter { it.done }
+        if (done.size < 2 || done.size != players.size) {
+            null
+        } else {
+            val scores = done.map { it.feed to it.score(round) }.sortedByDescending { it.second }
+            GameResult(if (scores[0].second == scores[1].second) null else scores[0].first, at)
+        }
+    }
+}
+
+/** The line under a game for [me]: "Your move", "Maya won", "You solved it in 3". */
+internal fun GameView.status(me: FeedId?, names: Map<FeedId, String>): String {
+    fun name(f: FeedId?) = f?.let { names[it] } ?: "someone"
+    return when (this) {
+        is GameView.Grid -> when {
+            s.winner != 0 -> if (s.player(s.winner) == me) "You won! 🎉" else "${name(s.player(s.winner)).replaceFirstChar { it.uppercase() }} won"
+            s.draw -> "It's a draw"
+            me != null && s.canMove(me) -> "Your move"
+            s.turn == 2 && s.player(2) == null -> "Waiting for someone to play"
+            else -> "${name(s.player(s.turn)).replaceFirstChar { it.uppercase() }}'s move"
+        }
+        is GameView.Words -> {
+            val mine = players[me]
+            when {
+                mine == null -> "Your turn to guess"
+                mine.solved -> "You got it in ${mine.guesses.size}"
+                mine.done -> "Out of tries"
+                else -> "${HopWords.TRIES - mine.guesses.size} tries left"
+            } + if (players.size > (if (mine == null) 0 else 1)) " · ${players.size - (if (mine == null) 0 else 1)} more playing" else ""
+        }
+        is GameView.Quiz -> {
+            val mine = players[me]
+            when {
+                mine == null -> "Your turn to play"
+                mine.done -> "You scored ${mine.score(round)}/${Trivia.ROUND}"
+                else -> "Question ${mine.next + 1} of ${Trivia.ROUND}"
+            }
+        }
+    }
+}
+
+/** Sends a move; a refusal is shown. */
+@Composable
+internal fun rememberGameMove(chat: String, cardId: String): (JSONObject) -> Unit {
+    val container = LocalAppContainer.current
+    val scope = rememberCoroutineScope()
+    return remember(chat, cardId) {
+        { m ->
+            scope.launch {
+                runCatching { ChatApps.send(container, chat, cardId, ChatAppKind.GAME_MOVE, m.toString()) }
+                    .onFailure { container.toast(it.friendly()) }
+            }
+        }
+    }
+}
+
+/** Starts a game of [type] in [chat]. */
+internal suspend fun startGame(container: social.hop.AppContainer, chat: String, type: GameType): ChatItem {
+    val card = GameCard(type, day = LocalDate.now(ZoneId.systemDefault()).toEpochDay(), seed = java.security.SecureRandom().nextLong())
+    return ChatApps.start(container, chat, ChatAppKind.GAME, type.fallback(ChatApps.myName(container)), card.encode())
+}
+
+// ---- Picker and card --------------------------------------------------------------
+
+/** '+' → Games. Today's Hop Words opens the chat's existing one, if any. */
+@Composable
+internal fun GamePickerSheet(onPick: (GameType) -> Unit, onDismiss: () -> Unit) {
+    val c = HopTheme.colors
+    HopSheet(onDismiss = onDismiss, tag = "game-picker") {
+        Text("Play a game", style = HopTheme.type.headline, color = c.text, modifier = Modifier.padding(bottom = Space.s))
+        GameType.entries.forEach { t ->
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { onPick(t) }.padding(vertical = 12.dp, horizontal = 4.dp).testTag("game-${t.id}"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(44.dp).clip(CircleShape).background(c.raised), contentAlignment = Alignment.Center) { Text(t.emoji, fontSize = 20.sp) }
+                Spacer(Modifier.width(14.dp))
+                Column {
+                    Text(t.title, style = HopTheme.type.body.copy(fontWeight = FontWeight.Medium), color = c.text)
+                    Text(t.blurb, style = HopTheme.type.caption, color = c.secondary)
+                }
+            }
+        }
+        Spacer(Modifier.height(Space.s))
+    }
+}
+
+/** The game card in the chat: a small live board and whose move it is. Tap to play. */
+@Composable
+internal fun GameCardView(item: ChatItem, g: GameView, me: FeedId?, names: Map<FeedId, String>, onOpen: () -> Unit) {
+    val c = HopTheme.colors
+    val yourTurn = when (g) {
+        is GameView.Grid -> me != null && g.s.canMove(me)
+        is GameView.Words -> g.players[me]?.done != true
+        is GameView.Quiz -> g.players[me]?.done != true
+    }
+    Column(
+        Modifier
+            .widthIn(max = 280.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(c.surface)
+            .border(1.dp, if (yourTurn) c.accent else c.hairline, RoundedCornerShape(20.dp))
+            .clickable(onClick = onOpen)
+            .padding(14.dp)
+            .testTag("game-card"),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(g.card.type.emoji, fontSize = 18.sp)
+            Spacer(Modifier.width(8.dp))
+            Text(
+                if (g is GameView.Words) "Hop Words #${HopWords.number(g.day)}" else g.card.type.title,
+                style = HopTheme.type.callout.copy(fontWeight = FontWeight.SemiBold),
+                color = c.text,
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        when (g) {
+            is GameView.Grid -> GridBoard(g.s, cell = if (g.card.type == GameType.TTT) 30 else 18, onPlay = null)
+            is GameView.Words -> WordsMini(g, me, names)
+            is GameView.Quiz -> QuizMini(g, names)
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(g.status(me, names), style = HopTheme.type.callout, color = if (yourTurn) c.accentText else c.secondary, modifier = Modifier.testTag("game-status"))
+        Text(if (yourTurn) "Tap to play" else "Tap to open", style = HopTheme.type.caption, color = c.tertiary)
+    }
+}
+
+// ---- Grid games -------------------------------------------------------------------
+
+private val Red = Color(0xFFE8453C)
+private val Gold = Color(0xFFF2B636)
+
+/**
+ * The board. Tic-tac-toe draws X and O; Connect Four drops discs that fall into place with a
+ * spring. [onPlay] (cell for tic-tac-toe, column for Connect Four) is null when it's not my move.
+ */
+@Composable
+private fun GridBoard(s: GridState, cell: Int, onPlay: ((Int) -> Unit)?, pending: Int = -1) {
+    val c = HopTheme.colors
+    val ttt = s.type == GameType.TTT
+    Column(
+        Modifier
+            .clip(RoundedCornerShape(if (ttt) 12.dp else 10.dp))
+            .background(if (ttt) c.raised else c.accentSoft)
+            .padding(if (ttt) 4.dp else 5.dp),
+        verticalArrangement = Arrangement.spacedBy(if (ttt) 4.dp else 5.dp),
+    ) {
+        for (r in 0 until s.rows) {
+            Row(horizontalArrangement = Arrangement.spacedBy(if (ttt) 4.dp else 5.dp)) {
+                for (col in 0 until s.cols) {
+                    val i = r * s.cols + col
+                    val v = if (i == pending && s.cells[i] == 0) s.turn else s.cells[i]
+                    val win = i in s.line
+                    val tap = onPlay?.let { play -> { play(if (ttt) i else col) } }
+                    Box(
+                        Modifier
+                            .size(cell.dp)
+                            .clip(if (ttt) RoundedCornerShape(8.dp) else CircleShape)
+                            .background(if (ttt) (if (win) c.accentSoft else c.surface) else c.surface)
+                            .then(if (tap != null) Modifier.clickable(onClick = tap) else Modifier)
+                            .semantics { contentDescription = "Row ${r + 1}, column ${col + 1}" + when (v) { 1 -> ", taken by the first player"; 2 -> ", taken by the second player"; else -> "" } }
+                            .testTag("cell-$i"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (v != 0) Piece(s.type, v, win, cell, fallFrom = if (ttt) 0 else r + 1, fresh = i == s.last || i == pending)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Piece(type: GameType, side: Int, win: Boolean, cell: Int, fallFrom: Int, fresh: Boolean) {
+    val c = HopTheme.colors
+    val reduced = HopTheme.reducedMotion
+    val y = remember { Animatable(if (fresh && !reduced && type == GameType.C4) -fallFrom * (cell + 5f) else 0f) }
+    val scale = remember { Animatable(if (fresh && !reduced && type == GameType.TTT) 0.3f else 1f) }
+    LaunchedEffect(Unit) {
+        launch { y.animateTo(0f, spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow)) }
+        launch { scale.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMedium)) }
+    }
+    val pulse by animateFloatAsState(if (win) 1.12f else 1f, spring(dampingRatio = 0.4f), label = "win")
+    val mod = Modifier.graphicsLayer {
+        translationY = y.value * density
+        scaleX = scale.value * pulse
+        scaleY = scale.value * pulse
+    }
+    if (type == GameType.TTT) {
+        Text(if (side == 1) "✕" else "◯", modifier = mod, fontSize = (cell * 0.55f).sp, fontWeight = FontWeight.Bold, color = if (side == 1) c.accentText else c.text)
+    } else {
+        Box(mod.size((cell - 4).dp).clip(CircleShape).background(if (side == 1) Red else Gold))
+    }
+}
+
+// ---- Hop Words --------------------------------------------------------------------
+
+@Composable
+private fun tileColor(s: Int?): Color {
+    val c = HopTheme.colors
+    return when (s) {
+        2 -> Color(0xFF3FA34D)
+        1 -> Color(0xFFD9A400)
+        0 -> c.tertiary
+        else -> c.raised
+    }
+}
+
+/** Everyone's colours (letters stay hidden). */
+@Composable
+private fun WordsMini(g: GameView.Words, me: FeedId?, names: Map<FeedId, String>) {
+    val c = HopTheme.colors
+    val answer = HopWords.wordFor(g.day)
+    if (g.players.isEmpty()) {
+        Text("Nobody has guessed yet", style = HopTheme.type.caption, color = c.secondary)
+        return
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        HopWords.ranking(g.players.values).take(3).forEach { p ->
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                p.guesses.forEach { w ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        HopWords.score(w, answer).forEach { s -> Box(Modifier.size(9.dp).clip(RoundedCornerShape(2.dp)).background(tileColor(s))) }
+                    }
+                    Spacer(Modifier.height(2.dp))
+                }
+                Text((if (p.feed == me) "You" else names[p.feed] ?: "?") + " " + p.result, style = HopTheme.type.caption, color = c.secondary)
+            }
+        }
+    }
+}
+
+@Composable
+private fun WordsBoard(chat: String, item: ChatItem, g: GameView.Words, me: FeedId?, names: Map<FeedId, String>) {
+    val c = HopTheme.colors
+    val container = LocalAppContainer.current
+    val scope = rememberCoroutineScope()
+    val haptics = rememberHaptics()
+    val move = rememberGameMove(chat, item.id)
+    val answer = HopWords.wordFor(g.day)
+    val mine = g.players[me]
+    var typed by remember { mutableStateOf("") }
+    val shake = remember { Animatable(0f) }
+    val today = g.day == LocalDate.now(ZoneId.systemDefault())
+    val canPlay = me != null && mine?.done != true && today
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+        Text(if (today) "Today's word" else "The word for ${g.day}", style = HopTheme.type.caption, color = c.secondary)
+        Spacer(Modifier.height(Space.s))
+        val guesses = mine?.guesses.orEmpty()
+        for (row in 0 until HopWords.TRIES) {
+            val word = guesses.getOrNull(row)
+            val live = row == guesses.size && canPlay
+            val scores = word?.let { HopWords.score(it, answer) }
+            Row(
+                Modifier.padding(vertical = 3.dp).graphicsLayer { translationX = if (live) shake.value * density else 0f },
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                for (i in 0 until HopWords.LENGTH) {
+                    val ch = word?.getOrNull(i) ?: if (live) typed.getOrNull(i) else null
+                    Tile(ch, scores?.get(i), revealDelay = i * 90)
+                }
+            }
+        }
+        Spacer(Modifier.height(Space.m))
+        when {
+            mine?.solved == true -> Text("Got it in ${mine.guesses.size}! 🎉", style = HopTheme.type.headline, color = c.text)
+            mine?.done == true -> Text("The word was ${answer.uppercase()}", style = HopTheme.type.headline, color = c.text)
+            !today -> Text("This one's over. Start today's from +", style = HopTheme.type.callout, color = c.secondary)
+        }
+        if (mine?.done == true) {
+            PillButton(
+                "Share my grid",
+                {
+                    scope.launch {
+                        runCatching { container.backend.chatSend(chat, ChatSend(HopWords.share(g.day, mine))) }
+                            .onSuccess { ChatApps.touched(chat); container.toast("Shared in the chat") }
+                            .onFailure { container.toast(it.friendly()) }
+                    }
+                },
+                Modifier.padding(top = Space.s).testTag("words-share"),
+                style = ButtonStyle.Outline,
+                small = true,
+            )
+        }
+        // Everyone else, colours only until I'm done.
+        val others = g.players.values.filter { it.feed != me }
+        if (others.isNotEmpty()) {
+            Spacer(Modifier.height(Space.m))
+            Text("The board", style = HopTheme.type.label, color = c.secondary)
+            Spacer(Modifier.height(6.dp))
+            HopWords.ranking(g.players.values).forEachIndexed { i, p ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("${i + 1}", style = HopTheme.type.label, color = c.tertiary, modifier = Modifier.width(22.dp))
+                    Text(if (p.feed == me) "You" else names[p.feed] ?: "Someone", style = HopTheme.type.body, color = c.text, modifier = Modifier.weight(1f))
+                    Text(p.result, style = HopTheme.type.body.copy(fontWeight = FontWeight.Medium), color = if (p.solved) c.text else c.secondary)
+                }
+            }
+        }
+        if (canPlay) {
+            Spacer(Modifier.height(Space.m))
+            Keyboard(
+                used = guesses.flatMap { w -> w.toList().zip(HopWords.score(w, answer).toList()) }.groupBy({ it.first }, { it.second }).mapValues { e -> e.value.max() },
+                onKey = { k -> haptics.tick(); if (typed.length < HopWords.LENGTH) typed += k },
+                onDelete = { haptics.tick(); typed = typed.dropLast(1) },
+                onEnter = {
+                    val w = HopWords.clean(typed)
+                    if (w == null) {
+                        haptics.reject()
+                        scope.launch { shake.animateTo(0f, androidx.compose.animation.core.keyframes { durationMillis = 360; -10f at 60; 10f at 120; -8f at 180; 6f at 240; -3f at 300 }) }
+                    } else {
+                        haptics.send()
+                        move(JSONObject().put("g", "words").put("w", w))
+                        typed = ""
+                    }
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun Tile(ch: Char?, score: Int?, revealDelay: Int) {
+    val c = HopTheme.colors
+    val bg by animateColorAsState(if (score == null) c.surface else tileColor(score), tween(260, delayMillis = revealDelay), label = "tile")
+    val flip = remember { Animatable(if (score == null) 0f else 0f) }
+    LaunchedEffect(score) {
+        if (score != null && !flip.isRunning) {
+            flip.snapTo(90f)
+            kotlinx.coroutines.delay(revealDelay.toLong())
+            flip.animateTo(0f, tween(220))
+        }
+    }
+    Box(
+        Modifier
+            .size(48.dp)
+            .graphicsLayer { rotationX = flip.value }
+            .clip(RoundedCornerShape(8.dp))
+            .background(bg)
+            .border(1.5.dp, if (score == null) (if (ch != null) c.secondary else c.hairline) else Color.Transparent, RoundedCornerShape(8.dp))
+            .testTag("words-tile"),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(ch?.uppercase().orEmpty(), style = HopTheme.type.title.copy(fontWeight = FontWeight.Bold), color = if (score == null) c.text else Color.White)
+    }
+}
+
+@Composable
+private fun Keyboard(used: Map<Char, Int>, onKey: (Char) -> Unit, onDelete: () -> Unit, onEnter: () -> Unit) {
+    val c = HopTheme.colors
+    val rows = listOf("qwertyuiop", "asdfghjkl", "zxcvbnm")
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        rows.forEachIndexed { r, keys ->
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (r == 2) Key("Enter", 52, c.raised, c.text, "words-enter", onEnter)
+                keys.forEach { k ->
+                    val s = used[k]
+                    Key(k.uppercase(), 30, if (s == null) c.raised else tileColor(s), if (s == null) c.text else Color.White, "key-$k") { onKey(k) }
+                }
+                if (r == 2) Key("⌫", 44, c.raised, c.text, "words-delete", onDelete)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Key(label: String, width: Int, bg: Color, fg: Color, tag: String, onClick: () -> Unit) {
+    Box(
+        Modifier.width(width.dp).height(46.dp).clip(RoundedCornerShape(6.dp)).background(bg).clickable(onClick = onClick).testTag(tag),
+        contentAlignment = Alignment.Center,
+    ) { Text(label, style = HopTheme.type.label.copy(fontWeight = FontWeight.SemiBold), color = fg) }
+}
+
+// ---- Trivia -----------------------------------------------------------------------
+
+@Composable
+private fun QuizMini(g: GameView.Quiz, names: Map<FeedId, String>) {
+    val c = HopTheme.colors
+    if (g.players.isEmpty()) {
+        Text("${Trivia.ROUND} questions · nobody has played yet", style = HopTheme.type.caption, color = c.secondary)
+        return
+    }
+    g.players.values.sortedByDescending { it.score(g.round) }.take(4).forEach { p ->
+        Text("${names[p.feed] ?: "Someone"}: " + if (p.done) "${p.score(g.round)}/${Trivia.ROUND}" else "playing…", style = HopTheme.type.caption, color = c.secondary)
+    }
+}
+
+@Composable
+private fun QuizBoard(chat: String, item: ChatItem, g: GameView.Quiz, me: FeedId?, names: Map<FeedId, String>) {
+    val c = HopTheme.colors
+    val haptics = rememberHaptics()
+    val move = rememberGameMove(chat, item.id)
+    val mine = g.players[me]
+    // An answer shows right or wrong for a moment before the next question.
+    var picked by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    LaunchedEffect(picked) { if (picked != null) { kotlinx.coroutines.delay(900); picked = null } }
+    val q = picked?.first ?: mine?.next ?: 0
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (me != null && (mine == null || !mine.done || picked != null)) {
+            val question = g.round[q]
+            Text("Question ${q + 1} of ${Trivia.ROUND}", style = HopTheme.type.caption, color = c.secondary)
+            Spacer(Modifier.height(Space.s))
+            Text(question.q, style = HopTheme.type.title, color = c.text, textAlign = TextAlign.Center, modifier = Modifier.testTag("trivia-question"))
+            Spacer(Modifier.height(Space.l))
+            question.choices.forEachIndexed { i, choice ->
+                val reveal = picked?.first == q
+                val bg = when {
+                    reveal && i == question.answer -> Color(0xFF3FA34D)
+                    reveal && i == picked?.second -> c.danger
+                    else -> c.raised
+                }
+                val fg = if (reveal && (i == question.answer || i == picked?.second)) Color.White else c.text
+                val anim by animateColorAsState(bg, label = "choice")
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 5.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(anim)
+                        .clickable(enabled = picked == null) {
+                            if (i == question.answer) haptics.send() else haptics.reject()
+                            picked = q to i
+                            move(JSONObject().put("g", "trivia").put("q", q).put("a", i))
+                        }
+                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                        .testTag("trivia-choice-$i"),
+                ) { Text(choice, style = HopTheme.type.body, color = fg) }
+            }
+        } else {
+            val score = mine?.score(g.round) ?: 0
+            Text("$score/${Trivia.ROUND}", style = HopTheme.type.display.copy(fontWeight = FontWeight.Bold), color = c.text)
+            Text(if (score == Trivia.ROUND) "Perfect round! 🧠" else "Round done", style = HopTheme.type.callout, color = c.secondary)
+        }
+        if (g.players.isNotEmpty()) {
+            Spacer(Modifier.height(Space.l))
+            Text("Scores", style = HopTheme.type.label, color = c.secondary)
+            g.players.values.sortedByDescending { it.score(g.round) }.forEach { p ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                    Text(if (p.feed == me) "You" else names[p.feed] ?: "Someone", style = HopTheme.type.body, color = c.text, modifier = Modifier.weight(1f))
+                    Text(if (p.done) "${p.score(g.round)}/${Trivia.ROUND}" else "playing…", style = HopTheme.type.body, color = c.secondary)
+                }
+            }
+        }
+    }
+}
+
+// ---- Full screen ------------------------------------------------------------------
+
+/** The game, full screen: the board, whose move it is, the pair's score in a private chat, and Rematch. */
+@Composable
+internal fun GameScreen(chat: String, item: ChatItem, items: List<ChatItem>, me: FeedId?, names: Map<FeedId, String>, onDismiss: () -> Unit) {
+    val c = HopTheme.colors
+    val container = LocalAppContainer.current
+    val scope = rememberCoroutineScope()
+    val haptics = rememberHaptics()
+    val g = item.game() ?: run { LaunchedEffect(Unit) { onDismiss() }; return }
+    val move = rememberGameMove(chat, item.id)
+    var pending by remember { mutableStateOf(-1) }
+    val movesSeen = (g as? GameView.Grid)?.s?.moves
+    LaunchedEffect(movesSeen) { pending = -1 }
+    // The win buzz, once.
+    val over = (g as? GameView.Grid)?.s?.over == true
+    LaunchedEffect(over) { if (over) haptics.threshold() }
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        Column(Modifier.fillMaxSize().background(c.background).statusBarsPadding().navigationBarsPadding().testTag("game-screen")) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                HopIconButton(HopIcons.Close, "Close", onDismiss, modifier = Modifier.testTag("game-close"))
+                Text(
+                    if (g is GameView.Words) "Hop Words #${HopWords.number(g.day)}" else g.card.type.title,
+                    style = HopTheme.type.headline,
+                    color = c.text,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            if (!social.hop.data.model.ChatIds.isGroup(chat) && me != null) {
+                val score = remember(items, me) {
+                    GameStats.score(items.mapNotNull { i -> i.game()?.result(i.apps.lastOrNull()?.ts ?: i.ts) }, me, System.currentTimeMillis())
+                }
+                if (score.mine + score.theirs + score.draws > 0) {
+                    Text(
+                        "You ${score.mine} – ${score.theirs} ${names[chat] ?: "them"}" + (if (score.draws > 0) " · ${score.draws} drawn" else "") +
+                            (if (score.streakDays >= 2) " · 🔥 ${score.streakDays} days" else ""),
+                        style = HopTheme.type.callout,
+                        color = c.secondary,
+                        modifier = Modifier.padding(horizontal = Space.page).testTag("game-score"),
+                    )
+                }
+            }
+            Column(
+                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(Space.page),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                when (g) {
+                    is GameView.Grid -> {
+                        val s = g.s
+                        Text(g.status(me, names), style = HopTheme.type.title, color = c.text, modifier = Modifier.padding(vertical = Space.m).testTag("game-turn"))
+                        val mine = me != null && s.canMove(me) && pending < 0
+                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            GridBoard(
+                                s,
+                                cell = if (g.card.type == GameType.TTT) 92 else 44,
+                                onPlay = if (mine) {
+                                    { at ->
+                                        val cell = s.target(at)
+                                        if (cell < 0) {
+                                            haptics.reject()
+                                        } else {
+                                            haptics.tick()
+                                            pending = cell
+                                            val next = if (s.turn == 1) s.player(2) else s.player(1)
+                                            move(JSONObject().put("g", g.card.type.id).put("at", at).put("next", next ?: ""))
+                                        }
+                                    }
+                                } else {
+                                    null
+                                },
+                                pending = pending,
+                            )
+                        }
+                        if (s.over) {
+                            PillButton(
+                                "Rematch",
+                                {
+                                    haptics.send()
+                                    scope.launch {
+                                        runCatching { startGame(container, chat, g.card.type) }
+                                            .onSuccess { onDismiss() }
+                                            .onFailure { container.toast(it.friendly()) }
+                                    }
+                                },
+                                Modifier.padding(top = Space.xl).testTag("game-rematch"),
+                                style = ButtonStyle.Accent,
+                            )
+                        }
+                    }
+                    is GameView.Words -> WordsBoard(chat, item, g, me, names)
+                    is GameView.Quiz -> QuizBoard(chat, item, g, me, names)
+                }
+            }
+        }
+    }
+}
+
+/** A game to open full screen once its chat has it loaded (just started, or today's Hop Words). */
+internal object GameOpen {
+    private val _pending = kotlinx.coroutines.flow.MutableStateFlow<Pair<String, String>?>(null)
+    val pending: kotlinx.coroutines.flow.StateFlow<Pair<String, String>?> = _pending
+
+    fun request(chat: String, id: String) {
+        _pending.value = chat to id
+    }
+
+    fun clear() {
+        _pending.value = null
+    }
+}
