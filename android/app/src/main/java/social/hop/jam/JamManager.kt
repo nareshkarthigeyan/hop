@@ -112,6 +112,13 @@ class JamManager(
     private val _lines = MutableStateFlow<List<JamChatLine>>(emptyList())
     val lines: StateFlow<List<JamChatLine>> = _lines.asStateFlow()
 
+    /** Screenshots and previews: show [jam] and [lines] as they are, with nothing sent or heard. */
+    @androidx.annotation.VisibleForTesting
+    internal fun preview(jam: Jam?, lines: List<JamChatLine> = emptyList()) {
+        _jam.value = jam
+        _lines.value = lines
+    }
+
     /** The "Leave Jam?" sheet is up. */
     val leaveAsk = MutableStateFlow(false)
 

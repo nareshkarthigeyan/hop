@@ -299,11 +299,11 @@ class JamSplitMotion(
 }
 
 @Composable
-fun rememberJamSplitMotion(full: Boolean, onSettled: (Boolean) -> Unit): JamSplitMotion {
+fun rememberJamSplitMotion(initial: Float, onSettled: (Boolean) -> Unit): JamSplitMotion {
     val scope = rememberCoroutineScope()
     val reduced = rememberUpdatedState(HopTheme.reducedMotion)
     val settled = rememberUpdatedState(onSettled)
-    val m = remember { JamSplitMotion(scope, { reduced.value }, if (full) 1f else 0f) { settled.value(it) } }
+    val m = remember { JamSplitMotion(scope, { reduced.value }, initial) { settled.value(it) } }
     m.flingVelocity = with(LocalDensity.current) { JamSheetMotion.FLING_VELOCITY.toPx() }
     return m
 }

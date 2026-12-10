@@ -19,16 +19,12 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.drawText
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.drawscope.inset
-import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.PI
 import kotlin.math.sin
-import social.hop.ui.avatar.drawAvatar
 import social.hop.ui.theme.HopTheme
 
 /**
@@ -81,15 +77,16 @@ internal fun DrawScope.drawJam(phase: Float, moving: Boolean, left: Color, right
     // Earbuds.
     drawCircle(cord, w * 1.25f, earL)
     drawCircle(cord, w * 1.25f, earR)
-    // Faces: dot eyes and a small smile, turned a little toward each other.
+    // Faces: dot eyes at 40% of the head from the top and the smile centred at 66% (the
+    // mascots' proportions), turned a little toward each other.
     val eye = s * 0.026f
     for ((x, y, toward) in listOf(Triple(lx, ly, 1f), Triple(rx, ry, -1f))) {
         val fx = x + toward * r * 0.18f
-        drawCircle(face, eye, Offset(fx - r * 0.3f, y - r * 0.12f))
-        drawCircle(face, eye, Offset(fx + r * 0.3f, y - r * 0.12f))
+        drawCircle(face, eye, Offset(fx - r * 0.3f, y - r * 0.2f))
+        drawCircle(face, eye, Offset(fx + r * 0.3f, y - r * 0.2f))
         drawArc(
             face, 20f, 140f, false,
-            topLeft = Offset(fx - r * 0.25f, y - r * 0.05f),
+            topLeft = Offset(fx - r * 0.25f, y),
             size = androidx.compose.ui.geometry.Size(r * 0.5f, r * 0.38f),
             style = Stroke(s * 0.025f, cap = StrokeCap.Round),
         )
@@ -100,7 +97,7 @@ internal fun DrawScope.drawJam(phase: Float, moving: Boolean, left: Color, right
 
 /**
  * The Jam mark with everyone in it: the logo's round friends in a row (overlapping by about a
- * quarter, as the mark's two do), each filled with that listener's avatar colours and wearing
+ * quarter, as the mark's two do), each a flat circle in that listener's mascot head colour ([StageColors]) wearing
  * the mark's face (dot eyes, a small smile, turned a little toward the middle), sharing ONE band
  * that arches from the leftmost outer ear to the rightmost, with the persimmon dot at its top and
  * earbuds only on the two outer ears. Heads shrink to fit as more join, down to [MIN_HEAD]; past
@@ -125,19 +122,17 @@ fun JamCrowd(people: List<social.hop.data.model.Profile>, modifier: Modifier = M
     }
     val shown = if (people.size > CROWD_MAX) people.take(CROWD_MAX - 1) else people
     val extra = people.size - shown.size
-    val specs = androidx.compose.runtime.remember(shown.map { it.feed }) {
-        shown.map { p -> p.avatarSeed.takeIf { it.isNotEmpty() }?.let(social.hop.ui.avatar.AvatarSpec::from) }
+    val heads = androidx.compose.runtime.remember(shown.map { it.feed }) {
+        shown.map { p -> StageColors.head(p.avatarSeed) }
     }
     val measurer = androidx.compose.ui.text.rememberTextMeasurer()
     val plusStyle = HopTheme.type.title
     val minHead = with(androidx.compose.ui.platform.LocalDensity.current) { MIN_HEAD.toPx() }
     val maxHead = with(androidx.compose.ui.platform.LocalDensity.current) { MAX_HEAD.toPx() }
-    val left = c.text
-    val right = if (c.isDark) c.secondary else c.text.copy(alpha = 0.55f)
     Canvas(modifier.semantics { contentDescription = "${people.size} listening" }) {
         drawCrowd(
-            phase?.value ?: 0f, moving, specs, extra, minHead, maxHead,
-            fallback = listOf(left, right), face = c.background, dot = c.accent, cord = c.text, raised = c.raised,
+            phase?.value ?: 0f, moving, heads, extra, minHead, maxHead,
+            outline = c.background, dot = c.accent, cord = c.text, raised = c.raised,
             plus = { center, r ->
                 val layout = measurer.measure("+$extra", plusStyle.copy(color = c.secondary, fontSize = plusStyle.fontSize * (r / 40f).coerceIn(0.6f, 1.4f)))
                 drawText(layout, topLeft = Offset(center.x - layout.size.width / 2f, center.y - layout.size.height / 2f))
@@ -153,24 +148,22 @@ private val MAX_HEAD = 64.dp
 
 /**
  * [JamCrowd]'s drawing, in the mark's proportions (with r a head's radius: heads 1.5 r apart,
- * a band 0.2 r thick, a nod of 0.2 r, the dot 0.34 r). A null spec is drawn in the mark's
- * two-tone ink and grey.
+ * a band 0.2 r thick, a nod of 0.2 r, the dot 0.34 r). [heads]: each listener's head colour.
  */
 internal fun DrawScope.drawCrowd(
     phase: Float,
     moving: Boolean,
-    specs: List<social.hop.ui.avatar.AvatarSpec?>,
+    heads: List<Color>,
     extra: Int,
     minHead: Float,
     maxHead: Float,
-    fallback: List<Color>,
-    face: Color,
+    outline: Color,
     dot: Color,
     cord: Color,
     raised: Color,
     plus: DrawScope.(Offset, Float) -> Unit,
 ) {
-    val n = specs.size + if (extra > 0) 1 else 0
+    val n = heads.size + if (extra > 0) 1 else 0
     val w = size.width
     val h = size.height
     val step = 1.5f
@@ -180,15 +173,18 @@ internal fun DrawScope.drawCrowd(
     val r = minOf(byWidth, byHeight, maxHead).coerceAtLeast(minHead)
     val rowW = 2f * r + step * r * (n - 1)
     val x0 = (w - rowW) / 2f + r
-    val cy = h - r * 1.15f
     val bob = r * 0.2f
+    // The group (dot to chins) centred in the space.
+    val rise = r * 2.1f + rowW * 0.06f
+    val groupH = r * 0.34f + rise + r + bob
+    val cy = (h - groupH) / 2f + r * 0.34f + rise + bob
     fun nod(i: Int) = if (moving) -kotlin.math.abs(sin((phase + i * 0.25f) * 2 * PI)).toFloat() * bob else 0f
     fun cx(i: Int) = x0 + i * step * r
     val band = r * 0.2f
     val earL = Offset(cx(0) - r * 0.92f, cy + nod(0) - r * 0.35f)
     val earR = Offset(cx(n - 1) + r * 0.92f, cy + nod(n - 1) - r * 0.35f)
     // The band rises over the row as the mark's does, a little more for a long row.
-    val top = (cy - r * 2.1f - rowW * 0.06f).coerceAtLeast(r * 0.4f)
+    val top = cy - rise
     val junction = Offset(w / 2f, top)
     val path = Path().apply {
         moveTo(earL.x, earL.y)
@@ -198,44 +194,25 @@ internal fun DrawScope.drawCrowd(
     drawPath(path, cord.copy(alpha = 0.8f), style = Stroke(band, cap = StrokeCap.Round))
     for (i in 0 until n) {
         val center = Offset(cx(i), cy + nod(i))
-        val spec = specs.getOrNull(i)
-        if (i >= specs.size) {
+        if (i >= heads.size) {
             drawCircle(raised, r, center)
-            drawCircle(face, r, center, style = Stroke(r * 0.06f))
+            drawCircle(outline, r, center, style = Stroke(r * 0.06f))
             plus(center, r)
             continue
         }
-        // Faces in the logo's ink on its own colour, or a contrasting ink on an avatar.
-        val ink: Color
-        if (spec == null) {
-            drawCircle(fallback[i % fallback.size], r, center)
-            ink = face
-        } else {
-            val clip = Path().apply { addOval(androidx.compose.ui.geometry.Rect(center, r)) }
-            clipPath(clip) {
-                inset(center.x - r, center.y - r, w - (center.x + r), h - (center.y + r)) {
-                    drawAvatar(spec)
-                }
-            }
-            val light = Color(spec.background).luminance() > 0.45f
-            ink = if (light) Color(0xFF141414) else Color.White
-            // A soft wash behind the face so it reads on a busy avatar.
-            drawOval(
-                (if (light) Color.White else Color.Black).copy(alpha = 0.28f),
-                topLeft = Offset(center.x - r * 0.55f, center.y - r * 0.4f),
-                size = androidx.compose.ui.geometry.Size(r * 1.1f, r * 0.85f),
-            )
-        }
-        // A hairline between overlapping heads, as the mark's two read apart.
-        drawCircle(face, r, center, style = Stroke(r * 0.06f))
+        // A flat head in the listener's mascot colour, the logo's face in ink or paper on it,
+        // and a thin outline so overlapping heads read apart.
+        drawCircle(heads[i], r, center)
+        drawCircle(outline, r, center, style = Stroke(r * 0.06f))
+        val ink = StageColors.face(heads[i])
         val toward = ((w / 2f - center.x) / (rowW / 2f)).coerceIn(-1f, 1f)
         val fx = center.x + toward * r * 0.18f
         val eye = r * 0.12f
-        drawCircle(ink, eye, Offset(fx - r * 0.3f, center.y - r * 0.12f))
-        drawCircle(ink, eye, Offset(fx + r * 0.3f, center.y - r * 0.12f))
+        drawCircle(ink, eye, Offset(fx - r * 0.3f, center.y - r * 0.2f))
+        drawCircle(ink, eye, Offset(fx + r * 0.3f, center.y - r * 0.2f))
         drawArc(
             ink, 20f, 140f, false,
-            topLeft = Offset(fx - r * 0.25f, center.y - r * 0.05f),
+            topLeft = Offset(fx - r * 0.25f, center.y),
             size = androidx.compose.ui.geometry.Size(r * 0.5f, r * 0.38f),
             style = Stroke(r * 0.11f, cap = StrokeCap.Round),
         )

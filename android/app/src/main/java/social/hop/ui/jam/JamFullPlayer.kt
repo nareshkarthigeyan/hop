@@ -132,12 +132,14 @@ internal fun JamFullPlayer(
     now: Long,
     active: Boolean,
     motion: JamPlayerMotion,
+    /** Screenshots only: hold the layout at this fraction (0 split, 1 full) instead of the session's. */
+    fraction: Float? = null,
 ) {
     val c = HopTheme.colors
     val density = LocalDensity.current
     val tab by m.peekTab.collectAsStateWithLifecycle()
     val wasFull by m.playerFull.collectAsStateWithLifecycle()
-    val split = rememberJamSplitMotion(wasFull) { m.playerFull.value = it }
+    val split = rememberJamSplitMotion(fraction ?: if (wasFull) 1f else 0f) { m.playerFull.value = it }
     val t = split.t
     var adding by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
@@ -158,9 +160,18 @@ internal fun JamFullPlayer(
     val fling = with(density) { JamSheetMotion.FLING_VELOCITY.toPx() }
     val pullUp = with(density) { 56.dp.toPx() }
     var columnHeight by remember { mutableFloatStateOf(0f) }
+    var columnWidth by remember { mutableFloatStateOf(0f) }
+    var headerPx by remember { mutableFloatStateOf(0f) }
+    var controlsPx by remember { mutableFloatStateOf(0f) }
+    // The controls' height in the split (they grow with the full player).
+    var splitControlsPx by remember { mutableFloatStateOf(0f) }
     val peekPx = with(density) { PEEK_HEIGHT.toPx() }
     // Split: the lower area takes about 60% (less the header's share); full: just the peek bar.
-    val splitPx = (columnHeight * SPLIT_LOWER).coerceAtLeast(peekPx)
+    // The split: a full-width 16:9 picture (the stage gets the same height, so switching modes
+    // doesn't move anything), the title, progress and transport; the lower area takes the rest,
+    // but never less than [SPLIT_LOWER_MIN] of the screen.
+    val splitTop = headerPx + columnWidth * 9f / 16f + (if (splitControlsPx > 0f) splitControlsPx else controlsPx)
+    val splitPx = maxOf(columnHeight - splitTop, columnHeight * SPLIT_LOWER_MIN, peekPx)
     split.span = (splitPx - peekPx).coerceAtLeast(1f)
     val lowerPx = splitPx + (peekPx - splitPx) * t
     fun selectTab(p: JamSheet) {
@@ -180,7 +191,7 @@ internal fun JamFullPlayer(
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .onSizeChanged { columnHeight = it.height.toFloat() },
+                .onSizeChanged { columnHeight = it.height.toFloat(); columnWidth = it.width.toFloat() },
         ) {
             Column(
                 Modifier
@@ -215,24 +226,39 @@ internal fun JamFullPlayer(
                     }
                     .testTag("jam-player"),
             ) {
-                Header(m, j, bpm, onPeople = { selectTab(JamSheet.People) }, modifier = Modifier)
+                Header(m, j, bpm, onPeople = { selectTab(JamSheet.People) }, modifier = Modifier.onSizeChanged { headerPx = it.height.toFloat() })
                 // The stage: the video in video mode, else the listeners nodding along.
-                Box(
-                    Modifier.weight(1f).fillMaxWidth().padding(horizontal = lerp(16.dp, 24.dp, t), vertical = lerp(2.dp, 8.dp, t)),
-                    contentAlignment = if (showsVideo) Alignment.TopCenter else Alignment.Center,
+                BoxWithConstraints(
+                    // The video sits under the header with the controls right under it (what's spare
+                    // goes below them); the stage takes all the room there is.
+                    (if (showsVideo) Modifier.weight(1f, fill = false) else Modifier.weight(1f))
+                        .fillMaxWidth()
+                        .padding(horizontal = if (showsVideo) 0.dp else lerp(16.dp, 24.dp, t)),
+                    contentAlignment = Alignment.Center,
                 ) {
                     if (showsVideo) {
+                        // Edge to edge and 16:9 (narrower only if the full player is ever too short).
+                        val w = min(min(maxWidth, maxHeight * (16f / 9f)), 720.dp)
                         JamVideoArea(
                             player,
                             JamSlot.Screen,
                             active,
                             Modifier
-                                .widthIn(max = 720.dp)
-                                .fillMaxWidth()
-                                .aspectRatio(16f / 9f)
-                                .clip(RoundedCornerShape(lerp(10.dp, 14.dp, t)))
+                                .size(w, w * (9f / 16f))
+                                .clip(RoundedCornerShape(lerp(0.dp, 12.dp, t)))
                                 .testTag("jam-video"),
                         )
+                        // No player yet (it starts with the first song, and never in screenshots): the thumbnail.
+                        if (player == null) {
+                            track?.let { rememberJamArt(it.videoId) }?.let { art ->
+                                androidx.compose.foundation.Image(
+                                    art,
+                                    null,
+                                    Modifier.size(w, w * (9f / 16f)).clip(RoundedCornerShape(lerp(0.dp, 12.dp, t))),
+                                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                )
+                            }
+                        }
                     } else {
                         JamCrowd(
                             j.members,
@@ -242,7 +268,13 @@ internal fun JamFullPlayer(
                         )
                     }
                 }
-                Column(Modifier.widthIn(max = 640.dp).align(Alignment.CenterHorizontally).padding(horizontal = lerp(16.dp, 24.dp, t))) {
+                Column(
+                    Modifier
+                        .widthIn(max = 640.dp)
+                        .align(Alignment.CenterHorizontally)
+                        .padding(horizontal = lerp(16.dp, 24.dp, t))
+                        .onSizeChanged { controlsPx = it.height.toFloat(); if (t < 0.01f) splitControlsPx = controlsPx },
+                ) {
                     TitleRow(m, j, t, onAdd = { adding = true }, menu = menu, onMenu = { menu = it })
                     Spacer(Modifier.height(lerp(4.dp, 14.dp, t)))
                     Progress(m, j, player, now)
@@ -283,8 +315,8 @@ internal fun JamFullPlayer(
     if (adding) AddSheet(m, j.canControl) { adding = false }
 }
 
-/** The lower area's share of the screen in the split, and its height as a peek bar. */
-private const val SPLIT_LOWER = 0.56f
+/** The least of the screen the lower area keeps in the split, and its height as a peek bar. */
+private const val SPLIT_LOWER_MIN = 0.35f
 private val PEEK_HEIGHT = 108.dp
 
 /** Linear between two sizes. */
