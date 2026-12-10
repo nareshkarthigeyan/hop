@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Hop" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/paper</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:colorAccent">@color/persimmon</item>
+        <!-- Android 12+ splash: the two friends pop in, blink and smile (960 ms, brand/tools/mascot_icon.py). -->
+        <item name="android:windowSplashScreenBackground">@color/icon_black</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_icon_animated</item>
+        <item name="android:windowSplashScreenAnimationDuration">960</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@color/icon_black</item>
+    </style>
+    <style name="Theme.Hop.Scanner" parent="android:Theme.Material.NoActionBar.Fullscreen" />
+</resources>

@@ -164,41 +164,17 @@ def vector(w_dp, h_dp, vw, vh, paths, comment):
 def argb(hexc): return "#FF" + hexc[1:].upper()
 
 def build_icons():
-    x0, y0, s = icon_mark_origin()
-    h, d = mark_paths(x0, y0, s)
+    """hop_mark and hop_wordmark only: the launcher, notification, Play, fastlane and
+    favicon icons are the mascot now (tools/mascot_icon.py)."""
     dr = "android/app/src/main/res/drawable/"
-    write(dr + "ic_launcher_background.xml", vector(108, 108, 108, 108, [("background", argb(ICON_BG), "M0,0h108v108h-108z")],
-          "Adaptive icon background: ink."))
-    write(dr + "ic_launcher_foreground.xml", vector(108, 108, 108, 108, [("h", argb(ICON_INK), h), ("dot", argb(ICON_DOT), d)],
-          "Adaptive icon foreground: the Hop mark, 32x40dp, centred in the 66dp safe zone."))
-    write(dr + "ic_launcher_monochrome.xml", vector(108, 108, 108, 108, [("h", "#FFFFFFFF", h), ("dot", "#FFFFFFFF", d)],
-          "Themed (monochrome) icon: same geometry as the foreground; the system tints it."))
-    adaptive = ('<?xml version="1.0" encoding="utf-8"?>\n<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n'
-                '    <background android:drawable="@drawable/ic_launcher_background" />\n'
-                '    <foreground android:drawable="@drawable/ic_launcher_foreground" />\n'
-                '    <monochrome android:drawable="@drawable/ic_launcher_monochrome" />\n</adaptive-icon>\n')
-    write("android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml", adaptive)
-    write("android/app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml", adaptive)
     mh, md = mark_paths(4, 2, 1)
     write(dr + "hop_mark.xml", vector(24, 24, 24, 24, [("h", argb(LIGHT["fg"]), mh), ("dot", argb(LIGHT["fg"]), md)],
           "Hop mark, single colour, 24dp grid. Tint it (Icon tint / ColorFilter); the dot may be recoloured by path name."))
     wd, ww = wordmark_paths(0, 0, 1)
     write(dr + "hop_wordmark.xml", vector(ww * 24 / 26, 24, ww, 26, [("hop", argb(LIGHT["fg"]), wd)],
           "Hop wordmark, single colour; ascender top at 0, baseline at 20, descender at 26. Tint it."))
-    tmp = "brand/icon/_tmp.svg"
-    for dens, px in [("mdpi", 48), ("hdpi", 72), ("xhdpi", 96), ("xxhdpi", 144), ("xxxhdpi", 192)]:
-        for name, shape in [("ic_launcher", "rounded"), ("ic_launcher_round", "round")]:
-            write(tmp, icon_svg(px, ICON_BG, ICON_INK, ICON_DOT, shape, inset=1 / 24))
-            render(tmp, f"android/app/src/main/res/mipmap-{dens}/{name}.png", px)
-    write("brand/icon/hop-icon.svg", icon_svg(1024, ICON_BG, ICON_INK, ICON_DOT, "square"))
-    render("brand/icon/hop-icon.svg", "brand/icon/hop-icon-1024.png", 1024)
-    render("brand/icon/hop-icon.svg", "brand/play/icon-512.png", 512)
-    write("brand/icon/hop-icon-round.svg", icon_svg(1024, ICON_BG, ICON_INK, ICON_DOT, "round"))
-    render("brand/icon/hop-icon-round.svg", "brand/icon/hop-icon-round-1024.png", 1024)
-    write("brand/icon/favicon.svg", icon_svg(48, ICON_BG, ICON_INK, ICON_DOT, "rounded"))
-    for px in (16, 32, 48):
-        render("brand/icon/favicon.svg", f"brand/icon/favicon-{px}.png", px)
-    os.remove(os.path.join(ROOT, tmp))
+    import mascot_icon
+    mascot_icon.build()
 
 # ---- README hero, social preview, Play feature graphic ----
 COPY = "Your posts travel phone to phone, through friends."
