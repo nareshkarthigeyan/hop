@@ -1175,7 +1175,6 @@ private fun ChatComposer(vm: ChatThreadViewModel, state: ChatThreadState, enable
             } else {
                 if (state.editing == null) {
                     HopIconButton(HopIcons.Photo, "Send a photo", { pickers.pick(ChatLimits.MEDIA_PER_MESSAGE) }, enabled = enabled && state.sendingMedia == 0, modifier = Modifier.testTag("chat-photo-pick"))
-                    social.hop.ui.jam.JamStartButton(vm.chat, enabled, Modifier.testTag("chat-jam"))
                 }
                 Box(
                     Modifier
