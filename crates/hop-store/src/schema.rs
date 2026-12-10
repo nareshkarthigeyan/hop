@@ -419,4 +419,28 @@ CREATE TABLE birthdays (
 ) WITHOUT ROWID;
 "#,
     ),
+    // profile: private profiles (#76). `profile_privacy`: each author's
+    // latest setting. `sealed_posts`: every private photo held, opened or
+    // still waiting for its friend key. An opened one is an ordinary photo
+    // post with `posts.private = 1`; its images' blob keys are in
+    // `post_images.key`.
+    (
+        52,
+        r#"
+CREATE TABLE profile_privacy (
+    feed    BLOB PRIMARY KEY,
+    seq     INTEGER NOT NULL,
+    private INTEGER NOT NULL
+) WITHOUT ROWID;
+CREATE TABLE sealed_posts (
+    id     BLOB PRIMARY KEY,
+    author BLOB NOT NULL,
+    epoch  INTEGER NOT NULL,
+    opened INTEGER NOT NULL
+) WITHOUT ROWID;
+CREATE INDEX sealed_posts_waiting ON sealed_posts (author, epoch) WHERE opened = 0;
+ALTER TABLE posts ADD COLUMN private INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE post_images ADD COLUMN key BLOB;
+"#,
+    ),
 ];

@@ -44,6 +44,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -94,6 +95,8 @@ data class EditProfileState(
     val albums: List<PhotoAlbum> = emptyList(),
     /** profile: my links (#106). */
     val links: List<social.hop.data.ProfileLink> = emptyList(),
+    /** profile: my profile is private (#76). */
+    val private: Boolean = false,
 ) {
     /** Name or bio differ from what is published. */
     val dirty: Boolean
@@ -137,6 +140,24 @@ class EditProfileViewModel(private val container: AppContainer) : ViewModel() {
         }
         runCatching { backend.photoAlbums(me.feed) }.onSuccess { list -> _state.update { it.copy(albums = list) } }
         runCatching { backend.profileLinks(me.feed) }.onSuccess { list -> _state.update { it.copy(links = list) } }
+        runCatching { backend.profilePrivate(me.feed) }.onSuccess { on -> _state.update { it.copy(private = on) } }
+    }
+
+    /** profile: private or public (#76). Shows at once; put back if it can't be published. */
+    fun setPrivate(on: Boolean) {
+        val before = _state.value.private
+        if (before == on) return
+        _state.update { it.copy(private = on) }
+        viewModelScope.launch {
+            runCatching { backend.setProfilePrivate(on) }
+                .onSuccess {
+                    container.toast(if (on) "Your profile is private. New media is for friends." else "Your profile is public")
+                }
+                .onFailure { e ->
+                    _state.update { it.copy(private = before) }
+                    container.toast(e.friendly())
+                }
+        }
     }
 
     fun cropPhoto(bitmap: Bitmap) = _state.update { it.copy(cropping = bitmap) }
@@ -239,6 +260,7 @@ fun EditProfileScreen() {
     var discardAsk by remember { mutableStateOf(false) }
     var gridSheet by remember { mutableStateOf(false) }
     var birthdaySheet by remember { mutableStateOf(false) }
+    var publicAsk by remember { mutableStateOf(false) }
     if (birthdaySheet) social.hop.ui.profile.BirthdaySheet(onDismiss = { birthdaySheet = false })
     state.cropping?.let { bmp ->
         BackHandler(onBack = vm::cancelCrop)
@@ -287,6 +309,12 @@ fun EditProfileScreen() {
 
             SettingsHeader("Privacy")
             SettingsSwitchRow(
+                social.hop.ui.profile.PrivateProfile.TITLE,
+                social.hop.ui.profile.PrivateProfile.SWITCH_BODY,
+                checked = state.private,
+                tag = "profile-private",
+            ) { on -> if (on) vm.setPrivate(true) else publicAsk = true }
+            SettingsSwitchRow(
                 "Hide likes and replies",
                 "Others don't see those tabs on your profile. You still do.",
                 checked = state.layout.hideActivity,
@@ -309,7 +337,7 @@ fun EditProfileScreen() {
             SettingsHeader("Share")
             SettingsNavRow("Invite a friend", "A link or QR code. Whoever opens it becomes your friend.", tag = "profile-invite-row") { nav.go(Routes.INVITE) }
             SettingsFootnote(
-                "Others see changes once your profile reaches their phone. Older versions of Hop show your name, photo and bio, and skip the rest.",
+                "Others see changes once your profile reaches their phone. Older versions of Hop show your name, photo and bio, and skip the rest, private media included.",
                 Modifier.padding(top = Space.s),
             )
             Spacer(Modifier.height(Space.xxl))
@@ -319,8 +347,30 @@ fun EditProfileScreen() {
     if (gridSheet) {
         GridStyleSheet(grid, onDismiss = { gridSheet = false }) { s -> gridSheet = false; vm.setGridStyle(s) }
     }
+    if (publicAsk) {
+        AlertDialog(
+            // Dialogs are their own window: keep test tags visible to UI automation.
+            modifier = Modifier.semantics { testTagsAsResourceId = true },
+            onDismissRequest = { publicAsk = false },
+            containerColor = c.surface,
+            title = { Text(social.hop.ui.profile.PrivateProfile.PUBLIC_TITLE, style = HopTheme.type.title, color = c.text) },
+            text = { Text(social.hop.ui.profile.PrivateProfile.PUBLIC_BODY, style = HopTheme.type.callout, color = c.secondary) },
+            confirmButton = {
+                TextButton(onClick = { publicAsk = false; vm.setPrivate(false) }, modifier = Modifier.testTag("make-public")) {
+                    Text("Make public", color = c.text, style = HopTheme.type.label)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { publicAsk = false }, modifier = Modifier.testTag("keep-private")) {
+                    Text("Keep private", color = c.secondary, style = HopTheme.type.label)
+                }
+            },
+        )
+    }
     if (discardAsk) {
         AlertDialog(
+            // Dialogs are their own window: keep test tags visible to UI automation.
+            modifier = Modifier.semantics { testTagsAsResourceId = true },
             onDismissRequest = { discardAsk = false },
             containerColor = c.surface,
             title = { Text("Discard your changes?", style = HopTheme.type.title, color = c.text) },

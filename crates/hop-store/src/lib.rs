@@ -309,7 +309,8 @@ impl Store {
         self.reindex_extensions_once("reindexed_ext_joined")?;
         // profile: link lists.
         self.reindex_extensions_once("reindexed_ext_profile_links")?;
-        self.reindex_extensions_once("reindexed_ext_birthdays")
+        self.reindex_extensions_once("reindexed_ext_birthdays")?;
+        self.reindex_extensions_once("reindexed_ext_private") // profile: #76
     }
 
     fn reindex_extensions_once(&mut self, key: &str) -> Result<()> {

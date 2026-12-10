@@ -530,6 +530,9 @@ fn profile_links(feed: String) -> Vec<ProfileLinkView>                // feed's 
 fn set_birthday(date: Option<BirthdayView { day, month }>)            // sealed to my friends; None stops sharing; publishes only on change
 fn birthday(feed: String) -> Option<BirthdayView>                     // mine, or a current friend's who shares it
 fn friend_birthdays() -> Vec<FriendBirthdayView { feed, day, month }> // current friends', for reminders
+fn set_profile_private(private: bool)        // #76: photos shared from now on are sealed to my friends; publishes only on change
+fn profile_private(feed: String) -> bool     // anyone can tell; only friends open the photos
+fn sealed_photo_count(feed: String) -> u32   // their private photos here that I can't open
 ```
 
 Friend keys (`profile_lane.rs`): `friend_epoch()` picks the epoch to seal

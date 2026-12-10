@@ -10,6 +10,11 @@
 //!   and goes to my current friends only.
 //! - Whenever my friends change (and on start): every friend who lacks one of
 //!   my epochs is granted it, so new friends can read older records too.
+//!
+//! Private profiles (#76): with my profile private, a photo I share is a
+//! `PrivatePhoto` sealed under my friend key, each image an encrypted blob
+//! whose key is only inside. Text posts stay public. Going public again
+//! seals nothing new; what was shared privately stays private.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Mutex;
@@ -20,8 +25,13 @@ use hop_proto::friend_keys::{
 use hop_proto::profile_ext::{self, ProfileLink};
 use hop_proto::{Content, ContentKind, PublicKey};
 
+use hop_proto::chat::{self, ChatMedia, MAX_MEDIA_PLAIN_BYTES, MEDIA_IMAGE};
+use hop_proto::friend_keys::PrivatePhotoPlain;
+use hop_proto::message::{MAX_IMAGES, MAX_PREVIEW_BYTES, mime_from_name, sniff_image};
+
 use crate::node::{HopNode, lock};
-use crate::types::{HopError, HopEvent};
+use crate::types::{HopError, HopEvent, ImageInput, PostView};
+use crate::views::Ctx;
 
 /// One key pass at a time (two would grant the same keys twice).
 static FRIEND_KEYS: Mutex<()> = Mutex::new(());
@@ -171,6 +181,68 @@ impl HopNode {
         }
     }
 
+    /// Shares a photo sealed to my friends (#76; see the module docs).
+    pub(crate) fn post_private_photo(
+        &self,
+        text: String,
+        images: Vec<ImageInput>,
+        quiet: bool,
+    ) -> Result<PostView, HopError> {
+        if images.is_empty() || images.len() > MAX_IMAGES {
+            return Err(HopError::invalid("a photo post has 1 to 4 photos"));
+        }
+        let mut blobs_out = Vec::with_capacity(images.len());
+        let mut media = Vec::with_capacity(images.len());
+        for img in &images {
+            if img.data.is_empty() || img.data.len() > MAX_MEDIA_PLAIN_BYTES {
+                return Err(HopError::invalid("images must be at most 200 KiB"));
+            }
+            if img.preview.len() > MAX_PREVIEW_BYTES {
+                return Err(HopError::invalid(
+                    "image previews must be at most 1200 bytes",
+                ));
+            }
+            let mime = mime_from_name(&img.mime)
+                .ok_or_else(|| HopError::invalid("images must be WebP, JPEG or PNG"))?;
+            if sniff_image(&img.data) != Some(mime) {
+                return Err(HopError::invalid("image bytes do not match their type"));
+            }
+            let s = chat::seal_media(&img.data)?;
+            media.push(ChatMedia {
+                kind: MEDIA_IMAGE,
+                hash: s.hash,
+                size: s.ciphertext.len() as u32,
+                key: s.key,
+                mime,
+                width: img.width,
+                height: img.height,
+                duration_ms: 0,
+                preview: img.preview.clone(),
+            });
+            blobs_out.push(s.ciphertext);
+        }
+        let plain = PrivatePhotoPlain {
+            text: text.trim().to_string(),
+            images: media,
+            quiet,
+        };
+        plain.validate()?;
+        let (epoch, key) = self.friend_epoch()?;
+        let sealed = friend_keys::seal_photo(&self.inner.me, epoch, &key, &plain)?;
+        // Keep (pin) the encrypted blobs first: the post must never point at nothing.
+        {
+            let mut blobs = self.blobs();
+            for ct in &blobs_out {
+                blobs.put_own(ct)?;
+            }
+        }
+        let msg = self.publish(Content::PrivatePhoto { epoch, sealed })?;
+        let store = self.store();
+        let blobs = self.blobs();
+        let row = store.post(&msg.id)?.ok_or(HopError::NotFound)?;
+        Ctx::new(&store, &blobs)?.post(&row, None)
+    }
+
     /// `sync_friend_keys` off the caller's thread.
     pub(crate) fn sync_friend_keys_soon(&self) {
         let node = HopNode {
@@ -277,6 +349,34 @@ impl HopNode {
                 month: d.month,
             })
             .collect())
+    }
+
+    /// Makes my profile private (`true`) or public (#76). Private: photos I
+    /// share from now on are sealed so only my friends can open them (see
+    /// `post_photo`). Text posts stay public, and going public again doesn't
+    /// unseal what was shared privately. Publishes only on change.
+    pub fn set_profile_private(&self, private: bool) -> Result<(), HopError> {
+        let me = self.inner.me;
+        if self.store().profile_private(&me)? == private {
+            return Ok(());
+        }
+        self.publish(Content::ProfilePrivacy { private })?;
+        self.emit(vec![HopEvent::ProfilesChanged {
+            feeds: vec![me.to_feed_id()],
+        }]);
+        Ok(())
+    }
+
+    /// Whether `feed`'s profile is private. Anyone holding their feed can
+    /// tell; only their friends can open the photos.
+    pub fn profile_private(&self, feed: String) -> Result<bool, HopError> {
+        Ok(self.store().profile_private(&parse_feed(&feed)?)?)
+    }
+
+    /// `feed`'s private photos on this phone that I can't open (I'm not
+    /// their friend, or their key hasn't reached me yet).
+    pub fn sealed_photo_count(&self, feed: String) -> Result<u32, HopError> {
+        Ok(self.store().sealed_photo_count(&parse_feed(&feed)?)?)
     }
 
     /// `feed`'s latest link list, in their order (empty if none).

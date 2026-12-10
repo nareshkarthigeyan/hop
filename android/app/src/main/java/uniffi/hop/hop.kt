@@ -1019,9 +1019,15 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_profile_links(
     ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_profile_private(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_sealed_photo_count(
+    ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_set_birthday(
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_set_profile_links(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_set_profile_private(
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_auto_pubs_enabled(
     ): Int
@@ -1350,9 +1356,15 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_hop_core_fn_method_hopnode_profile_links(`ptr`: Long,`feed`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_hop_core_fn_method_hopnode_profile_private(`ptr`: Long,`feed`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Byte
+    external fun uniffi_hop_core_fn_method_hopnode_sealed_photo_count(`ptr`: Long,`feed`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Int
     external fun uniffi_hop_core_fn_method_hopnode_set_birthday(`ptr`: Long,`date`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Unit
     external fun uniffi_hop_core_fn_method_hopnode_set_profile_links(`ptr`: Long,`links`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_hop_core_fn_method_hopnode_set_profile_private(`ptr`: Long,`private`: Byte,uniffi_out_err: Pointer, 
     ): Unit
     external fun uniffi_hop_core_fn_method_hopnode_auto_pubs_enabled(`ptr`: Long,uniffi_out_err: Pointer, 
     ): Byte
@@ -1887,10 +1899,19 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_hop_core_checksum_method_hopnode_profile_links() and 0xFFFF) != 22941) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_profile_private() and 0xFFFF) != 1095) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_sealed_photo_count() and 0xFFFF) != 51301) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_set_birthday() and 0xFFFF) != 23856) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_set_profile_links() and 0xFFFF) != 32443) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_set_profile_private() and 0xFFFF) != 29448) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_auto_pubs_enabled() and 0xFFFF) != 9635) {
@@ -3053,6 +3074,18 @@ public interface HopNodeInterface {
     fun `profileLinks`(`feed`: kotlin.String): List<ProfileLinkView>
     
     /**
+     * Whether `feed`'s profile is private. Anyone holding their feed can
+     * tell; only their friends can open the photos.
+     */
+    fun `profilePrivate`(`feed`: kotlin.String): kotlin.Boolean
+    
+    /**
+     * `feed`'s private photos on this phone that I can't open (I'm not
+     * their friend, or their key hasn't reached me yet).
+     */
+    fun `sealedPhotoCount`(`feed`: kotlin.String): kotlin.UInt
+    
+    /**
      * Shares my birthday (day and month) with my friends, or stops sharing
      * it (`None`). Sealed so only my friends (mutual follows) can read it:
      * never public, never friends of friends. Publishes only on change.
@@ -3066,6 +3099,14 @@ public interface HopNodeInterface {
      * only when the list changes. Public: anyone who holds my feed sees it.
      */
     fun `setProfileLinks`(`links`: List<ProfileLinkView>)
+    
+    /**
+     * Makes my profile private (`true`) or public (#76). Private: photos I
+     * share from now on are sealed so only my friends can open them (see
+     * `post_photo`). Text posts stay public, and going public again doesn't
+     * unseal what was shared privately. Publishes only on change.
+     */
+    fun `setProfilePrivate`(`private`: kotlin.Boolean)
     
     fun `autoPubsEnabled`(): kotlin.Boolean
     
@@ -5239,6 +5280,44 @@ open class HopNode: Disposable, AutoCloseable, HopNodeInterface
 
     
     /**
+     * Whether `feed`'s profile is private. Anyone holding their feed can
+     * tell; only their friends can open the photos.
+     */
+    @Throws(HopException::class)override fun `profilePrivate`(`feed`: kotlin.String): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_profile_private(
+        it,
+        
+        FfiConverterString.lower(`feed`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * `feed`'s private photos on this phone that I can't open (I'm not
+     * their friend, or their key hasn't reached me yet).
+     */
+    @Throws(HopException::class)override fun `sealedPhotoCount`(`feed`: kotlin.String): kotlin.UInt {
+            return FfiConverterUInt.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_sealed_photo_count(
+        it,
+        
+        FfiConverterString.lower(`feed`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * Shares my birthday (day and month) with my friends, or stops sharing
      * it (`None`). Sealed so only my friends (mutual follows) can read it:
      * never public, never friends of friends. Publishes only on change.
@@ -5271,6 +5350,26 @@ open class HopNode: Disposable, AutoCloseable, HopNodeInterface
         it,
         
         FfiConverterSequenceTypeProfileLinkView.lower(`links`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Makes my profile private (`true`) or public (#76). Private: photos I
+     * share from now on are sealed so only my friends can open them (see
+     * `post_photo`). Text posts stay public, and going public again doesn't
+     * unseal what was shared privately. Publishes only on change.
+     */
+    @Throws(HopException::class)override fun `setProfilePrivate`(`private`: kotlin.Boolean)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_set_profile_private(
+        it,
+        
+        FfiConverterBoolean.lower(`private`),_status)
 }
     }
     

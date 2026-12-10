@@ -194,6 +194,10 @@ impl HopNode {
         if images.is_empty() {
             return Err(HopError::invalid("a photo post needs at least one photo"));
         }
+        // profile: a private profile's media is sealed to friends (#76).
+        if self.store().profile_private(&self.inner.me)? {
+            return self.post_private_photo(text, images, quiet);
+        }
         let post = self.post_with_images(text, None, None, images)?;
         self.publish(Content::Photo {
             post: parse_msg(&post.id)?,

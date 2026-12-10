@@ -137,6 +137,8 @@ data class ComposeState(
     val album: String = "",
     val albums: List<String> = emptyList(),
     val quiet: Boolean = false,
+    /** profile: my profile is private (#76), so media goes to friends only. */
+    val privateProfile: Boolean = false,
 ) {
     val parts: List<String> get() = listOf(text) + more
     val isMedia: Boolean get() = mode == ComposeMode.Media
@@ -215,6 +217,7 @@ class ComposeViewModel(
             if (me != null && _state.value.switchable) {
                 runCatching { container.backend.photoAlbums(me.feed) }
                     .onSuccess { list -> _state.update { it.copy(albums = list.map { a -> a.name }.filterNot { n -> social.hop.ui.profile.isUnnamedAlbum(n) }) } } // albums without a name have nothing to type
+                runCatching { container.backend.profilePrivate(me.feed) }.onSuccess { on -> _state.update { it.copy(privateProfile = on) } } // profile
             }
         }
     }

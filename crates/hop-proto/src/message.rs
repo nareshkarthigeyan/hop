@@ -270,6 +270,19 @@ pub enum Content {
         epoch: u32,
         sealed: Vec<u8>,
     },
+    /// Whether the author's profile is private (#76): their media posts are
+    /// then `PrivatePhoto`s only their friends can open. The author's latest
+    /// one wins; none means public. Public itself, so anyone can tell.
+    ProfilePrivacy {
+        private: bool,
+    },
+    /// A media post sealed to the author's friends (#76) under their friend
+    /// key `epoch` (`crate::friend_keys::seal_photo`); the images are
+    /// encrypted blobs whose keys are inside. Opaque to everyone else.
+    PrivatePhoto {
+        epoch: u32,
+        sealed: Vec<u8>,
+    },
 }
 
 /// Most pubs a `PubDirectory` lists.
@@ -417,6 +430,8 @@ pub enum ContentKind {
     ProfileLinks = 50,
     FriendKeys = 51,
     Birthday = 52,
+    ProfilePrivacy = 53,
+    PrivatePhoto = 54,
 }
 
 // feed: poll limits.
@@ -584,6 +599,8 @@ impl Content {
             Content::ProfileLinks { .. } => ContentKind::ProfileLinks,
             Content::FriendKeys { .. } => ContentKind::FriendKeys,
             Content::Birthday { .. } => ContentKind::Birthday,
+            Content::ProfilePrivacy { .. } => ContentKind::ProfilePrivacy,
+            Content::PrivatePhoto { .. } => ContentKind::PrivatePhoto,
         }
     }
 
@@ -669,6 +686,7 @@ impl Content {
             Content::ProfileLinks { links } => crate::profile_ext::validate_links(links),
             Content::FriendKeys { envelope } => crate::profile_ext::validate_sealed(envelope),
             Content::Birthday { sealed, .. } => crate::profile_ext::validate_sealed(sealed),
+            Content::PrivatePhoto { sealed, .. } => crate::profile_ext::validate_sealed(sealed),
             _ => Ok(()),
         }
     }
@@ -790,6 +808,18 @@ impl Content {
                     &crate::profile_ext::BirthdayBody { epoch, sealed },
                 )?,
             },
+            Content::ProfilePrivacy { private } => WireContent::Dm {
+                envelope: crate::profile_ext::envelope(
+                    crate::profile_ext::EXT_PROFILE_PRIVACY,
+                    &crate::profile_ext::PrivacyBody { private },
+                )?,
+            },
+            Content::PrivatePhoto { epoch, sealed } => WireContent::Dm {
+                envelope: crate::profile_ext::envelope(
+                    crate::profile_ext::EXT_PRIVATE_PHOTO,
+                    &crate::profile_ext::BirthdayBody { epoch, sealed },
+                )?,
+            },
         })
     }
 
@@ -859,6 +889,18 @@ impl Content {
                 crate::profile_ext::EXT_BIRTHDAY => {
                     let b: crate::profile_ext::BirthdayBody = crate::profile_ext::body(rest)?;
                     Content::Birthday {
+                        epoch: b.epoch,
+                        sealed: b.sealed,
+                    }
+                }
+                crate::profile_ext::EXT_PROFILE_PRIVACY => {
+                    let b: crate::profile_ext::PrivacyBody = crate::profile_ext::body(rest)?;
+                    Content::ProfilePrivacy { private: b.private }
+                }
+                crate::profile_ext::EXT_PRIVATE_PHOTO => {
+                    // Same shape as a birthday: an epoch and a sealed body.
+                    let b: crate::profile_ext::BirthdayBody = crate::profile_ext::body(rest)?;
+                    Content::PrivatePhoto {
                         epoch: b.epoch,
                         sealed: b.sealed,
                     }

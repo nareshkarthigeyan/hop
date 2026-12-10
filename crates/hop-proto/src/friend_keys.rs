@@ -25,9 +25,10 @@ use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
 use crate::ProtoError;
+use crate::chat::{ChatMedia, MEDIA_IMAGE};
 use crate::group::{MAX_GROUP_MEMBERS, open_raw, seal_raw};
 use crate::keys::{Identity, PublicKey, random_bytes};
-use crate::message::MAX_ENVELOPE_BYTES;
+use crate::message::{MAX_ENVELOPE_BYTES, MAX_IMAGES, MAX_POST_CHARS, bad_chars};
 
 const GRANT_VERSION: u8 = 1;
 const GRANT_WRAP_INFO: &[u8] = b"hop/friend-keys/1/wrap";
@@ -44,6 +45,8 @@ pub const MIN_SEALED_BYTES: usize = NONCE + TAG;
 /// What a sealed record is: bound into its AAD, so a record of one kind never
 /// opens as another.
 pub const DOMAIN_BIRTHDAY: &[u8] = b"hop/birthday/1";
+/// A private profile's media post (#76).
+pub const DOMAIN_PRIVATE_PHOTO: &[u8] = b"hop/private-photo/1";
 
 /// One epoch key.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -253,6 +256,67 @@ pub fn open_birthday(
     Some(p)
 }
 
+/// The sealed plaintext of a `PrivatePhoto` (#76): what a public photo post
+/// carries, with each image an encrypted blob (as chat attachments are) whose
+/// key travels only in here. Pubs and friends of friends replicate the post
+/// and serve the blobs, but open neither.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PrivatePhotoPlain {
+    pub text: String,
+    pub images: Vec<ChatMedia>,
+    /// On the author's profile, not in home timelines (as `Photo { quiet }`).
+    pub quiet: bool,
+}
+
+impl PrivatePhotoPlain {
+    pub fn validate(&self) -> Result<(), ProtoError> {
+        let bad = |m: &str| Err(ProtoError::Invalid(m.into()));
+        if self.text.chars().count() > MAX_POST_CHARS || bad_chars(&self.text) {
+            return bad("bad caption");
+        }
+        if self.images.is_empty() || self.images.len() > MAX_IMAGES {
+            return bad("a private photo has 1 to 4 images");
+        }
+        for i in &self.images {
+            if i.kind != MEDIA_IMAGE {
+                return bad("a private photo holds images only");
+            }
+            i.validate()?;
+        }
+        Ok(())
+    }
+}
+
+/// Seals a private photo.
+pub fn seal_photo(
+    author: &PublicKey,
+    epoch: u32,
+    epoch_key: &[u8; 32],
+    plain: &PrivatePhotoPlain,
+) -> Result<Vec<u8>, ProtoError> {
+    plain.validate()?;
+    let bytes = Zeroizing::new(
+        postcard::to_allocvec(plain).map_err(|e| ProtoError::Encoding(e.to_string()))?,
+    );
+    seal(DOMAIN_PRIVATE_PHOTO, author, epoch, epoch_key, &bytes)
+}
+
+/// Opens a private photo. `None` if it does not open or breaks a limit.
+/// Never panics.
+pub fn open_photo(
+    author: &PublicKey,
+    epoch: u32,
+    epoch_key: &[u8; 32],
+    sealed: &[u8],
+) -> Option<PrivatePhotoPlain> {
+    let bytes = open(DOMAIN_PRIVATE_PHOTO, author, epoch, epoch_key, sealed)?;
+    let (p, rest): (PrivatePhotoPlain, &[u8]) = postcard::take_from_bytes(&bytes).ok()?;
+    if !rest.is_empty() || p.validate().is_err() {
+        return None;
+    }
+    Some(p)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -406,6 +470,83 @@ mod tests {
             let i = i % sealed.len();
             sealed[i] ^= 1 << bit;
             prop_assert_eq!(open_birthday(&maya, 1, &k, &sealed), None);
+        }
+    }
+
+    fn image(n: u8) -> ChatMedia {
+        ChatMedia {
+            kind: MEDIA_IMAGE,
+            hash: [n; 32],
+            size: 50_000,
+            key: [n.wrapping_add(1); 32],
+            mime: crate::message::MIME_WEBP,
+            width: 1280,
+            height: 960,
+            duration_ms: 0,
+            preview: vec![n; 300],
+        }
+    }
+
+    #[test]
+    fn private_photo_opens_with_its_epoch_key_only() {
+        let maya = Identity::generate().public();
+        let other = Identity::generate().public();
+        let key = new_epoch_key();
+        let plain = PrivatePhotoPlain {
+            text: "Sunday at the lake".into(),
+            images: vec![image(1), image(2), image(3), image(4)],
+            quiet: true,
+        };
+        let sealed = seal_photo(&maya, 4, &key, &plain).unwrap();
+        // Four full-size images with previews still fit in one message.
+        crate::Message::create(
+            &Identity::generate(),
+            1,
+            None,
+            1,
+            crate::Content::PrivatePhoto {
+                epoch: 4,
+                sealed: sealed.clone(),
+            },
+        )
+        .unwrap();
+        assert_eq!(open_photo(&maya, 4, &key, &sealed), Some(plain));
+        assert_eq!(open_photo(&maya, 4, &new_epoch_key(), &sealed), None);
+        assert_eq!(open_photo(&maya, 5, &key, &sealed), None);
+        assert_eq!(open_photo(&other, 4, &key, &sealed), None);
+        // A birthday sealed under the same key is not a photo, and the reverse.
+        assert_eq!(open_birthday(&maya, 4, &key, &sealed), None);
+        let b = seal_birthday(&maya, 4, &key, &BirthdayPlain { date: None }).unwrap();
+        assert_eq!(open_photo(&maya, 4, &key, &b), None);
+    }
+
+    #[test]
+    fn private_photo_limits() {
+        let maya = Identity::generate().public();
+        let key = new_epoch_key();
+        let mut p = PrivatePhotoPlain {
+            text: String::new(),
+            images: vec![],
+            quiet: false,
+        };
+        assert!(seal_photo(&maya, 1, &key, &p).is_err());
+        p.images = (0..5).map(image).collect();
+        assert!(seal_photo(&maya, 1, &key, &p).is_err());
+        p.images = vec![image(1)];
+        p.images[0].kind = crate::chat::MEDIA_VOICE;
+        assert!(seal_photo(&maya, 1, &key, &p).is_err());
+        p.images = vec![image(1)];
+        p.text = "x".repeat(MAX_POST_CHARS + 1);
+        assert!(seal_photo(&maya, 1, &key, &p).is_err());
+        p.text = "ok".into();
+        assert!(seal_photo(&maya, 1, &key, &p).is_ok());
+    }
+
+    proptest! {
+        #[test]
+        fn open_photo_never_panics(bytes in proptest::collection::vec(any::<u8>(), 0..2000), epoch in any::<u32>()) {
+            let maya = Identity::generate().public();
+            let _ = open_photo(&maya, epoch, &[7; 32], &bytes);
         }
     }
 }

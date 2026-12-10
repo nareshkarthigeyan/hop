@@ -586,7 +586,7 @@ class FakeBackend(
 
     private fun timeline(limit: Int, beforeTs: Long?, include: (FeedId) -> Boolean): List<Post> {
         val rows = ArrayList<Row>()
-        posts.filter { include(it.author) && it.text != null && it.id !in archivedIds }.mapTo(rows) { Row(it, null, it.ts) }
+        posts.filter { include(it.author) && it.text != null && it.id !in archivedIds && !sealedLocked(it) }.mapTo(rows) { Row(it, null, it.ts) }
         reposts.filter { include(it.by) }.forEach { r ->
             postsById[r.target]?.takeIf { it.text != null && it.author !in blocked && it.id !in archivedIds }?.let { rows += Row(it, r.by, r.ts) }
         }
@@ -629,7 +629,7 @@ class FakeBackend(
 
     override suspend fun postsBy(feed: FeedId, limit: Int, beforeTs: Long?): List<Post> = io {
         val rows = ArrayList<Row>()
-        posts.filter { it.author == feed && it.replyTo == null && it.text != null && it.id !in archivedIds }.mapTo(rows) { Row(it, null, it.ts) }
+        posts.filter { it.author == feed && it.replyTo == null && it.text != null && it.id !in archivedIds && !sealedLocked(it) }.mapTo(rows) { Row(it, null, it.ts) }
         reposts.filter { it.by == feed }.forEach { r -> postsById[r.target]?.takeIf { it.id !in archivedIds }?.let { rows += Row(it, feed, r.ts) } }
         rows.asSequence()
             .filter { beforeTs == null || it.ts < beforeTs }
@@ -1676,6 +1676,35 @@ class FakeBackend(
         seedBirthdaysLocked()
         val me = me ?: return@io emptyList()
         birthdays.filterKeys { it != me && isFriendLocked(me, it) }.map { it.key to it.value }
+    }
+
+    // profile: private profiles (#76). A demo person I follow who isn't my friend keeps theirs private, so their
+    // Media tab shows the locked state; their photos are sealed to me until we're friends.
+    private val privateProfiles = HashSet<FeedId>()
+    private var demoPrivateSeeded = false
+
+    private fun seedPrivateLocked() {
+        if (demoPrivateSeeded) return
+        demoPrivateSeeded = true
+        DemoData.privateProfiles.forEach { slug -> slugs[slug]?.let { privateProfiles += it } }
+    }
+
+    private fun sealedLocked(p: PostRec): Boolean {
+        if (!p.photo) return false
+        seedPrivateLocked()
+        val m = me ?: return true
+        return p.author != m && p.author in privateProfiles && !isFriendLocked(m, p.author)
+    }
+
+    override suspend fun setProfilePrivate(private: Boolean) {
+        io { val m = requireMe(); if (private) privateProfiles += m else privateProfiles -= m }
+        emit(HopEvent.ProfilesChanged(listOf(requireMe())))
+    }
+
+    override suspend fun profilePrivate(feed: FeedId): Boolean = io { seedPrivateLocked(); feed in privateProfiles }
+
+    override suspend fun sealedPhotoCount(feed: FeedId): Int = io {
+        posts.count { it.author == feed && it.text != null && sealedLocked(it) }
     }
 
     override suspend fun profileLinks(feed: FeedId): List<social.hop.data.ProfileLink> = io {

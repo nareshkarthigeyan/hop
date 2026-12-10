@@ -384,6 +384,10 @@ class RustBackend(
         call { birthday(feed)?.let { social.hop.data.Birthday.orNull(it.day.toInt(), it.month.toInt()) } }
     override suspend fun friendBirthdays(): List<Pair<FeedId, social.hop.data.Birthday>> =
         call { friendBirthdays().mapNotNull { b -> social.hop.data.Birthday.orNull(b.day.toInt(), b.month.toInt())?.let { b.feed to it } } }
+    // profile: private profiles (#76).
+    override suspend fun setProfilePrivate(private: Boolean) = call { setProfilePrivate(private) }
+    override suspend fun profilePrivate(feed: FeedId): Boolean = call { profilePrivate(feed) }
+    override suspend fun sealedPhotoCount(feed: FeedId): Int = call { sealedPhotoCount(feed).toInt() }
     override suspend fun photoAlbums(feed: FeedId): List<social.hop.data.model.PhotoAlbum> = call { RustFeed.photoAlbums(this, feed) }
     override suspend fun albumPhotos(feed: FeedId, album: String, limit: Int, beforeTs: Long?): List<Post> =
         call { RustFeed.albumPhotos(this, feed, album, limit, beforeTs) }

@@ -64,6 +64,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -442,6 +443,8 @@ fun LinksEditScreen() {
     }
     if (discardAsk) {
         AlertDialog(
+            // Dialogs are their own window: keep test tags visible to UI automation.
+            modifier = Modifier.semantics { testTagsAsResourceId = true },
             onDismissRequest = { discardAsk = false },
             containerColor = c.surface,
             title = { Text("Discard your changes?", style = HopTheme.type.title, color = c.text) },
@@ -526,6 +529,8 @@ private fun LinkDialog(link: ProfileLink?, onDismiss: () -> Unit, onRemove: (() 
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { if (link == null) runCatching { focus.requestFocus() } }
     AlertDialog(
+        // Dialogs are their own window: keep test tags visible to UI automation.
+        modifier = Modifier.semantics { testTagsAsResourceId = true },
         onDismissRequest = onDismiss,
         containerColor = c.surface,
         title = { Text(if (link == null) "Add a link" else "Edit link", style = HopTheme.type.title, color = c.text) },

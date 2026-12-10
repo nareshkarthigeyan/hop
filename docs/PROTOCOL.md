@@ -883,6 +883,35 @@ Apps show a birthday only for current friends.
 Older versions keep both as opaque content; after an upgrade the store
 indexes the messages it kept (`reindexed_ext_birthdays`).
 
+### Private profiles (#76)
+
+```
+53 ProfilePrivacy { private: bool }
+54 PrivatePhoto   { epoch: u32, sealed: bytes } // 1 ..= 12272 bytes
+```
+
+`ProfilePrivacy` is public: the author's **highest-seq** one wins, none means
+public. While it is private, the author's app shares media posts as
+`PrivatePhoto` instead of `Post` + `Photo`; text posts stay public.
+
+`sealed = nonce[12] ‖ ChaCha20-Poly1305(friend epoch key, nonce,
+postcard(PrivatePhotoPlain { text, images: [ChatMedia], quiet }), aad =
+"hop/private-photo/1" ‖ author ‖ epoch_be)`, under the same friend keys as
+birthdays. Each image is an encrypted blob exactly like a chat attachment
+(`ChatMedia`, kind image only, 1 to 4 of them, caption at most 500
+characters): its random key is only inside the sealed body, so pubs and
+friends of friends replicate the post and serve the blob, but open neither.
+Images are therefore at most 200 KiB − 16 bytes before encryption.
+
+A phone that holds the key indexes the photo as an ordinary photo post
+(`posts.private = 1`, the blob keys in `post_images.key`) and decrypts the
+image when the app reads it. One without the key keeps it in `sealed_posts`
+and opens it when a grant brings the key (a new friend gets older epochs, so
+they see earlier private photos); the author's `Delete`, `Archive` and
+`Album` messages for it are applied then. Going public again seals nothing
+new and unseals nothing. Older versions keep both as opaque content
+(`reindexed_ext_private` after an upgrade).
+
 ## Photo archive
 
 Hides one of the author's own posts everywhere that understands it, and

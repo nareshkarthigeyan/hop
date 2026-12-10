@@ -407,8 +407,12 @@ pub(crate) fn index_content(
         // account: read by karma from `karma_firsts` (`karma::record`).
         Content::Joined { .. } => {}
         // profile: extension variants 50 to 59.
-        Content::ProfileLinks { .. } | Content::FriendKeys { .. } | Content::Birthday { .. } => {
-            crate::profile_lane::index(tx, me, my_pk, msg, out)?
+        Content::ProfileLinks { .. }
+        | Content::FriendKeys { .. }
+        | Content::Birthday { .. }
+        | Content::ProfilePrivacy { .. }
+        | Content::PrivatePhoto { .. } => {
+            crate::profile_lane::index(tx, me, my_pk, msg, sort_ts, out)?
         }
         // feed: 0.4 polls.
         Content::Poll { .. } | Content::PollVote { .. } => crate::polls::index(tx, msg)?,

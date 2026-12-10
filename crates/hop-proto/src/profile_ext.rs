@@ -15,6 +15,8 @@
 //! | 50 | [`crate::Content::ProfileLinks`] | public link list (#106) |
 //! | 51 | [`crate::Content::FriendKeys`] | epoch keys for friends (`crate::friend_keys`) |
 //! | 52 | [`crate::Content::Birthday`] | birthday sealed to friends (#101) |
+//! | 53 | [`crate::Content::ProfilePrivacy`] | public or private profile (#76) |
+//! | 54 | [`crate::Content::PrivatePhoto`] | media post sealed to friends (#76) |
 
 use serde::{Deserialize, Serialize};
 
@@ -27,6 +29,10 @@ pub const EXT_PROFILE_LINKS: u32 = 50;
 pub const EXT_FRIEND_KEYS: u32 = 51;
 /// `Content::Birthday`.
 pub const EXT_BIRTHDAY: u32 = 52;
+/// `Content::ProfilePrivacy`.
+pub const EXT_PROFILE_PRIVACY: u32 = 53;
+/// `Content::PrivatePhoto`.
+pub const EXT_PRIVATE_PHOTO: u32 = 54;
 /// The indices this module owns.
 pub const EXT_RANGE: std::ops::RangeInclusive<u32> = 50..=59;
 
@@ -109,6 +115,11 @@ pub(crate) struct FriendKeysBody {
 pub(crate) struct BirthdayBody {
     pub epoch: u32,
     pub sealed: Vec<u8>,
+}
+
+#[derive(Serialize, Deserialize)]
+pub(crate) struct PrivacyBody {
+    pub private: bool,
 }
 
 /// A sealed payload's size: 1 byte up to what fits in a message.

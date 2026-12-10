@@ -369,6 +369,19 @@ interface HopBackend {
     /** profile: my current friends' birthdays. */
     suspend fun friendBirthdays(): List<Pair<FeedId, social.hop.data.Birthday>> = emptyList()
 
+    /**
+     * profile: makes my profile private (#76): media I share from now on is sealed so only my friends can open it.
+     * Text posts stay public; going public again doesn't unseal anything.
+     */
+    suspend fun setProfilePrivate(private: Boolean): Unit =
+        throw social.hop.data.model.HopException.Invalid("Private profiles aren't available here")
+
+    /** profile: whether [feed]'s profile is private. */
+    suspend fun profilePrivate(feed: FeedId): Boolean = false
+
+    /** profile: [feed]'s private photos on this phone that I can't open (I'm not their friend, or not yet). */
+    suspend fun sealedPhotoCount(feed: FeedId): Int = 0
+
     /** [feed]'s albums, the one with the newest photo first. */
     suspend fun photoAlbums(feed: FeedId): List<social.hop.data.model.PhotoAlbum> = emptyList()
 

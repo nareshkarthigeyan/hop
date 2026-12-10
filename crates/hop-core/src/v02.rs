@@ -325,7 +325,12 @@ impl HopNode {
     /// The full image if held locally (never touches the network).
     pub fn image(&self, hash: String) -> Option<Vec<u8>> {
         let h = parse_hash(&hash).ok()?;
-        self.blobs().get(&h)
+        let bytes = self.blobs().get(&h)?;
+        // profile: a private photo's image is stored encrypted (#76).
+        match self.store().image_key(&h).ok().flatten() {
+            Some(k) => hop_proto::chat::open_media(&bytes, &k, &h),
+            None => Some(bytes),
+        }
     }
 
     /// Downloads an image from whoever has it; `ImageReady` follows.

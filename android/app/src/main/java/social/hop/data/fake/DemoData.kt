@@ -58,6 +58,9 @@ internal object DemoData {
     /** profile: demo birthdays, as days from today (friends only ever see each other's). */
     val birthdayOffsets = listOf("priya" to 0, "theo" to 1, "maya" to 23, "ines" to 140)
 
+    /** profile: demo private profiles (#76). Fern is followed but not a friend, so her media shows locked. */
+    val privateProfiles = setOf("fern")
+
     /** Who I follow right after joining the demo network. */
     val myFollows = listOf("maya", "theo", "fern", "priya", "jonas", "ines")
 

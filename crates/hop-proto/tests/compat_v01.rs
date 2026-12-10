@@ -436,6 +436,11 @@ fn profile_contents() -> Vec<Content> {
             epoch: 7,
             sealed: vec![2; 40],
         },
+        Content::ProfilePrivacy { private: true },
+        Content::PrivatePhoto {
+            epoch: 3,
+            sealed: vec![5; 700],
+        },
     ]
 }
 

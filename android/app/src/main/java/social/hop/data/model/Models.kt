@@ -438,7 +438,11 @@ object Limits {
     const val ALBUM_NAME_MAX = 30
     const val ALBUMS_MAX = 12
     const val IMAGE_LONG_EDGE = 1280
-    const val IMAGE_MAX_BYTES = 200 * 1024
+    /**
+     * 16 bytes under the core's 200 KiB image limit, so the same picture also fits an encrypted blob (a private
+     * profile's media, #76, is stored encrypted, and encryption adds a 16-byte tag).
+     */
+    const val IMAGE_MAX_BYTES = 200 * 1024 - 16
     const val PREVIEW_LONG_EDGE = 32
     const val PREVIEW_MAX_BYTES = 1200
     const val GROUP_MAX_MEMBERS = 32

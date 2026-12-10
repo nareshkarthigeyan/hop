@@ -113,6 +113,8 @@ data class ProfileState(
     val links: List<social.hop.data.ProfileLink> = emptyList(),
     /** profile: their birthday (#101): mine, or a friend's who shares it. */
     val birthday: social.hop.data.Birthday? = null,
+    /** profile: their profile is private (#76): media for friends only. */
+    val private: Boolean = false,
 )
 
 class ProfileViewModel(container: AppContainer, private val feedArg: String?) : PostListViewModel(container) {
@@ -201,6 +203,7 @@ class ProfileViewModel(container: AppContainer, private val feedArg: String?) : 
                     // A failed read keeps the links already shown.
                     links = runCatching { backend.profileLinks(f) }.getOrNull() ?: _state.value.links.takeIf { _state.value.profile?.feed == f }.orEmpty(),
                     birthday = runCatching { backend.birthday(f) }.getOrNull(),
+                    private = runCatching { backend.profilePrivate(f) }.getOrDefault(false),
                 )
             }.onSuccess { s ->
                 // Albums and the grid layout first, so a visitor's grid opens on the owner's album and layout.
@@ -567,10 +570,14 @@ fun ProfileScreen(feed: String?, sharedKey: String?, isTab: Boolean = false) {
                         item("album-page") { AlbumPageHeader(pages = pageNames.size, index = pageIndex, title = album) }
                     }
                     // Your own Media: one way to share more. Layout, albums and the archive are in Edit profile.
+                    // profile: private profiles (#76).
+                    if (tab == MEDIA_TAB && !p.isMe && PrivateProfile.locked(p, state.private) && paged.items.isNotEmpty()) {
+                        item("private-note") { PrivateNote(PrivateProfile.partNote(p)) }
+                    }
                     if (tab == MEDIA_TAB && p.isMe) {
                         item("photo-tools") {
                             Row(Modifier.fillMaxWidth().padding(horizontal = Space.page), verticalAlignment = Alignment.CenterVertically) {
-                                Spacer(Modifier.weight(1f))
+                                if (state.private) PrivateNote(PrivateProfile.MINE_NOTE, Modifier.weight(1f), inset = 0.dp) else Spacer(Modifier.weight(1f))
                                 Text(
                                     "Share media", style = HopTheme.type.label, color = c.accent,
                                     modifier = Modifier.clickable { haptics.select(); nav.go(Routes.NEW_PHOTO) }.padding(vertical = 12.dp, horizontal = 8.dp).testTag("new-photo"),
@@ -581,7 +588,14 @@ fun ProfileScreen(feed: String?, sharedKey: String?, isTab: Boolean = false) {
                 },
                 empty = {
                     val who = if (p.isMe) "You haven't" else "${p.name} hasn't"
-                    EmptyState(
+                    val mediaLocked = tab == MEDIA_TAB && PrivateProfile.locked(p, state.private)
+                    if (mediaLocked) {
+                        EmptyState(
+                            title = PrivateProfile.lockedTitle(p),
+                            body = PrivateProfile.lockedBody(p),
+                            modifier = Modifier.testTag("media-locked"),
+                        )
+                    } else EmptyState(
                         title = when (tab) {
                             MEDIA_TAB -> "No media yet"
                             POSTS_TAB -> "No posts yet"

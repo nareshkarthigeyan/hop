@@ -6,12 +6,18 @@
 //! keys to `friend_keys`; my own grants also say who holds each of my epochs
 //! (`friend_key_grants`). Order does not matter: a birthday whose key has not
 //! arrived waits sealed in `birthdays` and opens when a grant brings the key.
+//!
+//! Private profiles (#76): a private photo waits in `sealed_posts` until its
+//! key is here, then is indexed as an ordinary photo post (`posts.private =
+//! 1`, image keys in `post_images.key`). Its author's `Delete`, `Archive` and
+//! `Album` messages for it, which found no post when they arrived, are
+//! applied then.
 
 use std::collections::HashSet;
 
 use hop_proto::friend_keys::{self, Birthday};
 use hop_proto::profile_ext::ProfileLink;
-use hop_proto::{Content, Identity, Message, PublicKey};
+use hop_proto::{Content, ContentKind, Identity, Message, MsgId, PublicKey};
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::{Ingested, Result, Store, col_pk};
@@ -22,6 +28,7 @@ pub(crate) fn index(
     me: &Identity,
     my_pk: PublicKey,
     msg: &Message,
+    sort_ts: i64,
     out: &mut Ingested,
 ) -> Result<()> {
     let author = msg.author;
@@ -59,6 +66,28 @@ pub(crate) fn index(
             }
             if open_birthday(tx, &author)? {
                 out.profile_changed = true;
+            }
+            for k in &grant.keys {
+                open_waiting(tx, &author, k.epoch, out)?;
+            }
+        }
+        Content::ProfilePrivacy { private } => {
+            tx.execute(
+                "INSERT INTO profile_privacy (feed, seq, private) VALUES (?1, ?2, ?3)
+                 ON CONFLICT(feed) DO UPDATE SET seq = excluded.seq, private = excluded.private
+                 WHERE excluded.seq > profile_privacy.seq",
+                params![a, seq, *private as i64],
+            )?;
+            out.profile_changed = true;
+        }
+        Content::PrivatePhoto { epoch, .. } => {
+            tx.execute(
+                "INSERT OR IGNORE INTO sealed_posts (id, author, epoch, opened)
+                 VALUES (?1, ?2, ?3, 0)",
+                params![&msg.id.0[..], a, *epoch as i64],
+            )?;
+            if let Some(key) = epoch_key(tx, &author, *epoch)? {
+                open_post(tx, msg, &key, sort_ts, out)?;
             }
         }
         Content::Birthday { epoch, sealed } => {
@@ -122,15 +151,201 @@ fn open_birthday(tx: &Connection, owner: &PublicKey) -> Result<bool> {
     Ok(true)
 }
 
+/// Opens `owner`'s private photos of `epoch` that were waiting for its key.
+fn open_waiting(tx: &Connection, owner: &PublicKey, epoch: u32, out: &mut Ingested) -> Result<()> {
+    let Some(key) = epoch_key(tx, owner, epoch)? else {
+        return Ok(());
+    };
+    let rows: Vec<(Vec<u8>, i64)> = {
+        let mut st = tx.prepare_cached(
+            "SELECT m.raw, m.received_at FROM sealed_posts s JOIN messages m ON m.id = s.id
+             WHERE s.author = ?1 AND s.epoch = ?2 AND s.opened = 0 ORDER BY m.seq",
+        )?;
+        st.query_map(params![&owner.0[..], epoch as i64], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })?
+        .collect::<rusqlite::Result<_>>()?
+    };
+    for (raw, received_at) in rows {
+        let Ok(msg) = Message::decode(&raw) else {
+            continue;
+        };
+        if open_post(tx, &msg, &key, msg.ts.min(received_at), out)? {
+            reapply_annotations(tx, &msg)?;
+        }
+    }
+    Ok(())
+}
+
+/// Opens one private photo and indexes it as a photo post. True if it
+/// opened; one that does not open with the key stays sealed.
+fn open_post(
+    tx: &Connection,
+    msg: &Message,
+    key: &[u8; 32],
+    sort_ts: i64,
+    out: &mut Ingested,
+) -> Result<bool> {
+    let Content::PrivatePhoto { epoch, sealed } = &msg.content else {
+        return Ok(false);
+    };
+    let Some(plain) = friend_keys::open_photo(&msg.author, *epoch, key, sealed) else {
+        return Ok(false);
+    };
+    let id = &msg.id.0[..];
+    for (i, img) in plain.images.iter().enumerate() {
+        tx.execute(
+            "INSERT OR IGNORE INTO post_images
+                (post, idx, hash, size, width, height, mime, preview, key)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![
+                id,
+                i as i64,
+                &img.hash[..],
+                img.size as i64,
+                img.width as i64,
+                img.height as i64,
+                img.mime as i64,
+                &img.preview,
+                &img.key[..]
+            ],
+        )?;
+        out.images.push((img.hash, img.size));
+    }
+    tx.execute(
+        "INSERT OR IGNORE INTO posts
+            (id, author, seq, ts, sort_ts, text, deleted, photo, quiet, private)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, 1, ?7, 1)",
+        params![
+            id,
+            &msg.author.0[..],
+            msg.seq as i64,
+            msg.ts,
+            sort_ts,
+            plain.text,
+            plain.quiet as i64
+        ],
+    )?;
+    tx.execute("UPDATE sealed_posts SET opened = 1 WHERE id = ?1", [id])?;
+    Ok(true)
+}
+
+/// The author's `Delete`, `Archive` and `Album` messages for a photo opened
+/// late: they arrived when there was no post to apply to.
+fn reapply_annotations(tx: &Connection, post: &Message) -> Result<()> {
+    let rows: Vec<Vec<u8>> = {
+        let mut st = tx.prepare_cached(
+            "SELECT raw FROM messages WHERE author = ?1 AND seq > ?2
+             AND kind IN (?3, ?4, ?5) ORDER BY seq",
+        )?;
+        st.query_map(
+            params![
+                &post.author.0[..],
+                post.seq as i64,
+                ContentKind::Delete as u8 as i64,
+                ContentKind::Archive as u8 as i64,
+                ContentKind::PhotoAlbum as u8 as i64
+            ],
+            |r| r.get(0),
+        )?
+        .collect::<rusqlite::Result<_>>()?
+    };
+    let id = &post.id.0[..];
+    let a = &post.author.0[..];
+    for raw in rows {
+        let Ok(m) = Message::decode(&raw) else {
+            continue;
+        };
+        let seq = m.seq as i64;
+        match m.content {
+            Content::Delete { target } if target == post.id => {
+                tx.execute(
+                    "UPDATE posts SET deleted = 1, text = NULL WHERE id = ?1 AND author = ?2",
+                    params![id, a],
+                )?;
+            }
+            Content::Archive { post: p, archived } if p == post.id => {
+                tx.execute(
+                    "UPDATE posts SET archived = ?1, archive_seq = ?2
+                     WHERE id = ?3 AND author = ?4 AND archive_seq < ?2",
+                    params![archived as i64, seq, id, a],
+                )?;
+            }
+            Content::PhotoAlbum { post: p, album } if p == post.id => {
+                tx.execute(
+                    "UPDATE posts SET album = ?1, album_seq = ?2
+                     WHERE id = ?3 AND author = ?4 AND album_seq < ?2",
+                    params![album, seq, id, a],
+                )?;
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 /// Forgets everything indexed from `feed` (see `Store::prune_feed`).
 pub(crate) fn prune(tx: &Connection, feed: &[u8]) -> Result<()> {
     tx.execute("DELETE FROM profile_links WHERE feed = ?1", [feed])?;
+    tx.execute("DELETE FROM profile_privacy WHERE feed = ?1", [feed])?;
+    tx.execute("DELETE FROM sealed_posts WHERE author = ?1", [feed])?;
     tx.execute("DELETE FROM friend_keys WHERE owner = ?1", [feed])?;
     tx.execute("DELETE FROM birthdays WHERE feed = ?1", [feed])?;
     Ok(())
 }
 
 impl Store {
+    /// Whether `feed`'s profile is private (#76; none: public).
+    pub fn profile_private(&self, feed: &PublicKey) -> Result<bool> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT private FROM profile_privacy WHERE feed = ?1",
+                [&feed.0[..]],
+                |r| r.get::<_, i64>(0),
+            )
+            .optional()?
+            .unwrap_or(0)
+            != 0)
+    }
+
+    /// The key of encrypted post image `hash` (a private photo's), if any.
+    pub fn image_key(&self, hash: &[u8; 32]) -> Result<Option<[u8; 32]>> {
+        let k: Option<Option<Vec<u8>>> = self
+            .conn
+            .query_row(
+                "SELECT key FROM post_images WHERE hash = ?1 AND key IS NOT NULL LIMIT 1",
+                [&hash[..]],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(k.flatten().and_then(|k| k.try_into().ok()))
+    }
+
+    /// Whether post `id` is a private photo (sealed to its author's friends).
+    pub fn post_is_private(&self, id: &MsgId) -> Result<bool> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT private FROM posts WHERE id = ?1",
+                [&id.0[..]],
+                |r| r.get::<_, i64>(0),
+            )
+            .optional()?
+            .unwrap_or(0)
+            != 0)
+    }
+
+    /// `feed`'s private photos held here that this phone can't open (no key
+    /// for their epoch: I'm not their friend, or not yet).
+    pub fn sealed_photo_count(&self, feed: &PublicKey) -> Result<u32> {
+        Ok(self.conn.query_row(
+            "SELECT COUNT(*) FROM sealed_posts WHERE author = ?1 AND opened = 0",
+            [&feed.0[..]],
+            |r| r.get::<_, i64>(0),
+        )? as u32)
+    }
+
     /// `feed`'s latest link list (empty if they never published one, or
     /// cleared it).
     pub fn profile_links(&self, feed: &PublicKey) -> Result<Vec<ProfileLink>> {
@@ -431,5 +646,112 @@ mod tests {
             .unwrap();
         assert_eq!(s.birthday(&maya.pk()).unwrap(), None);
         assert!(s.my_friend_epochs().unwrap().is_empty());
+    }
+
+    fn photo(a: &Author, epoch: u32, key: [u8; 32], text: &str) -> Content {
+        let plain = friend_keys::PrivatePhotoPlain {
+            text: text.into(),
+            images: vec![hop_proto::chat::ChatMedia {
+                kind: hop_proto::chat::MEDIA_IMAGE,
+                hash: [9; 32],
+                size: 40_000,
+                key: [8; 32],
+                mime: 0,
+                width: 800,
+                height: 600,
+                duration_ms: 0,
+                preview: vec![1, 2, 3],
+            }],
+            quiet: false,
+        };
+        Content::PrivatePhoto {
+            epoch,
+            sealed: friend_keys::seal_photo(&a.pk(), epoch, &key, &plain).unwrap(),
+        }
+    }
+
+    fn post_row(s: &Store, id: &MsgId) -> Option<(String, bool, bool, bool)> {
+        s.conn
+            .query_row(
+                "SELECT COALESCE(text, ''), deleted, photo, private FROM posts WHERE id = ?1",
+                [&id.0[..]],
+                |r| {
+                    Ok((
+                        r.get(0)?,
+                        r.get::<_, i64>(1)? != 0,
+                        r.get::<_, i64>(2)? != 0,
+                        r.get::<_, i64>(3)? != 0,
+                    ))
+                },
+            )
+            .optional()
+            .unwrap()
+    }
+
+    #[test]
+    fn a_private_photo_opens_for_friends_only_and_late_keys_catch_up() {
+        let me = Identity::generate();
+        let my_pk = me.public();
+        let mut s = Store::open_in_memory(me).unwrap();
+        let mut maya = Author::new();
+        let k1 = friend_keys::new_epoch_key();
+        // Two photos before I hold the key; the second is deleted before the
+        // key reaches me. Neither shows while sealed.
+        let p1 = maya.next(photo(&maya, 1, k1, "lake"));
+        let p2 = maya.next(photo(&maya, 1, k1, "oops"));
+        let del = maya.next(Content::Delete { target: p2.id });
+        for m in [&p1, &p2, &del] {
+            s.ingest(&m.raw).unwrap();
+        }
+        assert_eq!(post_row(&s, &p1.id), None);
+        assert_eq!(s.sealed_photo_count(&maya.pk()).unwrap(), 2);
+        assert_eq!(s.image_key(&[9; 32]).unwrap(), None);
+        // Maya grants me the key (I became her friend): both open, the
+        // deleted one stays deleted.
+        let out = s
+            .ingest(&maya.next(grant(&maya, &[my_pk], 1, k1)).raw)
+            .unwrap();
+        assert!(out.images.iter().any(|(h, _)| *h == [9; 32]));
+        assert_eq!(
+            post_row(&s, &p1.id),
+            Some(("lake".into(), false, true, true))
+        );
+        assert!(
+            post_row(&s, &p2.id).unwrap().1,
+            "the delete applies once it opens"
+        );
+        assert!(s.post_is_private(&p1.id).unwrap());
+        assert_eq!(s.image_key(&[9; 32]).unwrap(), Some([8; 32]));
+        assert_eq!(s.sealed_photo_count(&maya.pk()).unwrap(), 0);
+        // A photo under an epoch I was never given stays sealed.
+        let k2 = friend_keys::new_epoch_key();
+        let other = Identity::generate().public();
+        s.ingest(&maya.next(grant(&maya, &[other], 2, k2)).raw)
+            .unwrap();
+        let p3 = maya.next(photo(&maya, 2, k2, "after"));
+        s.ingest(&p3.raw).unwrap();
+        assert_eq!(post_row(&s, &p3.id), None);
+        assert_eq!(s.sealed_photo_count(&maya.pk()).unwrap(), 1);
+    }
+
+    #[test]
+    fn privacy_setting_latest_wins_and_pruning_forgets_it() {
+        let me = Identity::generate();
+        let mut s = Store::open_in_memory(me).unwrap();
+        let mut maya = Author::new();
+        assert!(!s.profile_private(&maya.pk()).unwrap());
+        let on = maya.next(Content::ProfilePrivacy { private: true });
+        let off = maya.next(Content::ProfilePrivacy { private: false });
+        s.ingest(&on.raw).unwrap();
+        assert!(s.profile_private(&maya.pk()).unwrap());
+        s.ingest(&off.raw).unwrap();
+        assert!(!s.profile_private(&maya.pk()).unwrap());
+        s.ingest(&maya.next(Content::ProfilePrivacy { private: true }).raw)
+            .unwrap();
+        let k = friend_keys::new_epoch_key();
+        s.ingest(&maya.next(photo(&maya, 1, k, "x")).raw).unwrap();
+        s.prune_feed(&maya.pk()).unwrap();
+        assert!(!s.profile_private(&maya.pk()).unwrap());
+        assert_eq!(s.sealed_photo_count(&maya.pk()).unwrap(), 0);
     }
 }
