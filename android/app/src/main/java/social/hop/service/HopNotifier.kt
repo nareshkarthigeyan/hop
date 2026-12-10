@@ -52,6 +52,7 @@ class HopNotifier(private val context: Context, private val container: AppContai
                 // Clearing runs in the foreground too: replying in the app takes the notification away.
                 runCatching { clearAnswered(event) }
                 container.nudges.onEvent(event) // chat lane (#99): nudge kinds
+                runCatching { countdownArrived(event) } // chat lane (#103)
                 if (event is HopEvent.Nudged) {
                     runCatching { onNudged(event) }
                     return@collect
@@ -116,13 +117,24 @@ class HopNotifier(private val context: Context, private val container: AppContai
         if (social.hop.jam.JamNotifications.isInviteSummary(text)) return // jam: its own notification
         shownMessages[feed] = lastTs
         val title = convo?.peer?.name ?: container.backend.profile(feed).name
-        MessageNotifications.showIncoming(context, ChatThread(group = false, target = feed, title = title), text, lastTs)
+        MessageNotifications.showIncoming(context, ChatThread(group = false, target = feed, title = title), cardLine(text), lastTs)
     }
 
     /**
      * 0.6: a friend nudged me. At most one alert per friend per hour (the nudge still shows in
      * the chat); muted chats stay silent. In the foreground it's a toast, not a notification.
      */
+    /** chat lane: a card's text reads as its first line (the rest is for older apps). */
+    private fun cardLine(text: String): String = text.substringBefore("\nUpdate Hop")
+
+    /** chat lane (#103): someone started a countdown: set its "Today! 🎉" alert. */
+    private fun countdownArrived(event: HopEvent) {
+        if (event !is HopEvent.ChatApp || event.kind != social.hop.data.model.ChatAppKind.COUNTDOWN) return
+        val rec = social.hop.data.model.ChatApp(event.fromFeed, false, 0, 0, event.kind, event.data)
+        val cd = social.hop.data.Countdowns.resolve(event.fromFeed, listOf(rec)) ?: return
+        social.hop.ui.messages.syncCountdownAlerts(context, event.chat, listOf(event.target to cd), container.clock())
+    }
+
     private suspend fun onNudged(event: HopEvent.Nudged) {
         if (!container.session.opened) return
         if (container.chatPrefs.isMuted(event.fromFeed)) return
@@ -153,7 +165,7 @@ class HopNotifier(private val context: Context, private val container: AppContai
         if (!group.iAmMember || group.unread == 0 || shownGroups[groupId] == ts) return
         if (social.hop.jam.JamNotifications.isInviteSummary(text)) return // jam: its own notification
         shownGroups[groupId] = ts
-        MessageNotifications.showIncoming(context, ChatThread(group = true, target = groupId, title = group.name), text, ts)
+        MessageNotifications.showIncoming(context, ChatThread(group = true, target = groupId, title = group.name), cardLine(text), ts)
     }
 
     // jam: "Aria started a Jam · Join", in place of the message notification.

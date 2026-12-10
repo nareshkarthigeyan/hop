@@ -261,6 +261,7 @@ class ChatThreadViewModel(private val container: AppContainer, val chat: String)
             }
         }
         viewModelScope.launch { container.jam.logs.forChat(chat).collect { l -> _state.update { it.copy(jamLogs = l) } } }
+        viewModelScope.launch { ChatApps.changed.collect { if (it == chat) load() } } // chat lane
         viewModelScope.launch {
             container.backend.events.collect { e ->
                 val mine = ChatRefresh.concerns(chat, e) { _state.value.items.flatMapTo(HashSet()) { i -> i.media.map { it.hash } } }
@@ -574,6 +575,15 @@ fun ChatThread(
     val lastMine = state.lastMineId
     // chat lane (#99): nudge-war counts and high-five combos, from this chat's own nudges.
     val nudges = remember(state.items) { nudgeStates(state.items) }
+    // chat lane (#103): lists and countdowns.
+    val names = remember(state.items) { chatNames(state.items) }
+    val admins = rememberChatAdmins(vm.chat)
+    val myFeed = rememberMyFeed()
+    var listFor by remember { mutableStateOf<String?>(null) }
+    listFor?.let { id ->
+        val live = state.items.firstOrNull { it.id == id }
+        if (live == null) listFor = null else ListSheet(vm.chat, live, names, onDismiss = { listFor = null })
+    }
     // The newest row changing (not the count: a capped thread keeps its size) brings it into view.
     LaunchedEffect(state.newestKey) { if (rows.isNotEmpty() && state.highlight == null) list.animateScrollToItem(0) }
     // Coming back to the chat catches up on anything missed meanwhile.
@@ -598,6 +608,7 @@ fun ChatThread(
     Column(modifier) {
         // jam: the chat's live Jam stays in reach above the messages.
         social.hop.ui.jam.JamChatBar(vm.chat, state.items)
+        CountdownBar(vm.chat, state.items, myFeed) // chat lane (#103)
         Box(Modifier.weight(1f).chatWallpaper(wallpaper, colors)) {
             LazyColumn(
                 Modifier.fillMaxSize().testTag("chat"),
@@ -623,7 +634,15 @@ fun ChatThread(
                             is ChatRow.Message -> {
                                 val m = row.item
                                 fun same(o: ChatRow?) = o is ChatRow.Message && o.item.author.feed == m.author.feed && abs(o.ts - m.ts) <= 10 * 60_000
-                                MessageRow(
+                                // chat lane: cards (lists, countdowns); a card that doesn't read shows its text.
+                                val cardLongPress = { b: androidx.compose.ui.geometry.Rect -> if (!row.pending && !m.removed) { haptics.longPress(); overlay = OverlayTarget(m, b) } }
+                                val list = if (m.appCard == social.hop.data.model.ChatAppKind.LIST) m.sharedList() else null
+                                val countdown = if (m.appCard == social.hop.data.model.ChatAppKind.COUNTDOWN) m.countdown(admins) else null
+                                if (list != null) {
+                                    CardRow(m, vm.isGroup && !m.fromMe, cardLongPress) { ListCard(vm.chat, m, list, names) { listFor = m.id } }
+                                } else if (countdown != null) {
+                                    CardRow(m, vm.isGroup && !m.fromMe, cardLongPress) { CountdownCard(vm.chat, m, countdown, myFeed, admins) }
+                                } else MessageRow(
                                     m,
                                     showAuthor = vm.isGroup && !m.fromMe,
                                     startsGroup = !same(older),
@@ -663,22 +682,30 @@ fun ChatThread(
     overlay?.let { target ->
         val item = state.items.firstOrNull { it.id == target.item.id } ?: target.item
         val mine = item.fromMe
+        // chat lane: a card is reacted to, replied to and reminded about, never copied, edited or forwarded as text.
+        val cardList = if (item.appCard == social.hop.data.model.ChatAppKind.LIST) item.sharedList() else null
+        val cardCountdown = if (item.appCard == social.hop.data.model.ChatAppKind.COUNTDOWN) item.countdown(admins) else null
+        val isCard = cardList != null || cardCountdown != null
         MessageOverlay(
             target.copy(item = item),
             OverlayActions(
                 onReact = { e -> haptics.tick(); vm.react(item, e) },
                 onMoreEmoji = { pickerFor = item },
                 onReply = if (enabled) ({ vm.reply(item) }) else null,
-                onCopy = if (!item.text.isNullOrEmpty()) ({ clipboard.setText(AnnotatedString(item.text)); container.toast("Copied") }) else null,
+                onCopy = if (!isCard && !item.text.isNullOrEmpty()) ({ clipboard.setText(AnnotatedString(item.text)); container.toast("Copied") }) else null,
                 onInfo = if (mine) ({ vm.openInfo(item) }) else null,
-                onEdit = if (mine && (item.sharedPost == null || !item.text.isNullOrEmpty())) ({ vm.startEdit(item) }) else null,
+                onEdit = if (!isCard && mine && (item.sharedPost == null || !item.text.isNullOrEmpty())) ({ vm.startEdit(item) }) else null,
                 onUnsend = if (mine) ({ vm.unsend(item) }) else null,
-                onForward = if (social.hop.data.ChatForward.canForward(item)) ({ nav.go(Routes.forward(vm.chat, item.id)) }) else null,
+                onForward = if (!isCard && social.hop.data.ChatForward.canForward(item)) ({ nav.go(Routes.forward(vm.chat, item.id)) }) else null,
                 onRemind = { remindFor = item },
             ),
             onDismiss = { overlay = null },
         ) {
-            Bubble(item, startsGroup = true, endsGroup = true, pending = false, query = "", onQuote = {}, interactive = false)
+            when {
+                cardList != null -> ListCard(vm.chat, item, cardList, names) {}
+                cardCountdown != null -> CountdownCard(vm.chat, item, cardCountdown, myFeed, admins)
+                else -> Bubble(item, startsGroup = true, endsGroup = true, pending = false, query = "", onQuote = {}, interactive = false)
+            }
         }
     }
     pickerFor?.let { item ->
@@ -1251,7 +1278,9 @@ private fun ChatComposer(vm: ChatThreadViewModel, state: ChatThreadState, enable
     // chat lane: the "+" sheet and what it opens.
     var plusOpen by remember { mutableStateOf(false) }
     var plusAction by remember { mutableStateOf<PlusAction?>(null) }
-    val plusAvailable = remember(vm.isGroup) { if (vm.isGroup) emptySet() else setOf(PlusAction.Nudge) }
+    val plusAvailable = remember(vm.isGroup) {
+        if (vm.isGroup) setOf(PlusAction.List, PlusAction.Countdown) else setOf(PlusAction.Nudge, PlusAction.List, PlusAction.Countdown)
+    }
     if (plusOpen) {
         ChatPlusSheet(vm.chat, vm.isGroup, plusAvailable, onPick = { plusOpen = false; plusAction = it }, onDismiss = { plusOpen = false })
     }
@@ -1261,6 +1290,8 @@ private fun ChatComposer(vm: ChatThreadViewModel, state: ChatThreadState, enable
             val send = rememberNudgeSender()
             NudgeKindSheet(name, container.nudges.wakeUsed(vm.chat), onPick = { k -> plusAction = null; send(vm.chat, name, k) }, onDismiss = { plusAction = null })
         }
+        PlusAction.List -> NewListSheet(vm.chat, onDismiss = { plusAction = null })
+        PlusAction.Countdown -> CountdownEditor(vm.chat, null, onDismiss = { plusAction = null })
         else -> Unit
     }
 

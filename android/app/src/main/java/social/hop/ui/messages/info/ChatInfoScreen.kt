@@ -81,6 +81,9 @@ class ChatSharedViewModel(private val container: AppContainer, val chat: String)
         viewModelScope.launch {
             container.backend.events.collect { e -> if (ChatRefresh.concerns(chat, e)) reloads.request() }
         }
+        viewModelScope.launch {
+            social.hop.ui.messages.ChatApps.changed.collect { if (it == chat) reloads.request() }
+        }
     }
 
     fun reload() = reloads.request()

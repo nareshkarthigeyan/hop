@@ -25,9 +25,11 @@ data class Reminder(
     /** When to remind (ms). */
     val at: Long,
     val createdAt: Long,
+    /** chat lane (#103): a countdown's "Today! 🎉" alert, not a reminder I set ([snippet] is its title). */
+    val countdown: Boolean = false,
 ) {
     /** The notification's text: `Maya: “send the tickets”`. */
-    val line: String get() = if (snippet.isBlank()) "$author's message" else "$author: “$snippet”"
+    val line: String get() = if (countdown) snippet else if (snippet.isBlank()) "$author's message" else "$author: “$snippet”"
 
     companion object {
         /** Longest snippet kept. */
@@ -104,7 +106,7 @@ data class ReminderBook(val all: List<Reminder> = emptyList()) {
                     val msg = o.optString("msg")
                     val at = o.optLong("at", 0L)
                     if (id.isEmpty() || chat.isEmpty() || msg.isEmpty() || at <= 0L) continue
-                    list += Reminder(id, chat, msg, o.optString("author"), o.optString("snippet"), at, o.optLong("created", 0L))
+                    list += Reminder(id, chat, msg, o.optString("author"), o.optString("snippet"), at, o.optLong("created", 0L), o.optBoolean("cd", false))
                 }
                 ReminderBook(list.sortedBy { it.at })
             }.getOrDefault(ReminderBook())
@@ -113,13 +115,13 @@ data class ReminderBook(val all: List<Reminder> = emptyList()) {
 
     fun toJson(): String = JSONArray().apply {
         all.forEach { r ->
-            put(JSONObject().put("id", r.id).put("chat", r.chat).put("msg", r.messageId).put("author", r.author).put("snippet", r.snippet).put("at", r.at).put("created", r.createdAt))
+            put(JSONObject().put("id", r.id).put("chat", r.chat).put("msg", r.messageId).put("author", r.author).put("snippet", r.snippet).put("at", r.at).put("created", r.createdAt).apply { if (r.countdown) put("cd", true) })
         }
     }.toString()
 
-    /** Adds [r], replacing any reminder for the same message (one per message). */
+    /** Adds [r], replacing any reminder for the same message (one per message; a countdown's alert is apart). */
     fun add(r: Reminder): ReminderBook {
-        val rest = all.filterNot { it.id == r.id || (it.chat == r.chat && it.messageId == r.messageId) }
+        val rest = all.filterNot { it.id == r.id || (it.chat == r.chat && it.messageId == r.messageId && it.countdown == r.countdown) }
         return ReminderBook((rest + r).sortedBy { it.at }.takeLast(MAX))
     }
 
@@ -130,9 +132,13 @@ data class ReminderBook(val all: List<Reminder> = emptyList()) {
 
     fun upcoming(now: Long): List<Reminder> = all.filter { it.at > now }
 
-    fun forChat(chat: String): List<Reminder> = all.filter { it.chat == chat }
+    /** The reminders I set in [chat] (not countdown alerts). */
+    fun forChat(chat: String): List<Reminder> = all.filter { it.chat == chat && !it.countdown }
 
-    fun forMessage(chat: String, messageId: String): Reminder? = all.firstOrNull { it.chat == chat && it.messageId == messageId }
+    fun forMessage(chat: String, messageId: String): Reminder? = all.firstOrNull { it.chat == chat && it.messageId == messageId && !it.countdown }
+
+    /** chat lane (#103): the alert for countdown [cardId], if one is set. */
+    fun countdownAlert(chat: String, cardId: String): Reminder? = all.firstOrNull { it.chat == chat && it.messageId == cardId && it.countdown }
 
     /** Drops reminders for chats that are gone (deleted from this phone). */
     fun keepChats(chats: Set<String>): ReminderBook = ReminderBook(all.filter { it.chat in chats })

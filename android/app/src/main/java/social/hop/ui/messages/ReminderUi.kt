@@ -173,20 +173,28 @@ private fun ChoiceRow(icon: ImageVector, title: String, detail: String?, tag: St
 /** A calendar, then a clock. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PickTime(onCancel: () -> Unit, onPick: (Long) -> Unit) {
+internal fun PickTime(
+    onCancel: () -> Unit,
+    onPick: (Long) -> Unit,
+    /** chat lane (#103): countdowns reach further, start from their current time and say so. */
+    years: Long = 1,
+    initial: Long? = null,
+    confirm: String = "Set reminder",
+) {
     val c = HopTheme.colors
     val zone = ZoneId.systemDefault()
     val today = LocalDate.now(zone)
+    val start0 = initial?.let { Instant.ofEpochMilli(it).atZone(zone) }
     var date by remember { mutableStateOf<LocalDate?>(null) }
     if (date == null) {
         val state = rememberDatePickerState(
-            initialSelectedDateMillis = today.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
+            initialSelectedDateMillis = (start0?.toLocalDate() ?: today).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
             selectableDates = object : SelectableDates {
                 override fun isSelectableDate(utcTimeMillis: Long): Boolean {
                     val d = Instant.ofEpochMilli(utcTimeMillis).atZone(ZoneOffset.UTC).toLocalDate()
-                    return !d.isBefore(today) && !d.isAfter(today.plusYears(1))
+                    return !d.isBefore(today) && !d.isAfter(today.plusYears(years))
                 }
-                override fun isSelectableYear(year: Int) = year in today.year..today.year + 1
+                override fun isSelectableYear(year: Int) = year in today.year..today.year + years.toInt()
             },
         )
         DatePickerDialog(
@@ -200,8 +208,8 @@ private fun PickTime(onCancel: () -> Unit, onPick: (Long) -> Unit) {
         ) { DatePicker(state, showModeToggle = false) }
         return
     }
-    val start = LocalTime.now(zone).plusHours(1).withMinute(0)
-    val time = rememberTimePickerState(initialHour = start.hour, initialMinute = 0)
+    val start = start0?.toLocalTime() ?: LocalTime.now(zone).plusHours(1).withMinute(0)
+    val time = rememberTimePickerState(initialHour = start.hour, initialMinute = start.minute)
     Dialog(onDismissRequest = onCancel) {
         Column(Modifier.background(c.surface, RoundedCornerShape(28.dp)).padding(Space.xl), horizontalAlignment = Alignment.CenterHorizontally) {
             Text("At what time?", style = HopTheme.type.headline, color = c.text, modifier = Modifier.fillMaxWidth().padding(bottom = Space.l))
@@ -211,7 +219,7 @@ private fun PickTime(onCancel: () -> Unit, onPick: (Long) -> Unit) {
                 TextButton(onClick = {
                     val d = date ?: return@TextButton
                     onPick(d.atTime(time.hour, time.minute).atZone(zone).toInstant().toEpochMilli())
-                }, modifier = Modifier.testTag("remind-time-set")) { Text("Set reminder", color = c.accentText, fontWeight = FontWeight.Medium) }
+                }, modifier = Modifier.testTag("remind-time-set")) { Text(confirm, color = c.accentText, fontWeight = FontWeight.Medium) }
             }
         }
     }
