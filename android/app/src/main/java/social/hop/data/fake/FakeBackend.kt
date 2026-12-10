@@ -682,7 +682,8 @@ class FakeBackend(
 
     override suspend fun friendsTimeline(limit: Int, beforeTs: Long?): List<Post> = io {
         val m = requireMe()
-        timeline(limit, beforeTs) { it == m || (it !in blocked && isFriendLocked(m, it)) }
+        // Friends and the people I asked: a request I sent shows their posts while it waits.
+        timeline(limit, beforeTs) { it == m || (it !in blocked && it in follows.getValue(m)) }
     }
 
     override suspend fun nudge(feed: FeedId): Long {

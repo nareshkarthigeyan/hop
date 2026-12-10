@@ -3,11 +3,14 @@ package social.hop.ui
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import social.hop.ui.common.PostPager
 
@@ -52,6 +55,45 @@ class PagingTest {
         advanceUntilIdle()
         assertNull(pager.state.value.error)
         assertEquals(2, pager.state.value.items.size)
+    }
+
+    @Test
+    fun aStuckRefreshLetsGoOfTheIndicatorButStillLands() = runTest(StandardTestDispatcher()) {
+        val gate = CompletableDeferred<Unit>()
+        var calls = 0
+        val pager = PostPager(this) { _, _ ->
+            calls++
+            if (calls == 2) gate.await() // the refresh hangs (a busy store)
+            posts("p$calls", 2)
+        }
+        pager.start()
+        advanceUntilIdle()
+        pager.refresh(minDurationMs = 0, maxIndicatorMs = 1_000)
+        runCurrent()
+        assertTrue(pager.state.value.refreshing)
+        advanceTimeBy(1_001)
+        assertFalse("the indicator gives up", pager.state.value.refreshing)
+        assertEquals(listOf("p12", "p11"), pager.state.value.items.map { it.id })
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf("p22", "p21"), pager.state.value.items.map { it.id })
+        assertFalse(pager.state.value.refreshing)
+    }
+
+    @Test
+    fun aQuickRefreshNeverTripsTheTimeout() = runTest(StandardTestDispatcher()) {
+        var calls = 0
+        val pager = PostPager(this) { _, _ -> calls++; posts("p$calls", 2) }
+        pager.start()
+        advanceUntilIdle()
+        pager.refresh(minDurationMs = 0, maxIndicatorMs = 1_000)
+        advanceUntilIdle()
+        assertFalse(pager.state.value.refreshing)
+        assertEquals("p22", pager.state.value.items.first().id)
+        // A second pull right away is taken.
+        pager.refresh(minDurationMs = 0, maxIndicatorMs = 1_000)
+        advanceUntilIdle()
+        assertEquals("p32", pager.state.value.items.first().id)
     }
 
     @Test

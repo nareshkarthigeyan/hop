@@ -375,9 +375,12 @@ interface HopBackend {
     /** My pending requests (I follow them, they don't follow me), newest first. */
     suspend fun friendRequestsSent(): List<Profile> = me().let { m -> following(m.feed).filter { !it.followsMe } }
 
-    /** Home → Friends: posts and reposts by me and my friends, newest first. */
+    /**
+     * Home → Friends: posts and reposts by me, my friends and the people I asked to be friends
+     * (their posts show while the request waits), newest first. Requests to me are left out.
+     */
     suspend fun friendsTimeline(limit: Int, beforeTs: Long? = null): List<Post> =
-        homeTimeline(limit, beforeTs).filter { p -> p.author.isMe || (p.author.iFollow && p.author.followsMe) || p.repostedBy?.let { it.isMe || (it.iFollow && it.followsMe) } == true }
+        homeTimeline(limit, beforeTs).filter { p -> p.author.isMe || p.author.iFollow || p.repostedBy?.let { it.isMe || it.iFollow } == true }
 
     /** Nudges a friend (a nudge in our chat). Friends only, once an hour each. Returns when it was sent. */
     suspend fun nudge(feed: FeedId): Long = throw social.hop.data.model.HopException.Invalid("Nudges need a newer version.")

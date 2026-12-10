@@ -155,13 +155,30 @@ impl HopNode {
     }
 
     /// Posts and reposts by me and my friends, newest first (Home → Friends).
+    // Friends here includes the people I have asked: I chose to follow them
+    // and their feed is on this phone, so their posts show while the request
+    // waits (often for their phone to come online). People who asked me, pubs
+    // and blocked feeds are left out. (The doc line above is kept as it was:
+    // uniffi checksums include it, so changing it would break a native
+    // library built from a branch without this change.)
     pub fn friends_timeline(
         &self,
         limit: u32,
         before_ts: Option<i64>,
     ) -> Result<Vec<PostView>, HopError> {
-        let mut authors = vec![self.inner.me];
-        authors.extend(self.my_friends()?);
+        let me = self.inner.me;
+        let pubs = self.pub_feeds()?;
+        let mut authors = vec![me];
+        {
+            let store = self.store();
+            let blocked = store.blocked_by_me()?;
+            authors.extend(
+                store
+                    .follows_of(&me)?
+                    .into_iter()
+                    .filter(|p| *p != me && !blocked.contains(p) && !pubs.contains(p)),
+            );
+        }
         let mut store = self.store();
         let items = store.timeline(&authors, true, limit, before_ts)?;
         let blobs = self.blobs();

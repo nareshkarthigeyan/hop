@@ -75,12 +75,23 @@ fn requests_friends_and_the_friends_feed() {
         .is_some(),
         "the request is a plain Follow notification for B"
     );
-    // Not friends yet: A's friends feed has only A (and C).
+    // Not friends yet, but A asked: B's posts already show in A's friends
+    // feed (the request may wait days for B's phone to come online).
     assert!(
-        !a.friends_timeline(50, None)
+        wait_until(T, || a
+            .friends_timeline(50, None)
             .unwrap()
             .iter()
-            .any(|p| p.author.feed == b.feed_id())
+            .any(|p| p.author.feed == b.feed_id()))
+        .is_some(),
+        "a request I sent shows their posts"
+    );
+    // B was asked, not asking: A's posts stay out of B's friends feed.
+    assert!(
+        !b.friends_timeline(50, None)
+            .unwrap()
+            .iter()
+            .any(|p| p.author.feed == a.feed_id())
     );
 
     // B accepts (follows back).

@@ -5,19 +5,19 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.pullToRefreshIndicator
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -26,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -116,8 +117,14 @@ fun CenteredLoader(modifier: Modifier = Modifier) {
 }
 
 /**
- * Pull to refresh with Hop's own indicator: as you pull, the arcs draw in and
- * the dot lifts; on release it hops node to node until the refresh ends.
+ * Pull to refresh with Hop's own indicator: a small disc slides down from the top edge over the
+ * content as you pull, its arcs drawing in; on release it rests below the edge and the dot hops
+ * node to node until the refresh ends, then it slides back up.
+ *
+ * The content itself never moves. It used to slide down with the pull, opening an empty band above
+ * the list with only a faint, fading glyph in it, which read as the list being dragged into blank
+ * space. Pulled state is read only in layer and draw blocks, so a pull doesn't recompose the list
+ * on every frame.
  */
 @Composable
 fun HopRefreshBox(
@@ -137,55 +144,50 @@ fun HopRefreshBox(
             .collect { haptics.threshold() }
     }
     // Runs only while refreshing, so an idle feed draws no frames.
-    val spinAnim = remember { Animatable(0f) }
+    val spin = remember { Animatable(0f) }
     LaunchedEffect(refreshing, reduced) {
         if (refreshing && !reduced) {
             while (true) {
-                spinAnim.snapTo(0f)
-                spinAnim.animateTo(2f, tween(900, easing = LinearEasing))
+                spin.snapTo(0f)
+                spin.animateTo(2f, tween(900, easing = LinearEasing))
             }
         } else {
-            spinAnim.snapTo(0f)
+            spin.snapTo(0f)
         }
     }
-    val spin = spinAnim.value
-    val held by animateFloatAsState(if (refreshing) 1f else 0f, tween(if (reduced) 0 else 250), label = "held")
-    val indicatorHeight = 56.dp
     PullToRefreshBox(
         isRefreshing = refreshing,
         onRefresh = onRefresh,
         state = state,
-        modifier = modifier,
+        // The disc starts above the top edge: keep it from drawing over the tabs.
+        modifier = modifier.clipToBounds(),
         indicator = {
-            val pull = state.distanceFraction.coerceIn(0f, 1.4f)
-            val shown = maxOf(pull.coerceAtMost(1f), held)
-            Canvas(
+            Box(
                 Modifier
                     .align(Alignment.TopCenter)
-                    .padding(top = 10.dp)
-                    .size(width = 64.dp, height = 28.dp)
-                    .graphicsLayer { alpha = shown; translationY = (shown - 1f) * 12.dp.toPx() }
+                    .pullToRefreshIndicator(
+                        state = state,
+                        isRefreshing = refreshing,
+                        containerColor = c.surface,
+                        threshold = PullToRefreshDefaults.PositionalThreshold,
+                    )
                     .testTag("hop-refresh"),
+                contentAlignment = Alignment.Center,
             ) {
-                val phase = when {
-                    refreshing && !reduced -> easeHop(spin)
-                    refreshing -> 1f
-                    else -> (pull - 0.2f).coerceIn(0f, 0.8f) / 0.8f * 0.5f
+                Canvas(Modifier.size(width = 26.dp, height = 12.dp)) {
+                    val pull = state.distanceFraction.coerceIn(0f, 1f)
+                    val shown = if (refreshing) 1f else pull
+                    val phase = when {
+                        refreshing && !reduced -> easeHop(spin.value)
+                        refreshing -> 1f
+                        else -> (pull - 0.2f).coerceIn(0f, 0.8f) / 0.8f * 0.5f
+                    }
+                    drawHopNodes(phase, shown, c.tertiary, c.tertiary, c.accent, c.text)
                 }
-                drawHopNodes(phase, shown, c.tertiary, c.tertiary, c.accent, c.text)
             }
         },
-    ) {
-        val pull = state.distanceFraction.coerceIn(0f, 1.2f)
-        Box(
-            Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    translationY = maxOf(pull * indicatorHeight.toPx() * 0.8f, held * indicatorHeight.toPx() * 0.8f)
-                },
-            content = content,
-        )
-    }
+        content = content,
+    )
 }
 
 /**
