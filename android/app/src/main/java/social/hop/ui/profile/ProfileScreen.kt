@@ -475,7 +475,19 @@ fun ProfileScreen(feed: String?, sharedKey: String?, isTab: Boolean = false) {
                     var menu by remember { mutableStateOf(false) }
                     Box {
                         HopIconButton(HopIcons.More, "More", { menu = true })
+                        val ctx = androidx.compose.ui.platform.LocalContext.current
+                        val appContainer = social.hop.ui.common.LocalAppContainer.current
                         HopMenu(menu, { menu = false }) {
+                            // profile (#105): their profile link.
+                            HopMenuItem("Share profile", HopIcons.Share) {
+                                menu = false
+                                social.hop.ui.common.shareText(ctx, social.hop.data.HandleLinks.shareMessage(p.name, p.handle, p.feed))
+                            }
+                            HopMenuItem("Copy profile link", HopIcons.Link) {
+                                menu = false
+                                social.hop.ui.common.copyText(ctx, social.hop.data.HandleLinks.link(p.handle, p.feed))
+                                appContainer.toast("Link copied")
+                            }
                             HopMenuItem(if (p.blocked) "Unblock" else "Block", HopIcons.Block, destructive = !p.blocked) {
                                 menu = false
                                 if (p.blocked) vm.toggleBlock() else blockConfirm = true

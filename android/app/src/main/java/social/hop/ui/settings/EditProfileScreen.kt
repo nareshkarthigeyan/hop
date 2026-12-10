@@ -335,6 +335,12 @@ fun EditProfileScreen() {
             SettingsNavRow("Archived media", "Hidden from your profile. Put it back any time.", tag = "profile-archive") { nav.go(ProfileRoutes.ARCHIVE) }
 
             SettingsHeader("Share")
+            // profile (#105): my profile link.
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            SettingsNavRow("Your profile link", social.hop.data.HandleLinks.link(me.handle, me.feed).removePrefix("https://").substringBefore('#'), tag = "profile-link-row") {
+                social.hop.ui.common.copyText(ctx, social.hop.data.HandleLinks.link(me.handle, me.feed))
+                vm.toast("Link copied. Anyone with Hop can open your profile from it.")
+            }
             SettingsNavRow("Invite a friend", "A link or QR code. Whoever opens it becomes your friend.", tag = "profile-invite-row") { nav.go(Routes.INVITE) }
             SettingsFootnote(
                 "Others see changes once your profile reaches their phone. Older versions of Hop show your name, photo and bio, and skip the rest, private media included.",
