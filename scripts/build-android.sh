@@ -48,8 +48,8 @@ find "$JNI" -name '*.so' ! -name 'libhop_core.so' -delete
 echo "==> generating Kotlin bindings"
 cargo build -p hop-core
 case "$(uname -s)" in
-  Darwin) HOSTLIB="$ROOT/target/debug/libhop_core.dylib" ;;
-  *)      HOSTLIB="$ROOT/target/debug/libhop_core.so" ;;
+  Darwin) HOSTLIB="${CARGO_TARGET_DIR:-$ROOT/target}/debug/libhop_core.dylib" ;;
+  *)      HOSTLIB="${CARGO_TARGET_DIR:-$ROOT/target}/debug/libhop_core.so" ;;
 esac
 cargo run -q --bin uniffi-bindgen -- generate \
   --library "$HOSTLIB" --language kotlin --out-dir "$JAVA" --no-format
