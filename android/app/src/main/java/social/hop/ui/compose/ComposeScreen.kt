@@ -711,6 +711,16 @@ fun ComposeScreen(replyTo: String?, quote: String?, draft: String? = null, start
             ) {
                 Icon(HopIcons.Photo, "Add images or GIFs", Modifier.size(22.dp), tint = if (room > 0 && state.poll == null) c.text else c.tertiary)
             }
+            Box(
+                Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .clickable(enabled = room > 0 && state.poll == null) { pickers.takePhoto() }
+                    .testTag("add-camera"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(HopIcons.Camera, "Take a photo", Modifier.size(22.dp), tint = if (room > 0 && state.poll == null) c.text else c.tertiary)
+            }
             if (state.replyTo == null && state.quote == null) {
                 Box(
                     Modifier

@@ -1286,6 +1286,8 @@ private fun ChatComposer(vm: ChatThreadViewModel, state: ChatThreadState, enable
             } else {
                 if (state.editing == null) {
                     HopIconButton(HopIcons.Photo, "Send a photo or GIF", { pickers.pick(ChatLimits.MEDIA_PER_MESSAGE) }, enabled = enabled && state.sendingMedia == 0, modifier = Modifier.testTag("chat-photo-pick"))
+                    // Only while the field is empty: typing gives the text the room.
+                    if (text.isEmpty()) HopIconButton(HopIcons.Camera, "Take a photo", pickers.takePhoto, enabled = enabled && state.sendingMedia == 0, modifier = Modifier.testTag("chat-camera"))
                 }
                 Box(
                     Modifier
