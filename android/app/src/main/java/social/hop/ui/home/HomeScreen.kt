@@ -18,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -204,8 +205,9 @@ fun HomeScreen() {
     Column(Modifier.fillMaxSize().background(HopTheme.colors.background)) {
         HopTopBar(
             showDivider = false,
-            // The mark sits at the start, lined up with the page's content below it.
-            titleContent = { HopMark(size = 26.dp, modifier = Modifier.padding(start = Space.page - 4.dp)) },
+            // The mark's stem lines up with the page's content below it (Space.page from the edge). The
+            // bar already insets its title by 16dp, and the glyph has 4/24 of its width as side bearing.
+            titleContent = { HopMark(size = 26.dp, modifier = Modifier.offset(x = Space.page - 16.dp - 26.dp * 4 / 24)) },
             actions = {
                 FeedFilterMenu(vm)
                 HopIconButton(HopIcons.PersonAdd, "Invite a friend", { nav.go(Routes.INVITE) })
