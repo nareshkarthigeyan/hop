@@ -201,7 +201,7 @@ fun JamChatBar(chat: String, items: List<ChatItem>) {
                     .testTag("jam-chat-bar"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                JamLogo(32.dp, bobbing = live?.playing == true)
+                JamLogo(32.dp, bobbing = live?.playing == true, bpm = rememberJamBpm())
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text(invite.title, style = HopTheme.type.label, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -256,7 +256,7 @@ fun JamInviteCard(item: ChatItem, invite: JamInvite, interactive: Boolean = true
             .testTag(if (interactive) "jam-card" else "jam-card-lifted"),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            JamLogo(40.dp, bobbing = live?.playing == true)
+            JamLogo(40.dp, bobbing = live?.playing == true, bpm = rememberJamBpm())
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(invite.title, style = HopTheme.type.headline, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)

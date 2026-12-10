@@ -133,6 +133,8 @@ class AppContainer(
     val jam = social.hop.jam.JamManager(
         backend, scope, clock,
         context?.let { social.hop.jam.JamLogStore.FileStore(java.io.File(it.filesDir, "jam_logs.json")) } ?: social.hop.jam.JamLogStore.Memory(),
+        // The head-bob's tempo (Deezer, title and artist only); not in unit tests.
+        tempoSource = context?.let { social.hop.jam.JamTempo() },
     ).also { it.start() }
     val sync: SyncController? = context?.let { SyncController(it, this) }
     val notifier: HopNotifier? = context?.let { HopNotifier(it, this) }

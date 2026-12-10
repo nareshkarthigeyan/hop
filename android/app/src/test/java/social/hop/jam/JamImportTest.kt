@@ -146,9 +146,74 @@ class JamImportTest {
         val playing = s.m.jam.value!!.current
         s.m.clearQueue()
         advanceTimeBy(1_000)
+        // Hidden at once, sent after the undo time.
+        assertEquals(3, s.m.removing.value.size)
+        assertEquals(4, s.b.jamCurrent()!!.queue.size)
+        advanceTimeBy(JamManager.UNDO_MS)
         val j = s.b.jamCurrent()!!
         assertEquals(listOf(playing), j.queue.map { it.id })
         assertTrue(j.playing)
+        s.job.cancel()
+    }
+
+    @Test
+    fun aClearCanBeUndone() = runTest {
+        val s = setup(tracks = 4)
+        s.m.clearQueue()
+        advanceTimeBy(1_000)
+        assertTrue(s.m.undo.value!!.cleared)
+        assertEquals("Cleared 3 songs", s.m.undo.value!!.text)
+        s.m.undoRemove()
+        assertTrue(s.m.removing.value.isEmpty())
+        advanceTimeBy(JamManager.UNDO_MS * 2)
+        assertEquals("undone: nothing was sent", 4, s.b.jamCurrent()!!.queue.size)
+        s.job.cancel()
+    }
+
+    @Test
+    fun songsAddedWhileAClearWaitsStay() = runTest {
+        val s = setup(tracks = 3)
+        s.m.clearQueue()
+        advanceTimeBy(500)
+        s.b.jamCommand(JamCommand.Add(listOf(JamTrackInput("videoNEW001", "New", ""))))
+        advanceTimeBy(JamManager.UNDO_MS + 1_000)
+        val j = s.b.jamCurrent()!!
+        assertEquals(listOf("Song 1", "New"), j.queue.map { it.title })
+        s.job.cancel()
+    }
+
+    @Test
+    fun shuffleTurnsOffBackToTheOldOrder() = runTest {
+        val s = setup(tracks = 6)
+        val before = s.b.jamCurrent()!!.queue.map { it.id }
+        s.m.toggleShuffle(kotlin.random.Random(7))
+        advanceTimeBy(1_000)
+        assertTrue(s.m.shuffled.value)
+        val shuffled = s.b.jamCurrent()!!.queue.map { it.id }
+        assertEquals("the current song stays first", before.first(), shuffled.first())
+        assertTrue(shuffled != before)
+        // A song added while shuffled stays at the end when shuffle goes off.
+        s.b.jamCommand(JamCommand.Add(listOf(JamTrackInput("videoNEW001", "New", ""))))
+        advanceTimeBy(1_000)
+        s.m.toggleShuffle()
+        advanceTimeBy(1_000)
+        assertFalse(s.m.shuffled.value)
+        val after = s.b.jamCurrent()!!.queue
+        assertEquals(before, after.dropLast(1).map { it.id })
+        assertEquals("New", after.last().title)
+        s.job.cancel()
+    }
+
+    @Test
+    fun playingASongFurtherDownKeepsTheSkippedOnesUpNext() = runTest {
+        val s = setup(tracks = 5)
+        val j = s.m.jam.value!!
+        s.m.playNow(j.queue[3])
+        advanceTimeBy(1_000)
+        val now = s.b.jamCurrent()!!
+        assertEquals("Song 4", now.currentTrack!!.title)
+        assertEquals(listOf("Song 1"), now.played.map { it.title })
+        assertEquals(listOf("Song 4", "Song 2", "Song 3", "Song 5"), now.upNext.map { it.title })
         s.job.cancel()
     }
 }

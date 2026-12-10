@@ -269,6 +269,9 @@ the design is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
   their members to each other's networks.
 - **Updates are verified** against `SHA256SUMS` and the signing certificate before
   they install.
+- **Jam's head-bob tempo** is looked up on Deezer's public API while you're in a
+  Jam: the phone sends only the playing song's title and artist (no account, no
+  ID), so Deezer sees the song and the phone's IP address.
 
 Found a vulnerability? Please report it privately, as described in [SECURITY.md](SECURITY.md).
 

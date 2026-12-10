@@ -9,6 +9,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -27,15 +29,17 @@ import social.hop.ui.theme.HopTheme
 /**
  * The Jam mark: two round friends sharing one pair of earbuds, the cord meeting at Hop's
  * persimmon dot. While [bobbing] they nod to the beat, one after the other (never with
- * reduced motion).
+ * reduced motion): each friend nods once a beat at [bpm], the song's tempo when it is known
+ * ([rememberJamBpm]).
  */
 @Composable
-fun JamLogo(size: Dp, modifier: Modifier = Modifier, bobbing: Boolean = false, bpm: Int = 100) {
+fun JamLogo(size: Dp, modifier: Modifier = Modifier, bobbing: Boolean = false, bpm: Int = social.hop.jam.JamTempo.DEFAULT_BPM) {
     val c = HopTheme.colors
     val moving = bobbing && !HopTheme.reducedMotion
     val phase = if (moving) {
         val t = rememberInfiniteTransition(label = "jam-bob")
-        t.animateFloat(0f, 1f, infiniteRepeatable(tween(60_000 / bpm.coerceIn(40, 200), easing = LinearEasing), RepeatMode.Restart), label = "beat").value
+        // One cycle of the phase is two nods (|sin| peaks twice): two beats.
+        t.animateFloat(0f, 1f, infiniteRepeatable(tween(120_000 / bpm.coerceIn(40, 200), easing = LinearEasing), RepeatMode.Restart), label = "beat").value
     } else {
         0f
     }
@@ -87,6 +91,14 @@ internal fun DrawScope.drawJam(phase: Float, moving: Boolean, left: Color, right
     }
     // Hop's persimmon dot where the cord meets.
     drawCircle(dot, s * 0.075f, junction)
+}
+
+/** The tempo the mark nods at in the Jam I'm in: the song's, once known, else a gentle default. */
+@Composable
+fun rememberJamBpm(): Int {
+    val m = social.hop.ui.common.LocalAppContainer.current.jam
+    val tempo by m.tempo.collectAsStateWithLifecycle()
+    return tempo ?: social.hop.jam.JamTempo.DEFAULT_BPM
 }
 
 /** The mark at a size for lists (no motion). */
