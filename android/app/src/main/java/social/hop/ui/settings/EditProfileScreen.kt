@@ -404,7 +404,7 @@ private fun PhotoBlock(me: Profile, onChoose: () -> Unit, onTake: () -> Unit, on
     Column(Modifier.fillMaxWidth().padding(vertical = Space.xl), horizontalAlignment = Alignment.CenterHorizontally) {
         Avatar(me, 96.dp, modifier = Modifier.testTag("edit-avatar"))
         Spacer(Modifier.height(Space.m))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = Space.page), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
             PillButton("Choose photo", onChoose, small = true, style = ButtonStyle.Outline, leading = HopIcons.Photo, modifier = Modifier.weight(1f).testTag("choose-photo"))
             PillButton("Take photo", onTake, small = true, style = ButtonStyle.Outline, leading = HopIcons.Camera, modifier = Modifier.weight(1f).testTag("take-photo"))
         }
