@@ -452,7 +452,7 @@ private fun AboutSettings() {
         SettingsNavRow("Host a pub", "One command on any always-on computer", tag = "settings-run-pub") { openLink(context, RUN_A_PUB_URL) }
 
         SettingsHeader("Licences")
-        SettingsNavRow("Licence", "Hop is open source under the Apache License 2.0", tag = "settings-licence") { openLink(context, LICENCE_URL) }
+        SettingsNavRow("Licence", "Hop is free software under the GNU GPL v3", tag = "settings-licence") { openLink(context, LICENCE_URL) }
         SettingsFootnote("Hop has no servers. Posts are signed on your phone and carried friend to friend. Set in Inter, licensed under the SIL Open Font License.")
     }
 }
