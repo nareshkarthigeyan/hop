@@ -43,11 +43,21 @@ class JamPlayerState {
 }
 
 /**
+ * Where the player's picture may go, highest priority last: the mini-player's thumbnail, the
+ * Jam screen's video area, Zen's big player, and the picture-in-picture window.
+ */
+enum class JamSlot { Mini, Screen, Zen, Pip }
+
+/**
  * The Jam's one YouTube player, for as long as I'm in the Jam. A web view's video shows no
  * picture inside Compose, so (like the inline player, ui/video) the web view is a classic view
- * over the activity's content: laid over the Jam screen's video area while it shows, parked
- * invisible (still playing the sound) otherwise. It follows the shared state ([sync]); nothing
- * in the page can be touched.
+ * over the activity's content: laid over whichever [JamSlot] is showing (the highest one wins),
+ * parked invisible otherwise (the Jam screen's music mode: the sound goes on). It follows the
+ * shared state ([sync]); nothing in the page can be touched.
+ *
+ * While the app is not visible (home, another app, screen off) it is [suspend]ed: paused here
+ * only, never for the room. YouTube's embedded player may not play while nobody can see it, so
+ * the way to keep watching outside the app is picture-in-picture ([JamSlot.Pip]).
  */
 class JamPlayer(private val anchor: View) {
     val state = JamPlayerState()
@@ -77,9 +87,40 @@ class JamPlayer(private val anchor: View) {
     }
 
     private var visibleArea = false
+    private val claims = java.util.EnumMap<JamSlot, LayoutCoordinates>(JamSlot::class.java)
 
-    /** Lays the video over [c] (the Jam screen's video area). */
-    fun place(c: LayoutCoordinates) {
+    /** [slot] shows the picture at [c] (call again whenever it moves). */
+    fun claim(slot: JamSlot, c: LayoutCoordinates) {
+        claims[slot] = c
+        arrange()
+    }
+
+    /** [slot] no longer shows the picture. */
+    fun release(slot: JamSlot) {
+        if (claims.remove(slot) != null) arrange()
+    }
+
+    private fun arrange() {
+        val top = JamSlot.entries.reversed().firstOrNull { s -> claims[s]?.isAttached == true }
+        if (top == null) park() else place(claims.getValue(top))
+    }
+
+    /** Not on screen: paused here (not for the room) until [resume]. */
+    var suspended = false
+        private set
+
+    fun suspend() {
+        if (suspended) return
+        suspended = true
+        js("player.pauseVideo()")
+    }
+
+    fun resume() {
+        suspended = false
+    }
+
+    /** Lays the video over [c]. */
+    private fun place(c: LayoutCoordinates) {
         val h = holder ?: return
         val frame = content ?: return
         val pos = c.positionInWindow()
@@ -107,8 +148,8 @@ class JamPlayer(private val anchor: View) {
         visibleArea = true
     }
 
-    /** No picture: a tiny, transparent player that keeps playing the sound. */
-    fun park() {
+    /** No picture: a tiny, transparent player. */
+    private fun park() {
         val h = holder ?: return
         val lp = h.layoutParams
         if (lp.width != PARKED || lp.height != PARKED) {
@@ -142,6 +183,10 @@ class JamPlayer(private val anchor: View) {
      */
     fun sync(j: Jam?, now: Long, send: (JamCommand) -> Unit, onUnplayable: (String) -> Unit) {
         if (!state.ready) return
+        if (suspended) {
+            if (state.state == 1 || state.state == 3) js("player.pauseVideo()")
+            return
+        }
         val t = j?.currentTrack
         if (t == null) {
             if (state.state == 1 || state.state == 3) js("player.pauseVideo()")

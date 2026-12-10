@@ -26,7 +26,9 @@ pub use chat::{
     PREVIEW_PHOTO, PREVIEW_POST, PREVIEW_REMOVED, PREVIEW_TEXT, PREVIEW_VOICE, SharedPostView,
 };
 pub use friends::NUDGE_EVERY_MS;
-pub use jam::{JamChatLine, JamCommand, JamInviteView, JamTrackInput, JamTrackView, JamView}; // jam
+pub use jam::{
+    JamChatLine, JamCommand, JamControlMode, JamInviteView, JamTrackInput, JamTrackView, JamView,
+}; // jam
 pub use node::{HopNode, InviteInfo, NodeOptions, has_identity, parse_invite};
 #[cfg(not(target_os = "android"))]
 pub use pubs::default_pubs_cached;

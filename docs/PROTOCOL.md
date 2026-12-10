@@ -855,6 +855,32 @@ ChatLine = { id: u64, from: [u8;32], text (1..=300 chars), ts: i64 }
   nobody else in the room, or chooses "End for everyone", sends `End`.
 - Older builds don't serve the ALPN; joining one simply fails.
 
+**`hop/jam/2` (0.7): who controls the player.** Frames are strict postcard,
+so a 0.6 phone can't skip a frame it doesn't know (it drops the link). 0.7
+phones serve both ALPNs and dial with `hop/jam/2` offered first and
+`hop/jam/1` second; 0.6 phones only speak `hop/jam/1`. Every `hop/jam/1`
+frame encodes the same on both (pinned by `compat_jam.rs` against a frozen
+0.6 `Frame`). One frame is added, sent only on `hop/jam/2` links:
+
+```
+Frame   = … | 12 Control(Control)          // host → member, after Welcome and on every change
+Control = { mode: 0 Everyone | 1 HostOnly | 2 Chosen, allowed: Vec<[u8;32]> (≤ 16, no repeats) }
+```
+
+- The host always controls. Without control (`HostOnly`, or `Chosen` and not
+  in `allowed`) a member's `Play`, `Pause`, `Seek`, `Next`, `Prev`, `Select`,
+  `Move`, `Add { next: true }` and `Remove` of someone else's (or the playing)
+  track are ignored by the host, which answers with its `State`. Appending,
+  removing one's own track that isn't playing, and `Ended` stay open to all
+  (`Control::permits`). `allowed` is kept while the mode is not `Chosen`.
+- Default `Everyone` is how 0.6 rooms work. A member of a 0.6 host (a
+  `hop/jam/1` link) assumes it. A 0.6 member of a 0.7 host gets no `Control`,
+  so its buttons stay on, but the host still ignores commands it may not send.
+- Make host: the host moves the chosen member to just after itself in the
+  member list (`Presence`), sends `Leave`, and rejoins the new host as a
+  member. Everyone, 0.6 phones included, follows the usual hand-off to the
+  first remaining member. The new host keeps the `Control` it last received.
+
 ## Forwarded messages (0.7)
 
 ```

@@ -4,12 +4,14 @@ import social.hop.data.model.HopEvent
 import social.hop.data.model.Jam
 import social.hop.data.model.JamChatLine
 import social.hop.data.model.JamCommand
+import social.hop.data.model.JamControlMode
 import social.hop.data.model.JamInvite
 import social.hop.data.model.JamTrack
 import uniffi.hop.HopNode
 import uniffi.hop.HopEvent as CoreEvent
 import uniffi.hop.JamChatLine as CoreLine
 import uniffi.hop.JamCommand as CoreCommand
+import uniffi.hop.JamControlMode as CoreControl
 import uniffi.hop.JamInviteView as CoreInvite
 import uniffi.hop.JamTrackInput as CoreTrackInput
 import uniffi.hop.JamView as CoreJam
@@ -24,6 +26,9 @@ internal object RustJam {
     fun command(n: HopNode, c: JamCommand) = n.jamCommand(c.toCore())
     fun chat(n: HopNode, text: String) = n.jamChat(text)
     fun leave(n: HopNode, end: Boolean) = n.jamLeave(end)
+    fun setControl(n: HopNode, mode: JamControlMode) = n.jamSetControl(mode.toCore())
+    fun grantControl(n: HopNode, member: String, granted: Boolean) = n.jamGrantControl(member, granted)
+    fun makeHost(n: HopNode, member: String) = n.jamMakeHost(member)
     fun current(n: HopNode): Jam? = n.jamCurrent()?.toApp()
     fun chatLog(n: HopNode): List<JamChatLine> = n.jamChatLog().map { it.toApp() }
 
@@ -51,7 +56,20 @@ internal object RustJam {
         atMs = atMs,
         rev = rev.toLong(),
         connected = connected,
+        control = when (control) {
+            CoreControl.EVERYONE -> JamControlMode.Everyone
+            CoreControl.HOST_ONLY -> JamControlMode.HostOnly
+            CoreControl.CHOSEN -> JamControlMode.Chosen
+        },
+        controllers = controllers,
+        canControl = canControl,
     )
+
+    private fun JamControlMode.toCore(): CoreControl = when (this) {
+        JamControlMode.Everyone -> CoreControl.EVERYONE
+        JamControlMode.HostOnly -> CoreControl.HOST_ONLY
+        JamControlMode.Chosen -> CoreControl.CHOSEN
+    }
 
     private fun CoreLine.toApp() = JamChatLine(id.toLong(), author.toApp(), fromMe, text, ts)
 

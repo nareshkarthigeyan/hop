@@ -7,7 +7,10 @@ mod common;
 use std::sync::{Arc, Mutex};
 
 use common::*;
-use hop_core::{ChatItemView, HopEvent, HopListener, HopNode, JamCommand, JamTrackInput, JamView};
+use hop_core::{
+    ChatItemView, HopEvent, HopListener, HopNode, JamCommand, JamControlMode, JamTrackInput,
+    JamView, NodeConfig,
+};
 
 struct Events(Arc<Mutex<Vec<HopEvent>>>);
 
@@ -25,6 +28,17 @@ fn listen(n: &HopNode) -> Arc<Mutex<Vec<HopEvent>>> {
 
 fn node(net: &mut Net) -> Arc<HopNode> {
     let n = net.node();
+    n.post("hello".into(), None, None).unwrap();
+    n
+}
+
+/// A phone that speaks Jam like 0.6: only `hop/jam/1`, no control frames.
+fn old_node(net: &mut Net) -> Arc<HopNode> {
+    let dir = net.dir();
+    let mut opts = net.opts(false);
+    opts.net.as_mut().unwrap().jam_v1_only = true;
+    let n = HopNode::open_with(&dir, NodeConfig::default(), opts).unwrap();
+    n.start().unwrap();
     n.post("hello".into(), None, None).unwrap();
     n
 }
@@ -339,4 +353,194 @@ fn three_people_in_a_group_and_the_host_hands_over() {
             "the end reaches every member"
         );
     }
+}
+
+/// A hosts a group Jam with B (0.7) and C (speaks only hop/jam/1, like 0.6).
+fn trio_with_an_old_phone() -> (Net, Arc<HopNode>, Arc<HopNode>, Arc<HopNode>) {
+    let mut net = Net::new();
+    let (a, b) = (node(&mut net), node(&mut net));
+    let c = old_node(&mut net);
+    friends(&a, &b);
+    friends(&a, &c);
+    friends(&b, &c);
+    let g = a
+        .create_group("Mixed".into(), vec![b.feed_id(), c.feed_id()])
+        .unwrap();
+    a.jam_start(g.id.clone(), "Mixed".into()).unwrap();
+    for n in [&b, &c] {
+        assert!(wait_until(T, || invite(n, &g.id).is_some()).is_some());
+        n.jam_join(g.id.clone(), invite(n, &g.id).unwrap().id)
+            .unwrap();
+    }
+    assert!(
+        wait_until(T, || [&a, &b, &c]
+            .iter()
+            .all(|n| jam(n).is_some_and(|v| v.members.len() == 3)))
+        .is_some()
+    );
+    a.jam_command(JamCommand::Add {
+        tracks: vec![
+            track("aaaaaaaaaaa", "One"),
+            track("bbbbbbbbbbb", "Two"),
+            track("ccccccccccc", "Three"),
+        ],
+        play_next: false,
+    })
+    .unwrap();
+    assert!(
+        wait_until(T, || in_sync(&a, &b)
+            && in_sync(&a, &c)
+            && jam(&a).unwrap().queue.len() == 3)
+        .is_some()
+    );
+    (net, a, b, c)
+}
+
+#[test]
+fn the_host_decides_who_controls_the_player() {
+    let (_net, a, b, c) = trio_with_an_old_phone();
+    // By default everyone controls, as in 0.6.
+    let v = jam(&b).unwrap();
+    assert_eq!(v.control, JamControlMode::Everyone);
+    assert!(v.can_control);
+    b.jam_command(JamCommand::Pause).unwrap();
+    assert!(wait_until(T, || in_sync(&a, &c) && !jam(&c).unwrap().playing).is_some());
+    c.jam_command(JamCommand::Play).unwrap();
+    assert!(wait_until(T, || in_sync(&a, &b) && jam(&b).unwrap().playing).is_some());
+
+    // Only the host: B (0.7) sees it and can't send; C (0.6) doesn't know and is ignored.
+    assert!(
+        b.jam_set_control(JamControlMode::HostOnly).is_err(),
+        "only the host"
+    );
+    a.jam_set_control(JamControlMode::HostOnly).unwrap();
+    assert!(
+        wait_until(T, || jam(&b).is_some_and(|v| v.control
+            == JamControlMode::HostOnly
+            && !v.can_control))
+        .is_some()
+    );
+    assert!(jam(&a).unwrap().can_control);
+    assert!(b.jam_command(JamCommand::Pause).is_err());
+    let rev = jam(&a).unwrap().rev;
+    c.jam_command(JamCommand::Pause).unwrap();
+    c.jam_command(JamCommand::Next).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(800));
+    let v = jam(&a).unwrap();
+    assert_eq!(v.rev, rev, "the host ignores commands without control");
+    assert!(v.playing);
+    assert_eq!(v.current, Some(v.queue[0].id));
+    // Anyone may still add to the end of the queue and report an end.
+    b.jam_command(JamCommand::Add {
+        tracks: vec![track("ddddddddddd", "Four")],
+        play_next: false,
+    })
+    .unwrap();
+    assert!(wait_until(T, || in_sync(&a, &b) && jam(&a).unwrap().queue.len() == 4).is_some());
+    assert!(
+        b.jam_command(JamCommand::Add {
+            tracks: vec![track("eeeeeeeeeee", "Five")],
+            play_next: true,
+        })
+        .is_err(),
+        "play next jumps the queue: that needs control"
+    );
+
+    // Chosen people: the host gives B control.
+    a.jam_set_control(JamControlMode::Chosen).unwrap();
+    a.jam_grant_control(b.feed_id(), true).unwrap();
+    assert!(
+        wait_until(T, || jam(&b).is_some_and(
+            |v| v.can_control && v.controllers == vec![b.feed_id()]
+        ))
+        .is_some()
+    );
+    b.jam_command(JamCommand::Pause).unwrap();
+    assert!(wait_until(T, || in_sync(&a, &b) && !jam(&a).unwrap().playing).is_some());
+    let rev = jam(&a).unwrap().rev;
+    c.jam_command(JamCommand::Play).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(800));
+    assert_eq!(jam(&a).unwrap().rev, rev, "C was not chosen");
+    assert!(
+        wait_until(T, || in_sync(&a, &c)).is_some(),
+        "C's player follows the room"
+    );
+    // Taking it back.
+    a.jam_grant_control(b.feed_id(), false).unwrap();
+    assert!(wait_until(T, || jam(&b).is_some_and(|v| !v.can_control)).is_some());
+    assert!(a.jam_grant_control("not a feed".into(), true).is_err());
+}
+
+#[test]
+fn the_host_makes_someone_else_host_and_stays() {
+    let (_net, a, b, c) = trio_with_an_old_phone();
+    a.jam_set_control(JamControlMode::Chosen).unwrap();
+    a.jam_grant_control(b.feed_id(), true).unwrap();
+    assert!(wait_until(T, || jam(&b).is_some_and(|v| v.can_control)).is_some());
+    a.jam_chat("handing over".into()).unwrap();
+    let queue = videos(&jam(&a).unwrap());
+
+    assert!(b.jam_make_host(a.feed_id()).is_err(), "only the host");
+    a.jam_make_host(b.feed_id()).unwrap();
+    assert!(
+        wait_until(T, || jam(&b)
+            .is_some_and(|v| v.am_host && v.members.len() == 3)
+            && jam(&a).is_some_and(|v| v.connected
+                && !v.am_host
+                && v.host.feed == b.feed_id())
+            && jam(&c)
+                .is_some_and(|v| v.connected && v.host.feed == b.feed_id()))
+        .is_some(),
+        "B hosts; A (the old host) and C (0.6) are members of B's room"
+    );
+    let v = jam(&a).unwrap();
+    assert_eq!(videos(&v), queue, "nothing is lost");
+    // B keeps the control setting: chosen people, and A was not chosen.
+    assert_eq!(v.control, JamControlMode::Chosen);
+    assert!(!v.can_control);
+    assert!(a.jam_command(JamCommand::Next).is_err());
+    b.jam_command(JamCommand::Next).unwrap();
+    assert!(
+        wait_until(T, || in_sync(&a, &b)
+            && in_sync(&b, &c)
+            && jam(&a).unwrap().current == Some(v.queue[1].id))
+        .is_some()
+    );
+    assert!(
+        b.jam_chat_log()
+            .unwrap()
+            .iter()
+            .any(|l| l.text == "handing over")
+    );
+}
+
+#[test]
+fn a_0_6_phone_can_be_made_host() {
+    let (_net, a, b, c) = trio_with_an_old_phone();
+    a.jam_set_control(JamControlMode::HostOnly).unwrap();
+    assert!(wait_until(T, || jam(&b).is_some_and(|v| !v.can_control)).is_some());
+    a.jam_make_host(c.feed_id()).unwrap();
+    assert!(
+        wait_until(T, || jam(&c)
+            .is_some_and(|v| v.am_host && v.members.len() == 3)
+            && jam(&a)
+                .is_some_and(|v| v.connected && v.host.feed == c.feed_id())
+            && jam(&b)
+                .is_some_and(|v| v.connected && v.host.feed == c.feed_id()))
+        .is_some()
+    );
+    // A 0.6 host lets everyone control.
+    assert!(
+        wait_until(T, || jam(&b).is_some_and(|v| v.control
+            == JamControlMode::Everyone
+            && v.can_control))
+        .is_some()
+    );
+    b.jam_command(JamCommand::Pause).unwrap();
+    assert!(
+        wait_until(T, || in_sync(&b, &c)
+            && in_sync(&a, &c)
+            && !jam(&c).unwrap().playing)
+        .is_some()
+    );
 }

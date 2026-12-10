@@ -319,6 +319,9 @@ class RustBackend(
     override suspend fun jamCommand(command: social.hop.data.model.JamCommand) = call { RustJam.command(this, command) }
     override suspend fun jamChat(text: String) = call { RustJam.chat(this, text) }
     override suspend fun jamLeave(endForEveryone: Boolean) = call { RustJam.leave(this, endForEveryone) }
+    override suspend fun jamSetControl(mode: social.hop.data.model.JamControlMode) = call { RustJam.setControl(this, mode) }
+    override suspend fun jamGrantControl(member: String, granted: Boolean) = call { RustJam.grantControl(this, member, granted) }
+    override suspend fun jamMakeHost(member: String) = call { RustJam.makeHost(this, member) }
     override suspend fun jamCurrent() = if (RustJam.AVAILABLE) call { RustJam.current(this) } else null
     override suspend fun jamChatLog() = if (RustJam.AVAILABLE) call { RustJam.chatLog(this) } else emptyList()
 

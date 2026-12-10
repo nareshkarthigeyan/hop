@@ -13,6 +13,8 @@ import social.hop.data.model.HopEvent
 import social.hop.data.model.Jam
 import social.hop.data.model.JamChatLine
 import social.hop.data.model.JamCommand
+import social.hop.data.model.JamControl
+import social.hop.data.model.JamControlMode
 import social.hop.data.model.Profile
 import social.hop.ui.common.friendly
 
@@ -55,6 +57,9 @@ class JamManager(
     /** The Jam screen is open (otherwise the mini-player shows). */
     val expanded = MutableStateFlow(false)
     val mode = MutableStateFlow(JamMode.Video)
+
+    /** Zen: the Jam screen shows only the player, big, with its controls. */
+    val zen = MutableStateFlow(false)
 
     /** A start or join in progress: the chat it is for. */
     private val _busy = MutableStateFlow<String?>(null)
@@ -106,6 +111,7 @@ class JamManager(
         _jam.value = null
         _lines.value = emptyList()
         expanded.value = false
+        zen.value = false
         when (reason) {
             "ended" -> if (!j.amHost) messages.tryEmit("${j.host.name} ended the Jam")
             "lost" -> messages.tryEmit("Lost the Jam: nobody could be reached")
@@ -154,6 +160,12 @@ class JamManager(
     }
 
     fun command(c: JamCommand) {
+        val now = _jam.value
+        // The host would ignore it: say why instead (the controls are disabled, so this is rare).
+        if (now != null && !now.allows(c)) {
+            messages.tryEmit(JamControl.hint(now))
+            return
+        }
         // Optimistic for the person pressing: the host's state replaces it a moment later.
         if (c == JamCommand.Pause || c == JamCommand.Play) {
             _jam.value?.let { j ->
@@ -163,6 +175,26 @@ class JamManager(
             }
         }
         scope.launch { runCatching { backend.jamCommand(c) }.onFailure { messages.tryEmit(it.friendly()) } }
+    }
+
+    /** Hosting: who may control the player. */
+    fun setControl(mode: JamControlMode) = scope.launch {
+        runCatching { backend.jamSetControl(mode) }.onFailure { messages.tryEmit(it.friendly()) }
+    }
+
+    /** Hosting: gives [member] control, or takes it back (switches to chosen people). */
+    fun grantControl(member: Profile, granted: Boolean) = scope.launch {
+        runCatching {
+            if (_jam.value?.control != JamControlMode.Chosen) backend.jamSetControl(JamControlMode.Chosen)
+            backend.jamGrantControl(member.feed, granted)
+        }.onFailure { messages.tryEmit(it.friendly()) }
+    }
+
+    /** Hosting: hands the host role to [member]; I stay in the Jam. */
+    fun makeHost(member: Profile) = scope.launch {
+        runCatching { backend.jamMakeHost(member.feed) }
+            .onSuccess { messages.tryEmit("${member.name} is hosting now") }
+            .onFailure { messages.tryEmit(it.friendly()) }
     }
 
     fun say(text: String) = scope.launch {

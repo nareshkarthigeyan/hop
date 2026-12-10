@@ -243,3 +243,118 @@ proptest! {
         }
     }
 }
+
+/// `hop/jam/1` frames as a 0.6 phone decodes them (a frozen copy of 0.6's
+/// `Frame`; the types inside it did not change). Everything a 0.7 phone sends
+/// on a `hop/jam/1` link must encode byte for byte the same.
+mod v06_frames {
+    use hop_proto::jam::{ChatLine, Command, JamState, Refusal, RoomId, Token, Welcome};
+    use serde::{Deserialize, Serialize};
+
+    #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+    pub enum Frame {
+        Join { room: RoomId, token: Token },
+        Welcome(Welcome),
+        Redirect { host: [u8; 32] },
+        Refused { reason: Refusal },
+        State(JamState),
+        Command(Command),
+        Chat(ChatLine),
+        Presence { members: Vec<[u8; 32]> },
+        Leave,
+        End,
+        Ping { t_ms: i64 },
+        Pong { t_ms: i64, host_ms: i64 },
+    }
+}
+
+#[test]
+fn jam_v1_frames_are_unchanged_and_control_is_v2_only() {
+    use hop_proto::jam::{
+        ChatLine, Command, Control, ControlMode, Frame, JamState, NewTrack, Welcome,
+    };
+    let (a, b) = ([1u8; 32], [2u8; 32]);
+    let mut s = JamState::default();
+    s.apply(
+        &Command::Add {
+            tracks: vec![NewTrack {
+                video: "aaaaaaaaaaa".into(),
+                title: "One".into(),
+                artist: "x".into(),
+                duration_ms: 1000,
+            }],
+            next: false,
+        },
+        a,
+        5,
+    );
+    let line = ChatLine {
+        id: 1,
+        from: b,
+        text: "hi".into(),
+        ts: 3,
+    };
+    let pairs = vec![
+        (
+            Frame::Welcome(Welcome {
+                room: [3; 16],
+                title: "T".into(),
+                host: a,
+                members: vec![a, b],
+                state: s.clone(),
+                chat: vec![line.clone()],
+            }),
+            v06_frames::Frame::Welcome(Welcome {
+                room: [3; 16],
+                title: "T".into(),
+                host: a,
+                members: vec![a, b],
+                state: s.clone(),
+                chat: vec![line.clone()],
+            }),
+        ),
+        (Frame::State(s.clone()), v06_frames::Frame::State(s)),
+        (
+            Frame::Command(Command::Pause),
+            v06_frames::Frame::Command(Command::Pause),
+        ),
+        (Frame::Chat(line.clone()), v06_frames::Frame::Chat(line)),
+        (
+            Frame::Presence {
+                members: vec![a, b],
+            },
+            v06_frames::Frame::Presence {
+                members: vec![a, b],
+            },
+        ),
+        (Frame::Leave, v06_frames::Frame::Leave),
+        (Frame::End, v06_frames::Frame::End),
+        (
+            Frame::Pong {
+                t_ms: 1,
+                host_ms: 2,
+            },
+            v06_frames::Frame::Pong {
+                t_ms: 1,
+                host_ms: 2,
+            },
+        ),
+    ];
+    for (now, old) in pairs {
+        let wire = now.encode().unwrap();
+        assert_eq!(
+            wire[4..],
+            postcard::to_allocvec(&old).unwrap()[..],
+            "{now:?}"
+        );
+    }
+    // A 0.6 phone can't read a Control frame (it would drop the link), which is
+    // why it only goes on hop/jam/2 links.
+    let control = Frame::Control(Control {
+        mode: ControlMode::HostOnly,
+        allowed: vec![],
+    })
+    .encode()
+    .unwrap();
+    assert!(postcard::from_bytes::<v06_frames::Frame>(&control[4..]).is_err());
+}

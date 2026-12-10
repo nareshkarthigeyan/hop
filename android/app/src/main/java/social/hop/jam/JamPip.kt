@@ -1,0 +1,65 @@
+package social.hop.jam
+
+import android.app.Activity
+import android.app.PictureInPictureParams
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import android.util.Rational
+import androidx.annotation.RequiresApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import social.hop.data.model.Jam
+
+/**
+ * Picture-in-picture for a Jam: leaving the app (home, recents, another app) while the Jam is
+ * playing shrinks the app into a small window that shows only the Jam's player, so the video
+ * and its sound go on where the user can see them. Android 12+ enters it on its own
+ * (auto-enter); older versions enter from `onUserLeaveHint`. A call's picture-in-picture
+ * ([social.hop.call.CallPip]) comes first: MainActivity decides which one owns the window.
+ *
+ * This is the only way a Jam plays outside the app. YouTube's embedded player may not play
+ * while it can't be seen, so with the window closed (or the screen off) the player pauses on
+ * this phone ([social.hop.ui.jam.JamPlayer.suspend]); the room plays on.
+ */
+object JamPip {
+    /** True while the app is a picture-in-picture window for the Jam. */
+    val active = MutableStateFlow(false)
+
+    /** A Jam is playing something: leaving the app should shrink it, not hide it. */
+    fun wanted(j: Jam?): Boolean = j != null && j.playing && j.currentTrack != null
+
+    private var applied: Boolean? = null
+
+    /** Keeps the activity's picture-in-picture settings in step with the Jam. */
+    fun sync(activity: Activity, j: Jam?) {
+        if (Build.VERSION.SDK_INT < 26 || !supported(activity)) return
+        val w = wanted(j)
+        if (w == applied) return
+        applied = w
+        runCatching { activity.setPictureInPictureParams(params(w)) }
+    }
+
+    /** Someone else (a call) set the activity's settings: apply mine again next time. */
+    fun invalidate() {
+        applied = null
+    }
+
+    /** Android 8–11: the user is leaving the app; shrink a playing Jam into a window. */
+    fun onUserLeaveHint(activity: Activity, j: Jam?) {
+        if (Build.VERSION.SDK_INT < 26 || Build.VERSION.SDK_INT >= 31 || !supported(activity) || !wanted(j)) return
+        runCatching { activity.enterPictureInPictureMode(params(true)) }
+    }
+
+    fun onModeChanged(inPip: Boolean) {
+        active.value = inPip
+    }
+
+    private fun supported(context: Context) = context.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+
+    @RequiresApi(26)
+    private fun params(wanted: Boolean): PictureInPictureParams {
+        val b = PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9))
+        if (Build.VERSION.SDK_INT >= 31) b.setAutoEnterEnabled(wanted).setSeamlessResizeEnabled(true)
+        return b.build()
+    }
+}

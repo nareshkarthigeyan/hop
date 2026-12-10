@@ -433,6 +433,18 @@ interface HopBackend {
     /** Leaves; a host hands over unless [endForEveryone]. */
     suspend fun jamLeave(endForEveryone: Boolean) {}
 
+    /** Hosting: who may play, pause, seek, skip and reorder. */
+    suspend fun jamSetControl(mode: social.hop.data.model.JamControlMode): Unit =
+        throw social.hop.data.model.HopException.Invalid("This needs a newer version of Hop")
+
+    /** Hosting: gives [member] control (or takes it back); counts in [social.hop.data.model.JamControlMode.Chosen]. */
+    suspend fun jamGrantControl(member: FeedId, granted: Boolean): Unit =
+        throw social.hop.data.model.HopException.Invalid("This needs a newer version of Hop")
+
+    /** Hosting: hands the host role to [member]; I stay in the Jam. */
+    suspend fun jamMakeHost(member: FeedId): Unit =
+        throw social.hop.data.model.HopException.Invalid("This needs a newer version of Hop")
+
     suspend fun jamCurrent(): social.hop.data.model.Jam? = null
 
     suspend fun jamChatLog(): List<social.hop.data.model.JamChatLine> = emptyList()

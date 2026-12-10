@@ -89,6 +89,8 @@ pub struct NetConfig {
     pub open_joins: bool,
     /// Pub: most members (feeds it follows) it accepts.
     pub max_members: usize,
+    /// jam: speak only `hop/jam/1`, like 0.6 (tests of mixed rooms).
+    pub jam_v1_only: bool,
 }
 
 impl Default for NetConfig {
@@ -115,6 +117,7 @@ impl Default for NetConfig {
             ring_timeout: crate::call::RING_TIMEOUT,
             open_joins: true,
             max_members: 100_000,
+            jam_v1_only: false,
         }
     }
 }
@@ -207,17 +210,21 @@ impl Net {
         } else {
             Endpoint::builder(presets::Minimal)
         };
+        let mut alpns = vec![
+            hop_proto::wire::ALPN.to_vec(),
+            hop_proto::blob::ALPN.to_vec(),
+            hop_proto::call::ALPN.to_vec(),
+            // calls: group-call presence (0.4)
+            hop_proto::call::PRESENCE_ALPN.to_vec(),
+        ];
+        // jam: listen and watch together; hop/jam/2 (0.7) is preferred over hop/jam/1.
+        if !cfg.jam_v1_only {
+            alpns.push(hop_proto::jam::ALPN_V2.to_vec());
+        }
+        alpns.push(hop_proto::jam::ALPN.to_vec());
         builder = builder
             .secret_key(secret)
-            .alpns(vec![
-                hop_proto::wire::ALPN.to_vec(),
-                hop_proto::blob::ALPN.to_vec(),
-                hop_proto::call::ALPN.to_vec(),
-                // calls: group-call presence (0.4)
-                hop_proto::call::PRESENCE_ALPN.to_vec(),
-                // jam: listen and watch together
-                hop_proto::jam::ALPN.to_vec(),
-            ])
+            .alpns(alpns)
             .address_lookup(lookup.clone());
         builder = match &cfg.relay {
             RelayChoice::Disabled => builder.relay_mode(RelayMode::Disabled),
@@ -456,6 +463,20 @@ impl Net {
 
     pub fn jam_say(&self, text: String) -> Result<(), String> {
         self.shared.jam_say(text)
+    }
+
+    /// Hosting: who may control the player; `grant` gives or takes back one member's control.
+    pub fn jam_set_control(
+        &self,
+        mode: Option<hop_proto::jam::ControlMode>,
+        grant: Option<(PublicKey, bool)>,
+    ) -> Result<(), String> {
+        self.shared.jam_set_control(mode, grant)
+    }
+
+    /// Hosting: hands the host role to `to` and stays in the room as a member.
+    pub fn jam_make_host(&self, to: PublicKey) -> Result<(), String> {
+        self.shared.jam_make_host(to)
     }
 
     /// Leaves; a host hands the room over, or with `end` ends it for everyone.
