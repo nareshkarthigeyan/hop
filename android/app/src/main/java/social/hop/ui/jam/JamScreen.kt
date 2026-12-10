@@ -18,6 +18,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -864,6 +865,7 @@ private fun QueuePane(m: JamManager, j: Jam, onAdd: () -> Unit) {
                     playing = j.playing,
                     lifted = t.id == dragId,
                     onPlay = if (j.canControl) ({ m.command(JamCommand.Select(t.id)) }) else null,
+                    onRemove = if (removable) ({ haptics.tick(); m.removeWithUndo(t) }) else null,
                     modifier = Modifier.pointerInput(t.id, j.canControl) {
                         if (!j.canControl) return@pointerInput
                         detectDragGestures(
@@ -919,18 +921,21 @@ private fun QueuePane(m: JamManager, j: Jam, onAdd: () -> Unit) {
 }
 
 /**
- * A row that a clearly sideways swipe past half its width (or a fast fling over a quarter of
- * it) takes out ([JamSwipe]). Vertical scrolls and slight drifts never move it.
+ * A row that a clearly sideways swipe takes out ([JamSwipe]): it follows the finger at a damped
+ * rate and only goes once the finger has travelled most of the row (or flung it very fast).
+ * Vertical scrolls and slight drifts never move it.
  */
 @Composable
 private fun SwipeToRemove(enabled: Boolean, onRemove: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val c = HopTheme.colors
     val offset = remember { Animatable(0f) }
+    var travel by remember { mutableFloatStateOf(0f) }
     var width by remember { mutableFloatStateOf(0f) }
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current.density
     val slop = LocalViewConfiguration.current.touchSlop
     val reduced = HopTheme.reducedMotion
+    val haptics = rememberHaptics()
     Box(
         modifier
             .onSizeChanged { width = it.width.toFloat() }
@@ -943,11 +948,12 @@ private fun SwipeToRemove(enabled: Boolean, onRemove: () -> Unit, modifier: Modi
                     var dx = 0f
                     var dy = 0f
                     var claimed = false
+                    travel = 0f
                     while (true) {
                         val ev = awaitPointerEvent()
                         val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
                         if (!ch.pressed) break
-                        // The drag handle (reorder) or the list's scroll took it.
+                        // The drag handle (reorder), a long press or the list's scroll took it.
                         if (!claimed && ch.isConsumed) return@awaitEachGesture
                         val d = ch.positionChange()
                         tracker.addPosition(ch.uptimeMillis, ch.position)
@@ -959,17 +965,24 @@ private fun SwipeToRemove(enabled: Boolean, onRemove: () -> Unit, modifier: Modi
                                 false -> return@awaitEachGesture
                                 null -> continue
                             }
+                            // Travel counts from here: the claim's own slop doesn't move the row.
+                            ch.consume()
+                            continue
                         }
                         ch.consume()
-                        val next = offset.value + d.x
-                        scope.launch { offset.snapTo(next) }
+                        val was = JamSwipe.past(travel, width)
+                        travel += d.x
+                        if (JamSwipe.past(travel, width) != was) haptics.tick()
+                        scope.launch { offset.snapTo(JamSwipe.shown(travel)) }
                     }
                     if (!claimed) return@awaitEachGesture
                     val v = tracker.calculateVelocity().x
+                    val pulled = travel
+                    travel = 0f
                     scope.launch {
-                        if (JamSwipe.removes(offset.value, width, v, density)) {
-                            val out = if (offset.value < 0) -width else width
-                            offset.animateTo(out, if (reduced) tween(0) else tween(140))
+                        if (JamSwipe.removes(pulled, width, v, density)) {
+                            val out = if (pulled < 0) -width else width
+                            offset.animateTo(out, if (reduced) tween(0) else tween(160))
                             onRemove()
                             offset.snapTo(0f)
                         } else {
@@ -980,9 +993,9 @@ private fun SwipeToRemove(enabled: Boolean, onRemove: () -> Unit, modifier: Modi
             },
     ) {
         if (offset.value != 0f) {
-            val past = width > 0f && kotlin.math.abs(offset.value) / width >= JamSwipe.DISTANCE
+            val past = JamSwipe.past(offset.value / JamSwipe.DAMPING, width)
             Box(
-                Modifier.matchParentSize().background(if (past) c.danger else c.danger.copy(alpha = 0.55f)).padding(horizontal = 20.dp),
+                Modifier.matchParentSize().background(if (past) c.danger else c.danger.copy(alpha = 0.35f)).padding(horizontal = 20.dp),
                 contentAlignment = if (offset.value < 0) Alignment.CenterEnd else Alignment.CenterStart,
             ) {
                 Icon(HopIcons.Trash, "Remove", tint = Color.White)
@@ -1082,16 +1095,33 @@ private fun ImportCard(m: JamManager, im: JamImport) {
     }
 }
 
-/** [modifier] goes on the drag handle. */
+/** [modifier] goes on the drag handle. A long press opens a menu (Play, Remove) when either applies. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun QueueRow(t: JamTrack, current: Boolean, playing: Boolean, lifted: Boolean, onPlay: (() -> Unit)?, modifier: Modifier = Modifier) {
+private fun QueueRow(
+    t: JamTrack,
+    current: Boolean,
+    playing: Boolean,
+    lifted: Boolean,
+    onPlay: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+    onRemove: (() -> Unit)? = null,
+) {
     val c = HopTheme.colors
+    val haptics = rememberHaptics()
+    var menu by remember { mutableStateOf(false) }
+    val hasMenu = onPlay != null || onRemove != null
+    Box {
     Row(
         Modifier
             .fillMaxWidth()
             .height(ROW)
-            .background(if (lifted) c.raised else c.background)
-            .clickable(enabled = onPlay != null) { onPlay?.invoke() }
+            .background(if (lifted || menu) c.raised else c.background)
+            .combinedClickable(
+                enabled = hasMenu,
+                onClick = { onPlay?.invoke() },
+                onLongClick = if (hasMenu) ({ haptics.longPress(); menu = true }) else null,
+            )
             .padding(start = 20.dp, end = 4.dp)
             .testTag(if (current) "jam-track-current" else "jam-track"),
         verticalAlignment = Alignment.CenterVertically,
@@ -1124,6 +1154,11 @@ private fun QueueRow(t: JamTrack, current: Boolean, playing: Boolean, lifted: Bo
         } else {
             Spacer(Modifier.width(16.dp))
         }
+    }
+    HopMenu(menu, { menu = false }) {
+        onPlay?.let { play -> HopMenuItem(if (current) "Play from the start" else "Play now", HopIcons.Play) { menu = false; play() } }
+        onRemove?.let { rm -> HopMenuItem("Remove", HopIcons.Trash, destructive = true) { menu = false; rm() } }
+    }
     }
 }
 

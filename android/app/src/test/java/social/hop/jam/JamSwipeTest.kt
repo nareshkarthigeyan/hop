@@ -28,27 +28,37 @@ class JamSwipeTest {
     }
 
     @Test
-    fun lettingGoRemovesOnlyPastHalfTheRow() {
-        assertFalse(JamSwipe.removes(300f, width, 0f, density))
-        assertFalse(JamSwipe.removes(-499f, width, 0f, density))
-        assertTrue(JamSwipe.removes(500f, width, 0f, density))
-        assertTrue(JamSwipe.removes(-720f, width, 0f, density))
-        // Even past half, pulled back toward the start, a fast fling the other way still counts the distance.
-        assertTrue(JamSwipe.removes(600f, width, -9_000f, density))
-        assertFalse(JamSwipe.removes(0f, width, 9_000f, density))
-        assertFalse(JamSwipe.removes(600f, 0f, 0f, density))
+    fun theRowFollowsAtADampedRate() {
+        assertEquals(45f, JamSwipe.shown(100f), 0.01f)
+        assertEquals(-270f, JamSwipe.shown(-600f), 0.01f)
+        // Even at the removal point the row has only moved about a quarter of its width.
+        assertTrue(JamSwipe.shown(width * JamSwipe.DISTANCE) < width * 0.3f)
     }
 
     @Test
-    fun aFastFlingRemovesFromAQuarter() {
+    fun lettingGoRemovesOnlyPastSixtyPercent() {
+        assertFalse(JamSwipe.removes(300f, width, 0f, density))
+        assertFalse(JamSwipe.removes(-500f, width, 0f, density))
+        assertFalse(JamSwipe.removes(599f, width, 0f, density))
+        assertTrue(JamSwipe.removes(600f, width, 0f, density))
+        assertTrue(JamSwipe.removes(-720f, width, 0f, density))
+        // Past the mark, a fast fling back the other way still counts the distance.
+        assertTrue(JamSwipe.removes(650f, width, -9_000f, density))
+        assertFalse(JamSwipe.removes(0f, width, 9_000f, density))
+        assertFalse(JamSwipe.removes(650f, 0f, 0f, density))
+    }
+
+    @Test
+    fun onlyAVeryFastFlingRemovesSooner() {
         val fast = JamSwipe.FLING_DP_PER_S * density
-        assertTrue(JamSwipe.removes(260f, width, fast, density))
-        assertTrue(JamSwipe.removes(-260f, width, -fast, density))
+        assertTrue(JamSwipe.removes(310f, width, fast, density))
+        assertTrue(JamSwipe.removes(-310f, width, -fast, density))
         // Too short, too slow, or flung back the other way.
-        assertFalse(JamSwipe.removes(200f, width, fast * 3, density))
-        assertFalse(JamSwipe.removes(260f, width, fast * 0.9f, density))
-        assertFalse(JamSwipe.removes(260f, width, -fast, density))
-        // The old feel: a flick of a few dp at a modest speed no longer removes.
-        assertFalse(JamSwipe.removes(60f, width, 125f * density * 4, density))
+        assertFalse(JamSwipe.removes(250f, width, fast * 3, density))
+        assertFalse(JamSwipe.removes(310f, width, fast * 0.9f, density))
+        assertFalse(JamSwipe.removes(310f, width, -fast, density))
+        // What used to remove (half the row, or a 2,000 dp/s fling over a quarter) no longer does.
+        assertFalse(JamSwipe.removes(500f, width, 0f, density))
+        assertFalse(JamSwipe.removes(260f, width, 2_000f * density, density))
     }
 }

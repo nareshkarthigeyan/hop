@@ -6,18 +6,22 @@ import kotlin.math.sign
 /**
  * When a sideways swipe on a queue row takes the song out. Deliberately hard: testers removed
  * songs by accident while scrolling. A swipe has to be clearly sideways before it moves the row
- * at all ([claims]), and then go past half the row, or be a fast fling over a quarter of it
- * ([removes]).
+ * at all ([claims]); then the row follows the finger at [DAMPING] of its travel ([shown]), like
+ * pulling against a spring, and letting go removes only after the finger has gone [DISTANCE] of
+ * the row's width, or flung fast over [FLING_MIN_DISTANCE] of it ([removes]).
  */
 object JamSwipe {
-    /** Letting go past this share of the row's width removes. */
-    const val DISTANCE = 0.5f
+    /** The row moves this share of the finger's sideways travel. */
+    const val DAMPING = 0.45f
+
+    /** Letting go after the finger has travelled this share of the row's width removes. */
+    const val DISTANCE = 0.6f
 
     /** A fling at least this fast (dp per second)... */
-    const val FLING_DP_PER_S = 2_000f
+    const val FLING_DP_PER_S = 3_000f
 
     /** ...removes from this share of the width on, if it goes the way the row was pulled. */
-    const val FLING_MIN_DISTANCE = 0.25f
+    const val FLING_MIN_DISTANCE = 0.3f
 
     /** Sideways travel, in touch slops, before the row follows the finger. */
     const val CLAIM_SLOPS = 2f
@@ -40,15 +44,21 @@ object JamSwipe {
         }
     }
 
+    /** Where the row sits for a finger [travelPx] sideways (since the swipe claimed it). */
+    fun shown(travelPx: Float): Float = travelPx * DAMPING
+
+    /** Whether the finger has gone far enough that letting go removes (what the row shows in red). */
+    fun past(travelPx: Float, widthPx: Float): Boolean = widthPx > 0f && abs(travelPx) / widthPx >= DISTANCE
+
     /**
-     * Whether letting go of a row pulled [offsetPx] sideways (of [widthPx]) at [velocityPxPerS]
-     * removes it. [density]: px per dp.
+     * Whether letting go of a row after the finger travelled [travelPx] sideways (of [widthPx])
+     * at [velocityPxPerS] removes it. [density]: px per dp.
      */
-    fun removes(offsetPx: Float, widthPx: Float, velocityPxPerS: Float, density: Float): Boolean {
-        if (widthPx <= 0f || offsetPx == 0f) return false
-        val share = abs(offsetPx) / widthPx
-        if (share >= DISTANCE) return true
-        val sameWay = sign(offsetPx) == sign(velocityPxPerS)
+    fun removes(travelPx: Float, widthPx: Float, velocityPxPerS: Float, density: Float): Boolean {
+        if (widthPx <= 0f || travelPx == 0f) return false
+        if (past(travelPx, widthPx)) return true
+        val share = abs(travelPx) / widthPx
+        val sameWay = sign(travelPx) == sign(velocityPxPerS)
         return sameWay && abs(velocityPxPerS) >= FLING_DP_PER_S * density && share >= FLING_MIN_DISTANCE
     }
 }
