@@ -72,6 +72,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.math.roundToInt
 import androidx.compose.animation.core.LinearEasing
@@ -162,15 +163,20 @@ internal fun JamFullPlayer(
     var columnHeight by remember { mutableFloatStateOf(0f) }
     var columnWidth by remember { mutableFloatStateOf(0f) }
     var headerPx by remember { mutableFloatStateOf(0f) }
-    var controlsPx by remember { mutableFloatStateOf(0f) }
-    // The controls' height in the split (they grow with the full player).
+    var titlePx by remember { mutableFloatStateOf(0f) }
+    var progressPx by remember { mutableFloatStateOf(0f) }
+    var transportPx by remember { mutableFloatStateOf(0f) }
+    // The block under the stage at this fraction (volume and fixed gaps added) …
+    val blockPx = titlePx + progressPx + transportPx + with(density) { (lerp(0.dp, 46.dp, t) + lerp(12.dp, 20.dp, t)).toPx() }
+    // … and as it was in the split (it grows with the full player).
     var splitControlsPx by remember { mutableFloatStateOf(0f) }
+    if (t < 0.01f && titlePx > 0f) splitControlsPx = blockPx
     val peekPx = with(density) { PEEK_HEIGHT.toPx() }
     // Split: the lower area takes about 60% (less the header's share); full: just the peek bar.
     // The split: a full-width 16:9 picture (the stage gets the same height, so switching modes
     // doesn't move anything), the title, progress and transport; the lower area takes the rest,
     // but never less than [SPLIT_LOWER_MIN] of the screen.
-    val splitTop = headerPx + columnWidth * 9f / 16f + (if (splitControlsPx > 0f) splitControlsPx else controlsPx)
+    val splitTop = headerPx + columnWidth * 9f / 16f + (if (splitControlsPx > 0f) splitControlsPx else blockPx)
     val splitPx = maxOf(columnHeight - splitTop, columnHeight * SPLIT_LOWER_MIN, peekPx)
     split.span = (splitPx - peekPx).coerceAtLeast(1f)
     val lowerPx = splitPx + (peekPx - splitPx) * t
@@ -227,89 +233,105 @@ internal fun JamFullPlayer(
                     .testTag("jam-player"),
             ) {
                 Header(m, j, bpm, onPeople = { selectTab(JamSheet.People) }, modifier = Modifier.onSizeChanged { headerPx = it.height.toFloat() })
-                // The player block (stage, title, progress, controls, volume) is centred as one group
-                // between the header and the lower area, in both modes. In the split it fills that
-                // space exactly; as the lower area folds into the peek bar the room grows and the
-                // block glides to the middle of it with the same fraction, so nothing jumps.
-                Column(
-                    Modifier.weight(1f).fillMaxWidth(),
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    // The stage: the video in video mode, else the listeners nodding along. Both are
-                    // full width at 16:9, so switching modes moves nothing.
-                    BoxWithConstraints(
-                        Modifier.weight(1f, fill = false).fillMaxWidth(),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        // Edge to edge and 16:9 (narrower only if the player is ever too short).
-                        val w = min(min(maxWidth, maxHeight * (16f / 9f)), 720.dp)
-                        if (showsVideo) {
-                            JamVideoArea(
-                                player,
-                                JamSlot.Screen,
-                                active,
-                                Modifier
-                                    .size(w, w * (9f / 16f))
-                                    .clip(RoundedCornerShape(lerp(0.dp, 12.dp, t)))
-                                    .testTag("jam-video"),
-                            )
-                            // No player yet (it starts with the first song, and never in screenshots): the thumbnail.
-                            if (player == null) {
-                                track?.let { rememberJamArt(it.videoId) }?.let { art ->
-                                    androidx.compose.foundation.Image(
-                                        art,
-                                        null,
-                                        Modifier.size(w, w * (9f / 16f)).clip(RoundedCornerShape(lerp(0.dp, 12.dp, t))),
-                                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                // Split (t = 0): compact, the block fills the space above the lower area exactly.
+                // Full (t = 1): spacious, the stage grows to about half the room and the groups
+                // spread over the whole height with weighted gaps. Every size and gap moves with the
+                // same fraction, so the fold is one continuous move both ways.
+                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                    val room = maxHeight
+                    // The stage slot: 16:9 of the width in the split; in the full player about 48% of
+                    // the room there (never less than the video). Video and audio share it, so the
+                    // title and controls never move when the mode changes.
+                    val fullRoom = with(density) { (columnHeight - headerPx - peekPx).coerceAtLeast(0f).toDp() }
+                    val splitSlot = maxWidth * (9f / 16f)
+                    val fullSlot = maxOf(splitSlot, minOf(fullRoom * 0.48f, maxWidth * 1.1f))
+                    // What the title, progress, controls and volume take, and the least gaps: the
+                    // stage gives way first when the room is short (small phones).
+                    val restDp = with(density) { blockPx.toDp() }
+                    val minGaps = lerp(4.dp, 24.dp, t)
+                    val slot = lerp(splitSlot, fullSlot, t).coerceAtMost((room - restDp - minGaps).coerceAtLeast(splitSlot * 0.5f))
+                    Column(Modifier.fillMaxSize()) {
+                        // Gaps that share the free room in the full player (none is left in the split).
+                        val gap = { w: Float -> Modifier.weight(w * t + 0.0001f) }
+                        val side = Modifier
+                            .widthIn(max = 640.dp)
+                            .fillMaxWidth()
+                            .align(Alignment.CenterHorizontally)
+                            .padding(horizontal = lerp(16.dp, 24.dp, t))
+                        Spacer(Modifier.height(lerp(0.dp, 4.dp, t)).then(gap(0.6f)))
+                        // The stage: the video in video mode, else the listeners nodding along.
+                        BoxWithConstraints(Modifier.fillMaxWidth().height(slot), contentAlignment = Alignment.Center) {
+                            // Edge to edge and 16:9 (narrower only if the slot is ever too short).
+                            val w = min(min(maxWidth, maxHeight * (16f / 9f)), 720.dp)
+                            if (showsVideo) {
+                                JamVideoArea(
+                                    player,
+                                    JamSlot.Screen,
+                                    active,
+                                    Modifier
+                                        .size(w, w * (9f / 16f))
+                                        .clip(RoundedCornerShape(lerp(0.dp, 12.dp, t)))
+                                        .testTag("jam-video"),
+                                )
+                                // No player yet (it starts with the first song, and never in screenshots): the thumbnail.
+                                if (player == null) {
+                                    track?.let { rememberJamArt(it.videoId) }?.let { art ->
+                                        androidx.compose.foundation.Image(
+                                            art,
+                                            null,
+                                            Modifier.size(w, w * (9f / 16f)).clip(RoundedCornerShape(lerp(0.dp, 12.dp, t))),
+                                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                        )
+                                    }
+                                }
+                            } else {
+                                JamCrowd(
+                                    j.members,
+                                    Modifier
+                                        .fillMaxSize()
+                                        .padding(horizontal = lerp(16.dp, 24.dp, t))
+                                        .widthIn(max = 560.dp)
+                                        .semantics(mergeDescendants = true) {}
+                                        .testTag("jam-stage"),
+                                    bobbing = j.playing,
+                                    bpm = bpm,
+                                )
+                            }
+                        }
+                        Spacer(gap(1f))
+                        run {
+                            Box(side.onSizeChanged { titlePx = it.height.toFloat() }.padding(top = lerp(4.dp, 0.dp, t))) {
+                                TitleRow(m, j, t, onAdd = { adding = true }, menu = menu, onMenu = { menu = it })
+                            }
+                            Spacer(Modifier.height(lerp(4.dp, 8.dp, t)).then(gap(0.7f)))
+                            Box(side.onSizeChanged { progressPx = it.height.toFloat() }) { Progress(m, j, player, now) }
+                            Spacer(Modifier.height(lerp(0.dp, 4.dp, t)).then(gap(0.7f)))
+                            Column(side.onSizeChanged { transportPx = it.height.toFloat() }) {
+                                TransportRow(m, j, t, onQueue = { selectTab(JamSheet.Queue) })
+                                if (!j.canControl) {
+                                    Text(
+                                        JamControl.hint(j),
+                                        style = HopTheme.type.caption,
+                                        color = c.tertiary,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.fillMaxWidth().padding(top = 2.dp).testTag("jam-no-control"),
                                     )
                                 }
                             }
-                        } else {
-                            JamCrowd(
-                                j.members,
-                                Modifier
-                                    .size(w, w * (9f / 16f))
-                                    .padding(horizontal = lerp(16.dp, 24.dp, t))
-                                    .widthIn(max = 560.dp)
-                                    .semantics(mergeDescendants = true) {}
-                                    .testTag("jam-stage"),
-                                bobbing = j.playing,
-                                bpm = bpm,
-                            )
+                            Spacer(gap(0.7f))
+                            // The volume grows in with the full player.
+                            Box(
+                                side
+                                    .height(lerp(0.dp, 46.dp, t))
+                                    .clipToBounds()
+                                    .graphicsLayer { alpha = ((t - 0.4f) / 0.6f).coerceIn(0f, 1f) },
+                                contentAlignment = Alignment.BottomCenter,
+                            ) { if (t > 0.01f) VolumeRow() }
+                            Spacer(Modifier.height(lerp(4.dp, 8.dp, t)))
                         }
-                    }
-                    Column(
-                        Modifier
-                            .widthIn(max = 640.dp)
-                            .align(Alignment.CenterHorizontally)
-                            .padding(horizontal = lerp(16.dp, 24.dp, t))
-                            .onSizeChanged { controlsPx = it.height.toFloat(); if (t < 0.01f) splitControlsPx = controlsPx },
-                    ) {
-                        TitleRow(m, j, t, onAdd = { adding = true }, menu = menu, onMenu = { menu = it })
-                        Spacer(Modifier.height(lerp(4.dp, 14.dp, t)))
-                        Progress(m, j, player, now)
-                        TransportRow(m, j, t, onQueue = { selectTab(JamSheet.Queue) })
-                        if (!j.canControl) {
-                            Text(
-                                JamControl.hint(j),
-                                style = HopTheme.type.caption,
-                                color = c.tertiary,
-                                textAlign = TextAlign.Center,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.fillMaxWidth().padding(top = 2.dp).testTag("jam-no-control"),
-                            )
-                        }
-                        // The volume grows in with the full player.
-                        Box(
-                            Modifier
-                                .fillMaxWidth()
-                                .height(lerp(0.dp, 46.dp, t))
-                                .clipToBounds()
-                                .graphicsLayer { alpha = ((t - 0.4f) / 0.6f).coerceIn(0f, 1f) },
-                            contentAlignment = Alignment.BottomCenter,
-                        ) { if (t > 0.01f) VolumeRow() }
-                        Spacer(Modifier.height(lerp(4.dp, 8.dp, t)))
+                        Spacer(gap(0.8f))
                     }
                 }
             }
@@ -368,7 +390,7 @@ private fun TitleRow(m: JamManager, j: Jam, t: Float, onAdd: () -> Unit, menu: B
     val c = HopTheme.colors
     val track = j.currentTrack
     val mode by m.mode.collectAsStateWithLifecycle()
-    val big = HopTheme.type.display.copy(fontSize = HopTheme.type.title.fontSize * 1.15f, lineHeight = HopTheme.type.title.lineHeight * 1.15f)
+    val big = HopTheme.type.display.copy(fontSize = 28.sp, lineHeight = 34.sp)
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(
@@ -527,9 +549,9 @@ private fun TransportRow(m: JamManager, j: Jam, t: Float, onQueue: () -> Unit) {
                 modifier = Modifier.testTag("jam-shuffle"),
             )
         }
-        HopIconButton(HopIcons.SkipPrev, "Previous", { m.command(JamCommand.Prev) }, size = lerp(26.dp, 30.dp, t), enabled = track != null && may, modifier = Modifier.testTag("jam-prev"))
-        PlayButton(m, j, lerp(52.dp, 68.dp, t))
-        HopIconButton(HopIcons.SkipNext, "Next", { m.command(JamCommand.Next) }, size = lerp(26.dp, 30.dp, t), enabled = track != null && may, modifier = Modifier.testTag("jam-next"))
+        HopIconButton(HopIcons.SkipPrev, "Previous", { m.command(JamCommand.Prev) }, size = lerp(26.dp, 32.dp, t), enabled = track != null && may, modifier = Modifier.testTag("jam-prev"))
+        PlayButton(m, j, lerp(52.dp, 84.dp, t))
+        HopIconButton(HopIcons.SkipNext, "Next", { m.command(JamCommand.Next) }, size = lerp(26.dp, 32.dp, t), enabled = track != null && may, modifier = Modifier.testTag("jam-next"))
         HopIconButton(HopIcons.Queue, "Up next", onQueue, modifier = Modifier.testTag("jam-queue-open"))
     }
 }

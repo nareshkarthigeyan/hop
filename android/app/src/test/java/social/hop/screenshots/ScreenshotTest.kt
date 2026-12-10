@@ -64,6 +64,9 @@ sealed interface Frame {
 
     /** Exactly [px] x [px] pixels on [background] (icons at launcher sizes); null = transparent. */
     data class Pixels(val px: Int, val background: Color? = null) : Frame
+
+    /** A smaller phone screen, [width] x [height] dp, on the theme background. */
+    data class Screen(val width: Int, val height: Int) : Frame
 }
 
 object Phone {
@@ -81,6 +84,7 @@ private fun Framed(frame: Frame, content: @Composable () -> Unit) {
     when (frame) {
         Frame.Phone -> Box(Modifier.size(px(Phone.WIDTH_PX), px(Phone.HEIGHT_PX)).background(HopTheme.colors.background)) { content() }
         Frame.Component -> Box(Modifier.background(HopTheme.colors.background).padding(16.dp)) { content() }
+        is Frame.Screen -> Box(Modifier.size(frame.width.dp, frame.height.dp).background(HopTheme.colors.background)) { content() }
         is Frame.Pixels -> Box(Modifier.size(px(frame.px)).let { m -> frame.background?.let { m.background(it) } ?: m }) { content() }
     }
 }

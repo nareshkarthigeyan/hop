@@ -134,10 +134,10 @@ class JamShowcaseTest : ScreenshotTest() {
         }
     }
 
-    private fun player(name: String, c: AppContainer, fraction: Float) {
+    private fun player(name: String, c: AppContainer, fraction: Float, frame: Frame = Frame.Phone) {
         val j = c.jam.jam.value!!
         val mode = c.jam.mode.value
-        shots(name) { Player(c, j, mode, fraction) }
+        shots(name, frame) { Player(c, j, mode, fraction) }
     }
 
     @Test fun splitUpNextVideo() = player("jam-split-up-next-video", container(jam(4), mode = JamMode.Video), 0f)
@@ -149,6 +149,11 @@ class JamShowcaseTest : ScreenshotTest() {
     @Test fun fullAudio4() = player("jam-full-audio-4", container(jam(4), chat, seen = 2), 1f)
     @Test fun fullAudio8() = player("jam-full-audio-8", container(jam(8)), 1f)
     @Test fun fullVideo() = player("jam-full-video", container(jam(4), mode = JamMode.Video), 1f)
+
+    // A small phone (360 x 640 dp): nothing clips, the stage gives way first.
+    @Test fun smallFullVideo() = player("jam-small-full-video", container(jam(4), mode = JamMode.Video), 1f, Frame.Screen(360, 640))
+    @Test fun smallFullAudio() = player("jam-small-full-audio-4", container(jam(4)), 1f, Frame.Screen(360, 640))
+    @Test fun smallSplit() = player("jam-small-split", container(jam(4)), 0f, Frame.Screen(360, 640))
 
     @Test fun transition30() = player("jam-transition-30", container(jam(4)), 0.3f)
     @Test fun transition60() = player("jam-transition-60", container(jam(4)), 0.6f)
