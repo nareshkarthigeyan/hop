@@ -2825,8 +2825,10 @@ class FakeBackend(
     private var lastMyKarma: Long? = null
 
     init {
-        // Like the core, tell the app when my karma moves.
-        scope.launch {
+        // Like the core, tell the app when my karma moves. Runs on [dispatcher] (the test's own in
+        // tests), not the activity dispatcher: a watcher left on Dispatchers.Default outlives each
+        // test and wakes view models after Dispatchers.Main was reset, failing a later test.
+        scope.launch(dispatcher) {
             _events.collect { e ->
                 if (e is HopEvent.TimelineChanged || e is HopEvent.NotificationsChanged || e is HopEvent.ProfilesChanged) {
                     val change = synchronized(lock) {
