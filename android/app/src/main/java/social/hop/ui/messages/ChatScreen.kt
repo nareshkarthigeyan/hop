@@ -65,6 +65,7 @@ import social.hop.data.model.HopEvent
 import social.hop.data.model.Limits
 import social.hop.data.model.Profile
 import social.hop.ui.LocalNavigator
+import social.hop.ui.Routes
 import social.hop.ui.avatar.Avatar
 import social.hop.ui.common.friendly
 import social.hop.ui.common.hopViewModel
@@ -128,7 +129,7 @@ fun ChatScreen(feed: String) {
                 state.peer,
                 typing = ts.typing.isNotEmpty(),
                 onBack = nav::back,
-                onProfile = { state.peer?.let { nav.profile(it.feed) } },
+                onProfile = { state.peer?.let { nav.go(Routes.chatInfo(it.feed)) } },
                 onCall = { video -> state.peer?.let { startCall(it, video) } },
                 onSearch = thread::openSearch,
             )

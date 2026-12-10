@@ -65,6 +65,9 @@ object Routes {
     /** chat: forward message {id} of chat {chat} to other chats. */
     const val FORWARD = "forward/{chat}/{id}"
     fun forward(chat: String, id: String) = "forward/${Uri.encode(chat)}/${Uri.encode(id)}"
+    /** chat: a private chat's info page (the person, then what's shared in the chat). */
+    const val CHAT_INFO = "chatInfo/{feed}"
+    fun chatInfo(feed: String) = "chatInfo/${Uri.encode(feed)}"
     const val SHARE_TO_CHAT = "shareToChat/{post}"
     fun shareToChat(post: String) = "shareToChat/${Uri.encode(post)}"
 

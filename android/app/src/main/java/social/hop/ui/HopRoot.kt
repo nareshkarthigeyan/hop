@@ -376,6 +376,7 @@ private fun NavGraphBuilder.graph() {
     screen(Routes.GROUP_INFO, listOf(navArgument("id") { type = NavType.StringType })) { social.hop.ui.messages.GroupInfoScreen(it.arguments!!.getString("id")!!) }
     screen(Routes.GROUP_ADD, listOf(navArgument("id") { type = NavType.StringType })) { social.hop.ui.messages.GroupAddScreen(it.arguments!!.getString("id")!!) }
     // chat
+    screen(Routes.CHAT_INFO, listOf(navArgument("feed") { type = NavType.StringType })) { social.hop.ui.messages.info.ChatInfoScreen(it.arguments!!.getString("feed")!!) } // chat
     screen(Routes.SHARE_TO_CHAT, listOf(navArgument("post") { type = NavType.StringType })) { social.hop.ui.messages.ShareToChatScreen(it.arguments!!.getString("post")!!) }
     screen(Routes.FORWARD, listOf(navArgument("chat") { type = NavType.StringType }, navArgument("id") { type = NavType.StringType })) {
         social.hop.ui.messages.ForwardScreen(it.arguments!!.getString("chat")!!, it.arguments!!.getString("id")!!)

@@ -70,6 +70,7 @@ import social.hop.data.model.Profile
 import social.hop.media.ImageCodec
 import social.hop.ui.LocalNavigator
 import social.hop.ui.Routes
+import social.hop.ui.messages.info.chatInfoTabs
 import social.hop.ui.avatar.Avatar
 import social.hop.ui.common.friendly
 import social.hop.ui.common.hopViewModel
@@ -204,6 +205,10 @@ fun GroupInfoScreen(id: String) {
     var photoSheet by remember { mutableStateOf(false) }
     var leaving by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
+    val shared = hopViewModel(key = "chat-shared-$id") { social.hop.ui.messages.info.ChatSharedViewModel(it, id) }
+    val sharedState by shared.state.collectAsStateWithLifecycle()
+    var infoTab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    val infoActions = social.hop.ui.messages.info.rememberChatInfoActions(id)
 
     Column(Modifier.fillMaxSize().background(c.background).imePadding().testTag("group-info-screen")) {
         HopTopBar("Group info", onBack = nav::back)
@@ -217,6 +222,7 @@ fun GroupInfoScreen(id: String) {
             return@Column
         }
         val member = g.iAmMember
+        val infoCtx = social.hop.ui.messages.info.ChatInfoContext(id, sharedState.items, sharedState.me, admins = g.admins.toSet() + g.owner, actions = infoActions)
         LazyColumn(Modifier.weight(1f)) {
             item("head") {
                 Column(Modifier.fillMaxWidth().padding(top = Space.xl, bottom = Space.l), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -358,8 +364,11 @@ fun GroupInfoScreen(id: String) {
                         Text("Delete chat", style = HopTheme.type.headline, color = c.danger)
                     }
                 }
-                Spacer(Modifier.height(Space.xxl))
+                Spacer(Modifier.height(Space.l))
+                Hairline()
             }
+            // chat: everything shared in the group, in tabs (Media, Links, Lists…).
+            chatInfoTabs(infoCtx, infoTab) { infoTab = it }
         }
 
         sheetFor?.let { p ->

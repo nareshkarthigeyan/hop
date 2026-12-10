@@ -577,6 +577,11 @@ fun ChatThread(
         vm.load()
         onPauseOrDispose { }
     }
+    // A message asked for from elsewhere (the info page, a reminder) comes into view once loaded.
+    val jump by ChatJump.pending.collectAsState()
+    LaunchedEffect(jump, state.loading) {
+        if (!state.loading && state.items.isNotEmpty()) ChatJump.take(vm.chat)?.let { id -> delay(120); vm.jumpTo(id) }
+    }
     LaunchedEffect(vm) {
         vm.scrollTo.collect { id ->
             val i = vm.state.value.rows.asReversed().indexOfFirst { it.key == id }
