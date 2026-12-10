@@ -1,7 +1,35 @@
 Hop
 Copyright 2026 Naresh Karthigeyan and the Hop contributors
 
-This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+Hop is free software: you can redistribute it and/or modify it under the terms
+of the GNU General Public License as published by the Free Software Foundation,
+either version 3 of the License, or (at your option) any later version.
+See LICENSE.
+
+Hop is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
+without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR
+PURPOSE. See the GNU General Public License for more details.
+
+Parts of the Android Jam player are adapted from BitChord
+(https://github.com/kushagrasinghx/BitChord), Copyright BitChord contributors,
+licensed under the GNU General Public License v3 (GPL-3.0). Each adapted file
+says so in its header and names its BitChord source:
+
+    android/app/src/main/java/social/hop/jam/JamShuffle.kt
+        from app/src/main/java/com/music/bitchord/playback/QueueShuffle.kt
+    android/app/src/main/java/social/hop/jam/JamQueueHistory.kt
+        from app/src/main/java/com/music/bitchord/playback/QueueHistory.kt
+    android/app/src/main/java/social/hop/ui/jam/JamSheetMotion.kt
+        from app/src/main/java/com/music/bitchord/ui/player/PlayerSheetMotion.kt
+        and sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player/PlayerDrawer.kt
+    android/app/src/main/java/social/hop/ui/jam/JamVolume.kt
+        from app/src/main/java/com/music/bitchord/ui/player/AndroidPlayerHost.kt
+
+The Jam queue's latest-only undo follows the idea of BitChord's
+app/src/main/java/com/music/bitchord/playback/QueueScreenUndo.kt.
+
+Versions 0.7.0 and 0.8.0 were released under the Apache License, Version 2.0.
+Those releases remain available under its terms.
 
 Hop was released under the MIT License up to and including version 0.6.0.
 Contributions made under that license remain available under its terms:

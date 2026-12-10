@@ -17,6 +17,27 @@ data class JamTrack(
     val addedBy: Profile,
 )
 
+/**
+ * A friend's personal Jam (#92), as my phone sees it: who's in it and what's playing. Only
+ * their friends can see it (it's sealed to them), and join it when [canJoin].
+ */
+data class FriendJam(
+    val room: String,
+    val host: Profile,
+    val title: String,
+    /** What's playing; null before the first song. */
+    val track: JamTrack?,
+    val playing: Boolean,
+    /** Who's in, the host first. */
+    val listeners: List<Profile>,
+    /** The host lets friends join ("Friends can join"). */
+    val canJoin: Boolean,
+    /** I'm in it. */
+    val joined: Boolean,
+    val startedMs: Long,
+    val activeMs: Long,
+)
+
 /** The room I am in. */
 data class Jam(
     val room: String,
@@ -43,6 +64,8 @@ data class Jam(
     val controllers: List<FeedId> = emptyList(),
     /** I may control the player now (the core works it out). */
     val canControl: Boolean = true,
+    /** A personal Jam (#92): not tied to a chat ([chat] is empty); friends of its host can join. */
+    val personal: Boolean = false,
 ) {
     val currentIndex: Int get() = queue.indexOfFirst { it.id == current }
     val currentTrack: JamTrack? get() = queue.firstOrNull { it.id == current }

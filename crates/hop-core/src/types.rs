@@ -503,6 +503,9 @@ pub enum HopEvent {
         chat: String,
         reason: String,
     },
+    /// jam (#92): a friend's personal Jam started, changed or ended: read
+    /// `friends_jams` again.
+    FriendsJamsChanged,
     /// jam: someone invited me to a Jam (ring like a call: "Aria started a Jam").
     JamInvited {
         chat: String,

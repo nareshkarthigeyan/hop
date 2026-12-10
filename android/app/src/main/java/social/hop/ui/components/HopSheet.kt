@@ -16,6 +16,8 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.dp
 import social.hop.ui.theme.HopTheme
 import social.hop.ui.theme.Space
@@ -46,6 +48,8 @@ fun HopSheet(onDismiss: () -> Unit, tag: String? = null, content: @Composable Co
                 .navigationBarsPadding()
                 .padding(horizontal = Space.page)
                 .padding(top = Space.s, bottom = Space.xl)
+                // A sheet is its own window: export its test tags too (HopRoot does it for the app's).
+                .semantics { testTagsAsResourceId = true }
                 .then(if (tag != null) Modifier.testTag(tag) else Modifier),
             content = content,
         )

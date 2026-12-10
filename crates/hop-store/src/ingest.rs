@@ -417,6 +417,8 @@ pub(crate) fn index_content(
         | Content::PublicGroup { .. } => {
             crate::profile_lane::index(tx, me, my_pk, msg, sort_ts, out)?
         }
+        // jam: read on demand by kind and author (`Store::messages_of_kind`).
+        Content::JamRelay { .. } | Content::JamLive { .. } | Content::SongOfDay { .. } => {}
         // feed: 0.4 polls.
         Content::Poll { .. } | Content::PollVote { .. } => crate::polls::index(tx, msg)?,
         // feed: photo posts. Only the post's own author can mark it.

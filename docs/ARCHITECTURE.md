@@ -458,7 +458,7 @@ message; votes are `PollVote` extension messages. When `poll` is set, show
 ### Jam (listen and watch together)
 
 ```
-fn jam_start(chat: String, title: String) -> JamView        // hosts a room here, posts the invite to the chat
+fn jam_start(chat: String, title: String) -> JamView        // opens a room (I am its first host), posts the invite
 fn jam_join(chat: String, message_id: String) -> JamView    // from an invite in that chat; blocks ≤ ~30 s
 fn jam_invite(chat: String)                                  // posts my room's invite to another chat
 fn jam_command(command: JamCommand)                          // Add { tracks, play_next } | Remove { item } | Move { item, to }
@@ -474,16 +474,37 @@ fn jam_current() -> Option<JamView>    fn jam_chat_log() -> Vec<JamChatLine>
 JamView { room, chat, title, host: ProfileView, am_host, members: Vec<ProfileView>,
           queue: Vec<JamTrackView { id, video_id, title, artist, duration_ms, added_by }>,
           current: Option<u32>, playing, position_ms, at_ms /* this phone's clock */, rev, connected,
-          control: JamControlMode, controllers: Vec<String> /* feed ids */, can_control /* me */ }
+          control: JamControlMode, controllers: Vec<String> /* feed ids */, can_control /* me */,
+          personal /* not tied to a chat (#92) */ }
 JamChatLine { id, author: ProfileView, from_me, text, ts }
 ChatItemView.jam: Option<JamInviteView { room, title, host: ProfileView, ended, joined }>
 HopEvent::JamChanged { jam } | JamChat { line } | JamEnded { room, chat, reason: "left"|"ended"|"lost" }
         | JamInvited { chat, message_id, from, title }       // ring like a call
+        | FriendsJamsChanged                                  // #92: read friends_jams again
+fn jam_start_personal(title, friends_can_join: bool, show_to_friends: bool) -> JamView   // #92
+fn friends_jams() -> Vec<FriendJamView { room, host, title, track, playing, listeners,
+                                         can_join, joined, started_ms, active_ms }>
+fn jam_join_friend(host_feed: String) -> JamView             // only a friend, only with can_join
 ```
 
-One room per phone. Nothing about a room is stored: the core keeps the room
-(`hop_net::jam`) and its chat in memory, and the app may save the chat
-transcript locally when the person asks. The expected position at time `now`
+Discover reads `HopBackend.liveJams()` (`social.hop.jam.LiveJams`): friends'
+joinable personal Jams plus the live Jam of each of my groups. A personal one
+joins with `JamManager.join("", hostFeed)`; `startJam("", title)` starts one.
+
+One room per phone. From 0.9 no phone owns a room (#90): every change is a
+signed event (`hop_proto::jam_room`), every member keeps the room's events in
+memory and folds them with the same rule, so all members hold the same room,
+the same host (the designated one while present, else the earliest-joined
+member still there) and the same control policy, which every phone enforces
+on every event. `hop_net::jam_mesh` links the members to each other
+(`hop/jam/3`), floods new events, marks silent members gone and bridges 0.8
+phones; `hop_net::jam` is the 0.8 host/member engine, still used for rooms a
+0.8 phone hosts. The core posts my own events to my feed sealed with the room
+key (`Content::JamRelay`, read back by tag with `Store::messages_of_kind`), so
+pubs carry them and a phone joining late or coming back gets the room from
+any member or from feeds. The room's chat stays in memory only; the app may
+save the chat transcript locally when the person asks. Rust-only for tests:
+`jam_vanish` (drop out like a phone that dies). The expected position at time `now`
 is `position_ms + (now − at_ms)` while `playing`. Wire format: PROTOCOL.md
 "Jam". Rust-only for tests: `jam_join_with_token`.
 
@@ -501,8 +522,14 @@ Jam screen, Zen, picture-in-picture), parked (sound only) in music mode,
 which seeks when it drifts more than 1.5 s from the shared timeline. While the
 app is not visible the player pauses on this phone only (YouTube's embed may
 not play unseen); leaving the app while a Jam plays enters picture-in-picture
-instead (`JamPip`; a call's picture-in-picture comes first). Jam needs no
-store migration and no Hello flag.
+instead (`JamPip`; a call's picture-in-picture comes first). The player
+opens split (player on top, Up next / Chat / People below) and folds into a
+full player over a peek bar; that move and its slide to the mini-player
+follow BitChord's motion (`JamSheetMotion`); shuffle is an edit to the shared
+queue that can be turned back (`JamShuffle`). `JamTempo` looks up the playing
+song's BPM on Deezer's public API (`search?q=`, then `track/{id}`), sending
+only its title and artist, for the head-bob; only while in a Jam, once per
+track. Jam needs no store migration and no Hello flag.
 
 ### Photo posts and the photo archive
 

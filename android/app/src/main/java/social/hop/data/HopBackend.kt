@@ -619,6 +619,21 @@ interface HopBackend {
 
     suspend fun jamCurrent(): social.hop.data.model.Jam? = null
 
+    /**
+     * Starts a personal Jam (#92), not tied to a chat. With [showToFriends] my friends see it;
+     * with [friendsCanJoin] any of them can join.
+     */
+    suspend fun jamStartPersonal(title: String, friendsCanJoin: Boolean, showToFriends: Boolean): social.hop.data.model.Jam =
+        throw social.hop.data.model.HopException.Invalid("This needs a newer version of Hop")
+
+    /** My friends' personal Jams going on now, most recently active first. */
+    suspend fun friendsJams(): List<social.hop.data.model.FriendJam> = emptyList()
+
+
+    /** Joins [host]'s personal Jam (finds someone in it; can take a while). */
+    suspend fun jamJoinFriend(host: FeedId): social.hop.data.model.Jam =
+        throw social.hop.data.model.HopException.Invalid("This needs a newer version of Hop")
+
     suspend fun jamChatLog(): List<social.hop.data.model.JamChatLine> = emptyList()
 
     // ---- links ----------------------------------------------------------------

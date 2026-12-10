@@ -318,6 +318,19 @@ impl JamState {
     /// knows the control setting, so all of them come to the same state.
     pub fn apply_as(&mut self, cmd: &Command, by: [u8; 32], now_ms: i64, controls: bool) -> bool {
         let before = self.clone();
+        self.apply_effect(cmd, by, now_ms, controls);
+        let changed = *self != before;
+        self.rev = before.rev;
+        if changed {
+            self.rev = before.rev + 1;
+        }
+        changed
+    }
+
+    /// [`JamState::apply_as`] without telling whether anything changed (and
+    /// without touching `rev`): no copy of the state, for replaying long logs
+    /// (`crate::jam_room`).
+    pub fn apply_effect(&mut self, cmd: &Command, by: [u8; 32], now_ms: i64, controls: bool) {
         let pos = self.position_at(now_ms);
         match cmd {
             Command::Add { tracks, next } => {
@@ -453,11 +466,6 @@ impl JamState {
                 self.queue.extend(rest);
             }
         }
-        let changed = *self != before;
-        if changed {
-            self.rev = before.rev + 1;
-        }
-        changed
     }
 
     /// A state as it may travel in a `State` or `Welcome` (at most [`MAX_QUEUE`] tracks).

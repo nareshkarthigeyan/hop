@@ -15,6 +15,7 @@ mod friends; // 0.6 friends and nudges
 mod group_links; // groups (0.8): invite links
 mod health; // growth
 mod jam; // jam
+mod jam_live; // jam: personal Jams (#92)
 mod karma;
 mod logging;
 mod node;

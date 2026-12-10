@@ -175,6 +175,37 @@ sealed interface ChatRow {
         override val key get() = "jam-" + log.id
         override val ts get() = log.endedAt
     }
+
+    /**
+     * jam: Jams that are over, as one quiet centred line: their invites (only a live Jam shows
+     * as a card) and any chats saved from them, consecutive ones merged.
+     */
+    data class JamsEnded(val invites: List<ChatItem>, val logs: List<social.hop.jam.JamLog>) : ChatRow {
+        override val key get() = "jams-ended-" + (invites.firstOrNull()?.id ?: logs.first().id)
+        override val ts get() = maxOf(invites.maxOfOrNull { it.ts } ?: 0L, logs.maxOfOrNull { it.endedAt } ?: 0L)
+    }
+
+    companion object {
+        /** [rows] with ended Jams' invites and saved Jam chats folded into [JamsEnded] lines. */
+        fun foldEndedJams(rows: List<ChatRow>): List<ChatRow> {
+            val out = ArrayList<ChatRow>(rows.size)
+            for (r in rows) {
+                val invite = (r as? Message)?.item?.takeIf { it.jam?.ended == true && !it.removed }
+                val log = (r as? Jam)?.log
+                if (invite == null && log == null) {
+                    out += r
+                    continue
+                }
+                val prev = out.lastOrNull() as? JamsEnded
+                val merged = JamsEnded(
+                    (prev?.invites.orEmpty()) + listOfNotNull(invite),
+                    (prev?.logs.orEmpty()) + listOfNotNull(log),
+                )
+                if (prev != null) out[out.lastIndex] = merged else out += merged
+            }
+            return out
+        }
+    }
 }
 
 // ---- State -----------------------------------------------------------------------
@@ -217,9 +248,9 @@ data class ChatThreadState(
         val messages = (items + pending.filter { p -> items.none { it.id == p.id } }).map { item ->
             if (item.event != null || item.nudge) ChatRow.System(item) else ChatRow.Message(item, pending = item.id.startsWith("pending-"))
         }
-        if (calls.isEmpty() && jamLogs.isEmpty()) return messages
+        if (calls.isEmpty() && jamLogs.isEmpty()) return ChatRow.foldEndedJams(messages)
         // Stable sort: messages keep their order, calls and saved Jams slot in at their time.
-        return (messages + calls.map { ChatRow.Call(it) } + jamLogs.map { ChatRow.Jam(it) }).sortedBy { it.ts }
+        return ChatRow.foldEndedJams((messages + calls.map { ChatRow.Call(it) } + jamLogs.map { ChatRow.Jam(it) }).sortedBy { it.ts })
     }
 
     /** Ids of messages whose text contains [query], newest first. */
@@ -669,6 +700,12 @@ fun ChatThread(
         // jam: the chat's live Jam stays in reach above the messages.
         social.hop.ui.jam.JamChatBar(vm.chat, state.items)
         CountdownBar(vm.chat, state.items, myFeed) // chat lane (#103)
+        // jam (#92): or a friend here is in a personal Jam I can see (one bar at a time).
+        val chatJam = remember(state.items) { social.hop.jam.JamChats.active(state.items) }
+        if (chatJam == null) {
+            val feeds = remember(vm.chat, members) { if (vm.isGroup) members.filterNot { it.isMe }.map { it.feed } else listOf(vm.chat) }
+            social.hop.ui.jam.FriendJamBar(feeds)
+        }
         Box(Modifier.weight(1f).chatWallpaper(wallpaper, colors)) {
             LazyColumn(
                 Modifier.fillMaxSize().testTag("chat"),
@@ -691,6 +728,7 @@ fun ChatThread(
                             }
                             is ChatRow.Call -> social.hop.ui.call.CallLogRow(row.entry, callBack)
                             is ChatRow.Jam -> social.hop.ui.jam.JamLogRow(row.log)
+                            is ChatRow.JamsEnded -> social.hop.ui.jam.JamsEndedRow(row.invites.size.coerceAtLeast(row.logs.size), row.ts, row.logs)
                             is ChatRow.Message -> {
                                 val m = row.item
                                 fun same(o: ChatRow?) = o is ChatRow.Message && o.item.author.feed == m.author.feed && abs(o.ts - m.ts) <= 10 * 60_000

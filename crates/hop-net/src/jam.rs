@@ -47,17 +47,17 @@ use crate::NetEvent;
 use crate::shared::{Shared, lock};
 
 /// A join that nobody answered (as opposed to one refused because the room ended).
-const JAM_UNREACHABLE: &str = "couldn't reach this Jam. Try again in a moment";
+pub(crate) const JAM_UNREACHABLE: &str = "couldn't reach this Jam. Try again in a moment";
 /// The join handshake (stream, Join, first answer) is given this long.
-const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
+pub(crate) const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 /// Members ping the host this often (clock offset and liveness).
 const PING_EVERY: Duration = Duration::from_secs(2);
 /// No frame from the host for this long: the host is gone.
 const HOST_SILENCE: Duration = Duration::from_secs(10);
 /// No frame from a member for this long: the member is gone.
-const MEMBER_SILENCE: Duration = Duration::from_secs(15);
+pub(crate) const MEMBER_SILENCE: Duration = Duration::from_secs(15);
 /// A frame write that takes longer than this drops the link.
-const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
+pub(crate) const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
 /// Frames waiting to be written on one link; a link that falls this far behind is dropped.
 /// (A whole 5,000-track state is 26 frames.)
 const LINK_QUEUE: usize = 128;
@@ -67,11 +67,11 @@ const RETRY_GAP: Duration = Duration::from_millis(1500);
 /// How long to keep trying a successor before skipping it.
 const SUCCESSOR_PATIENCE: Duration = Duration::from_secs(15);
 /// Redirects followed per join attempt.
-const MAX_REDIRECTS: usize = 2;
+pub(crate) const MAX_REDIRECTS: usize = 2;
 /// Clock samples kept; the one with the shortest round trip wins.
-const CLOCK_SAMPLES: usize = 8;
+pub(crate) const CLOCK_SAMPLES: usize = 8;
 /// Candidates dialled at once when the invite's host does not answer.
-const MAX_PARALLEL_DIALS: usize = 12;
+pub(crate) const MAX_PARALLEL_DIALS: usize = 12;
 
 /// A room as the app sees it. `state.at_ms` is on this phone's clock.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -87,6 +87,8 @@ pub struct JamSnapshot {
     pub connected: bool,
     /// Who may control the player (what a 0.6 host does: everyone).
     pub control: Control,
+    /// A chat's Jam or a personal one (0.8 rooms are always a chat's).
+    pub kind: hop_proto::jam_room::RoomKind,
 }
 
 /// Why I am no longer in a room.
@@ -122,10 +124,16 @@ pub enum JamEvent {
         cmd: Command,
         title: Option<String>,
     },
+    /// My new events in the room, to post to my feed (sealed with the room
+    /// key) so pubs carry them like group messages.
+    Relay {
+        room: RoomId,
+        events: Vec<hop_proto::jam_room::Event>,
+    },
 }
 
 /// The track a command is about, before it is applied (it may be gone after).
-fn title_before(cmd: &Command, s: &JamState) -> Option<String> {
+pub(crate) fn title_before(cmd: &Command, s: &JamState) -> Option<String> {
     match cmd {
         Command::Remove { item } | Command::Move { item, .. } | Command::Select { item } => s
             .queue
@@ -138,7 +146,7 @@ fn title_before(cmd: &Command, s: &JamState) -> Option<String> {
 }
 
 /// What playing after Next / Prev.
-fn title_after(cmd: &Command, s: &JamState) -> Option<String> {
+pub(crate) fn title_after(cmd: &Command, s: &JamState) -> Option<String> {
     match cmd {
         Command::Next | Command::Prev => s.current_index().map(|i| s.queue[i].title.clone()),
         _ => None,
@@ -166,9 +174,11 @@ enum Role {
     Reconnecting,
 }
 
-struct Room {
+pub(crate) struct Room {
     room: RoomId,
     token: Token,
+    /// Who opened it (the invite's host): a 0.9 room made from it keeps it as founder.
+    founder: PublicKey,
     title: String,
     host: PublicKey,
     members: Vec<PublicKey>,
@@ -197,8 +207,16 @@ struct Room {
 
 #[derive(Default)]
 pub(crate) struct Jams {
-    room: std::sync::Mutex<Option<Room>>,
-    joining: std::sync::atomic::AtomicBool,
+    /// A room run the 0.8 way: hosted here (0.8 emulation in tests) or followed
+    /// (a 0.8 phone hosts it).
+    pub(crate) room: std::sync::Mutex<Option<Room>>,
+    pub(crate) joining: std::sync::atomic::AtomicBool,
+    /// A 0.9 room (`crate::jam_mesh`).
+    pub(crate) mesh: std::sync::Mutex<Option<crate::jam_mesh::Mesh>>,
+    /// Signs my events.
+    pub(crate) identity: std::sync::Mutex<Option<hop_proto::Identity>>,
+    /// The last 0.9 room that closed here.
+    pub(crate) last_ended: std::sync::Mutex<RoomId>,
 }
 
 impl Room {
@@ -214,6 +232,7 @@ impl Room {
             state,
             connected: !matches!(self.role, Role::Reconnecting),
             control: self.control.clone(),
+            kind: hop_proto::jam_room::RoomKind::Chat,
         }
     }
 
@@ -356,7 +375,7 @@ impl Room {
     }
 }
 
-async fn read_frame(recv: &mut RecvStream) -> Result<Frame, String> {
+pub(crate) async fn read_frame(recv: &mut RecvStream) -> Result<Frame, String> {
     let mut len = [0u8; 4];
     recv.read_exact(&mut len).await.map_err(|e| e.to_string())?;
     let len = u32::from_be_bytes(len) as usize;
@@ -368,7 +387,7 @@ async fn read_frame(recv: &mut RecvStream) -> Result<Frame, String> {
     Frame::decode(&buf).map_err(|e| e.to_string())
 }
 
-async fn write_frame(send: &mut SendStream, frame: &Frame) -> Result<(), String> {
+pub(crate) async fn write_frame(send: &mut SendStream, frame: &Frame) -> Result<(), String> {
     let wire = frame.encode().map_err(|e| e.to_string())?;
     tokio::time::timeout(WRITE_TIMEOUT, send.write_all(&wire))
         .await
@@ -378,7 +397,7 @@ async fn write_frame(send: &mut SendStream, frame: &Frame) -> Result<(), String>
 
 /// Writes queued frames until the queue closes (then finishes the stream politely and closes
 /// the connection) or the link is cancelled.
-async fn writer(
+pub(crate) async fn writer(
     conn: Connection,
     mut send: SendStream,
     mut rx: mpsc::Receiver<Bytes>,
@@ -407,21 +426,23 @@ async fn writer(
 }
 
 /// A host's Welcome and the open link it came on.
-struct Joined {
-    w: Welcome,
-    conn: Connection,
-    send: SendStream,
-    recv: RecvStream,
+pub(crate) struct Joined {
+    pub(crate) w: Welcome,
+    pub(crate) conn: Connection,
+    pub(crate) send: SendStream,
+    pub(crate) recv: RecvStream,
     /// The link negotiated `hop/jam/2`.
-    v2: bool,
+    pub(crate) v2: bool,
 }
 
 /// What a join attempt came to.
-enum Answer {
+pub(crate) enum Answer {
     Welcome(Box<Joined>),
     Redirect(PublicKey),
     Refused(Refusal),
     Failed(String),
+    /// A 0.9 phone let me into its room (`hop/jam/3`).
+    Mesh(Box<crate::jam_mesh::Linked3>),
 }
 
 impl Shared {
@@ -443,10 +464,21 @@ impl Shared {
     }
 
     pub(crate) fn jam_snapshot(&self) -> Option<JamSnapshot> {
+        if let Some(s) = self.mesh_snapshot() {
+            return Some(s);
+        }
         lock(&self.jams.room).as_ref().map(|r| r.snapshot(self.me))
     }
 
+    /// 0.8 behaviour only (tests stand in for 0.8 and 0.6 phones with it).
+    pub(crate) fn jam_legacy_only(&self) -> bool {
+        self.cfg.jam_legacy_only || self.cfg.jam_v1_only
+    }
+
     pub(crate) fn jam_chat_log(&self) -> Vec<ChatLine> {
+        if let Some(l) = self.mesh_chat_log() {
+            return l;
+        }
         lock(&self.jams.room)
             .as_ref()
             .map(|r| r.chat.iter().cloned().collect())
@@ -468,12 +500,16 @@ impl Shared {
             .validate_up_to(MAX_QUEUE_V2)
             .map_err(|e| e.to_string())?;
         let mut slot = lock(&self.jams.room);
-        if slot.is_some() || self.jams.joining.load(std::sync::atomic::Ordering::Relaxed) {
+        if slot.is_some()
+            || self.mesh_active()
+            || self.jams.joining.load(std::sync::atomic::Ordering::Relaxed)
+        {
             return Err("already in a Jam".into());
         }
         let r = Room {
             room,
             token,
+            founder: self.me,
             title,
             host: self.me,
             members: vec![self.me],
@@ -498,6 +534,9 @@ impl Shared {
 
     /// Applies (hosting) or sends (member) a command.
     pub(crate) fn jam_command(&self, cmd: Command) -> Result<(), String> {
+        if self.mesh_active() {
+            return self.mesh_command(cmd);
+        }
         cmd.validate().map_err(|e| e.to_string())?;
         let mut slot = lock(&self.jams.room);
         let r = slot.as_mut().ok_or("not in a Jam")?;
@@ -558,6 +597,9 @@ impl Shared {
 
     /// Says something in the room's chat.
     pub(crate) fn jam_say(&self, text: String) -> Result<(), String> {
+        if self.mesh_active() {
+            return self.mesh_say(text);
+        }
         let text = text.trim().to_string();
         if text.is_empty() || text.chars().count() > MAX_CHAT_CHARS {
             return Err("bad message".into());
@@ -596,6 +638,9 @@ impl Shared {
         mode: Option<ControlMode>,
         grant: Option<(PublicKey, bool)>,
     ) -> Result<(), String> {
+        if self.mesh_active() {
+            return self.mesh_set_control(mode, grant);
+        }
         let mut slot = lock(&self.jams.room);
         let r = slot.as_mut().ok_or("not in a Jam")?;
         if !matches!(r.role, Role::Host { .. }) {
@@ -625,7 +670,10 @@ impl Shared {
     /// Only 0.6 frames: `to` goes to the front of the member list (Presence),
     /// then I leave (Leave), so everyone hands over to `to`; then I rejoin it.
     pub(crate) fn jam_make_host(self: &Arc<Self>, to: PublicKey) -> Result<(), String> {
-        let (room, token) = {
+        if self.mesh_active() {
+            return self.mesh_make_host(to);
+        }
+        let (room, token, founder) = {
             let mut slot = lock(&self.jams.room);
             let r = slot.as_mut().ok_or("not in a Jam")?;
             if !matches!(r.role, Role::Host { .. }) {
@@ -644,26 +692,35 @@ impl Shared {
             r.members.retain(|m| *m != self.me);
             r.members.push(self.me);
             self.jam_changed(r);
-            (r.room, r.token)
+            (r.room, r.token, r.founder)
         };
         let me = self.clone();
         self.rt
-            .spawn(async move { me.rejoin_new_host(room, token, to).await });
+            .spawn(async move { me.rejoin_new_host(room, token, to, founder).await });
         Ok(())
     }
 
     /// After making `to` host: knocks until it hosts (it may take a moment to
     /// notice), then falls back to the usual search for whoever hosts.
-    async fn rejoin_new_host(self: Arc<Self>, room: RoomId, token: Token, to: PublicKey) {
+    async fn rejoin_new_host(
+        self: Arc<Self>,
+        room: RoomId,
+        token: Token,
+        to: PublicKey,
+        founder: PublicKey,
+    ) {
         let avoid = HashSet::from([self.me]);
         let deadline = tokio::time::Instant::now() + SUCCESSOR_PATIENCE;
         while tokio::time::Instant::now() < deadline {
             if !self.still_reconnecting(room) {
                 return;
             }
-            if let Answer::Welcome(j) = self.knock_following(to, room, token, &avoid).await
-                && self.install_member(*j, token, Some(room)).is_ok()
-            {
+            let done = match self.knock_following(to, room, token, &avoid).await {
+                Answer::Welcome(j) => self.install_member(*j, token, Some(room), founder).is_ok(),
+                Answer::Mesh(l) => self.legacy_to_mesh(room, token, *l).is_ok(),
+                _ => false,
+            };
+            if done {
                 return;
             }
             tokio::time::sleep(RETRY_GAP).await;
@@ -672,9 +729,27 @@ impl Shared {
             .await;
     }
 
+    /// A 0.8 room I was in carries on as a 0.9 room on `link`'s phone: follow it there.
+    fn legacy_to_mesh(
+        self: &Arc<Self>,
+        room: RoomId,
+        token: Token,
+        link: crate::jam_mesh::Linked3,
+    ) -> Result<JamSnapshot, String> {
+        let old = lock(&self.jams.room).take();
+        let founder = old.as_ref().map_or(self.me, |r| r.founder);
+        if let Some(r) = old {
+            r.cancel.cancel();
+        }
+        self.mesh_from_legacy(room, token, founder, link)
+    }
+
     /// Leaves the room. A host hands it to the next member, or with `end` (or
     /// alone) ends it for everyone.
     pub(crate) fn jam_leave(&self, end: bool) {
+        if self.mesh_active() {
+            return self.mesh_leave(end);
+        }
         let Some(mut r) = lock(&self.jams.room).take() else {
             return;
         };
@@ -749,6 +824,10 @@ impl Shared {
             conn.close(1u32.into(), b"expected join");
             return;
         };
+        // A 0.8 phone (or 0.6) joining the 0.9 room I am in: I bridge for it.
+        if self.mesh_has(room) {
+            return self.bridge_serve(conn, send, recv, room, token, v2).await;
+        }
         // Decide under the lock, answer outside it.
         enum Verdict {
             Answer(Frame),
@@ -968,69 +1047,62 @@ impl Shared {
 
     // ------------------------------------------------------------- joining
 
-    /// Opens `hop/jam/1` to `peer` and asks to join.
+    /// Opens a Jam link to `peer` and asks to join: `hop/jam/3` first (a 0.9
+    /// phone lets me into its room), else as a 0.8 member.
     async fn knock(&self, peer: PublicKey, room: RoomId, token: Token) -> Answer {
         let Ok(id) = iroh::PublicKey::from_bytes(peer.as_bytes()) else {
             return Answer::Failed("bad peer".into());
         };
-        let attempt = async {
-            // Offer hop/jam/2, then hop/jam/1 (all a 0.6 phone serves).
-            let dial = async {
-                if self.cfg.jam_v1_only {
-                    self.endpoint
-                        .connect(EndpointAddr::new(id), ALPN)
-                        .await
-                        .map_err(|e| e.to_string())
-                } else {
-                    let opts = ConnectOptions::new().with_additional_alpns(vec![ALPN.to_vec()]);
-                    match self
-                        .endpoint
-                        .connect_with_opts(EndpointAddr::new(id), ALPN_V2, opts)
-                        .await
-                    {
-                        Ok(c) => c.await.map_err(|e| e.to_string()),
-                        Err(e) => Err(e.to_string()),
-                    }
-                }
+        let dial = async {
+            let (first, rest): (&[u8], Vec<Vec<u8>>) = if self.cfg.jam_v1_only {
+                (ALPN, vec![])
+            } else if self.jam_legacy_only() {
+                (ALPN_V2, vec![ALPN.to_vec()])
+            } else {
+                (
+                    hop_proto::jam_room::ALPN_V3,
+                    vec![ALPN_V2.to_vec(), ALPN.to_vec()],
+                )
             };
-            let conn = tokio::time::timeout(self.cfg.dial_timeout, dial)
+            let opts = ConnectOptions::new().with_additional_alpns(rest);
+            match self
+                .endpoint
+                .connect_with_opts(EndpointAddr::new(id), first, opts)
                 .await
-                .map_err(|_| "dial timed out".to_string())??;
-            let (mut send, mut recv) = tokio::time::timeout(HANDSHAKE_TIMEOUT, conn.open_bi())
-                .await
-                .map_err(|_| "no stream".to_string())?
-                .map_err(|e| e.to_string())?;
-            write_frame(&mut send, &Frame::Join { room, token }).await?;
-            let first = tokio::time::timeout(HANDSHAKE_TIMEOUT, read_frame(&mut recv))
-                .await
-                .map_err(|_| "no answer".to_string())??;
-            Ok::<_, String>((conn, send, recv, first))
+            {
+                Ok(c) => c.await.map_err(|e| e.to_string()),
+                Err(e) => Err(e.to_string()),
+            }
         };
-        match attempt.await {
-            Ok((conn, send, recv, Frame::Welcome(w))) if w.room == room => {
-                let v2 = conn.alpn() == ALPN_V2;
-                Answer::Welcome(Box::new(Joined {
-                    w,
-                    conn,
-                    send,
-                    recv,
-                    v2,
-                }))
-            }
-            Ok((conn, _, _, f)) => {
-                conn.close(0u32.into(), b"thanks");
-                match f {
-                    Frame::Redirect { host } => Answer::Redirect(PublicKey(host)),
-                    Frame::Refused { reason } => Answer::Refused(reason),
-                    _ => Answer::Failed("unexpected answer".into()),
-                }
-            }
-            Err(e) => Answer::Failed(e),
+        let conn = match tokio::time::timeout(self.cfg.dial_timeout, dial).await {
+            Ok(Ok(c)) => c,
+            Ok(Err(e)) => return Answer::Failed(e),
+            Err(_) => return Answer::Failed("dial timed out".into()),
+        };
+        if conn.alpn() == hop_proto::jam_room::ALPN_V3 {
+            use crate::jam_mesh::Answer3;
+            use hop_proto::jam_room::{Frame3, Refusal3, join_key, join_proof};
+            let hello = Frame3::Hello {
+                room,
+                proof: join_proof(&join_key(&room, &token), &self.me.0),
+                have: Vec::new(),
+            };
+            return match self.hello3(conn, peer.0, hello).await {
+                Ok(Answer3::Mesh(l)) => Answer::Mesh(l),
+                Ok(Answer3::Refused(r)) => Answer::Refused(match r {
+                    Refusal3::BadToken => Refusal::BadToken,
+                    Refusal3::Full => Refusal::Full,
+                    Refusal3::NoRoom | Refusal3::Ended => Refusal::NoRoom,
+                }),
+                Ok(_) => Answer::Failed("unexpected answer".into()),
+                Err(e) => Answer::Failed(e),
+            };
         }
+        self.legacy_handshake(conn, room, token).await
     }
 
     /// Knocks on `peer`, following redirects (never back to anyone in `avoid`).
-    async fn knock_following(
+    pub(crate) async fn knock_following(
         &self,
         peer: PublicKey,
         room: RoomId,
@@ -1086,9 +1158,10 @@ impl Shared {
         if lock(&self.jams.room).is_some() || self.jams.joining.swap(true, Ordering::SeqCst) {
             return Err("already in a Jam".into());
         }
+        let founder = candidates.first().copied().unwrap_or(self.me);
         let res = self.clone().find_room(room, token, candidates).await;
         let out = match res {
-            Ok(j) => self.install_member(*j, token, None),
+            Ok(j) => self.install_member(*j, token, None, founder),
             Err(e) => Err(e),
         };
         self.jams.joining.store(false, Ordering::SeqCst);
@@ -1127,7 +1200,7 @@ impl Shared {
                 Answer::Failed(e) => {
                     tracing::debug!(peer = ?first, "jam: invite's host did not answer: {e}")
                 }
-                Answer::Redirect(_) => {}
+                Answer::Redirect(_) | Answer::Mesh(_) => {}
             }
             rest
         };
@@ -1172,11 +1245,12 @@ impl Shared {
     }
 
     /// Becomes (or, with `existing`, stays) a member of the room in `w`.
-    fn install_member(
+    pub(crate) fn install_member(
         self: &Arc<Self>,
         joined: Joined,
         token: Token,
         reconnect_of: Option<RoomId>,
+        founder: PublicKey,
     ) -> Result<JamSnapshot, String> {
         let Joined {
             w,
@@ -1200,6 +1274,7 @@ impl Shared {
                 *slot = Some(Room {
                     room: w.room,
                     token,
+                    founder,
                     title: w.title,
                     host,
                     members: w.members.into_iter().map(PublicKey).collect(),
@@ -1452,7 +1527,7 @@ impl Shared {
     /// The host left (`graceful`) or stopped answering. Unless it comes back,
     /// the first remaining member in join order hosts from now on.
     async fn host_lost(self: Arc<Self>, old: PublicKey, id: u64, graceful: bool) {
-        let (room, token) = {
+        let (room, token, founder) = {
             let mut slot = lock(&self.jams.room);
             let Some(r) = slot.as_mut() else {
                 return;
@@ -1463,14 +1538,21 @@ impl Shared {
             r.role = Role::Reconnecting;
             r.members.retain(|m| *m != old);
             self.jam_changed(r);
-            (r.room, r.token)
+            (r.room, r.token, r.founder)
         };
         if !graceful {
             // A blip, not a departure? The host may still be there.
             for _ in 0..HOST_RETRIES {
-                if let Answer::Welcome(j) = self.knock(old, room, token).await {
-                    let _ = self.install_member(*j, token, Some(room));
-                    return;
+                match self.knock(old, room, token).await {
+                    Answer::Welcome(j) => {
+                        let _ = self.install_member(*j, token, Some(room), founder);
+                        return;
+                    }
+                    Answer::Mesh(l) => {
+                        let _ = self.legacy_to_mesh(room, token, *l);
+                        return;
+                    }
+                    _ => {}
                 }
                 if !self.still_reconnecting(room) {
                     return;
@@ -1492,6 +1574,9 @@ impl Shared {
         // The host stopped answering (rather than handing the room over).
         lost: bool,
     ) {
+        let founder = lock(&self.jams.room)
+            .as_ref()
+            .map_or(self.me, |r| r.founder);
         loop {
             let successor = {
                 let mut slot = lock(&self.jams.room);
@@ -1504,6 +1589,33 @@ impl Shared {
                 let next = r.members.iter().find(|m| !skipped.contains(m)).copied();
                 match next {
                     Some(m) if m != self.me => m,
+                    _ if !self.jam_legacy_only() => {
+                        // My turn, and I speak hop/jam/3: the room goes on as a 0.9 room
+                        // (no host to lose from now on); 0.8 phones that look for me are
+                        // bridged, 0.9 ones join it.
+                        let r = slot.take();
+                        drop(slot);
+                        if let Some(r) = r {
+                            let mut state = r.state.clone();
+                            state.at_ms = state.at_ms.saturating_sub(r.offset_ms);
+                            r.cancel.cancel();
+                            if let Err(e) = self.mesh_take_over(
+                                r.room,
+                                r.token,
+                                r.title.clone(),
+                                state,
+                                r.control.clone(),
+                            ) {
+                                tracing::debug!("jam: could not carry the room on: {e}");
+                                self.jam_emit(JamEvent::Ended {
+                                    room: r.room,
+                                    reason: JamEndReason::Lost,
+                                    was_host: false,
+                                });
+                            }
+                        }
+                        return;
+                    }
                     _ => {
                         // My turn: everyone else will find me.
                         r.state.at_ms = r.state.at_ms.saturating_sub(r.offset_ms);
@@ -1528,7 +1640,12 @@ impl Shared {
                 }
                 match self.knock_following(successor, room, token, &skipped).await {
                     Answer::Welcome(j) => {
-                        if self.install_member(*j, token, Some(room)).is_ok() {
+                        if self.install_member(*j, token, Some(room), founder).is_ok() {
+                            return;
+                        }
+                    }
+                    Answer::Mesh(l) => {
+                        if self.legacy_to_mesh(room, token, *l).is_ok() {
                             return;
                         }
                     }

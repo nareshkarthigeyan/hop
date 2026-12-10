@@ -34,6 +34,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -201,7 +203,7 @@ fun JamChatBar(chat: String, items: List<ChatItem>) {
                     .testTag("jam-chat-bar"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                JamLogo(32.dp, bobbing = live?.playing == true)
+                JamLogo(32.dp, bobbing = live?.playing == true, bpm = rememberJamBpm())
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text(invite.title, style = HopTheme.type.label, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -256,7 +258,7 @@ fun JamInviteCard(item: ChatItem, invite: JamInvite, interactive: Boolean = true
             .testTag(if (interactive) "jam-card" else "jam-card-lifted"),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            JamLogo(40.dp, bobbing = live?.playing == true)
+            JamLogo(40.dp, bobbing = live?.playing == true, bpm = rememberJamBpm())
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(invite.title, style = HopTheme.type.headline, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -298,6 +300,43 @@ fun JamInviteCard(item: ChatItem, invite: JamInvite, interactive: Boolean = true
                     modifier = Modifier.testTag("jam-join"),
                 )
             }
+        }
+    }
+}
+
+/**
+ * Jams that are over in this chat, as one small centred line: "Jam ended · 11:32 PM · 4 songs"
+ * (or "3 Jams ended · last 11:32 PM"). When a chat was saved from them, tapping opens it.
+ */
+@Composable
+fun JamsEndedRow(count: Int, ts: Long, logs: List<JamLog>) {
+    val c = HopTheme.colors
+    var open by rememberSaveable(ts) { mutableStateOf(false) }
+    val time = remember(ts) { java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(ts)) }
+    val songs = logs.sumOf { it.songs }
+    val text = buildString {
+        append(if (count <= 1) "Jam ended · $time" else "$count Jams ended · last $time")
+        if (songs > 0) append(" · $songs ${if (songs == 1) "song" else "songs"}")
+    }
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(
+            Modifier
+                .clip(CircleShape)
+                .then(if (logs.isNotEmpty()) Modifier.clickable(onClickLabel = if (open) "Hide the Jam's chat" else "Show the Jam's chat") { open = !open } else Modifier)
+                .padding(horizontal = 10.dp, vertical = 4.dp)
+                .testTag("jam-ended-line"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            JamLogo(16.dp)
+            Spacer(Modifier.width(6.dp))
+            Text(text, style = HopTheme.type.caption, color = c.tertiary)
+            if (logs.isNotEmpty()) {
+                Spacer(Modifier.width(4.dp))
+                Icon(HopIcons.Chevron, null, Modifier.size(12.dp).graphicsLayer { rotationZ = if (open) 90f else 0f }, tint = c.tertiary)
+            }
+        }
+        AnimatedVisibility(open, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+            Column { logs.forEach { JamLogRow(it) } }
         }
     }
 }

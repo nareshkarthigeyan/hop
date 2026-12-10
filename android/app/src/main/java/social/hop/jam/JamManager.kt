@@ -6,6 +6,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import social.hop.data.HopBackend
@@ -21,6 +24,9 @@ import social.hop.data.model.JamTrack
 import social.hop.data.model.JamTrackInput
 import social.hop.data.model.Profile
 import social.hop.ui.common.friendly
+
+/** The drawers of the full player, and the tabs of the peek bar under it. */
+enum class JamPanel { Queue, Chat, People }
 
 /** How the Jam screen shows the player: the video, or a record sleeve for music. */
 enum class JamMode { Video, Music }
@@ -59,8 +65,20 @@ data class JamImport(
     val worthShowing: Boolean get() = error != null || unmatched.isNotEmpty() || note != null
 }
 
-/** A track taken out of the queue that can still be put back (its removal waits for [JamManager.UNDO_MS]). */
-data class JamUndo(val track: JamTrack)
+/**
+ * The latest queue change that can still be taken back: one swiped-away song, or a Clear (its
+ * songs). Like BitChord's queue undo it is latest-only: a newer one replaces it on screen, and
+ * the older change goes ahead. The change reaches the host after [JamManager.UNDO_MS].
+ */
+data class JamUndo(val tracks: List<JamTrack>, val cleared: Boolean = false) {
+    constructor(track: JamTrack) : this(listOf(track))
+
+    val track: JamTrack get() = tracks.first()
+
+    /** What the undo bar says. */
+    val text: String
+        get() = if (cleared) "Cleared ${tracks.size} ${if (tracks.size == 1) "song" else "songs"}" else "Removed “${track.title}”"
+}
 
 /** A Jam that just ended for me, whose chat I may save into its conversation. */
 data class JamEndedSession(
@@ -70,6 +88,8 @@ data class JamEndedSession(
     val endedAt: Long,
     val lines: List<JamChatLine>,
     val reason: String,
+    /** Songs in its queue when it ended. */
+    val songs: Int = 0,
 )
 
 /**
@@ -83,6 +103,8 @@ class JamManager(
     private val clock: () -> Long = System::currentTimeMillis,
     val logs: JamLogStore = JamLogStore.Memory(),
     private val resolver: JamResolver = JamResolver(),
+    /** Looks up songs' tempo for the head-bob; null: never (tests, no network). */
+    private val tempoSource: JamTempo? = null,
 ) {
     private val _jam = MutableStateFlow<Jam?>(null)
     val jam: StateFlow<Jam?> = _jam.asStateFlow()
@@ -90,12 +112,63 @@ class JamManager(
     private val _lines = MutableStateFlow<List<JamChatLine>>(emptyList())
     val lines: StateFlow<List<JamChatLine>> = _lines.asStateFlow()
 
+    private val _friends = MutableStateFlow<List<social.hop.data.model.FriendJam>>(emptyList())
+    /** #92: my friends' personal Jams going on now, most recently active first. */
+    val friends: StateFlow<List<social.hop.data.model.FriendJam>> = _friends.asStateFlow()
+
+    /** #92: "Show my Jams to friends" (Settings); read when a personal Jam starts. */
+    var showToFriends: suspend () -> Boolean = { true }
+
+    /** Re-reads [friends] (on events, and while something shows them: a quiet Jam drops off). */
+    fun refreshFriends() {
+        if (friendsPreview) return
+        scope.launch {
+            runCatching { backend.friendsJams() }.onSuccess { if (!friendsPreview) _friends.value = it }
+        }
+    }
+
+    private var friendsPreview = false
+
+    /** False in screenshots: what's shown is fixed, nothing polls. */
+    val friendsLive: Boolean get() = !friendsPreview
+
+    /** Screenshots and previews: friends' Jams as given (and kept: nothing re-reads them). */
+    @androidx.annotation.VisibleForTesting
+    internal fun previewFriends(list: List<social.hop.data.model.FriendJam>) {
+        friendsPreview = true
+        _friends.value = list
+    }
+
+    /** Screenshots and previews: show [jam] and [lines] as they are, with nothing sent or heard. */
+    @androidx.annotation.VisibleForTesting
+    internal fun preview(jam: Jam?, lines: List<JamChatLine> = emptyList()) {
+        _jam.value = jam
+        _lines.value = lines
+    }
+
     /** The "Leave Jam?" sheet is up. */
     val leaveAsk = MutableStateFlow(false)
 
     /** The Jam screen is open (otherwise the mini-player shows). */
     val expanded = MutableStateFlow(false)
     val mode = MutableStateFlow(JamMode.Video)
+
+    /**
+     * The player's layout, kept for the session so reopening it finds it as it was; a new Jam
+     * opens split ([playerFull] false: the player on top, Up next and Chat under it). [peekTab]:
+     * the lower area's tab.
+     */
+    val peekTab = MutableStateFlow(JamPanel.Queue)
+    val playerFull = MutableStateFlow(false)
+
+    /** How many of [lines] I've seen with the chat open (the rest light the Chat tab's dot). */
+    val chatSeen = MutableStateFlow(0)
+
+    private fun resetPanels() {
+        peekTab.value = JamPanel.Queue
+        playerFull.value = false
+        chatSeen.value = 0
+    }
 
     /** Zen: the Jam screen shows only the player, big, with its controls. */
     val zen = MutableStateFlow(false)
@@ -128,6 +201,16 @@ class JamManager(
     private var startedAt = 0L
     private var ringJob: Job? = null
 
+    private val _tempo = MutableStateFlow<Int?>(null)
+    /** The playing song's tempo (beats a minute) while I'm in a Jam, once known; null otherwise. */
+    val tempo: StateFlow<Int?> = _tempo.asStateFlow()
+
+    private val _shuffled = MutableStateFlow(false)
+    /** I shuffled Up next and haven't turned it back: the shuffle button shows on. */
+    val shuffled: StateFlow<Boolean> = _shuffled.asStateFlow()
+    /** Up next's order before my shuffle (ids), to put back ([JamShuffle.restoreOrder]). */
+    private var unshuffled: List<Int> = emptyList()
+
     fun start() {
         scope.launch {
             backend.events.collect { e ->
@@ -135,12 +218,25 @@ class JamManager(
                     is HopEvent.JamChanged -> onChanged(e.jam)
                     is HopEvent.JamChat -> _lines.update { l -> if (l.any { it.id == e.line.id }) l else (l + e.line).takeLast(LINES_KEPT) }
                     is HopEvent.JamAction -> if (_jam.value != null) note(JamActivity.of(e.action))
-                    is HopEvent.JamEnded -> onEnded(e.chat, e.reason)
+                    is HopEvent.JamEnded -> { onEnded(e.chat, e.reason); refreshFriends() }
+                    is HopEvent.FriendsJamsChanged -> refreshFriends()
                     is HopEvent.JamInvited -> ring(JamRinging(e.chat, e.messageId, e.from, e.title))
                     else -> Unit
                 }
             }
         }
+        // The head-bob's tempo: looked up for the playing song only, and only while I'm in the Jam.
+        tempoSource?.let { source ->
+            scope.launch {
+                _jam.map { j -> j?.currentTrack?.let { Triple(it.videoId, it.title, it.artist) } }
+                    .distinctUntilChanged()
+                    .collectLatest { t ->
+                        _tempo.value = null
+                        if (t != null) _tempo.value = source.bpm(t.first, t.second, t.third)
+                    }
+            }
+        }
+        refreshFriends()
         // Back from a restart of the UI (the core keeps the room).
         scope.launch {
             runCatching { backend.jamCurrent() }.getOrNull()?.let { j ->
@@ -154,7 +250,12 @@ class JamManager(
         val was = _jam.value
         // A state older than what is shown (events can race a command's reply) is dropped.
         if (was != null && was.room == j.room && j.rev < was.rev && j.connected == was.connected && j.members == was.members) return
-        if (was == null || was.room != j.room) startedAt = clock()
+        if (was == null || was.room != j.room) {
+            startedAt = clock()
+            resetPanels()
+            _shuffled.value = false
+            unshuffled = emptyList()
+        }
         _jam.value = j
         if (was != null) JamActivity.diff(was, j).forEach(::note)
     }
@@ -203,6 +304,9 @@ class JamManager(
         removals.clear()
         _removing.value = emptySet()
         _undo.value = null
+        _shuffled.value = false
+        unshuffled = emptyList()
+        resetPanels()
         expanded.value = false
         zen.value = false
         when (reason) {
@@ -210,7 +314,7 @@ class JamManager(
             "lost" -> messages.tryEmit("Lost the Jam: nobody could be reached")
         }
         val said = lines.filter { !it.system }
-        if (said.isNotEmpty()) ended.value = JamEndedSession(chat, j.title, startedAt, clock(), said, reason)
+        if (said.isNotEmpty() && chat.isNotEmpty()) ended.value = JamEndedSession(chat, j.title, startedAt, clock(), said, reason, songs = j.queue.size)
     }
 
     private fun ring(r: JamRinging) {
@@ -223,12 +327,45 @@ class JamManager(
         }
     }
 
-    /** Starts a Jam in [chat] (hosted here) and opens it. */
-    fun startJam(chat: String, title: String) = launchBusy(chat) {
+    /** Starts a Jam in [chat] (hosted here) and opens it; [chat] "" starts a personal Jam (#92). */
+    fun startJam(chat: String, title: String) {
+        if (chat.isEmpty()) return startPersonal(title, friendsCanJoin = true)
+        startChatJam(chat, title)
+    }
+
+    private fun startChatJam(chat: String, title: String) = launchBusy(chat) {
         val j = backend.jamStart(chat, title)
         onChanged(j)
         _lines.value = emptyList()
         expanded.value = true
+    }
+
+    /**
+     * #92: starts a personal Jam (not tied to a chat) and opens it. My friends see it unless
+     * "Show my Jams to friends" is off; with [friendsCanJoin] they can join.
+     */
+    fun startPersonal(title: String, friendsCanJoin: Boolean) = launchBusy(PERSONAL) {
+        val j = backend.jamStartPersonal(title, friendsCanJoin, showToFriends())
+        onChanged(j)
+        _lines.value = emptyList()
+        expanded.value = true
+    }
+
+    /** #92: joins [host]'s personal Jam (or opens it, if I'm in it already). */
+    fun joinFriend(host: String) {
+        val current = _jam.value
+        val theirs = _friends.value.firstOrNull { it.host.feed == host }
+        if (current != null) {
+            if (theirs != null && current.room == theirs.room) expanded.value = true else messages.tryEmit("Leave your Jam first")
+            return
+        }
+        launchBusy(friendKey(host)) {
+            val j = backend.jamJoinFriend(host)
+            onChanged(j)
+            _lines.value = runCatching { backend.jamChatLog() }.getOrDefault(emptyList())
+            expanded.value = true
+            refreshFriends()
+        }
     }
 
     /** Each open chat's live Jam invite, as its thread shows it (for the start button). */
@@ -258,8 +395,12 @@ class JamManager(
         }
     }
 
-    /** Joins the Jam of the invite [messageId] in [chat] and opens it. */
+    /**
+     * Joins the Jam of the invite [messageId] in [chat] and opens it. [chat] "" joins a friend's
+     * personal Jam: [messageId] is then its host's feed ([social.hop.data.model.LiveJam.inviteId]).
+     */
     fun join(chat: String, messageId: String) {
+        if (chat.isEmpty()) return joinFriend(messageId)
         ringing.value = null
         val current = _jam.value
         if (current != null) {
@@ -395,15 +536,27 @@ class JamManager(
         scope.launch {
             runCatching {
                 if (j.canControl) {
-                    val at = j.currentIndex
-                    if (at >= 0 && j.queue.indexOfFirst { it.id == t.id } < at) backend.jamCommand(JamCommand.Move(t.id, at))
-                    backend.jamCommand(JamCommand.Select(t.id))
+                    JamQueueHistory.playNow(j, t.id).forEach { backend.jamCommand(it) }
                 } else {
                     backend.jamCommand(JamCommand.Add(listOf(JamTrackInput(t.videoId, t.title, t.artist, t.durationMs))))
                     messages.tryEmit("Added back to the queue")
                 }
             }.onFailure { messages.tryEmit(it.friendly()) }
         }
+    }
+
+    /**
+     * Plays [t] now. A song further down moves up first, so the songs it jumps over stay in Up
+     * next instead of counting as played ([JamQueueHistory]).
+     */
+    fun playNow(t: JamTrack) {
+        val j = _jam.value ?: return
+        if (!j.canControl) {
+            messages.tryEmit(JamControl.hint(j))
+            return
+        }
+        val cmds = JamQueueHistory.playNow(j, t.id)
+        scope.launch { runCatching { cmds.forEach { backend.jamCommand(it) } }.onFailure { messages.tryEmit(it.friendly()) } }
     }
 
     /**
@@ -430,12 +583,16 @@ class JamManager(
         }
     }
 
-    /** Puts the latest swiped-away track back. */
+    /** Puts the latest swiped-away track (or cleared songs) back. */
     fun undoRemove() {
         val u = _undo.value ?: return
         _undo.value = null
-        removals.remove(u.track.id)?.cancel()
-        _removing.update { it - u.track.id }
+        if (u.cleared) {
+            removals.remove(CLEAR_JOB)?.cancel()
+        } else {
+            removals.remove(u.track.id)?.cancel()
+        }
+        _removing.update { it - u.tracks.map { t -> t.id }.toSet() }
     }
 
     /** The undo bar went away by itself: nothing to undo any more (the removal goes ahead). */
@@ -445,23 +602,81 @@ class JamManager(
 
     /**
      * Clears the queue for everyone, keeping the song that plays. Needs control (the menu only
-     * offers it then) and a 0.7 host.
+     * offers it then) and a 0.7 host. The songs hide at once and can be put back for [UNDO_MS];
+     * then one Clear goes out (or, if songs were added meanwhile, a Remove for each hidden one,
+     * so the new ones stay).
      */
-    fun clearQueue() = command(JamCommand.Clear)
-
-    /** Shuffles Up next once, for everyone; the current song plays on. */
-    fun shuffle(random: kotlin.random.Random = kotlin.random.Random.Default) {
+    fun clearQueue() {
         val j = _jam.value ?: return
+        if (!j.canControl) {
+            messages.tryEmit(JamControl.hint(j))
+            return
+        }
+        val gone = j.queue.filter { it.id != j.current && it.id !in _removing.value }
+        if (gone.isEmpty()) {
+            messages.tryEmit("Nothing to clear")
+            return
+        }
+        val ids = gone.map { it.id }.toSet()
+        removals.remove(CLEAR_JOB)?.cancel()
+        _removing.update { it + ids }
+        val u = JamUndo(gone, cleared = true)
+        _undo.value = u
+        removals[CLEAR_JOB] = scope.launch {
+            delay(UNDO_MS)
+            removals.remove(CLEAR_JOB)
+            if (_undo.value == u) _undo.value = null
+            val now = _jam.value
+            val left = now?.queue.orEmpty().filter { it.id != now?.current }.map { it.id }.toSet()
+            runCatching {
+                if ((left - ids - _removing.value).isEmpty()) {
+                    backend.jamCommand(JamCommand.Clear)
+                } else {
+                    for (id in ids) if (id in left) backend.jamCommand(JamCommand.Remove(id))
+                }
+            }.onFailure { messages.tryEmit(it.friendly()) }
+            delay(REMOVED_GRACE_MS)
+            _removing.update { it - ids }
+        }
+    }
+
+    /**
+     * The shuffle button. On: Up next is shuffled once, for everyone (the current song plays on;
+     * the next one stays if it is about to start). Off: the songs still queued go back to the
+     * order they were in before, anything added since after them ([JamShuffle]).
+     */
+    fun toggleShuffle(random: kotlin.random.Random = kotlin.random.Random.Default) {
+        val j = _jam.value ?: return
+        if (!j.canControl) {
+            messages.tryEmit(JamControl.hint(j))
+            return
+        }
+        val t = clock()
         val gone = removing.value
-        val order = j.upNext.filter { it.id != j.current && it.id !in gone }.map { it.id }
+        val all = j.upNext.filter { it.id != j.current && it.id !in gone }.map { it.id }
+        val pos = JamClock.expected(j.positionMs, j.atMs, j.playing, t, j.currentTrack?.durationMs ?: 0)
+        val keep = JamShuffle.pinned(pos, j.currentTrack?.durationMs ?: 0, j.playing).coerceAtMost(all.size)
+        val head = all.take(keep)
+        val order = all.drop(keep)
+        if (_shuffled.value) {
+            _shuffled.value = false
+            val restored = head + JamShuffle.restoreOrder(order, unshuffled)
+            unshuffled = emptyList()
+            if (restored != all) command(JamCommand.Shuffle(restored))
+            return
+        }
         if (order.size < 2) {
             messages.tryEmit("Nothing to shuffle")
             return
         }
-        var shuffled = order.shuffled(random)
-        // Always a different order: two songs always swap.
-        while (shuffled == order) shuffled = order.shuffled(random)
-        command(JamCommand.Shuffle(shuffled))
+        unshuffled = all
+        _shuffled.value = true
+        command(JamCommand.Shuffle(head + JamShuffle.shuffled(order, random)))
+    }
+
+    /** Shuffles Up next once, for everyone (the shuffle button while it is off). */
+    fun shuffle(random: kotlin.random.Random = kotlin.random.Random.Default) {
+        if (!_shuffled.value) toggleShuffle(random)
     }
 
     /** Hosting: who may control the player. */
@@ -523,6 +738,10 @@ class JamManager(
     }
 
     companion object {
+        /** [busy] while a personal Jam starts. */
+        const val PERSONAL = "jam:personal"
+        /** [busy] while joining [host]'s personal Jam. */
+        fun friendKey(host: String) = "jam:friend:$host"
         const val RING_MS = 30_000L
         /** Adds by one person this close together are one line ("added 37 songs"). */
         const val COALESCE_MS = 5_000L
@@ -532,6 +751,8 @@ class JamManager(
         /** How long a swiped-away track can be put back before it goes for everyone. */
         const val UNDO_MS = 4_000L
         private const val REMOVED_GRACE_MS = 3_000L
+        /** The pending Clear's place among [removals] (track ids are never negative). */
+        private const val CLEAR_JOB = -1
         private const val ADD_TRIES = 8
         private const val ADD_RETRY_MS = 1_500L
     }

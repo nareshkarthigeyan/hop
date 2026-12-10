@@ -1,5 +1,6 @@
 package social.hop.data.rust
 
+import social.hop.data.model.FriendJam
 import social.hop.data.model.HopEvent
 import social.hop.data.model.Jam
 import social.hop.data.model.JamChatLine
@@ -8,6 +9,7 @@ import social.hop.data.model.JamControlMode
 import social.hop.data.model.JamInvite
 import social.hop.data.model.JamTrack
 import uniffi.hop.HopNode
+import uniffi.hop.FriendJamView as CoreFriendJam
 import uniffi.hop.HopEvent as CoreEvent
 import uniffi.hop.JamChatLine as CoreLine
 import uniffi.hop.JamCommand as CoreCommand
@@ -32,6 +34,12 @@ internal object RustJam {
     fun current(n: HopNode): Jam? = n.jamCurrent()?.toApp()
     fun chatLog(n: HopNode): List<JamChatLine> = n.jamChatLog().map { it.toApp() }
 
+    // #92: personal Jams.
+    fun startPersonal(n: HopNode, title: String, friendsCanJoin: Boolean, showToFriends: Boolean): Jam =
+        n.jamStartPersonal(title, friendsCanJoin, showToFriends).toApp()
+    fun friendsJams(n: HopNode): List<FriendJam> = n.friendsJams().map { it.toApp() }
+    fun joinFriend(n: HopNode, host: String): Jam = n.jamJoinFriend(host).toApp()
+
     fun event(e: CoreEvent): HopEvent? = when (e) {
         is CoreEvent.JamChanged -> HopEvent.JamChanged(e.jam.toApp())
         is CoreEvent.JamChat -> HopEvent.JamChat(e.line.toApp())
@@ -40,10 +48,26 @@ internal object RustJam {
         }
         is CoreEvent.JamEnded -> HopEvent.JamEnded(e.room, e.chat, e.reason)
         is CoreEvent.JamInvited -> HopEvent.JamInvited(e.chat, e.messageId, e.from.toApp(), e.title)
+        is CoreEvent.FriendsJamsChanged -> HopEvent.FriendsJamsChanged
         else -> null
     }
 
     fun invite(v: CoreInvite?, chat: String): JamInvite? = v?.let { JamInvite(chat, it.room, it.title, it.host.toApp(), it.ended, it.joined) }
+
+    private fun uniffi.hop.JamTrackView.toApp() = JamTrack(id.toInt(), videoId, title, artist, durationMs.toLong(), addedBy.toApp())
+
+    private fun CoreFriendJam.toApp() = FriendJam(
+        room = room,
+        host = host.toApp(),
+        title = title,
+        track = track?.toApp(),
+        playing = playing,
+        listeners = listeners.map { it.toApp() },
+        canJoin = canJoin,
+        joined = joined,
+        startedMs = startedMs,
+        activeMs = activeMs,
+    )
 
     private fun CoreJam.toApp() = Jam(
         room = room,
@@ -52,7 +76,7 @@ internal object RustJam {
         host = host.toApp(),
         amHost = amHost,
         members = members.map { it.toApp() },
-        queue = queue.map { JamTrack(it.id.toInt(), it.videoId, it.title, it.artist, it.durationMs.toLong(), it.addedBy.toApp()) },
+        queue = queue.map { it.toApp() },
         current = current?.toInt(),
         playing = playing,
         positionMs = positionMs.toLong(),
@@ -66,6 +90,7 @@ internal object RustJam {
         },
         controllers = controllers,
         canControl = canControl,
+        personal = personal,
     )
 
     private fun JamControlMode.toCore(): CoreControl = when (this) {

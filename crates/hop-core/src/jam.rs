@@ -1,19 +1,23 @@
 //! jam: listen and watch together. The uniffi surface over `hop_net::jam`.
 //!
-//! A Jam starts from a chat: `jam_start` opens a room hosted on this phone
-//! and posts a `JamInvite` chat body to that chat (every member of a group
-//! gets it). `jam_join` joins from such an invite. Nothing about the room is
-//! stored: the queue, the player state and the room's chat live in memory on
-//! the phones in it, and are gone when it ends. The last host posts
+//! A Jam starts from a chat: `jam_start` opens a room on this phone and posts
+//! a `JamInvite` chat body to that chat (every member of a group gets it).
+//! `jam_join` joins from such an invite. From 0.9 a room has no owner phone:
+//! every change is a signed event that every member holds
+//! (`hop_proto::jam_room`, `hop_net::jam_mesh`), sent to the members directly
+//! and posted to my feed sealed with the room key (`Content::JamRelay`), so
+//! pubs carry it like group messages and late joiners catch up from feeds.
+//! The room's chat lives in memory only. The host that ends a room posts
 //! `JamEnded` to the chat so invite cards can say so.
 
 use std::collections::{HashMap, HashSet};
 
 use hop_net::jam::{JamEndReason, JamEvent, JamSnapshot};
 use hop_proto::chat::ChatBody;
-use hop_proto::jam::{self, ChatLine, Command, ControlMode, JamInvite, JamState, NewTrack, RoomId};
+use hop_proto::jam::{self, ChatLine, Command, ControlMode, JamInvite, NewTrack, RoomId, Token};
+use hop_proto::jam_room::{self, Event, RoomKind};
 use hop_proto::keys::random_bytes;
-use hop_proto::{MsgId, PublicKey};
+use hop_proto::{Content, ContentKind, MsgId, PublicKey};
 use hop_store::ChatKey;
 
 use crate::chat::{chat_id, parse_chat};
@@ -26,12 +30,39 @@ const MAX_ENDED: usize = 256;
 /// At most this many of my own old invites in a chat are closed when I start a new Jam there.
 const MAX_STALE_CLOSED: usize = 8;
 
+/// Relay records read per author when joining (about an hour of busy Jam).
+const RELAY_READ_LIMIT: u32 = 600;
+/// Relay records older than this are not read when joining.
+pub(crate) const RELAY_HORIZON_MS: i64 = 24 * 60 * 60 * 1000;
+/// Rooms whose relay keys are kept (my last events go out after I leave).
+const MAX_RELAY_KEYS: usize = 16;
+
+/// The room I am in, as far as the core is concerned.
+#[derive(Clone)]
+pub(crate) struct Current {
+    pub(crate) room: RoomId,
+    /// The chat it was started from or joined through; `None` for a personal Jam.
+    pub(crate) chat: Option<ChatKey>,
+    /// Room, opener, title and token (for a personal Jam, as announced).
+    pub(crate) invite: JamInvite,
+}
+
 /// What the core remembers about the room it is in, besides the network's state.
 #[derive(Default)]
 pub(crate) struct JamCtx {
-    /// The room I am in and the chat it was started from or joined through.
-    pub(crate) current: Option<(RoomId, ChatKey, JamInvite)>,
+    pub(crate) current: Option<Current>,
     ended: HashSet<RoomId>,
+    /// Relay key and tag of rooms I have been in.
+    relay: HashMap<RoomId, ([u8; 32], [u8; 16])>,
+}
+
+impl JamCtx {
+    pub(crate) fn remember_relay(&mut self, room: RoomId, token: &Token) {
+        if self.relay.len() >= MAX_RELAY_KEYS && !self.relay.contains_key(&room) {
+            self.relay.clear();
+        }
+        self.relay.insert(room, jam_room::relay_keys(&room, token));
+    }
 }
 
 // ------------------------------------------------------------------ records
@@ -72,6 +103,8 @@ pub struct JamView {
     pub connected: bool,
     /// Who may play, pause, seek, skip and reorder (a 0.6 host: everyone).
     pub control: JamControlMode,
+    /// A personal Jam (#92): not tied to a chat (`chat` is empty).
+    pub personal: bool,
     /// Feed ids the host chose (counts while `control` is `Chosen`).
     pub controllers: Vec<String>,
     /// I may control the player now.
@@ -194,7 +227,7 @@ pub struct JamInviteView {
 
 // ------------------------------------------------------------------ helpers
 
-fn net_err(e: String) -> HopError {
+pub(crate) fn net_err(e: String) -> HopError {
     HopError::Invalid { msg: e }
 }
 
@@ -227,7 +260,7 @@ fn to_command(c: JamCommand) -> Command {
 }
 
 /// Trims, flattens to one line and cuts at `max` characters (titles from web pages can be long).
-fn clip(s: &str, max: usize) -> String {
+pub(crate) fn clip(s: &str, max: usize) -> String {
     let one: String = s
         .chars()
         .map(|c| if c.is_control() { ' ' } else { c })
@@ -284,6 +317,7 @@ impl HopNode {
             rev: s.rev,
             connected: snap.connected,
             control: snap.control.mode.into(),
+            personal: matches!(snap.kind, RoomKind::Personal { .. }),
             controllers: snap
                 .control
                 .allowed
@@ -309,11 +343,12 @@ impl HopNode {
         lock(&self.inner.jam)
             .current
             .as_ref()
-            .map(|(_, k, _)| chat_id(k))
+            .and_then(|c| c.chat.as_ref())
+            .map(chat_id)
             .unwrap_or_default()
     }
 
-    fn current_view(&self) -> Result<Option<JamView>, HopError> {
+    pub(crate) fn current_view(&self) -> Result<Option<JamView>, HopError> {
         let Some(snap) = self.with_net(|n| n.jam_snapshot()).flatten() else {
             return Ok(None);
         };
@@ -332,10 +367,7 @@ impl HopNode {
         ended_in_chat: bool,
     ) -> Result<JamInviteView, HopError> {
         let jam = lock(&self.inner.jam);
-        let joined = jam
-            .current
-            .as_ref()
-            .is_some_and(|(r, _, _)| *r == invite.room);
+        let joined = jam.current.as_ref().is_some_and(|c| c.room == invite.room);
         Ok(JamInviteView {
             room: hex(&invite.room),
             title: invite.title.clone(),
@@ -354,7 +386,7 @@ impl HopNode {
             }
             jam.ended.insert(room);
         }
-        if jam.current.as_ref().is_some_and(|(r, _, _)| *r == room) {
+        if jam.current.as_ref().is_some_and(|c| c.room == room) {
             jam.current = None;
         }
     }
@@ -418,6 +450,7 @@ impl HopNode {
                     });
                 }
             }
+            JamEvent::Relay { room, events } => self.post_relay(room, &events),
             JamEvent::Ended {
                 room,
                 reason,
@@ -426,8 +459,8 @@ impl HopNode {
                 let key = lock(&self.inner.jam)
                     .current
                     .as_ref()
-                    .filter(|(r, _, _)| *r == room)
-                    .map(|(_, k, _)| *k);
+                    .filter(|c| c.room == room)
+                    .and_then(|c| c.chat);
                 self.forget_room(room, reason != JamEndReason::Left || was_host);
                 // The last host tells the chat, so invite cards everywhere say "Ended".
                 if was_host
@@ -544,6 +577,86 @@ impl HopNode {
         out
     }
 
+    /// Posts my new events of `room` to my feed, sealed with the room key, so
+    /// pubs and members who are out of reach get them like group messages.
+    fn post_relay(&self, room: RoomId, events: &[Event]) {
+        let Some((key, tag)) = lock(&self.inner.jam).relay.get(&room).copied() else {
+            return;
+        };
+        for batch in jam_room::relay_batches(events) {
+            let sealed = match jam_room::seal_relay(&key, &tag, &batch) {
+                Ok(s) => s,
+                Err(e) => {
+                    tracing::debug!("jam: could not seal events: {e}");
+                    continue;
+                }
+            };
+            if let Err(e) = self.publish_raw(Content::JamRelay { tag, sealed }) {
+                tracing::debug!("jam: could not post events: {e}");
+            }
+        }
+    }
+
+    /// A relay record arrived in someone's feed (event pump): the room I am
+    /// in takes its events.
+    /// A relay record arrived; true when it was of the room I am in.
+    pub(crate) fn jam_relay_ingested(&self, id: &MsgId) -> bool {
+        let Some(cur) = lock(&self.inner.jam).current.clone() else {
+            return false;
+        };
+        let (key, tag) = jam_room::relay_keys(&cur.room, &cur.invite.token);
+        let Ok(Some(msg)) = self.store().message(id) else {
+            return false;
+        };
+        if let Content::JamRelay { tag: t, sealed } = msg.content
+            && t == tag
+        {
+            if let Some(events) = jam_room::open_relay(&key, &tag, &sealed) {
+                self.with_net(|n| n.jam_relay_in(cur.room, events));
+            }
+            return true;
+        }
+        false
+    }
+
+    /// The events of `room` that `authors` posted to their feeds (newest day).
+    pub(crate) fn relay_events(
+        &self,
+        room: &RoomId,
+        token: &Token,
+        authors: &[PublicKey],
+    ) -> Vec<Event> {
+        let (key, tag) = jam_room::relay_keys(room, token);
+        let since = hop_proto::now_ms() - RELAY_HORIZON_MS;
+        let mut out = Vec::new();
+        let store = self.store();
+        let mut seen = HashSet::new();
+        for a in authors {
+            if !seen.insert(*a) {
+                continue;
+            }
+            for m in store
+                .messages_of_kind(a, ContentKind::JamRelay, since, RELAY_READ_LIMIT)
+                .unwrap_or_default()
+            {
+                if let Content::JamRelay { tag: t, sealed } = m.content
+                    && t == tag
+                    && let Some(evs) = jam_room::open_relay(&key, &tag, &sealed)
+                {
+                    out.extend(evs);
+                }
+            }
+        }
+        out
+    }
+
+    /// Rust-only (tests): leaves the room the way a phone that dies does
+    /// (nothing said, nothing posted); `stop` after it sends nothing either.
+    pub fn jam_vanish(&self) {
+        self.with_net(|n| n.jam_vanish());
+        lock(&self.inner.jam).current = None;
+    }
+
     /// Rust-only (tests): tries to join the room of an invite with another token.
     pub fn jam_join_with_token(
         &self,
@@ -559,7 +672,15 @@ impl HopNode {
             .jam
             .ok_or_else(|| HopError::invalid("that is not a Jam invite"))?;
         let join = self
-            .with_net(|n| n.jam_join(invite.room, token, vec![PublicKey(invite.host)]))
+            .with_net(|n| {
+                n.jam_join_room(
+                    invite.room,
+                    token,
+                    PublicKey(invite.host),
+                    vec![PublicKey(invite.host)],
+                    Vec::new(),
+                )
+            })
             .ok_or_else(|| HopError::invalid("not started"))?;
         self.block_on(join).map(|_| ()).map_err(net_err)
     }
@@ -595,12 +716,25 @@ impl HopNode {
             token,
         };
         invite.validate()?;
-        self.with_net(|n| n.jam_host(room, token, title, JamState::default()))
+        {
+            let mut jam = lock(&self.inner.jam);
+            jam.remember_relay(room, &token);
+            jam.current = Some(Current {
+                room,
+                chat: Some(key),
+                invite: invite.clone(),
+            });
+        }
+        if let Err(e) = self
+            .with_net(|n| n.jam_open(room, token, title, RoomKind::Chat))
             .ok_or_else(|| HopError::Network {
                 msg: "not started".into(),
-            })?
-            .map_err(net_err)?;
-        lock(&self.inner.jam).current = Some((room, key, invite.clone()));
+            })
+            .and_then(|r| r.map_err(net_err))
+        {
+            lock(&self.inner.jam).current = None;
+            return Err(e);
+        }
         if let Err(e) = self.post_invite(&key, &invite) {
             lock(&self.inner.jam).current = None;
             self.with_net(|n| n.jam_leave(true));
@@ -632,12 +766,30 @@ impl HopNode {
             return Err(HopError::invalid("leave your Jam first"));
         }
         let candidates = self.jam_candidates(&key, PublicKey(invite.host))?;
+        // What members posted to their feeds: the room so far, even with nobody in reach.
+        let relay = self.relay_events(&invite.room, &invite.token, &candidates);
         let join = self
-            .with_net(|n| n.jam_join(invite.room, invite.token, candidates))
+            .with_net(|n| {
+                n.jam_join_room(
+                    invite.room,
+                    invite.token,
+                    PublicKey(invite.host),
+                    candidates,
+                    relay,
+                )
+            })
             .ok_or_else(|| HopError::Network {
                 msg: "not started".into(),
             })?;
-        lock(&self.inner.jam).current = Some((invite.room, key, invite.clone()));
+        {
+            let mut jam = lock(&self.inner.jam);
+            jam.remember_relay(invite.room, &invite.token);
+            jam.current = Some(Current {
+                room: invite.room,
+                chat: Some(key),
+                invite: invite.clone(),
+            });
+        }
         match self.block_on(join) {
             Ok(_) => {}
             Err(e) => {
@@ -660,7 +812,7 @@ impl HopNode {
         let invite = lock(&self.inner.jam)
             .current
             .as_ref()
-            .map(|(_, _, i)| i.clone())
+            .map(|c| c.invite.clone())
             .ok_or_else(|| HopError::invalid("you are not in a Jam"))?;
         self.post_invite(&key, &invite)
     }

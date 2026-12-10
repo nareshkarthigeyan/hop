@@ -75,6 +75,9 @@ impl Shared {
             a if a == hop_proto::jam::ALPN || a == hop_proto::jam::ALPN_V2 => {
                 return self.handle_jam_conn(conn).await;
             }
+            a if a == hop_proto::jam_room::ALPN_V3 => {
+                return self.handle_jam3_conn(conn).await;
+            }
             _ => {
                 conn.close(1u32.into(), b"bad alpn");
                 return;

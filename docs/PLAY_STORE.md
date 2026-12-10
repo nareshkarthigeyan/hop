@@ -160,7 +160,10 @@ encrypted traffic to pass it on; they act as service providers for delivery,
 which Play doesn't count as sharing. Link previews and YouTube embeds are
 fetched by the phone directly from the linked site when the person has them on
 (Settings → Privacy & safety), so that site sees the phone's IP address; the
-developer receives nothing.
+developer receives nothing. While the person is in a Jam, the phone looks up the
+playing song's tempo (for the head-bob animation) on Deezer's public API,
+sending only the song's title and artist; Deezer sees those and the phone's IP
+address, and the developer receives nothing.
 
 **Exchange rates**: for bill splits in more than one currency, Hop asks
 frankfurter.app (the European Central Bank's daily reference rates) for rates;

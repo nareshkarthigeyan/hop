@@ -347,10 +347,18 @@ private fun NetworkSettings() {
             if (batteryOk) "Allowed. Android won't put Hop to sleep while it relays." else "Android may pause Hop to save battery. Allow it so friends' posts keep moving.",
         ) { if (batteryOk) SettingsStatus("Allowed") else PillButton("Allow", { requestBatteryExemption(context) }, small = true, style = ButtonStyle.Outline) }
 
+        SettingsHeader("Jam")
+        val jamContainer = LocalAppContainer.current
+        val jamPrefsScope = rememberCoroutineScope()
+        SettingsSwitchRow(
+            "Show my Jams to friends",
+            "When you start a Jam of your own, your friends see what's playing on Home, your profile and your chat, and can join if you let them. Only friends can see it.",
+            checked = settings.jamShowFriends,
+            tag = "jam-show-friends",
+        ) { v -> jamPrefsScope.launch { jamContainer.prefs.setJamShowFriends(v) } }
         if (social.hop.Edition.jamBackgroundPlay) {
-            SettingsHeader("Jam")
-            val container = LocalAppContainer.current
-            val jamScope = rememberCoroutineScope()
+            val container = jamContainer
+            val jamScope = jamPrefsScope
             SettingsSwitchRow(
                 "Keep playing in the background",
                 "A Jam goes on with Hop in the background or the screen locked, with its controls in the notification and on the lock screen. Off: it pauses on this phone when Hop is hidden, unless it's in a picture-in-picture window.",
@@ -457,7 +465,7 @@ private fun AboutSettings() {
         SettingsNavRow("Host a pub", "One command on any always-on computer", tag = "settings-run-pub") { openLink(context, RUN_A_PUB_URL) }
 
         SettingsHeader("Licences")
-        SettingsNavRow("Licence", "Hop is open source under the Apache License 2.0", tag = "settings-licence") { openLink(context, LICENCE_URL) }
+        SettingsNavRow("Licence", "Hop is free software under the GNU GPL v3", tag = "settings-licence") { openLink(context, LICENCE_URL) }
         SettingsFootnote("Hop has no servers. Posts are signed on your phone and carried friend to friend. Set in Inter, licensed under the SIL Open Font License.")
     }
 }

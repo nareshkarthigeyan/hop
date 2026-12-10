@@ -12,6 +12,12 @@ object JamArt {
 
     fun cached(videoId: String): Bitmap? = cache.get(videoId)
 
+    /** Screenshots and tests: a thumbnail as though it had been fetched. */
+    @androidx.annotation.VisibleForTesting
+    fun put(videoId: String, bitmap: Bitmap) {
+        cache.put(videoId, bitmap)
+    }
+
     /** Null if it isn't a video id or the picture can't be fetched. */
     suspend fun load(videoId: String): Bitmap? {
         cache.get(videoId)?.let { return it }

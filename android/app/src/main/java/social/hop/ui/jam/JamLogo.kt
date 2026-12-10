@@ -9,6 +9,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -16,6 +18,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
@@ -27,15 +30,17 @@ import social.hop.ui.theme.HopTheme
 /**
  * The Jam mark: two round friends sharing one pair of earbuds, the cord meeting at Hop's
  * persimmon dot. While [bobbing] they nod to the beat, one after the other (never with
- * reduced motion).
+ * reduced motion): each friend nods once a beat at [bpm], the song's tempo when it is known
+ * ([rememberJamBpm]).
  */
 @Composable
-fun JamLogo(size: Dp, modifier: Modifier = Modifier, bobbing: Boolean = false, bpm: Int = 100) {
+fun JamLogo(size: Dp, modifier: Modifier = Modifier, bobbing: Boolean = false, bpm: Int = social.hop.jam.JamTempo.DEFAULT_BPM) {
     val c = HopTheme.colors
     val moving = bobbing && !HopTheme.reducedMotion
     val phase = if (moving) {
         val t = rememberInfiniteTransition(label = "jam-bob")
-        t.animateFloat(0f, 1f, infiniteRepeatable(tween(60_000 / bpm.coerceIn(40, 200), easing = LinearEasing), RepeatMode.Restart), label = "beat").value
+        // One cycle of the phase is two nods (|sin| peaks twice): two beats.
+        t.animateFloat(0f, 1f, infiniteRepeatable(tween(120_000 / bpm.coerceIn(40, 200), easing = LinearEasing), RepeatMode.Restart), label = "beat").value
     } else {
         0f
     }
@@ -72,21 +77,158 @@ internal fun DrawScope.drawJam(phase: Float, moving: Boolean, left: Color, right
     // Earbuds.
     drawCircle(cord, w * 1.25f, earL)
     drawCircle(cord, w * 1.25f, earR)
-    // Faces: dot eyes and a small smile, turned a little toward each other.
+    // Faces: dot eyes at 40% of the head from the top and the smile centred at 66% (the
+    // mascots' proportions), turned a little toward each other.
     val eye = s * 0.026f
     for ((x, y, toward) in listOf(Triple(lx, ly, 1f), Triple(rx, ry, -1f))) {
         val fx = x + toward * r * 0.18f
-        drawCircle(face, eye, Offset(fx - r * 0.3f, y - r * 0.12f))
-        drawCircle(face, eye, Offset(fx + r * 0.3f, y - r * 0.12f))
+        drawCircle(face, eye, Offset(fx - r * 0.3f, y - r * 0.2f))
+        drawCircle(face, eye, Offset(fx + r * 0.3f, y - r * 0.2f))
         drawArc(
             face, 20f, 140f, false,
-            topLeft = Offset(fx - r * 0.25f, y - r * 0.05f),
+            topLeft = Offset(fx - r * 0.25f, y),
             size = androidx.compose.ui.geometry.Size(r * 0.5f, r * 0.38f),
             style = Stroke(s * 0.025f, cap = StrokeCap.Round),
         )
     }
     // Hop's persimmon dot where the cord meets.
     drawCircle(dot, s * 0.075f, junction)
+}
+
+/**
+ * The Jam mark with everyone in it: the logo's round friends in a row (overlapping by about a
+ * quarter, as the mark's two do), each a flat circle in that listener's mascot head colour ([StageColors]) wearing
+ * the mark's face (dot eyes, a small smile, turned a little toward the middle), sharing ONE band
+ * that arches from the leftmost outer ear to the rightmost, with the persimmon dot at its top and
+ * earbuds only on the two outer ears. Heads shrink to fit as more join, down to [MIN_HEAD]; past
+ * [CROWD_MAX] the last one is "+N". They nod as the mark does, staggered, once a beat at [bpm].
+ * One listener (or none) is just the mark.
+ */
+@Composable
+fun JamCrowd(people: List<social.hop.data.model.Profile>, modifier: Modifier = Modifier, bobbing: Boolean = false, bpm: Int = social.hop.jam.JamTempo.DEFAULT_BPM) {
+    val c = HopTheme.colors
+    if (people.size < 2) {
+        androidx.compose.foundation.layout.BoxWithConstraints(modifier, contentAlignment = androidx.compose.ui.Alignment.Center) {
+            JamLogo(androidx.compose.ui.unit.min(maxWidth, maxHeight), bobbing = bobbing, bpm = bpm)
+        }
+        return
+    }
+    val moving = bobbing && !HopTheme.reducedMotion
+    val phase = if (moving) {
+        rememberInfiniteTransition(label = "crowd-bob")
+            .animateFloat(0f, 1f, infiniteRepeatable(tween(120_000 / bpm.coerceIn(40, 200), easing = LinearEasing), RepeatMode.Restart), label = "beat")
+    } else {
+        null
+    }
+    val shown = if (people.size > CROWD_MAX) people.take(CROWD_MAX - 1) else people
+    val extra = people.size - shown.size
+    val heads = androidx.compose.runtime.remember(shown.map { it.feed }) {
+        shown.map { p -> StageColors.head(p.avatarSeed) }
+    }
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val plusStyle = HopTheme.type.title
+    val minHead = with(androidx.compose.ui.platform.LocalDensity.current) { MIN_HEAD.toPx() }
+    val maxHead = with(androidx.compose.ui.platform.LocalDensity.current) { MAX_HEAD.toPx() }
+    Canvas(modifier.semantics { contentDescription = "${people.size} listening" }) {
+        drawCrowd(
+            phase?.value ?: 0f, moving, heads, extra, minHead, maxHead,
+            outline = c.background, dot = c.accent, cord = c.text, raised = c.raised,
+            plus = { center, r ->
+                val layout = measurer.measure("+$extra", plusStyle.copy(color = c.secondary, fontSize = plusStyle.fontSize * (r / 40f).coerceIn(0.6f, 1.4f)))
+                drawText(layout, topLeft = Offset(center.x - layout.size.width / 2f, center.y - layout.size.height / 2f))
+            },
+        )
+    }
+}
+
+/** At most this many heads; past it the last is "+N". */
+const val CROWD_MAX = 7
+private val MIN_HEAD = 16.dp
+private val MAX_HEAD = 64.dp
+
+/**
+ * [JamCrowd]'s drawing, in the mark's proportions (with r a head's radius: heads 1.5 r apart,
+ * a band 0.2 r thick, a nod of 0.2 r, the dot 0.34 r). [heads]: each listener's head colour.
+ */
+internal fun DrawScope.drawCrowd(
+    phase: Float,
+    moving: Boolean,
+    heads: List<Color>,
+    extra: Int,
+    minHead: Float,
+    maxHead: Float,
+    outline: Color,
+    dot: Color,
+    cord: Color,
+    raised: Color,
+    plus: DrawScope.(Offset, Float) -> Unit,
+) {
+    val n = heads.size + if (extra > 0) 1 else 0
+    val w = size.width
+    val h = size.height
+    val step = 1.5f
+    // Width: the row and an ear's margin each side; height: band rise, head, nod.
+    val byWidth = w * 0.94f / (2.6f + step * (n - 1))
+    val byHeight = h / 3.1f
+    val r = minOf(byWidth, byHeight, maxHead).coerceAtLeast(minHead)
+    val rowW = 2f * r + step * r * (n - 1)
+    val x0 = (w - rowW) / 2f + r
+    val bob = r * 0.2f
+    // The group (dot to chins) centred in the space.
+    val rise = r * 2.1f + rowW * 0.06f
+    val groupH = r * 0.34f + rise + r + bob
+    val cy = (h - groupH) / 2f + r * 0.34f + rise + bob
+    fun nod(i: Int) = if (moving) -kotlin.math.abs(sin((phase + i * 0.25f) * 2 * PI)).toFloat() * bob else 0f
+    fun cx(i: Int) = x0 + i * step * r
+    val band = r * 0.2f
+    val earL = Offset(cx(0) - r * 0.92f, cy + nod(0) - r * 0.35f)
+    val earR = Offset(cx(n - 1) + r * 0.92f, cy + nod(n - 1) - r * 0.35f)
+    // The band rises over the row as the mark's does, a little more for a long row.
+    val top = cy - rise
+    val junction = Offset(w / 2f, top)
+    val path = Path().apply {
+        moveTo(earL.x, earL.y)
+        quadraticTo(earL.x - r * 0.1f, top - r * 0.1f, junction.x, junction.y)
+        quadraticTo(earR.x + r * 0.1f, top - r * 0.1f, earR.x, earR.y)
+    }
+    drawPath(path, cord.copy(alpha = 0.8f), style = Stroke(band, cap = StrokeCap.Round))
+    for (i in 0 until n) {
+        val center = Offset(cx(i), cy + nod(i))
+        if (i >= heads.size) {
+            drawCircle(raised, r, center)
+            drawCircle(outline, r, center, style = Stroke(r * 0.06f))
+            plus(center, r)
+            continue
+        }
+        // A flat head in the listener's mascot colour, the logo's face in ink or paper on it,
+        // and a thin outline so overlapping heads read apart.
+        drawCircle(heads[i], r, center)
+        drawCircle(outline, r, center, style = Stroke(r * 0.06f))
+        val ink = StageColors.face(heads[i])
+        val toward = ((w / 2f - center.x) / (rowW / 2f)).coerceIn(-1f, 1f)
+        val fx = center.x + toward * r * 0.18f
+        val eye = r * 0.12f
+        drawCircle(ink, eye, Offset(fx - r * 0.3f, center.y - r * 0.2f))
+        drawCircle(ink, eye, Offset(fx + r * 0.3f, center.y - r * 0.2f))
+        drawArc(
+            ink, 20f, 140f, false,
+            topLeft = Offset(fx - r * 0.25f, center.y),
+            size = androidx.compose.ui.geometry.Size(r * 0.5f, r * 0.38f),
+            style = Stroke(r * 0.11f, cap = StrokeCap.Round),
+        )
+    }
+    // Earbuds on the two outer ears, and the dot at the band's top.
+    drawCircle(cord, band * 1.25f, earL)
+    drawCircle(cord, band * 1.25f, earR)
+    drawCircle(dot, r * 0.34f, junction)
+}
+
+/** The tempo the mark nods at in the Jam I'm in: the song's, once known, else a gentle default. */
+@Composable
+fun rememberJamBpm(): Int {
+    val m = social.hop.ui.common.LocalAppContainer.current.jam
+    val tempo by m.tempo.collectAsStateWithLifecycle()
+    return tempo ?: social.hop.jam.JamTempo.DEFAULT_BPM
 }
 
 /** The mark at a size for lists (no motion). */

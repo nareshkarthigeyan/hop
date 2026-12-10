@@ -21,6 +21,8 @@ data class JamLog(
     val startedAt: Long,
     val endedAt: Long,
     val lines: List<Line>,
+    /** Songs it played through (0 when unknown, as in logs saved before this was kept). */
+    val songs: Int = 0,
 ) {
     data class Line(val name: String, val fromMe: Boolean, val text: String, val ts: Long)
 
@@ -34,7 +36,7 @@ data class JamLog(
     }
 
     fun toJson(): JSONObject = JSONObject()
-        .put("id", id).put("chat", chat).put("title", title).put("start", startedAt).put("end", endedAt)
+        .put("id", id).put("chat", chat).put("title", title).put("start", startedAt).put("end", endedAt).put("songs", songs)
         .put("lines", JSONArray().apply { lines.forEach { put(JSONObject().put("n", it.name).put("m", it.fromMe).put("t", it.text).put("ts", it.ts)) } })
 
     companion object {
@@ -45,6 +47,7 @@ data class JamLog(
             startedAt = s.startedAt,
             endedAt = s.endedAt,
             lines = s.lines.map { Line(if (it.fromMe) "You" else it.author.name, it.fromMe, it.text, it.ts) },
+            songs = s.songs,
         )
 
         fun fromJson(o: JSONObject): JamLog? = runCatching {
@@ -52,6 +55,7 @@ data class JamLog(
             JamLog(
                 o.getString("id"), o.getString("chat"), o.optString("title"), o.getLong("start"), o.getLong("end"),
                 (0 until a.length()).map { i -> a.getJSONObject(i).let { Line(it.getString("n"), it.optBoolean("m"), it.getString("t"), it.getLong("ts")) } },
+                o.optInt("songs", 0),
             )
         }.getOrNull()
     }

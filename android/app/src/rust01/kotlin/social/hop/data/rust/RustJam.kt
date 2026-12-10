@@ -24,5 +24,8 @@ internal object RustJam {
     fun makeHost(n: HopNode, member: String): Unit = old()
     fun current(n: HopNode): Jam? = null
     fun chatLog(n: HopNode): List<JamChatLine> = emptyList()
+    fun startPersonal(n: HopNode, title: String, friendsCanJoin: Boolean, showToFriends: Boolean): Jam = old()
+    fun friendsJams(n: HopNode): List<social.hop.data.model.FriendJam> = emptyList()
+    fun joinFriend(n: HopNode, host: String): Jam = old()
     fun event(e: Any): HopEvent? = null
 }

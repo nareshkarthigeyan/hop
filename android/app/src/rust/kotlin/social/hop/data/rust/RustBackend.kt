@@ -351,6 +351,12 @@ class RustBackend(
     override suspend fun jamMakeHost(member: String) = call { RustJam.makeHost(this, member) }
     override suspend fun jamCurrent() = if (RustJam.AVAILABLE) call { RustJam.current(this) } else null
     override suspend fun jamChatLog() = if (RustJam.AVAILABLE) call { RustJam.chatLog(this) } else emptyList()
+    override suspend fun jamStartPersonal(title: String, friendsCanJoin: Boolean, showToFriends: Boolean) =
+        call { RustJam.startPersonal(this, title, friendsCanJoin, showToFriends) }
+    override suspend fun friendsJams() = if (RustJam.AVAILABLE) call { RustJam.friendsJams(this) } else emptyList()
+    override suspend fun jamJoinFriend(host: String) = call { RustJam.joinFriend(this, host) }
+    override fun liveJams() = if (RustJam.AVAILABLE) social.hop.jam.LiveJams.flow(this) else kotlinx.coroutines.flow.flowOf(emptyList())
+    override val personalJams: Boolean get() = RustJam.AVAILABLE
 
     // ---- growth: network health --------------------------------------------
 
@@ -439,9 +445,6 @@ class RustBackend(
     }
     override suspend fun friendsOnline() = call { friendsOnline().map { it.toApp() } }
 
-    // profile (#97): stubbed until the Jam lane's personal-Jam presence (#92) lands; wired at integration.
-    override fun liveJams(): kotlinx.coroutines.flow.Flow<List<social.hop.data.model.LiveJam>> = kotlinx.coroutines.flow.flowOf(emptyList())
-    override val personalJams: Boolean get() = false
     override suspend fun publicGroups(limit: Int) = call {
         publicGroups(limit.coerceAtLeast(0).toUInt()).map {
             social.hop.data.PublicGroup(it.groupId, it.name, it.memberCount.toInt(), it.approval, it.listedBy.toApp(), it.listedAt, it.state.toApp(), it.code)

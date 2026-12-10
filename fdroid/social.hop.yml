@@ -2,7 +2,7 @@ Categories:
   - Messaging
   - Social Network
   - Voice & Video Chat
-License: Apache-2.0
+License: GPL-3.0-or-later
 AuthorName: Naresh Karthigeyan
 SourceCode: https://github.com/nareshkarthigeyan/hop
 IssueTracker: https://github.com/nareshkarthigeyan/hop/issues

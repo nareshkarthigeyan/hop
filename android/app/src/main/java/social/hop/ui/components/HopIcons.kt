@@ -84,6 +84,10 @@ object HopIcons {
     val VideoOff = icon("video.off", "M4.5 7.5a1.5 1.5 0 0 1 1.5-1.5h8a1.5 1.5 0 0 1 1.5 1.5v9a1.5 1.5 0 0 1-1.5 1.5H6a1.5 1.5 0 0 1-1.5-1.5z", "M15.5 10.5l4-2.5v8l-4-2.5", "M3.5 3.5l17 17")
     val Mic = icon("mic", "M12 3.8a2.7 2.7 0 0 1 2.7 2.7v5a2.7 2.7 0 0 1-5.4 0v-5A2.7 2.7 0 0 1 12 3.8z", "M6.5 11.2a5.5 5.5 0 0 0 11 0", "M12 16.7v3.5")
     val MicOff = icon("mic.off", "M12 3.8a2.7 2.7 0 0 1 2.7 2.7v5a2.7 2.7 0 0 1-5.4 0v-5A2.7 2.7 0 0 1 12 3.8z", "M6.5 11.2a5.5 5.5 0 0 0 11 0", "M12 16.7v3.5", "M4 4l16 16")
+    /** jam: the media volume at its quiet end. */
+    val SpeakerLow = icon("speaker.low", "M4.5 9.5h3l4.5-4v13l-4.5-4h-3z", "M15.5 9.5a3.5 3.5 0 0 1 0 5")
+    /** jam: the queue (lines, the last one playing). */
+    val Queue = icon("queue", "M4.5 6.5h15", "M4.5 11.5h15", "M4.5 16.5h7.5", "M15.5 14.2v5.6l4.4-2.8z")
     val Speaker = icon("speaker", "M4.5 9.5h3l4.5-4v13l-4.5-4h-3z", "M15.5 9a4 4 0 0 1 0 6", "M17.8 6.6a7.3 7.3 0 0 1 0 10.8")
     val Earpiece = icon("earpiece", "M8 4.5h8a1.5 1.5 0 0 1 1.5 1.5v12a1.5 1.5 0 0 1-1.5 1.5H8A1.5 1.5 0 0 1 6.5 18V6A1.5 1.5 0 0 1 8 4.5z", "M10.5 7h3")
     val Headphones = icon("headphones", "M5 15v-3a7 7 0 0 1 14 0v3", "M5 15h2.5v4.5H5z", "M16.5 15H19v4.5h-2.5z")

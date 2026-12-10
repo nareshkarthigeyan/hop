@@ -623,6 +623,32 @@ impl Store {
         }
     }
 
+    /// jam: `author`'s newest messages of `kind` sent at or after `since_ts`
+    /// (their `ts`), newest first, at most `limit`.
+    pub fn messages_of_kind(
+        &self,
+        author: &PublicKey,
+        kind: hop_proto::ContentKind,
+        since_ts: i64,
+        limit: u32,
+    ) -> Result<Vec<Message>> {
+        let mut st = self.conn.prepare_cached(
+            "SELECT raw FROM messages WHERE author = ?1 AND kind = ?2 AND ts >= ?3
+             ORDER BY seq DESC LIMIT ?4",
+        )?;
+        let rows = st.query_map(
+            rusqlite::params![&author.0[..], kind as u8 as i64, since_ts, limit as i64],
+            |r| r.get::<_, Vec<u8>>(0),
+        )?;
+        let mut out = Vec::new();
+        for raw in rows {
+            if let Ok(m) = Message::decode(&raw?) {
+                out.push(m);
+            }
+        }
+        Ok(out)
+    }
+
     pub fn held_feeds(&self) -> Result<Vec<PublicKey>> {
         let mut st = self.conn.prepare_cached("SELECT feed FROM feeds")?;
         let rows = st.query_map([], |r| col_pk(r, 0))?;

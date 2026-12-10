@@ -14,7 +14,7 @@
   <a href="https://github.com/nareshkarthigeyan/hop/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/nareshkarthigeyan/hop?label=release&color=FF5B2E"></a>
   <a href="https://github.com/nareshkarthigeyan/hop/actions/workflows/main.yml"><img alt="Build" src="https://github.com/nareshkarthigeyan/hop/actions/workflows/main.yml/badge.svg?branch=main"></a>
   <a href="https://github.com/nareshkarthigeyan/hop/actions/workflows/instrumented.yml"><img alt="Instrumented tests" src="https://github.com/nareshkarthigeyan/hop/actions/workflows/instrumented.yml/badge.svg?branch=main"></a>
-  <a href="LICENSE"><img alt="License: Apache 2.0" src="https://img.shields.io/badge/license-Apache%202.0-blue"></a>
+  <a href="LICENSE"><img alt="License: GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-blue"></a>
   <img alt="Android 8+" src="https://img.shields.io/badge/Android-8%2B-3DDC84?logo=android&logoColor=white">
   <img alt="Rust core" src="https://img.shields.io/badge/core-Rust-B7410E?logo=rust&logoColor=white">
 </p>
@@ -71,7 +71,7 @@ You see your friends, and their friends. That is the whole network: **two hops**
 | **Private by design** | Messages and groups are end-to-end encrypted. The friends' phones that carry them can't read them. |
 | **No ads, no algorithm** | Home shows your friends, newest first. Network shows their friends. |
 | **Works on real networks** | Phones connect directly over QUIC with NAT hole-punching, with relays and optional always-on *pubs* as a fallback. |
-| **Open source** | A Rust core and a Kotlin and Jetpack Compose app, under Apache 2.0. |
+| **Open source** | A Rust core and a Kotlin and Jetpack Compose app, under GPL-3.0. |
 
 ## Features
 
@@ -269,6 +269,9 @@ the design is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
   their members to each other's networks.
 - **Updates are verified** against `SHA256SUMS` and the signing certificate before
   they install.
+- **Jam's head-bob tempo** is looked up on Deezer's public API while you're in a
+  Jam: the phone sends only the playing song's title and artist (no account, no
+  ID), so Deezer sees the song and the phone's IP address.
 
 Found a vulnerability? Please report it privately, as described in [SECURITY.md](SECURITY.md).
 
@@ -363,5 +366,8 @@ Bug reports, fixes and ideas are welcome.
 
 ## License
 
-Hop is licensed under the [Apache License 2.0](LICENSE). Versions up to and including
-0.6.0 were released under the MIT License; see [NOTICE](NOTICE).
+Hop is free software under the [GNU General Public License v3.0 or later](LICENSE).
+Anyone may use, change and share it, and anyone who ships a changed version must
+publish its source under the same license. Versions 0.7.0 and 0.8.0 were released
+under the Apache License 2.0, and versions up to 0.6.0 under the MIT License; see
+[NOTICE](NOTICE).

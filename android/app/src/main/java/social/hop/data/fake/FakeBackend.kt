@@ -2021,42 +2021,6 @@ class FakeBackend(
         follows.getValue(m).filter { isFriendLocked(m, it) && it !in blocked }.take(5).map(::profileLocked)
     }
 
-    // profile (#97): the demo's live Jams: one in "Kiln Fridays" and Fern's personal Jam (#92).
-    private val demoJams = HashMap<String, Pair<String, String>>() // room -> (chat, invite id)
-
-    override val personalJams: Boolean get() = true
-
-    override fun liveJams(): Flow<List<social.hop.data.model.LiveJam>> = kotlinx.coroutines.flow.flow {
-        emit(
-            io {
-                val m = me ?: return@io emptyList()
-                val out = ArrayList<social.hop.data.model.LiveJam>()
-                groupRecs.values.firstOrNull { it.name == "Kiln Fridays" && m in it.members && !it.left }?.let { g ->
-                    val host = feed("ines")
-                    val room = FakeIds.base32(FakeIds.sha256("demo-jam:kiln")).take(32)
-                    val invite = demoJams[room]?.second ?: addChatEntryLocked(g.id, host, social.hop.data.ChatResolver.Body.JamInvite(room, "Glaze and groove", host))
-                    demoJams[room] = g.id to invite
-                    out += social.hop.data.model.LiveJam(
-                        room, "Glaze and groove", "Harvest Moon · Neil Young",
-                        listOf(host, feed("sofia"), feed("priya")).map(::profileLocked), profileLocked(host),
-                        social.hop.data.model.LiveJamKind.Group, g.id, g.name, invite,
-                    )
-                }
-                val fern = feed("fern")
-                if (isFriendLocked(m, fern) && fern !in blocked) {
-                    val room = FakeIds.base32(FakeIds.sha256("demo-jam:fern")).take(32)
-                    demoJams[room] = "" to room
-                    out += social.hop.data.model.LiveJam(
-                        room, "${shortName(fern)}'s Jam", "Dreams · Fleetwood Mac",
-                        listOf(fern, feed("ama")).map(::profileLocked), profileLocked(fern),
-                        social.hop.data.model.LiveJamKind.Personal, "", null, room,
-                    )
-                }
-                out.filter { j -> jam?.room != j.id }
-            },
-        )
-    }
-
     /** Demo: someone a couple of hops away asks to join a group of mine through its link. */
     private fun simulateJoinRequest(groupId: String) {
         scope.launch {
@@ -2600,9 +2564,25 @@ class FakeBackend(
         val chat_: MutableList<social.hop.data.model.JamChatLine> = ArrayList(),
         var control: social.hop.data.model.JamControlMode = social.hop.data.model.JamControlMode.Everyone,
         var controllers: List<FeedId> = emptyList(),
+        /** #92: a personal Jam ([chat] is empty). */
+        val personal: Boolean = false,
     )
 
     private var jam: JamRec? = null
+
+    /** #92: a friend's personal Jam, as friends see it. */
+    private class FriendJamRec(
+        val room: String,
+        val host: FeedId,
+        val title: String,
+        val track: social.hop.jam.JamQueue.Track?,
+        val playing: Boolean,
+        val listeners: List<FeedId>,
+        val canJoin: Boolean,
+        val startedMs: Long,
+    )
+
+    private val friendJams = LinkedHashMap<FeedId, FriendJamRec>()
     private val jamEnded = HashSet<String>()
     private var jamLineId = 0L
 
@@ -2615,7 +2595,69 @@ class FakeBackend(
             current = q.current, playing = q.playing, positionMs = q.positionMs, atMs = q.atMs, rev = q.rev, connected = true,
             control = j.control, controllers = j.controllers,
             canControl = social.hop.data.model.JamControl.canControl(j.control, j.controllers, me ?: "", j.host),
+            personal = j.personal,
         )
+    }
+
+    private fun friendJamViewLocked(f: FriendJamRec) = social.hop.data.model.FriendJam(
+        room = f.room, host = profileLocked(f.host), title = f.title,
+        track = f.track?.let { social.hop.data.model.JamTrack(it.id, it.videoId, it.title, it.artist, it.durationMs, profileLocked(it.addedBy)) },
+        playing = f.playing, listeners = f.listeners.map(::profileLocked), canJoin = f.canJoin,
+        joined = jam?.room == f.room, startedMs = f.startedMs, activeMs = f.startedMs,
+    )
+
+    /**
+     * Demo and tests: [host] (a friend) is in a personal Jam playing [track] with [others].
+     * Null [track] ends it.
+     */
+    fun simulateFriendJam(host: FeedId, title: String, track: social.hop.data.model.JamTrackInput?, others: List<FeedId> = emptyList(), canJoin: Boolean = true) {
+        synchronized(lock) {
+            if (track == null) friendJams.remove(host)
+            else friendJams[host] = FriendJamRec(
+                room = FakeIds.base32(FakeIds.sha256("friendjam:$host:${clock()}")).take(32), host = host, title = title,
+                track = social.hop.jam.JamQueue.Track(0, track.videoId, track.title, track.artist, track.durationMs, host),
+                playing = true, listeners = listOf(host) + others, canJoin = canJoin, startedMs = clock(),
+            )
+        }
+        emit(HopEvent.FriendsJamsChanged)
+    }
+
+    override suspend fun jamStartPersonal(title: String, friendsCanJoin: Boolean, showToFriends: Boolean): social.hop.data.model.Jam {
+        val view = io {
+            if (jam != null) throw HopException.Invalid("You're already in a Jam")
+            val m = requireMe()
+            val clean = title.trim().replace(Regex("\\s+"), " ").take(social.hop.data.model.JamLimits.TITLE_MAX_CHARS).ifEmpty { "Jam" }
+            val room = FakeIds.base32(FakeIds.sha256("jam:${++chatSeq}:${clock()}")).take(32)
+            jam = JamRec(room, "", clean, m, mutableListOf(m), personal = true)
+            jamViewLocked(jam!!)
+        }
+        emit(HopEvent.JamChanged(view))
+        return view
+    }
+
+    override fun liveJams() = social.hop.jam.LiveJams.flow(this, clock)
+    override val personalJams: Boolean get() = true
+
+    override suspend fun friendsJams(): List<social.hop.data.model.FriendJam> = io {
+        val m = me ?: return@io emptyList()
+        friendJams.values.filter { isFriendLocked(m, it.host) && it.host !in blocked }.map(::friendJamViewLocked).reversed()
+    }
+
+    override suspend fun jamJoinFriend(host: FeedId): social.hop.data.model.Jam {
+        val view = io {
+            val m = requireMe()
+            if (!isFriendLocked(m, host)) throw HopException.Invalid("Only their friends can join their Jams")
+            val f = friendJams[host] ?: throw HopException.Invalid("This Jam has ended")
+            if (!f.canJoin) throw HopException.Invalid("They haven't let friends join this Jam")
+            jam?.let { if (it.room == f.room) return@io jamViewLocked(it) else throw HopException.Invalid("Leave your Jam first") }
+            val q = f.track?.let { social.hop.jam.JamQueue(tracks = listOf(it), current = it.id, playing = f.playing, atMs = clock(), nextId = 1) }
+                ?: social.hop.jam.JamQueue()
+            jam = JamRec(f.room, "", f.title, f.host, (f.listeners + m).distinct().toMutableList(), queue = q, personal = true)
+            jamViewLocked(jam!!)
+        }
+        emit(HopEvent.JamChanged(view))
+        emit(HopEvent.FriendsJamsChanged)
+        return view
     }
 
     private fun emitJamLocked() {
@@ -2654,7 +2696,6 @@ class FakeBackend(
     }
 
     override suspend fun jamJoin(chat: String, messageId: String): social.hop.data.model.Jam {
-        if (chat.isEmpty()) return joinDemoPersonalJam(messageId) // profile (#97)
         val view = io {
             val item = chatItemLocked(chat, messageId)
             val inv = item.jam ?: throw HopException.NotFound("That isn't a Jam invite")
@@ -2678,24 +2719,6 @@ class FakeBackend(
             jamViewLocked(j)
         }
         emitChat(chat)
-        emit(HopEvent.JamChanged(view))
-        return view
-    }
-
-    /** profile (#97): joins the demo's personal Jam (#92) by its room. */
-    private suspend fun joinDemoPersonalJam(room: String): social.hop.data.model.Jam {
-        val view = io {
-            if (demoJams[room]?.first != "") throw HopException.NotFound("That Jam has ended")
-            jam?.let { if (it.room == room) return@io jamViewLocked(it) else throw HopException.Invalid("Leave your Jam first") }
-            val host = feed("fern")
-            val j = JamRec(room, "", "${shortName(host)}'s Jam", host, mutableListOf(host, feed("ama"), requireMe()))
-            j.queue = j.queue.apply(
-                social.hop.data.model.JamCommand.Add(listOf(social.hop.data.model.JamTrackInput("mrZRURcb1cM", "Dreams", "Fleetwood Mac", 257_000))),
-                host, clock(),
-            )
-            jam = j
-            jamViewLocked(j)
-        }
         emit(HopEvent.JamChanged(view))
         return view
     }
@@ -2753,12 +2776,12 @@ class FakeBackend(
             val over = j.host == m && (endForEveryone || j.members.none { it != m })
             if (over) {
                 jamEnded += j.room
-                addChatEntryLocked(j.chat, m, social.hop.data.ChatResolver.Body.JamEnded(j.room))
+                if (!j.personal) addChatEntryLocked(j.chat, m, social.hop.data.ChatResolver.Body.JamEnded(j.room))
             }
             HopEvent.JamEnded(j.room, j.chat, if (over && endForEveryone) "ended" else "left") to j.chat
         } ?: return
         emit(ended.first)
-        emitChat(ended.second)
+        if (ended.second.isNotEmpty()) emitChat(ended.second) else emit(HopEvent.FriendsJamsChanged)
     }
 
     override suspend fun jamSetControl(mode: social.hop.data.model.JamControlMode) {

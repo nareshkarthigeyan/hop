@@ -54,6 +54,8 @@ data class AppSettings(
     val consentVersion: Int = 0,
     /** When they agreed (epoch millis); 0 if never. */
     val consentAt: Long = 0,
+    /** jam (#92): my friends see when I'm in a personal Jam. */
+    val jamShowFriends: Boolean = true,
 ) {
     companion object {
         const val DEFAULT_IMAGE_CACHE = 200L * 1024 * 1024
@@ -79,6 +81,7 @@ interface Prefs {
     suspend fun setJamBackground(on: Boolean)
     /** Records agreeing to consent [version] at [at] (epoch millis). */
     suspend fun setConsent(version: Int, at: Long)
+    suspend fun setJamShowFriends(on: Boolean)
 }
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "hop_settings")
@@ -98,6 +101,7 @@ class DataStorePrefs(private val context: Context, private val demoDefault: Bool
         val jamBackground = booleanPreferencesKey("jam_background")
         val consentVersion = intPreferencesKey("consent_version")
         val consentAt = longPreferencesKey("consent_at")
+        val jamShowFriends = booleanPreferencesKey("jam_show_friends")
     }
 
     override val settings: Flow<AppSettings> = context.dataStore.data.map { p ->
@@ -115,6 +119,7 @@ class DataStorePrefs(private val context: Context, private val demoDefault: Bool
             jamBackground = p[Keys.jamBackground] ?: true,
             consentVersion = p[Keys.consentVersion] ?: 0,
             consentAt = p[Keys.consentAt] ?: 0,
+            jamShowFriends = p[Keys.jamShowFriends] ?: true,
         )
     }
 
@@ -168,6 +173,10 @@ class DataStorePrefs(private val context: Context, private val demoDefault: Bool
             it[Keys.consentAt] = at
         }
     }
+
+    override suspend fun setJamShowFriends(on: Boolean) {
+        context.dataStore.edit { it[Keys.jamShowFriends] = on }
+    }
 }
 
 class MemoryPrefs(initial: AppSettings = AppSettings()) : Prefs {
@@ -185,4 +194,5 @@ class MemoryPrefs(initial: AppSettings = AppSettings()) : Prefs {
     override suspend fun setFeedFilter(filter: FeedFilter) = state.update { it.copy(feedFilter = filter) }
     override suspend fun setJamBackground(on: Boolean) = state.update { it.copy(jamBackground = on) }
     override suspend fun setConsent(version: Int, at: Long) = state.update { it.copy(consentVersion = version, consentAt = at) }
+    override suspend fun setJamShowFriends(on: Boolean) = state.update { it.copy(jamShowFriends = on) }
 }

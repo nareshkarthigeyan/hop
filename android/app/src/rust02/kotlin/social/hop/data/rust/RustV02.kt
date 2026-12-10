@@ -55,7 +55,7 @@ internal object RustV02 {
                 session = e.session,
             ),
         )
-        is CoreEvent.JamChanged, is CoreEvent.JamChat, is CoreEvent.JamAction, is CoreEvent.JamEnded, is CoreEvent.JamInvited -> RustJam.event(e)
+        is CoreEvent.JamChanged, is CoreEvent.JamChat, is CoreEvent.JamAction, is CoreEvent.JamEnded, is CoreEvent.JamInvited, is CoreEvent.FriendsJamsChanged -> RustJam.event(e)
         is CoreEvent.Typing -> HopEvent.Typing(e.chat, e.fromFeed)
         is CoreEvent.ChatApp -> HopEvent.ChatApp(e.chat, e.fromFeed, e.kind.toInt(), e.target, RustChat.appData(e.kind.toInt(), e.data))
         is CoreEvent.GroupJoinRequested -> HopEvent.GroupJoinRequested(e.groupId, e.groupName, e.from.toApp()) // profile (#68)
