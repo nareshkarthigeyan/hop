@@ -1,0 +1,129 @@
+package social.hop.screenshots
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import androidx.navigation.compose.rememberNavController
+import org.junit.Test
+import social.hop.AppContainer
+import social.hop.data.MemoryPrefs
+import social.hop.data.fake.FakeBackend
+import social.hop.data.fake.FakeIds
+import social.hop.data.model.Profile
+import social.hop.ui.LocalNavigator
+import social.hop.ui.Navigator
+import social.hop.ui.call.CallEndedFigure
+import social.hop.ui.common.LocalAppContainer
+import social.hop.ui.components.HopTopBar
+import social.hop.ui.invite.InviteScreen
+import social.hop.ui.mascot.MascotEmptyState
+import social.hop.ui.mascot.MascotPose
+import social.hop.ui.onboarding.FlowContext
+import social.hop.ui.onboarding.OnboardingContent
+import social.hop.ui.onboarding.OnboardingState
+import social.hop.ui.onboarding.OnboardingStep
+import social.hop.ui.onboarding.OnboardingViewModel
+
+/** Every onboarding step and the mascot empty states in the free screens, light and dark, with made-up people. */
+class OnboardingShots : ScreenshotTest() {
+
+    private val now = 1_765_400_000_000L
+
+    private fun person(name: String, me: Boolean = false): Profile {
+        val key = FakeIds.sha256("shots:$name")
+        val generated = FakeIds.generatedName(key)
+        return Profile(
+            feed = FakeIds.feedId(key), handle = FakeIds.handle(generated, key), generatedName = generated,
+            displayName = name, bio = null, avatarSeed = FakeIds.avatarSeed(key), hop = if (me) 0 else 1,
+            followingCount = 0, followersCount = 0, postsCount = 0, isMe = me, iFollow = !me, followsMe = !me, blocked = false,
+        )
+    }
+
+    private val me = person("Ana", me = true)
+    private val friend = person("Bo")
+    private val everyStep = FlowContext(needsNotifications = true, needsBattery = true)
+
+    @Composable
+    private fun WithApp(onboarded: Boolean = false, content: @Composable (AppContainer) -> Unit) {
+        val container = remember { AppContainer(null, FakeBackend({ now }, startOnboarded = onboarded), MemoryPrefs(), isDemo = true, clock = { now }) }
+        val nav = Navigator(rememberNavController())
+        CompositionLocalProvider(LocalAppContainer provides container, LocalNavigator provides nav) { content(container) }
+    }
+
+    private fun step(name: String, state: OnboardingState) = shots("onboarding-$name") {
+        WithApp { container ->
+            val vm = remember { OnboardingViewModel(container).also { it.showForTest(state) } }
+            OnboardingContent(vm)
+        }
+    }
+
+    @Test fun welcome() = step("1-welcome", OnboardingState(OnboardingStep.Welcome, ctx = everyStep))
+
+    @Test fun makingKey() = step("2-making-key", OnboardingState(OnboardingStep.Welcome, ctx = everyStep, busy = true))
+
+    @Test fun profile() = step("3-profile", OnboardingState(OnboardingStep.Profile, ctx = everyStep, me = me, name = "Ana"))
+
+    @Test fun firstFriend() = step("4-first-friend", OnboardingState(OnboardingStep.FirstFriend, ctx = everyStep, me = me))
+
+    @Test fun friendMade() = step("5-friend-made", OnboardingState(OnboardingStep.FriendMade, ctx = everyStep.copy(friendMade = true), me = me, friend = friend))
+
+    @Test fun notifications() = step("6-notifications", OnboardingState(OnboardingStep.Notifications, ctx = everyStep, me = me))
+
+    @Test fun battery() = step("7-battery", OnboardingState(OnboardingStep.Battery, ctx = everyStep, me = me))
+
+    @Test fun done() = step("8-done", OnboardingState(OnboardingStep.Guidelines, ctx = everyStep, me = me))
+
+    @Test fun restore() = step("0-restore", OnboardingState(OnboardingStep.Restore, ctx = FlowContext(restored = true)))
+
+    @Test
+    fun notificationsEmpty() = shots("empty-notifications") {
+        Column {
+            HopTopBar("Notifications")
+            MascotEmptyState(MascotPose.Sleeping, "No notifications yet", "Likes, replies and friend requests arrive here as your friends' phones sync with yours.")
+        }
+    }
+
+    @Test
+    fun mentionsEmpty() = shots("empty-mentions") {
+        Column {
+            HopTopBar("Notifications")
+            MascotEmptyState(MascotPose.LookingAround, "No mentions yet", "Replies, mentions and quotes of your posts gather here.")
+        }
+    }
+
+    @Test
+    fun invite() = shots("invite") { WithApp(onboarded = true) { InviteScreen() } }
+
+    @Test
+    fun callNoAnswer() = shots("call-no-answer", Frame.Component) {
+        CallEndedFigure(social.hop.call.CallUi("c1", friend, outgoing = true, state = social.hop.data.model.CallState.Ended("no answer"), video = false, cameraOn = false))
+    }
+
+    @Test
+    fun backupIntro() = shots("backup-intro") { WithApp(onboarded = true) { social.hop.ui.backup.BackupWordsScreen() } }
+
+    @Test
+    fun threadError() = shots("empty-thread-error") {
+        Column {
+            HopTopBar("Post")
+            MascotEmptyState(MascotPose.Worried, "Couldn't load this", "This post isn't on your phone.", action = "Try again", onAction = {})
+        }
+    }
+
+    @Test
+    fun bookmarksAndDrafts() {
+        shots("empty-bookmarks") {
+            Column {
+                HopTopBar("Bookmarks")
+                MascotEmptyState(MascotPose.LookingAround, "No bookmarks yet", "Tap the bookmark on a post to keep it here. Bookmarks stay on this phone; nobody is told.")
+            }
+        }
+        shots("empty-drafts") {
+            Column {
+                HopTopBar("Drafts")
+                MascotEmptyState(MascotPose.Sleeping, "No drafts", "When you leave a post unsent, it waits here. Drafts stay on this phone.")
+            }
+        }
+    }
+}

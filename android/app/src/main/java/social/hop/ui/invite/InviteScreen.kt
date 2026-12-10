@@ -1,5 +1,7 @@
 package social.hop.ui.invite
 
+import social.hop.ui.mascot.Mascot
+import social.hop.ui.mascot.MascotPose
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -159,7 +161,9 @@ fun InviteScreen() {
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = Space.xl).navigationBarsPadding(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Spacer(Modifier.height(Space.xl))
+            Spacer(Modifier.height(Space.l))
+            Mascot(MascotPose.Hugging, width = 180.dp, height = 112.dp)
+            Spacer(Modifier.height(Space.s))
             Text("Bring a friend in", style = HopTheme.type.display, color = c.text, textAlign = TextAlign.Center)
             Spacer(Modifier.height(Space.s))
             Text(

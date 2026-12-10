@@ -1,5 +1,7 @@
 package social.hop.ui.backup
 
+import social.hop.ui.mascot.MascotPose
+import social.hop.ui.mascot.Mascot
 import android.app.Activity
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
@@ -215,6 +217,10 @@ fun BackupWordsScreen() {
                     Spacer(Modifier.height(Space.l))
                     when (stage) {
                         BackupStage.Intro -> {
+                            // Worried until the words are somewhere safe.
+                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                Mascot(MascotPose.Worried, width = 200.dp, height = 120.dp)
+                            }
                             Title("Save your backup words", "24 words are the only way back into your account if you lose this phone. There's no password and no one to reset it.")
                             Spacer(Modifier.height(Space.l))
                             BackupWarning()
@@ -292,10 +298,8 @@ fun BackupWordsScreen() {
                         }
                         BackupStage.Done -> {
                             Column(Modifier.fillMaxWidth().padding(top = Space.xxl, start = Space.page, end = Space.page), horizontalAlignment = Alignment.CenterHorizontally) {
-                                Box(Modifier.size(72.dp).background(c.text, CircleShape), contentAlignment = Alignment.Center) {
-                                    Icon(HopIcons.Check, null, Modifier.size(34.dp), tint = c.background)
-                                }
-                                Spacer(Modifier.height(Space.xl))
+                                Mascot(MascotPose.Celebrating, width = 240.dp, height = 160.dp, count = 3)
+                                Spacer(Modifier.height(Space.l))
                                 Title("Your backup is saved", "Keep them safe and private. You can see the words again in Settings → Account.", center = true)
                             }
                         }

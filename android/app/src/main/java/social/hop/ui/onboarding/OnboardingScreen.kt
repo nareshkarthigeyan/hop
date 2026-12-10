@@ -101,6 +101,15 @@ import social.hop.ui.settings.notificationsAllowed
 import social.hop.ui.settings.requestBatteryExemption
 import social.hop.ui.theme.HopTheme
 import social.hop.ui.theme.Space
+import social.hop.ui.mascot.Mascot
+import social.hop.ui.mascot.MascotPose
+import social.hop.ui.mascot.MascotProgress
+import social.hop.ui.mascot.PlayfulButton
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.unit.IntOffset
 
 /** Which way the friend step is showing: the three choices, my code, or the paste box. */
 enum class FriendMode { Choose, ShowCode, Paste }
@@ -195,6 +204,12 @@ class OnboardingViewModel(
             // Later steps leave it pending: the invite screen opens with it after onboarding.
             else -> Unit
         }
+    }
+
+    /** Screenshot tests (OnboardingShots): show a step with made-up state. */
+    @androidx.annotation.VisibleForTesting
+    internal fun showForTest(state: OnboardingState) {
+        _state.value = state
     }
 
     private fun move(to: OnboardingStep?, forward: Boolean = true) {
@@ -448,6 +463,12 @@ fun acceptedMessage(p: Profile): String =
 @Composable
 fun OnboardingScreen() {
     val vm = hopViewModel { OnboardingViewModel(it, it.context?.let(::AndroidPermissionProbe) ?: PermissionProbe.None) }
+    OnboardingContent(vm)
+}
+
+/** The whole flow for [vm]; split from [OnboardingScreen] so screenshot tests can hand in a view model. */
+@Composable
+internal fun OnboardingContent(vm: OnboardingViewModel) {
     val state by vm.state.collectAsStateWithLifecycle()
     val nav = LocalNavigator.current
     val c = HopTheme.colors
@@ -465,8 +486,10 @@ fun OnboardingScreen() {
                     if (reduced) {
                         fadeIn(tween(150)) togetherWith fadeOut(tween(100))
                     } else {
-                        (slideInHorizontally(tween(320)) { w -> if (forward) w / 5 else -w / 5 } + fadeIn(tween(240, delayMillis = 60))) togetherWith
-                            (slideOutHorizontally(tween(260)) { w -> if (forward) -w / 6 else w / 6 } + fadeOut(tween(160)))
+                        // Springs: the new step bounds in a little, the old one slips away.
+                        val slide = spring<IntOffset>(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow)
+                        (slideInHorizontally(slide) { w -> if (forward) w / 4 else -w / 4 } + fadeIn(tween(220, delayMillis = 40))) togetherWith
+                            (slideOutHorizontally(slide) { w -> if (forward) -w / 6 else w / 6 } + fadeOut(tween(140)))
                     }
                 },
                 label = "onboarding",
@@ -482,11 +505,14 @@ fun OnboardingScreen() {
                     OnboardingStep.Battery -> BatteryStep(vm)
                     OnboardingStep.Guidelines -> Page(
                         content = {
-                            Spacer(Modifier.height(Space.l))
+                            // The last step: everyone's in, so the friends celebrate.
+                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                Mascot(MascotPose.Celebrating, width = 220.dp, height = 132.dp, count = 3)
+                            }
                             GuidelinesCard(onDone = vm::advance, onMore = { nav.go(Routes.GUIDELINES) })
                         },
                         bottom = {
-                            PillButton("Sounds good", vm::advance, style = ButtonStyle.Accent, modifier = Modifier.fillMaxWidth().testTag("guidelines-done"))
+                            PlayfulButton("Sounds good", vm::advance, modifier = Modifier.testTag("guidelines-done"))
                         },
                     )
                 }
@@ -502,26 +528,15 @@ fun OnboardingScreen() {
 }
 
 /**
- * The progress dots, shared by every step after Welcome: the current one stretches into a
- * short bar. They sit outside the step transition, so they glide rather than slide away.
+ * Progress, shared by every step after Welcome: a row of little mascot heads that fill
+ * in as you go. It sits outside the step transition, so it stays put while steps slide.
  */
 @Composable
 private fun StepDots(progress: Pair<Int, Int>?) {
-    val c = HopTheme.colors
-    val reduced = HopTheme.reducedMotion
     Box(Modifier.fillMaxWidth().height(36.dp), contentAlignment = Alignment.Center) {
         if (progress == null) return@Box
         val (index, count) = progress
-        Row(
-            Modifier.semantics(mergeDescendants = true) { contentDescription = "Step ${index + 1} of $count" }.testTag("onboarding-dots"),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            repeat(count) { i ->
-                val width by animateDpAsState(if (i == index) 18.dp else 6.dp, tween(if (reduced) 0 else 280), label = "dot")
-                Box(Modifier.size(width = width, height = 6.dp).background(if (i <= index) c.text else c.hairline, CircleShape))
-            }
-        }
+        MascotProgress(index, count, Modifier.testTag("onboarding-dots"))
     }
 }
 
@@ -557,35 +572,40 @@ internal fun StepTitle(title: String, body: String?, modifier: Modifier = Modifi
 private fun Welcome(state: OnboardingState, onCreate: () -> Unit, onRestore: () -> Unit) {
     val c = HopTheme.colors
     Page(
+        centered = true,
         content = {
-            Spacer(Modifier.height(Space.l))
-            HopMark(size = 40.dp, modifier = Modifier.semantics { contentDescription = "Hop" })
-            Spacer(Modifier.height(48.dp))
-            WelcomeFigure()
-            Spacer(Modifier.height(48.dp))
-            Text(
-                "Your friends, phone to phone. No servers, no ads.",
-                style = HopTheme.type.display.copy(fontSize = 30.sp, lineHeight = 36.sp),
-                color = c.text,
-                modifier = Modifier.semantics { heading() }.testTag("welcome-line"),
-            )
-            if (state.ctx.hasInvite) {
-                Spacer(Modifier.height(Space.l))
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.testTag("invite-found")) {
-                    Box(Modifier.size(7.dp).background(c.accent, CircleShape))
-                    Spacer(Modifier.width(Space.s))
-                    Text("You have an invite. It's accepted as soon as you start.", style = HopTheme.type.callout, color = c.text)
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                // Two friends sharing headphones; while the key is made they look around for it.
+                Crossfade(state.busy, animationSpec = tween(if (HopTheme.reducedMotion) 0 else 300), label = "welcome-mascot") { busy ->
+                    Mascot(if (busy) MascotPose.LookingAround else MascotPose.Headphones, width = 300.dp, height = 220.dp, modifier = Modifier.testTag("welcome-mascot"))
                 }
-            }
-            if (state.error != null) {
                 Spacer(Modifier.height(Space.xl))
-                Text(state.error, style = HopTheme.type.callout, color = c.danger)
+                Text(
+                    "Hop is a social network that runs on your friends' phones.",
+                    style = HopTheme.type.display.copy(fontSize = 28.sp, lineHeight = 34.sp),
+                    color = c.text,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.semantics { heading() }.testTag("welcome-line"),
+                )
+                if (state.busy) {
+                    Spacer(Modifier.height(Space.m))
+                    Text("Making your key. It stays on this phone.", style = HopTheme.type.callout, color = c.secondary, textAlign = TextAlign.Center)
+                }
+                if (state.ctx.hasInvite) {
+                    Spacer(Modifier.height(Space.l))
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.testTag("invite-found")) {
+                        Box(Modifier.size(7.dp).background(c.accent, CircleShape))
+                        Spacer(Modifier.width(Space.s))
+                        Text("You have an invite. It's accepted as soon as you start.", style = HopTheme.type.callout, color = c.text)
+                    }
+                }
+                if (state.error != null) {
+                    Spacer(Modifier.height(Space.xl))
+                    Text(state.error, style = HopTheme.type.callout, color = c.danger, textAlign = TextAlign.Center)
+                }
             }
         },
         bottom = {
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                if (state.busy) HopLoader(Modifier.padding(bottom = 12.dp))
-            }
             PillButton("Get started", onCreate, style = ButtonStyle.Accent, enabled = !state.busy, modifier = Modifier.fillMaxWidth().testTag("create-identity"))
             Spacer(Modifier.height(Space.s))
             PillButton("I have backup words", onRestore, style = ButtonStyle.Quiet, enabled = !state.busy, modifier = Modifier.fillMaxWidth().testTag("restore-identity"))
@@ -674,6 +694,8 @@ private fun ProfileStep(state: OnboardingState, vm: OnboardingViewModel) {
             Spacer(Modifier.height(Space.xl))
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(contentAlignment = Alignment.BottomEnd) {
+                    // Their own mascot waves hello (not over a photo: the mascot never sits on photos).
+                    if (!hasPhoto) AvatarWave(me, Modifier.align(Alignment.TopEnd).offset(x = 30.dp, y = (-14).dp))
                     Avatar(
                         me, 112.dp,
                         assemble = assemble.value,
@@ -747,9 +769,9 @@ private fun NotificationsStep(vm: OnboardingViewModel) {
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { vm.advance() }
     PermissionStep(
         tag = "perm-notifications",
-        icon = HopIcons.Bell,
+        pose = MascotPose.Sleeping,
         title = "Turn on notifications",
-        reason = "So you hear when friends message or call.",
+        reason = "Otherwise Hop stays quiet, even when friends message or call.",
         onAllow = {
             vm.notificationsAsked(prompted = true)
             if (Build.VERSION.SDK_INT >= NotificationAsk.RUNTIME_SDK) launcher.launch(Manifest.permission.POST_NOTIFICATIONS) else vm.advance()
@@ -763,7 +785,7 @@ private fun BatteryStep(vm: OnboardingViewModel) {
     val context = LocalContext.current
     PermissionStep(
         tag = "perm-battery",
-        icon = HopIcons.Shield,
+        pose = MascotPose.Headphones,
         title = "Let Hop run in the background",
         reason = "So messages arrive while Hop is closed. Hop has no server to wake it.",
         onAllow = {
@@ -775,45 +797,15 @@ private fun BatteryStep(vm: OnboardingViewModel) {
     )
 }
 
-/** One permission, one reason, two buttons. */
+/** One permission, one reason, two buttons; the mascot shows what it's for. */
 @Composable
-private fun PermissionStep(tag: String, icon: ImageVector, title: String, reason: String, onAllow: () -> Unit, onNotNow: () -> Unit) {
-    val c = HopTheme.colors
-    val reduced = HopTheme.reducedMotion
-    val ring = if (reduced) {
-        1f
-    } else {
-        val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "perm")
-        val v by t.animateFloat(
-            0f, 1f,
-            androidx.compose.animation.core.infiniteRepeatable(tween(2400, easing = androidx.compose.animation.core.LinearEasing)),
-            label = "ring",
-        )
-        v
-    }
+private fun PermissionStep(tag: String, pose: MascotPose, title: String, reason: String, onAllow: () -> Unit, onNotNow: () -> Unit) {
     Page(
         centered = true,
         content = {
             Column(Modifier.fillMaxWidth().testTag(tag), horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.size(132.dp), contentAlignment = Alignment.Center) {
-                    // A slow ripple outward from the icon; under reduced motion it simply rests.
-                    Box(
-                        Modifier
-                            .size(132.dp)
-                            .graphicsLayer {
-                                val s = 0.7f + 0.3f * ring
-                                scaleX = s
-                                scaleY = s
-                                alpha = if (reduced) 0.5f else 1f - ring
-                            }
-                            .border(1.dp, c.hairline, CircleShape),
-                    )
-                    Box(Modifier.size(84.dp).background(c.raised, CircleShape), contentAlignment = Alignment.Center) {
-                        Icon(icon, null, Modifier.size(34.dp), tint = c.text)
-                    }
-                    Box(Modifier.align(Alignment.TopEnd).padding(top = 30.dp, end = 30.dp).size(9.dp).background(c.accent, CircleShape))
-                }
-                Spacer(Modifier.height(Space.xl))
+                Mascot(pose, width = 240.dp, height = 168.dp)
+                Spacer(Modifier.height(Space.l))
                 StepTitle(title, reason, center = true)
             }
         },
@@ -826,72 +818,38 @@ private fun PermissionStep(tag: String, icon: ImageVector, title: String, reason
 }
 
 /**
- * Three phones, two hops. A persimmon dot travels from you to a friend and on to
- * theirs, which is the whole idea of Hop in one loop.
+ * A hand waving beside the avatar on the profile step, in the colour of the person's own
+ * mascot head: hello from you. Still under reduced motion.
  */
 @Composable
-private fun WelcomeFigure(modifier: Modifier = Modifier) {
-    val c = HopTheme.colors
+private fun AvatarWave(me: Profile, modifier: Modifier = Modifier) {
+    val head = remember(me.feed) { social.hop.ui.avatar.MascotAvatarSpec.from(me.avatarSeed) }
+    val ink = HopTheme.colors.text
+    val page = HopTheme.colors.background
     val reduced = HopTheme.reducedMotion
-    val seeds = remember {
-        listOf("you", "friend", "theirs").map {
-            java.security.MessageDigest.getInstance("SHA-256").digest("hop-welcome:$it".toByteArray())
-        }
-    }
-    val t = if (reduced) {
-        1f
+    val swing = if (reduced) {
+        0f
     } else {
-        val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "welcome")
-        val v by transition.animateFloat(
-            0f, 1f,
-            androidx.compose.animation.core.infiniteRepeatable(tween(3200, easing = androidx.compose.animation.core.LinearEasing)),
-            label = "t",
+        val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "wave")
+        val v by t.animateFloat(
+            -1f, 1f,
+            androidx.compose.animation.core.infiniteRepeatable(tween(450, easing = FastOutSlowInEasing), androidx.compose.animation.core.RepeatMode.Reverse),
+            label = "swing",
         )
         v
     }
-    val av = 52.dp
-    val figureHeight = 128.dp
-    androidx.compose.foundation.layout.BoxWithConstraints(
-        modifier.fillMaxWidth().height(figureHeight).semantics { contentDescription = "Posts travel from your phone to a friend's, and on to theirs" },
-    ) {
-        val lefts = listOf(0.dp, (maxWidth - av) / 2, maxWidth - av)
-        val top = figureHeight - av
-        androidx.compose.foundation.Canvas(Modifier.matchParentSize()) {
-            val a = av.toPx()
-            val y = top.toPx() - 8.dp.toPx()
-            val xs = lefts.map { it.toPx() + a / 2f }
-            val lift = 44.dp.toPx()
-            val dash = androidx.compose.ui.graphics.drawscope.Stroke(
-                width = 1.5.dp.toPx(),
-                cap = androidx.compose.ui.graphics.StrokeCap.Round,
-                pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(2.dp.toPx(), 5.dp.toPx())),
+    androidx.compose.foundation.Canvas(modifier.size(40.dp).graphicsLayer { rotationZ = 16f * swing; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 1f) }) {
+        val r = 9.dp.toPx()
+        val c = androidx.compose.ui.geometry.Offset(size.width * 0.42f, size.height * 0.58f)
+        drawCircle(page, r + 2.dp.toPx(), c)
+        drawCircle(androidx.compose.ui.graphics.Color(head.head), r, c)
+        for (k in 1..2) {
+            val d = r + 3.dp.toPx() + k * 4.dp.toPx()
+            drawArc(
+                ink.copy(alpha = 0.4f), -80f, 60f, false,
+                androidx.compose.ui.geometry.Offset(c.x - d, c.y - d), androidx.compose.ui.geometry.Size(2 * d, 2 * d),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(1.6.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round),
             )
-            for (i in 0 until 2) {
-                val path = androidx.compose.ui.graphics.Path().apply {
-                    moveTo(xs[i], y)
-                    quadraticTo((xs[i] + xs[i + 1]) / 2f, y - 2 * lift, xs[i + 1], y)
-                }
-                drawPath(path, c.tertiary, style = dash)
-            }
-            // 0..0.38 first hop, 0.38..0.5 rest, 0.5..0.88 second hop, then rest on the far phone.
-            fun ease(x: Float) = FastOutSlowInEasing.transform(x.coerceIn(0f, 1f))
-            val (seg, s) = when {
-                t < 0.38f -> 0 to ease(t / 0.38f)
-                t < 0.5f -> 0 to 1f
-                t < 0.88f -> 1 to ease((t - 0.5f) / 0.38f)
-                else -> 1 to 1f
-            }
-            val x0 = xs[seg]
-            val x1 = xs[seg + 1]
-            val mx = (x0 + x1) / 2f
-            val my = y - 2 * lift
-            val u = 1f - s
-            val px = u * u * x0 + 2 * u * s * mx + s * s * x1
-            val py = u * u * y + 2 * u * s * my + s * s * y
-            drawCircle(c.accent, 5.dp.toPx(), androidx.compose.ui.geometry.Offset(px, py))
-        }
-        lefts.forEachIndexed { i, x ->
-            Avatar(seeds[i], av, Modifier.padding(start = x, top = top))
         }
     }
 }

@@ -333,9 +333,23 @@ private fun VoiceCall(calls: CallManager, call: CallUi, accept: (Boolean) -> Uni
         } else if (!call.ended) {
             ActiveControls(calls, call, onCamera, dark = false)
         } else {
-            Spacer(Modifier.height(132.dp))
+            CallEndedFigure(call)
         }
         Spacer(Modifier.height(Space.xxl))
+    }
+}
+
+/**
+ * Where the controls were, once a call is over: if it never connected (no answer,
+ * declined, unreachable), one lonely friend beside an empty place; otherwise nothing.
+ * Same height either way, so the screen doesn't jump.
+ */
+@Composable
+internal fun CallEndedFigure(call: CallUi) {
+    Box(Modifier.height(132.dp).fillMaxWidth(), contentAlignment = Alignment.Center) {
+        if (call.activeSince == null) {
+            social.hop.ui.mascot.Mascot(social.hop.ui.mascot.MascotPose.Lonely, width = 200.dp, height = 132.dp, modifier = Modifier.testTag("call-ended-mascot"))
+        }
     }
 }
 
