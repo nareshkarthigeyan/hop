@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Delete your data on Hop</title>
+<meta name="description" content="How to delete your data from Hop.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="hop.css">
+<style>
+  body { justify-content: flex-start; }
+  main { max-width: 640px; text-align: left; }
+  h1 { font-size: 32px; line-height: 1.15; margin: 8px 0 4px; }
+  h2 { font-size: 20px; margin: 32px 0 8px; }
+  p, li { color: var(--ink); }
+  ul, ol { padding-left: 20px; }
+  li { margin: 6px 0; }
+  .updated { color: var(--secondary); font-size: 14px; margin: 0 0 16px; }
+  a { color: var(--ink); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Delete your data on Hop</h1>
+  <p class="updated">Hop, the social network with no servers (package social.hop). Last updated 10 December 2026</p>
+
+  <p>Hop has no company server and no account database, so there is nobody to email to delete your data. You delete it yourself, in the app, and the app tells other phones to drop it.</p>
+
+  <h2>Delete a post</h2>
+  <ol>
+    <li>Open the post (your own).</li>
+    <li>Tap the <b>&#8943;</b> menu and choose <b>Delete</b>.</li>
+  </ol>
+  <p>Hop sends a signed delete message. Friends' phones and pubs drop the text of the post as they sync and keep only a marker that it was deleted.</p>
+
+  <h2>Delete a photo album</h2>
+  <ol>
+    <li>Open your profile and the album.</li>
+    <li>Open the album menu and choose <b>Delete album</b>.</li>
+  </ol>
+  <p>The photos stay on your profile outside any album.</p>
+
+  <h2>Delete everything on your phone</h2>
+  <p>Uninstall Hop, or clear its storage in Android Settings &rarr; Apps &rarr; Hop &rarr; Storage. This removes your key, your posts, your messages and the cache of other people's posts and photos from the phone. Without your 24 recovery words the account cannot be restored, so write them down first if you may want it back.</p>
+
+  <h2>What is deleted, and what is kept</h2>
+  <ul>
+    <li><b>Deleted:</b> the text of posts you delete, on your phone and, as phones sync, on other phones and pubs. Everything stored locally when you uninstall.</li>
+    <li><b>Kept:</b> a marker that a deleted post existed. Your signed feed history, your public key, your follows and your likes stay on other phones and pubs that already have them. Copies held by someone who is offline or runs modified software may remain. End-to-end encrypted messages you sent stay on the recipients' phones.</li>
+    <li><b>Retention period:</b> there is no timer. Data stays on other phones until their owners delete it or the feed leaves their two-hop circle.</li>
+  </ul>
+
+  <h2>Questions</h2>
+  <p>Open an issue at <a href="https://github.com/nareshkarthigeyan/hop/issues">github.com/nareshkarthigeyan/hop/issues</a>. See also the <a href="privacy.html">privacy policy</a>.</p>
+
+  <footer><a href="index.html">Hop</a> &middot; <a href="https://github.com/nareshkarthigeyan/hop">Open source on GitHub</a></footer>
+</main>
+</body>
+</html>
