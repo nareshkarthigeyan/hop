@@ -469,6 +469,13 @@ private fun ContributorRow(person: Contributor) {
             .testTag("contributor-${person.login}"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // Their GitHub picture when the build bundled one (scripts/contributors.sh), else a generated avatar.
+        val photo by produceState<ByteArray?>(null, person.login) {
+            value = withContext(Dispatchers.IO) { Contributors.avatar(context, person.login) }
+        }
+        val seed = remember(person.login) { Contributors.seed(person.login) }
+        Avatar(seed, photo, 40.dp, Modifier.testTag("contributor-avatar-${person.login}"))
+        Spacer(Modifier.width(Space.m))
         Column(Modifier.weight(1f)) {
             Text(person.name, style = HopTheme.type.headline, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text("@${person.login}", style = HopTheme.type.callout, color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)

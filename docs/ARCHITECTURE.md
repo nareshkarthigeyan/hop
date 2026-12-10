@@ -652,5 +652,7 @@ Settings
 - The backup words sit behind a warning card, are masked and blurred until tapped, and the
   screen is `FLAG_SECURE` while they are shown.
 - Credits come from `assets/contributors.json`, written by `scripts/contributors.sh` (bots
-  and AI assistants removed) and refreshed by the release job before each build. Nothing
-  is fetched at runtime.
+  and AI assistants removed) and refreshed by the release job before each build, with each
+  person's GitHub picture bundled as `assets/contributors/<login>` (96 px). Nothing is
+  fetched at runtime; without a bundled picture (F-Droid, a fresh checkout) the row shows
+  the generated avatar.

@@ -2,6 +2,11 @@
 # Writes the people who built Hop to android/app/src/main/assets/contributors.json,
 # shown in Settings -> About & support -> Credits. Run: scripts/contributors.sh
 #
+# Each person's GitHub picture (96 px) is bundled next to it as
+# assets/contributors/<login>, so the app shows it without fetching anything
+# at runtime. A picture that fails to download is skipped (the app falls back
+# to a generated avatar); pictures of people no longer listed are removed.
+#
 # Uses `gh api` (GH_TOKEN, or a logged-in gh) when it can, otherwise the public
 # API anonymously with curl. Bots and AI-assistant identities are never listed.
 # On any failure the existing file is left untouched and the script exits 1.
@@ -55,13 +60,13 @@ get() {
 # Every contributor as one JSON line {login, type, contributions}.
 list() {
   if $use_gh; then
-    gh api "repos/$REPO/contributors" --paginate --jq '.[] | {login, type, contributions}'
+    gh api "repos/$REPO/contributors" --paginate --jq '.[] | {login, type, contributions, avatar_url}'
   else
     local page=1 body
     while :; do
       body="$(get "repos/$REPO/contributors?per_page=100&page=$page")"
       [[ "$(jq 'length' <<< "$body")" -gt 0 ]] || break
-      jq -c '.[] | {login, type, contributions}' <<< "$body"
+      jq -c '.[] | {login, type, contributions, avatar_url}' <<< "$body"
       page=$((page + 1))
     done
   fi
@@ -83,3 +88,31 @@ jq -e 'type == "array"' "$tmp" > /dev/null
 mkdir -p "$(dirname "$OUT")"
 mv "$tmp" "$OUT"
 echo "contributors.sh: $(jq length "$OUT") contributors -> $OUT"
+
+# Pictures, bundled at build time (never fetched by the app).
+AVATARS="$(dirname "$OUT")/contributors"
+mkdir -p "$AVATARS"
+logins="$(jq -r '.[].login' "$OUT")"
+for f in "$AVATARS"/*; do
+  [[ -e "$f" ]] || continue
+  grep -qxF "$(basename "$f")" <<< "$logins" || rm -f "$f"
+done
+got=0
+while IFS= read -r login; do
+  [[ "$login" =~ ^[A-Za-z0-9-]{1,39}$ ]] || continue
+  url="$(jq -r --arg l "$login" 'select(.login == $l) | .avatar_url // empty' "$tmp.lines" | head -n 1)"
+  [[ "$url" == https://avatars.githubusercontent.com/* ]] || continue
+  [[ "$url" == *\?* ]] && url="$url&s=96" || url="$url?s=96"
+  pic="$(mktemp)"
+  if curl -fsSL --max-time 20 --max-filesize 65536 "$url" -o "$pic" \
+    && [[ -s "$pic" ]] && [[ "$(wc -c < "$pic")" -le 65536 ]] \
+    && magic="$(head -c 4 "$pic" | od -An -tx1 | tr -d ' \n')" \
+    && [[ "$magic" == 89504e47 || "$magic" == ffd8ff* || "$magic" == 47494638 || "$magic" == 52494646 ]]; then
+    mv "$pic" "$AVATARS/$login"
+    got=$((got + 1))
+  else
+    rm -f "$pic"
+    echo "contributors.sh: no picture for $login (the app shows a generated avatar)" >&2
+  fi
+done <<< "$logins"
+echo "contributors.sh: $got pictures -> $AVATARS"

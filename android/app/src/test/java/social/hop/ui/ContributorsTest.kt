@@ -1,6 +1,7 @@
 package social.hop.ui
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import social.hop.ui.settings.Contributor
@@ -49,5 +50,23 @@ class ContributorsTest {
             assertTrue(c.login, !c.login.endsWith("[bot]") && "claude" !in s && "anthropic" !in s)
         }
         assertEquals(list.sortedByDescending { it.contributions }.map { it.contributions }, list.map { it.contributions })
+    }
+
+    @Test
+    fun avatarsAreBundledAssetsOnlyForRealLogins() {
+        assertEquals("contributors/nareshkarthigeyan", Contributors.avatarAsset("nareshkarthigeyan"))
+        assertEquals("contributors/some-one-2", Contributors.avatarAsset("some-one-2"))
+        // Nothing that could leave the folder or isn't a GitHub login.
+        assertEquals(null, Contributors.avatarAsset("../secrets"))
+        assertEquals(null, Contributors.avatarAsset("a/b"))
+        assertEquals(null, Contributors.avatarAsset(""))
+        assertEquals(null, Contributors.avatarAsset("x".repeat(40)))
+    }
+
+    @Test
+    fun generatedAvatarSeedIsStablePerLogin() {
+        assertEquals(32, Contributors.seed("alice").size)
+        assertTrue(Contributors.seed("alice").contentEquals(Contributors.seed("Alice")))
+        assertFalse(Contributors.seed("alice").contentEquals(Contributors.seed("bob")))
     }
 }

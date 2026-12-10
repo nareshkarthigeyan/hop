@@ -77,6 +77,15 @@ private fun AvatarContent(seed: ByteArray, photo: ByteArray?, size: Dp, modifier
     )
 }
 
+/**
+ * A picture from somewhere other than a Hop profile (credits: a contributor's bundled GitHub
+ * picture), in the avatar shape; the generated avatar for [seed] when [photo] is null or unreadable.
+ */
+@Composable
+fun Avatar(seed: ByteArray, photo: ByteArray?, size: Dp, modifier: Modifier = Modifier, contentDescription: String? = null) {
+    AvatarContent(seed, photo, size, modifier, 1f, contentDescription)
+}
+
 /** Decoded profile photos, shared across the app: they are tiny (96 px) and shown everywhere. */
 private object AvatarBitmaps {
     val cache = object : LruCache<Int, ImageBitmap>(256) {}
