@@ -1032,10 +1032,25 @@ impl Shared {
     /// Knocks on `peer`, following redirects (never back to anyone in `avoid`).
     async fn knock_following(
         &self,
+        peer: PublicKey,
+        room: RoomId,
+        token: Token,
+        avoid: &HashSet<PublicKey>,
+    ) -> Answer {
+        self.knock_claiming(peer, room, token, avoid, None).await
+    }
+
+    /// As [`Self::knock_following`]; with `claimed`, shared by asks running at once, a
+    /// redirect is followed only to a peer no other ask has claimed. Two joins to the same
+    /// host would leave it keeping one link (the last it admitted) and me the other (the
+    /// first Welcome to arrive): its frames, an End among them, would go where I'm not.
+    async fn knock_claiming(
+        &self,
         mut peer: PublicKey,
         room: RoomId,
         token: Token,
         avoid: &HashSet<PublicKey>,
+        claimed: Option<&std::sync::Mutex<HashSet<PublicKey>>>,
     ) -> Answer {
         let mut seen = HashSet::new();
         for _ in 0..=MAX_REDIRECTS {
@@ -1044,6 +1059,12 @@ impl Shared {
                 Answer::Redirect(h)
                     if h != self.me && !seen.contains(&h) && !avoid.contains(&h) =>
                 {
+                    if let Some(c) = claimed
+                        && !lock(c).insert(h)
+                    {
+                        // Another ask has that host already.
+                        return Answer::Failed("asked already".into());
+                    }
                     peer = h;
                 }
                 Answer::Redirect(_) => return Answer::Failed("redirect loop".into()),
@@ -1111,9 +1132,18 @@ impl Shared {
             rest
         };
         let mut asks = tokio::task::JoinSet::new();
-        for peer in rest.iter().copied().take(MAX_PARALLEL_DIALS) {
+        let asked: Vec<PublicKey> = rest.iter().copied().take(MAX_PARALLEL_DIALS).collect();
+        // Everyone asked directly answers for themselves; a redirect never adds a second ask.
+        let claimed = Arc::new(std::sync::Mutex::new(
+            asked.iter().copied().collect::<HashSet<_>>(),
+        ));
+        for peer in asked {
             let me = self.clone();
-            asks.spawn(async move { me.knock_following(peer, room, token, &HashSet::new()).await });
+            let claimed = claimed.clone();
+            asks.spawn(async move {
+                me.knock_claiming(peer, room, token, &HashSet::new(), Some(&claimed))
+                    .await
+            });
         }
         let mut found = None;
         while let Some(done) = asks.join_next().await {
