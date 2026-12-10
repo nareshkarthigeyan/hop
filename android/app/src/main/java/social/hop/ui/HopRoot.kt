@@ -109,6 +109,7 @@ import social.hop.ui.profile.ProfileScreen
 import social.hop.ui.settings.EditProfileScreen
 import social.hop.ui.settings.SettingsScreen
 import social.hop.ui.theme.HopTheme
+import social.hop.ui.theme.Motion
 import social.hop.util.rememberHaptics
 
 data class RootState(
@@ -266,15 +267,17 @@ private fun RootContent(container: AppContainer, nav: Navigator, deepLink: Strin
                     .then(if (callBarShown) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier)
                     .then(if (jamBarOffTabs) Modifier.consumeWindowInsets(WindowInsets.navigationBars.union(WindowInsets.ime)) else Modifier),
             ) {
+                val reduced = HopTheme.reducedMotion
                 CompositionLocalProvider(LocalSharedScope provides this) {
                     NavHost(
                         navController = nav.controller,
                         startDestination = Routes.SPLASH,
                         modifier = Modifier.fillMaxSize(),
-                        enterTransition = { enter(this) },
-                        exitTransition = { exit(this) },
-                        popEnterTransition = { popEnter(this) },
-                        popExitTransition = { popExit(this) },
+                        // Reduced motion: screens swap with a short fade instead of sliding.
+                        enterTransition = { if (reduced) reducedEnter(this) else enter(this) },
+                        exitTransition = { if (reduced) reducedExit(this) else exit(this) },
+                        popEnterTransition = { if (reduced) reducedEnter(this) else popEnter(this) },
+                        popExitTransition = { if (reduced) reducedExit(this) else popExit(this) },
                     ) { graph() }
                 }
             }
@@ -290,8 +293,8 @@ private fun RootContent(container: AppContainer, nav: Navigator, deepLink: Strin
         }
         AnimatedVisibility(
             visible = viewer != null,
-            enter = fadeIn(tween(180)),
-            exit = fadeOut(tween(180)),
+            enter = fadeIn(tween(Motion.MEDIUM)),
+            exit = fadeOut(tween(Motion.MEDIUM)),
         ) {
             // Keep the last request while fading out.
             val last = remember { mutableStateOf(viewer) }
@@ -300,8 +303,8 @@ private fun RootContent(container: AppContainer, nav: Navigator, deepLink: Strin
         }
         AnimatedVisibility(
             visible = call != null && !callMinimized,
-            enter = fadeIn(tween(220)) + androidx.compose.animation.slideInVertically(tween(260)) { it / 12 },
-            exit = fadeOut(tween(220)),
+            enter = if (HopTheme.reducedMotion) fadeIn(tween(Motion.FAST)) else fadeIn(tween(Motion.MEDIUM)) + androidx.compose.animation.slideInVertically(tween(Motion.MEDIUM)) { it / 12 },
+            exit = fadeOut(tween(Motion.MEDIUM)),
         ) {
             val last = remember { mutableStateOf(call) }
             if (call != null) last.value = call
@@ -426,18 +429,24 @@ private fun NavGraphBuilder.screen(
     }
 }
 
-private val DURATION = 320
+private val DURATION = Motion.SLOW
 
 private fun isTab(e: NavBackStackEntry) = e.destination.route in Routes.tabs
 private fun isCompose(e: NavBackStackEntry) = e.destination.route == Routes.COMPOSE || e.destination.route == Routes.NEW_PHOTO
+
+private fun reducedEnter(s: AnimatedContentTransitionScope<NavBackStackEntry>): EnterTransition =
+    if (isTab(s.targetState) && isTab(s.initialState)) EnterTransition.None else fadeIn(tween(Motion.FAST))
+
+private fun reducedExit(s: AnimatedContentTransitionScope<NavBackStackEntry>): ExitTransition =
+    if (isTab(s.targetState) && isTab(s.initialState)) ExitTransition.None else fadeOut(tween(Motion.FAST))
 
 private fun enter(s: AnimatedContentTransitionScope<NavBackStackEntry>): EnterTransition = when {
     // Between tabs (a tap on the bar, or a sideways swipe) nothing animates: a cross-fade builds and draws both
     // screens at once under a changing transparency, which a mid-range phone cannot do at 60 frames a second.
     isTab(s.targetState) && isTab(s.initialState) -> EnterTransition.None
-    isTab(s.targetState) && (s.initialState.destination.route == Routes.SPLASH || s.initialState.destination.route == Routes.ONBOARDING) -> fadeIn(tween(200))
+    isTab(s.targetState) && (s.initialState.destination.route == Routes.SPLASH || s.initialState.destination.route == Routes.ONBOARDING) -> fadeIn(tween(Motion.MEDIUM))
     isCompose(s.targetState) -> slideInVertically(tween(DURATION)) { it / 3 } + fadeIn(tween(DURATION))
-    else -> slideInHorizontally(tween(DURATION)) { it } + fadeIn(tween(120))
+    else -> slideInHorizontally(tween(DURATION)) { it } + fadeIn(tween(Motion.FAST))
 }
 
 private fun exit(s: AnimatedContentTransitionScope<NavBackStackEntry>): ExitTransition = when {
