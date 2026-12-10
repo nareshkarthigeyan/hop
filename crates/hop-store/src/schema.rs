@@ -377,4 +377,17 @@ CREATE TABLE deleted_chats (
 ) WITHOUT ROWID;
 "#,
     ),
+    // profile: migrations 50 to 59 (numbers kept apart from the rest so
+    // branches don't collide). `profile_links`: each author's latest link
+    // list (#106), postcard-encoded, `seq` of the message it came from.
+    (
+        50,
+        r#"
+CREATE TABLE profile_links (
+    feed  BLOB PRIMARY KEY,
+    seq   INTEGER NOT NULL,
+    links BLOB NOT NULL
+) WITHOUT ROWID;
+"#,
+    ),
 ];

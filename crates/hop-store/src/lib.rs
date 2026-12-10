@@ -12,6 +12,7 @@ mod groups;
 mod ingest;
 pub mod karma; // karma
 pub mod polls; // feed
+mod profile_lane; // profile
 mod schema;
 mod views;
 
@@ -213,7 +214,7 @@ pub(crate) fn col_opt_hash(r: &Row, i: usize) -> rusqlite::Result<Option<Hash>> 
     }
 }
 
-fn sql_err(msg: &str) -> StoreError {
+pub(crate) fn sql_err(msg: &str) -> StoreError {
     StoreError::Sql(rusqlite::Error::InvalidParameterName(msg.to_string()))
 }
 
@@ -305,7 +306,9 @@ impl Store {
         self.reindex_extensions_once("reindexed_ext_v8")?;
         self.reindex_extensions_once("reindexed_ext_v9")?;
         // account: joined by invite.
-        self.reindex_extensions_once("reindexed_ext_joined")
+        self.reindex_extensions_once("reindexed_ext_joined")?;
+        // profile: link lists.
+        self.reindex_extensions_once("reindexed_ext_profile_links")
     }
 
     fn reindex_extensions_once(&mut self, key: &str) -> Result<()> {
@@ -646,6 +649,7 @@ impl Store {
         ] {
             tx.execute(sql, [f])?;
         }
+        profile_lane::prune(&tx, f)?; // profile
         tx.commit()?;
         Ok(())
     }

@@ -250,6 +250,13 @@ pub enum Content {
         inviter: PublicKey,
         nonce: [u8; 16],
     },
+    // profile: extension variants 50 to 59 (see `crate::profile_ext`).
+    /// The author's link list (#106), shown on their profile: at most 10
+    /// links, web, mail or UPI only. The author's latest one (highest seq)
+    /// wins; an empty list clears it. Public, like the rest of the profile.
+    ProfileLinks {
+        links: Vec<crate::profile_ext::ProfileLink>,
+    },
 }
 
 /// Most pubs a `PubDirectory` lists.
@@ -393,6 +400,8 @@ pub enum ContentKind {
     ProfileAlbum = 19, // feed
     ProfileGrid = 20,  // feed
     Joined = 21,       // account
+    // profile: 50 to 59 (`crate::profile_ext`).
+    ProfileLinks = 50,
 }
 
 // feed: poll limits.
@@ -557,6 +566,7 @@ impl Content {
             Content::ProfileAlbum { .. } => ContentKind::ProfileAlbum,
             Content::ProfileGrid { .. } => ContentKind::ProfileGrid,
             Content::Joined { .. } => ContentKind::Joined,
+            Content::ProfileLinks { .. } => ContentKind::ProfileLinks,
         }
     }
 
@@ -639,6 +649,7 @@ impl Content {
             }
             Content::PhotoAlbum { album, .. } => validate_album(album),
             Content::ProfileAlbum { album } => validate_album(album),
+            Content::ProfileLinks { links } => crate::profile_ext::validate_links(links),
             _ => Ok(()),
         }
     }
@@ -742,6 +753,12 @@ impl Content {
             Content::Joined { inviter, nonce } => WireContent::Dm {
                 envelope: ext_envelope(&Ext::Joined { inviter, nonce })?,
             },
+            Content::ProfileLinks { links } => WireContent::Dm {
+                envelope: crate::profile_ext::envelope(
+                    crate::profile_ext::EXT_PROFILE_LINKS,
+                    &crate::profile_ext::LinksBody { links },
+                )?,
+            },
         })
     }
 
@@ -790,10 +807,25 @@ impl Content {
 
     /// Rich content from an extension envelope, only if it is well formed,
     /// within limits and canonical (re-encodes to the same bytes).
-    fn from_ext(envelope: &[u8]) -> Option<Content> {
+    pub(crate) fn from_ext(envelope: &[u8]) -> Option<Content> {
         let (&tag, body) = envelope.split_first()?;
         if tag != EXT_TAG {
             return None;
+        }
+        // profile: explicit indices 50 to 59.
+        if let Some((index, rest)) = crate::profile_ext::split(body) {
+            let c = match index {
+                crate::profile_ext::EXT_PROFILE_LINKS => {
+                    let b: crate::profile_ext::LinksBody = crate::profile_ext::body(rest)?;
+                    Content::ProfileLinks { links: b.links }
+                }
+                _ => return None,
+            };
+            c.validate().ok()?;
+            return match c.to_wire() {
+                Ok(WireContent::Dm { envelope: e }) if e == envelope => Some(c),
+                _ => None,
+            };
         }
         let (ext, rest): (Ext, &[u8]) = postcard::take_from_bytes(body).ok()?;
         if !rest.is_empty() {

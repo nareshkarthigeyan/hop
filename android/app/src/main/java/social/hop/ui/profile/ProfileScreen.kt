@@ -110,6 +110,8 @@ data class ProfileState(
     val lastNudge: Long? = null,
     /** 0.6: I declined their friend request (kept on this phone). */
     val declined: Boolean = false,
+    /** profile: their links (#106). */
+    val links: List<social.hop.data.ProfileLink> = emptyList(),
 )
 
 class ProfileViewModel(container: AppContainer, private val feedArg: String?) : PostListViewModel(container) {
@@ -195,6 +197,8 @@ class ProfileViewModel(container: AppContainer, private val feedArg: String?) : 
                     friendsCount = runCatching { backend.friendsCount(f) }.getOrNull(),
                     lastNudge = if (p.isMe) null else runCatching { backend.lastNudgeSent(f) }.getOrNull(),
                     declined = f in container.friendPrefs.declined.value,
+                    // A failed read keeps the links already shown.
+                    links = runCatching { backend.profileLinks(f) }.getOrNull() ?: _state.value.links.takeIf { _state.value.profile?.feed == f }.orEmpty(),
                 )
             }.onSuccess { s ->
                 // Albums and the grid layout first, so a visitor's grid opens on the owner's album and layout.
@@ -540,6 +544,7 @@ fun ProfileScreen(feed: String?, sharedKey: String?, isTab: Boolean = false) {
                             onFriends = { nav.go(Routes.friends(p.feed)) },
                             onDecline = { haptics.select(); vm.declineRequest() },
                             onNudge = vm::nudge,
+                            links = if (p.blocked) emptyList() else state.links,
                         )
                     }
                     stickyHeader("tabs") {
@@ -683,6 +688,7 @@ private fun ProfileHeader(
     onFriends: () -> Unit,
     onDecline: () -> Unit,
     onNudge: () -> Unit,
+    links: List<social.hop.data.ProfileLink> = emptyList(),
 ) {
     val friendState = social.hop.data.FriendRules.state(p, if (friends.declined) setOf(p.feed) else emptySet())
     val c = HopTheme.colors
@@ -743,6 +749,13 @@ private fun ProfileHeader(
         p.bio?.let {
             Spacer(Modifier.height(Space.m))
             Text(it, style = HopTheme.type.body, color = c.text)
+        }
+        if (links.isNotEmpty()) {
+            val open = rememberLinkOpener()
+            var allLinks by remember { mutableStateOf(false) }
+            Spacer(Modifier.height(Space.m))
+            ProfileLinkChips(links, onOpen = open, onAll = { allLinks = true })
+            if (allLinks) ProfileLinksSheet(p.name, links, onOpen = open, onDismiss = { allLinks = false })
         }
         Spacer(Modifier.height(Space.m))
         val canNudge = friendState == social.hop.data.FriendState.Friends && !p.blocked

@@ -411,11 +411,33 @@ fn v04_archive_contents() -> Vec<Content> {
     ]
 }
 
-/// Every extension message 0.2 to 0.4 can publish.
+// profile: extension variants 50 to 59.
+/// The profile records: a link list, and clearing it.
+fn profile_contents() -> Vec<Content> {
+    use hop_proto::profile_ext::ProfileLink;
+    vec![
+        Content::ProfileLinks {
+            links: vec![
+                ProfileLink {
+                    url: "https://github.com/maya".into(),
+                    title: String::new(),
+                },
+                ProfileLink {
+                    url: "mailto:maya@example.com".into(),
+                    title: "Write to me".into(),
+                },
+            ],
+        },
+        Content::ProfileLinks { links: vec![] },
+    ]
+}
+
+/// Every extension message 0.2 and later can publish.
 fn ext_contents() -> Vec<Content> {
     let mut all = v02_contents();
     all.extend(v04_poll_contents());
     all.extend(v04_archive_contents());
+    all.extend(profile_contents());
     all
 }
 

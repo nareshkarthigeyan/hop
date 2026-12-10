@@ -522,6 +522,17 @@ still resolves one. Archiving is an `Archive` extension message, so it reaches
 other phones by replication and older versions simply keep showing the post.
 See PROTOCOL.md "Photo archive".
 
+### Profile (profile lane)
+
+```
+fn set_profile_links(links: Vec<ProfileLinkView { url, title }>)      // ≤ 10; https/http/mailto/upi; title ≤ 40; [] clears; publishes only on change
+fn profile_links(feed: String) -> Vec<ProfileLinkView>                // feed's latest list, in order
+```
+
+Records: PROTOCOL.md "Profile records". The app recognises sites from the
+address (GitHub, LinkedIn, …) with bundled icons, and opens links in its
+in-app browser (http upgraded to https).
+
 ### Karma
 
 ```

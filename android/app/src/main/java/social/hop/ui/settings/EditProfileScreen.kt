@@ -92,6 +92,8 @@ data class EditProfileState(
     /** What others see: tab order and hidden tabs (the grid style is [AppContainer.photoGrid]). */
     val layout: ProfileLayout = ProfileLayout(),
     val albums: List<PhotoAlbum> = emptyList(),
+    /** profile: my links (#106). */
+    val links: List<social.hop.data.ProfileLink> = emptyList(),
 ) {
     /** Name or bio differ from what is published. */
     val dirty: Boolean
@@ -134,6 +136,7 @@ class EditProfileViewModel(private val container: AppContainer) : ViewModel() {
             _state.update { it.copy(layout = ProfileLayout.fromCode(code)) }
         }
         runCatching { backend.photoAlbums(me.feed) }.onSuccess { list -> _state.update { it.copy(albums = list) } }
+        runCatching { backend.profileLinks(me.feed) }.onSuccess { list -> _state.update { it.copy(links = list) } }
     }
 
     fun cropPhoto(bitmap: Bitmap) = _state.update { it.copy(cropping = bitmap) }
@@ -267,6 +270,10 @@ fun EditProfileScreen() {
             }
             Hairline(Modifier.padding(start = Space.page))
             Field("Bio", state.bio, vm::onBio, placeholder = "A line about you", limit = Limits.BIO_MAX, multiline = true, tag = "bio-field")
+            Hairline(Modifier.padding(start = Space.page))
+            SettingsNavRow("Links", social.hop.ui.profile.linksLine(state.links), tag = "profile-links-row") {
+                nav.go(ProfileRoutes.LINKS)
+            }
 
             SettingsHeader("Privacy")
             SettingsSwitchRow(

@@ -1013,6 +1013,10 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_vote_poll(
     ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_profile_links(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_set_profile_links(
+    ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_auto_pubs_enabled(
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_join_pub(
@@ -1334,6 +1338,10 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_hop_core_fn_method_hopnode_vote_poll(`ptr`: Long,`postId`: RustBuffer.ByValue,`choice`: Byte,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_hop_core_fn_method_hopnode_profile_links(`ptr`: Long,`feed`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_hop_core_fn_method_hopnode_set_profile_links(`ptr`: Long,`links`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
     external fun uniffi_hop_core_fn_method_hopnode_auto_pubs_enabled(`ptr`: Long,uniffi_out_err: Pointer, 
     ): Byte
     external fun uniffi_hop_core_fn_method_hopnode_join_pub(`ptr`: Long,`feed`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -1856,6 +1864,12 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_vote_poll() and 0xFFFF) != 42467) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_profile_links() and 0xFFFF) != 22941) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_set_profile_links() and 0xFFFF) != 32443) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_auto_pubs_enabled() and 0xFFFF) != 9635) {
@@ -3001,6 +3015,19 @@ public interface HopNodeInterface {
      * Voting again changes the vote; votes after the poll ends are refused.
      */
     fun `votePoll`(`postId`: kotlin.String, `choice`: kotlin.UByte): PostView
+    
+    /**
+     * `feed`'s latest link list, in their order (empty if none).
+     */
+    fun `profileLinks`(`feed`: kotlin.String): List<ProfileLinkView>
+    
+    /**
+     * Publishes my link list (#106): at most 10 links, each `https`, `http`,
+     * `mailto` or `upi`, at most 512 bytes, with an optional title of at most
+     * 40 characters. Titles are trimmed. An empty list clears it. Publishes
+     * only when the list changes. Public: anyone who holds my feed sees it.
+     */
+    fun `setProfileLinks`(`links`: List<ProfileLinkView>)
     
     fun `autoPubsEnabled`(): kotlin.Boolean
     
@@ -5117,6 +5144,44 @@ open class HopNode: Disposable, AutoCloseable, HopNodeInterface
     }
     )
     }
+    
+
+    
+    /**
+     * `feed`'s latest link list, in their order (empty if none).
+     */
+    @Throws(HopException::class)override fun `profileLinks`(`feed`: kotlin.String): List<ProfileLinkView> {
+            return FfiConverterSequenceTypeProfileLinkView.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_profile_links(
+        it,
+        
+        FfiConverterString.lower(`feed`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Publishes my link list (#106): at most 10 links, each `https`, `http`,
+     * `mailto` or `upi`, at most 512 bytes, with an optional title of at most
+     * 40 characters. Titles are trimmed. An empty list clears it. Publishes
+     * only when the list changes. Public: anyone who holds my feed sees it.
+     */
+    @Throws(HopException::class)override fun `setProfileLinks`(`links`: List<ProfileLinkView>)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_set_profile_links(
+        it,
+        
+        FfiConverterSequenceTypeProfileLinkView.lower(`links`),_status)
+}
+    }
+    
     
 
     override fun `autoPubsEnabled`(): kotlin.Boolean {
@@ -8563,6 +8628,48 @@ public object FfiConverterTypePostView: FfiConverterRustBuffer<PostView> {
             FfiConverterBoolean.write(value.`isPhoto`, buf)
             FfiConverterBoolean.write(value.`isQuiet`, buf)
             FfiConverterOptionalString.write(value.`album`, buf)
+    }
+}
+
+
+
+/**
+ * One link on a profile. An empty `title` means the app shows the site's own
+ * label (from the address).
+ */
+data class ProfileLinkView (
+    var `url`: kotlin.String
+    , 
+    var `title`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeProfileLinkView: FfiConverterRustBuffer<ProfileLinkView> {
+    override fun read(buf: ByteBuffer): ProfileLinkView {
+        return ProfileLinkView(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: ProfileLinkView) = (
+            FfiConverterString.allocationSize(value.`url`) +
+            FfiConverterString.allocationSize(value.`title`)
+    )
+
+    override fun write(value: ProfileLinkView, buf: ByteBuffer) {
+            FfiConverterString.write(value.`url`, buf)
+            FfiConverterString.write(value.`title`, buf)
     }
 }
 
@@ -12123,6 +12230,34 @@ public object FfiConverterSequenceTypePostView: FfiConverterRustBuffer<List<Post
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypePostView.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeProfileLinkView: FfiConverterRustBuffer<List<ProfileLinkView>> {
+    override fun read(buf: ByteBuffer): List<ProfileLinkView> {
+        val len = buf.getInt()
+        return List<ProfileLinkView>(len) {
+            FfiConverterTypeProfileLinkView.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<ProfileLinkView>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeProfileLinkView.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<ProfileLinkView>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeProfileLinkView.write(it, buf)
         }
     }
 }

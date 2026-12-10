@@ -12,6 +12,7 @@ pub mod keys;
 pub mod message;
 pub mod mnemonic;
 pub mod names;
+pub mod profile_ext; // profile
 pub mod wire;
 
 pub use invite::{Invite, InviteAddr};

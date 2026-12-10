@@ -76,6 +76,7 @@ object SettingsIndex {
         ),
         SettingsEntry("albums", "Albums", SettingsSection.Account, listOf("album", "media", "photos", "pages", "profile"), route = social.hop.ui.profile.ProfileRoutes.ALBUMS),
         SettingsEntry("archive", "Archived media", SettingsSection.Account, listOf("archive", "hidden", "restore", "photos", "media"), route = social.hop.ui.profile.ProfileRoutes.ARCHIVE),
+        SettingsEntry("links", "Profile links", SettingsSection.Account, listOf("link", "website", "github", "instagram", "social", "url", "profile"), route = social.hop.ui.profile.ProfileRoutes.LINKS),
         SettingsEntry("backup-words", "Show backup words", SettingsSection.Account, listOf("recovery", "phrase", "mnemonic", "24 words", "key", "backup", "seed", "restore")),
         SettingsEntry("handle", "Handle", SettingsSection.Account, listOf("username", "@")),
         SettingsEntry("delete-account", "Delete account", SettingsSection.Account, listOf("remove", "erase", "close", "deactivate", "data deletion", "leave hop"), route = SettingsRoutes.DELETE_ACCOUNT),

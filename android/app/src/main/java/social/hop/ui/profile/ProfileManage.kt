@@ -66,6 +66,7 @@ import social.hop.ui.theme.Space
 object ProfileRoutes {
     const val ALBUMS = "editProfile/albums"
     const val ARCHIVE = "editProfile/archive"
+    const val LINKS = "editProfile/links"
 }
 
 // ---- Albums --------------------------------------------------------------------------------------------------------

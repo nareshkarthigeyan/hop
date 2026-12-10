@@ -812,6 +812,42 @@ karma ("invited a friend": +15 for each such person who is also a friend, at
 most 3 a UTC day). Older versions keep it as opaque content; after an upgrade
 the store indexes the messages it kept (`reindexed_ext_joined`).
 
+## Profile records (extension variants 50 to 59)
+
+Profile content added by the profile work rides the extension envelope with
+**explicit indices** 50 to 59, kept apart from the positional `Ext` enum (so
+other additions can keep appending 12, 13, … without clashing):
+
+```
+envelope = EXT_TAG(0x02) ‖ varint(index) ‖ postcard(body)
+```
+
+That is byte for byte what postcard writes for an `Ext` variant at `index`.
+Versions that know `Ext` 0 to 11 cannot decode index 50 and up, so they keep
+the message as an opaque `Dm`: valid, stored, relayed, chain intact, shown
+nowhere. A record whose body breaks its limits is read as an opaque `Dm` too.
+`crates/hop-proto/tests/compat_profile.rs` pins this against a frozen copy of
+0.8's `Ext`, and `compat_v01.rs` checks 0.1 accepts every record with the same
+id.
+
+### Profile links (#106)
+
+```
+50 ProfileLinks { links: Vec<{ url: String, title: String }> }
+```
+
+- At most 10 links; no URL twice. `url` is 1 to 512 bytes with no spaces or
+  control characters, and its scheme (any case) is `https`, `http` (with a
+  host after `//`), `mailto` or `upi`. Anything else (`javascript:`, `data:`,
+  `file:`, `intent:`, …) makes the list invalid. `title` is at most 40
+  characters, one line, no surrounding spaces; empty means the app shows the
+  site's own label.
+- The author's **highest-seq** list wins (`profile_links.seq`); an empty list
+  clears it. Public like the rest of the profile. Apps bundle the site icons:
+  showing links fetches nothing, so nobody learns who looked at whom.
+- Older versions keep it as opaque content; after an upgrade the store indexes
+  the messages it kept (`reindexed_ext_profile_links`).
+
 ## Photo archive
 
 Hides one of the author's own posts everywhere that understands it, and

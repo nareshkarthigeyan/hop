@@ -406,6 +406,8 @@ pub(crate) fn index_content(
         Content::PubDirectory { .. } => {}
         // account: read by karma from `karma_firsts` (`karma::record`).
         Content::Joined { .. } => {}
+        // profile: extension variants 50 to 59.
+        Content::ProfileLinks { .. } => crate::profile_lane::index(tx, me, my_pk, msg, out)?,
         // feed: 0.4 polls.
         Content::Poll { .. } | Content::PollVote { .. } => crate::polls::index(tx, msg)?,
         // feed: photo posts. Only the post's own author can mark it.

@@ -1634,6 +1634,21 @@ class FakeBackend(
 
     override suspend fun profileGrid(feed: FeedId): Int? = io { profileGrids[feed] }
 
+    // profile: links (#106). A few demo people have some, so profiles show real ones.
+    private val profileLinks = HashMap<FeedId, List<social.hop.data.ProfileLink>>()
+
+    override suspend fun setProfileLinks(links: List<social.hop.data.ProfileLink>) {
+        val clean = links.map { social.hop.data.ProfileLink(it.url.trim(), it.title.trim()) }
+        social.hop.data.ProfileLinks.problem(clean)?.let { throw HopException.Invalid(it) }
+        io { profileLinks[requireMe()] = clean }
+        emit(HopEvent.ProfilesChanged(listOf(requireMe())))
+    }
+
+    override suspend fun profileLinks(feed: FeedId): List<social.hop.data.ProfileLink> = io {
+        profileLinks[feed] ?: DemoData.links[slugs.entries.firstOrNull { it.value == feed }?.key].orEmpty()
+            .map { (url, title) -> social.hop.data.ProfileLink(url, title) }
+    }
+
     override suspend fun renamePhotoAlbum(from: String, to: String) {
         val target = to.trim()
         if (target.isEmpty()) throw HopException.Invalid("An album needs a name")

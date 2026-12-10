@@ -353,6 +353,13 @@ interface HopBackend {
     /** The media grid layout [feed] chose for others, or null if they haven't published one. */
     suspend fun profileGrid(feed: FeedId): Int? = null
 
+    /** profile: publishes my link list (#106); [social.hop.data.ProfileLinks] has the rules. Empty clears it. */
+    suspend fun setProfileLinks(links: List<social.hop.data.ProfileLink>): Unit =
+        throw social.hop.data.model.HopException.Invalid("Links aren't supported here")
+
+    /** profile: [feed]'s links, in their order. */
+    suspend fun profileLinks(feed: FeedId): List<social.hop.data.ProfileLink> = emptyList()
+
     /** [feed]'s albums, the one with the newest photo first. */
     suspend fun photoAlbums(feed: FeedId): List<social.hop.data.model.PhotoAlbum> = emptyList()
 
