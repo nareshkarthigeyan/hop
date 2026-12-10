@@ -444,7 +444,7 @@ private fun MainScreen(m: JamManager, j: Jam, player: JamPlayer?, mode: JamMode,
             Transport(m, j, player, now, onDark = false)
         }
         val removing by m.removing.collectAsStateWithLifecycle()
-        HopTabs(listOf("Up next · ${j.queue.count { it.id !in removing }}", "Chat"), tab, { tab = it }, tags = listOf("jam-tab-queue", "jam-tab-chat"))
+        HopTabs(listOf("Up next · ${j.upNext.count { it.id !in removing }}", "Chat"), tab, { tab = it }, tags = listOf("jam-tab-queue", "jam-tab-chat"))
         Box(Modifier.weight(1f)) {
             // The input row's height counts the navigation bar, which this column already clears.
             val nav = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -796,14 +796,47 @@ private fun QueuePane(m: JamManager, j: Jam, onAdd: () -> Unit) {
     val undo by m.undo.collectAsStateWithLifecycle()
     // Swiped-away tracks hide at once; the host hears after the undo time.
     val queue = remember(j.queue, removing) { j.queue.filter { it.id !in removing } }
+    // Up next: the current track (unless the queue finished) and what follows; Played: the rest.
+    val current = j.currentTrack?.takeIf { !j.finished && it.id !in removing }
+    val upcoming = remember(j.upNext, removing) { j.upNext.filter { it.id !in removing && it.id != j.current } }
+    val played = remember(j.played, removing) { j.played.filter { it.id !in removing } }
+    var showPlayed by rememberSaveable { mutableStateOf(false) }
     var dragId by remember { mutableStateOf<Int?>(null) }
     var dragDy by remember { mutableFloatStateOf(0f) }
     var menu by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
-    val from = queue.indexOfFirst { it.id == dragId }
-    val target = if (from < 0) -1 else (from + Math.round(dragDy / rowPx)).coerceIn(0, queue.size - 1)
+    val from = upcoming.indexOfFirst { it.id == dragId }
+    val target = if (from < 0) -1 else (from + Math.round(dragDy / rowPx)).coerceIn(0, upcoming.size - 1)
     // What Clear takes out: everything but the song that plays.
     val clearable = queue.count { it.id != j.current }
+    // One row of either section: swipe or long-press to remove, tap to play (or add back).
+    @Composable
+    fun Track(t: JamTrack, onTap: (() -> Unit)?, tapLabel: String?, handle: Modifier?, shiftY: Float = 0f) {
+        // Without control a member may still take out a track they added (not the one playing).
+        val removable = j.allows(JamCommand.Remove(t.id))
+        SwipeToRemove(
+            enabled = removable && dragId == null,
+            onRemove = {
+                haptics.tick()
+                m.removeWithUndo(t)
+            },
+            modifier = Modifier
+                .zIndex(if (t.id == dragId) 1f else 0f)
+                .graphicsLayer { translationY = if (t.id == dragId) dragDy else shiftY },
+        ) {
+            QueueRow(
+                t,
+                current = t.id == j.current && !j.finished,
+                playing = j.playing,
+                lifted = t.id == dragId,
+                onPlay = onTap,
+                playLabel = tapLabel,
+                modifier = handle ?: Modifier,
+                showHandle = handle != null,
+                onRemove = if (removable) ({ haptics.tick(); m.removeWithUndo(t) }) else null,
+            )
+        }
+    }
     Box(Modifier.fillMaxSize()) {
     LazyColumn(Modifier.fillMaxSize().testTag("jam-queue"), contentPadding = PaddingValues(bottom = 12.dp)) {
         item(key = "add") {
@@ -839,7 +872,10 @@ private fun QueuePane(m: JamManager, j: Jam, onAdd: () -> Unit) {
                 Text("The queue is empty. Paste a link to start.", style = HopTheme.type.body, color = c.secondary, modifier = Modifier.padding(20.dp))
             }
         }
-        itemsIndexed(queue, key = { _, t -> t.id }) { i, t ->
+        current?.let { t ->
+            item(key = t.id) { Track(t, if (j.canControl) ({ m.command(JamCommand.Select(t.id)) }) else null, "Play from the start", handle = null) }
+        }
+        itemsIndexed(upcoming, key = { _, t -> t.id }) { i, t ->
             val shift = when {
                 from < 0 || t.id == dragId -> 0f
                 i in (from + 1)..target -> -rowPx
@@ -847,49 +883,57 @@ private fun QueuePane(m: JamManager, j: Jam, onAdd: () -> Unit) {
                 else -> 0f
             }
             val animated by animateFloatAsState(shift, if (HopTheme.reducedMotion) tween(0) else tween(160), label = "shift")
-            // Without control a member may still take out a track they added (not the one playing).
-            val removable = j.allows(JamCommand.Remove(t.id))
-            SwipeToRemove(
-                enabled = removable && dragId == null,
-                onRemove = {
-                    haptics.tick()
-                    m.removeWithUndo(t)
+            Track(
+                t,
+                if (j.canControl) ({ m.command(JamCommand.Select(t.id)) }) else null,
+                "Play now",
+                handle = if (!j.canControl) null else Modifier.pointerInput(t.id, j.canControl) {
+                    detectDragGestures(
+                        onDragStart = { haptics.longPress(); dragId = t.id; dragDy = 0f },
+                        onDragEnd = {
+                            // Within Up next; indices as the host knows them (swiped-away tracks still count there).
+                            val now = m.jam.value
+                            val all = now?.queue.orEmpty()
+                            val shown = now?.upNext.orEmpty().filter { it.id !in m.removing.value && it.id != now?.current }
+                            val f = shown.indexOfFirst { it.id == t.id }
+                            if (f >= 0) {
+                                val to = (f + Math.round(dragDy / rowPx)).coerceIn(0, shown.size - 1)
+                                val at = all.indexOfFirst { it.id == shown[to].id }
+                                if (to != f && at >= 0) m.command(JamCommand.Move(t.id, at))
+                            }
+                            dragId = null
+                            dragDy = 0f
+                        },
+                        onDragCancel = { dragId = null; dragDy = 0f },
+                    ) { change, d ->
+                        change.consume()
+                        dragDy += d.y
+                    }
                 },
-                modifier = Modifier
-                    .zIndex(if (t.id == dragId) 1f else 0f)
-                    .graphicsLayer { translationY = if (t.id == dragId) dragDy else animated },
-            ) {
-                QueueRow(
-                    t,
-                    current = t.id == j.current,
-                    playing = j.playing,
-                    lifted = t.id == dragId,
-                    onPlay = if (j.canControl) ({ m.command(JamCommand.Select(t.id)) }) else null,
-                    onRemove = if (removable) ({ haptics.tick(); m.removeWithUndo(t) }) else null,
-                    modifier = Modifier.pointerInput(t.id, j.canControl) {
-                        if (!j.canControl) return@pointerInput
-                        detectDragGestures(
-                            onDragStart = { haptics.longPress(); dragId = t.id; dragDy = 0f },
-                            onDragEnd = {
-                                // Indices as the host knows them (swiped-away tracks still count there).
-                                val all = m.jam.value?.queue.orEmpty()
-                                val shown = all.filter { it.id !in m.removing.value }
-                                val f = shown.indexOfFirst { it.id == t.id }
-                                if (f >= 0) {
-                                    val to = (f + Math.round(dragDy / rowPx)).coerceIn(0, shown.size - 1)
-                                    val at = all.indexOfFirst { it.id == shown[to].id }
-                                    if (to != f && at >= 0) m.command(JamCommand.Move(t.id, at))
-                                }
-                                dragId = null
-                                dragDy = 0f
-                            },
-                            onDragCancel = { dragId = null; dragDy = 0f },
-                        ) { change, d ->
-                            change.consume()
-                            dragDy += d.y
-                        }
-                    },
-                )
+                shiftY = animated,
+            )
+        }
+        if (played.isNotEmpty()) {
+            item(key = "played") {
+                val turn by animateFloatAsState(if (showPlayed) 90f else 0f, if (HopTheme.reducedMotion) tween(0) else tween(160), label = "chevron")
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable { showPlayed = !showPlayed }
+                        .padding(start = 20.dp, end = 16.dp, top = 16.dp, bottom = 8.dp)
+                        .testTag("jam-played"),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Played · ${played.size}", style = HopTheme.type.label, color = c.secondary, modifier = Modifier.weight(1f))
+                    Icon(HopIcons.Chevron, if (showPlayed) "Hide played" else "Show played", Modifier.size(18.dp).graphicsLayer { rotationZ = turn }, tint = c.tertiary)
+                }
+            }
+            if (showPlayed) {
+                items(played, key = { it.id }) { t ->
+                    // With control: plays it again (right after the current song, so Played keeps its order).
+                    // Without: puts it back at the end of the queue.
+                    Track(t, { m.replay(t) }, if (j.canControl) "Play again" else "Add back to the queue", handle = null)
+                }
             }
         }
     }
@@ -1106,6 +1150,8 @@ private fun QueueRow(
     onPlay: (() -> Unit)?,
     modifier: Modifier = Modifier,
     onRemove: (() -> Unit)? = null,
+    playLabel: String? = null,
+    showHandle: Boolean = onPlay != null,
 ) {
     val c = HopTheme.colors
     val haptics = rememberHaptics()
@@ -1147,7 +1193,7 @@ private fun QueueRow(
             )
         }
         Avatar(t.addedBy, 20.dp)
-        if (onPlay != null) {
+        if (showHandle) {
             Box(modifier.size(44.dp).testTag("jam-drag"), contentAlignment = Alignment.Center) {
                 Icon(HopIcons.Grip, "Drag to reorder", Modifier.size(20.dp), tint = c.tertiary)
             }
@@ -1156,7 +1202,7 @@ private fun QueueRow(
         }
     }
     HopMenu(menu, { menu = false }) {
-        onPlay?.let { play -> HopMenuItem(if (current) "Play from the start" else "Play now", HopIcons.Play) { menu = false; play() } }
+        onPlay?.let { play -> HopMenuItem(playLabel ?: if (current) "Play from the start" else "Play now", HopIcons.Play) { menu = false; play() } }
         onRemove?.let { rm -> HopMenuItem("Remove", HopIcons.Trash, destructive = true) { menu = false; rm() } }
     }
     }

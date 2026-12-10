@@ -323,6 +323,26 @@ class JamManager(
     }
 
     /**
+     * A played song again. With control it moves to right after the current song and plays, so
+     * the played ones keep their order; without, it goes back on the end of the queue.
+     */
+    fun replay(t: JamTrack) {
+        val j = _jam.value ?: return
+        scope.launch {
+            runCatching {
+                if (j.canControl) {
+                    val at = j.currentIndex
+                    if (at >= 0 && j.queue.indexOfFirst { it.id == t.id } < at) backend.jamCommand(JamCommand.Move(t.id, at))
+                    backend.jamCommand(JamCommand.Select(t.id))
+                } else {
+                    backend.jamCommand(JamCommand.Add(listOf(JamTrackInput(t.videoId, t.title, t.artist, t.durationMs))))
+                    messages.tryEmit("Added back to the queue")
+                }
+            }.onFailure { messages.tryEmit(it.friendly()) }
+        }
+    }
+
+    /**
      * Swipes [t] out of the queue: hidden here at once, removed for everyone after [UNDO_MS]
      * unless [undoRemove] comes first.
      */
