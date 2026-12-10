@@ -15,6 +15,9 @@ import social.hop.data.model.JamChatLine
 import social.hop.data.model.JamCommand
 import social.hop.data.model.JamControl
 import social.hop.data.model.JamControlMode
+import social.hop.data.model.JamLimits
+import social.hop.data.model.JamTrack
+import social.hop.data.model.JamTrackInput
 import social.hop.data.model.Profile
 import social.hop.ui.common.friendly
 
@@ -23,6 +26,40 @@ enum class JamMode { Video, Music }
 
 /** An invitation that just arrived while the app is open: a banner offers to join. */
 data class JamRinging(val chat: String, val messageId: String, val from: Profile, val title: String)
+
+/**
+ * A playlist or album being added in the background: the queue shows it while it runs, and
+ * after, if something is worth saying (songs not found, a note).
+ */
+data class JamImport(
+    val title: String = "",
+    /** Tracks sent to the Jam so far. */
+    val added: Int = 0,
+    /** Tracks looked up so far, of [total] (0 while unknown, as when paging a YouTube playlist). */
+    val done: Int = 0,
+    val total: Int = 0,
+    val unmatched: List<FoundTrack> = emptyList(),
+    val note: String? = null,
+    val error: String? = null,
+    val finished: Boolean = false,
+) {
+    /** The card's main line. */
+    val line: String
+        get() = when {
+            error != null -> error
+            !finished && total > 0 -> "Adding ${done.coerceAtMost(total)} of $total"
+            !finished && added > 0 -> "Adding · $added so far"
+            !finished -> "Looking it up…"
+            title.isNotBlank() -> "Added $added from “$title”"
+            else -> "Added $added"
+        }
+
+    /** Worth keeping on screen once finished (otherwise a snackbar says it). */
+    val worthShowing: Boolean get() = error != null || unmatched.isNotEmpty() || note != null
+}
+
+/** A track taken out of the queue that can still be put back (its removal waits for [JamManager.UNDO_MS]). */
+data class JamUndo(val track: JamTrack)
 
 /** A Jam that just ended for me, whose chat I may save into its conversation. */
 data class JamEndedSession(
@@ -44,6 +81,7 @@ class JamManager(
     private val scope: CoroutineScope,
     private val clock: () -> Long = System::currentTimeMillis,
     val logs: JamLogStore = JamLogStore.Memory(),
+    private val resolver: JamResolver = JamResolver(),
 ) {
     private val _jam = MutableStateFlow<Jam?>(null)
     val jam: StateFlow<Jam?> = _jam.asStateFlow()
@@ -72,6 +110,19 @@ class JamManager(
 
     /** One-line messages for the snackbar. */
     val messages = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 8)
+
+    private val _import = MutableStateFlow<JamImport?>(null)
+    /** The playlist being added in the background, or the outcome of the last one. */
+    val import: StateFlow<JamImport?> = _import.asStateFlow()
+    private var importJob: Job? = null
+
+    private val _removing = MutableStateFlow<Set<Int>>(emptySet())
+    /** Tracks swiped away whose removal waits for its undo time: hidden from the queue. */
+    val removing: StateFlow<Set<Int>> = _removing.asStateFlow()
+    private val _undo = MutableStateFlow<JamUndo?>(null)
+    /** The latest swipe-away, while it can be undone. */
+    val undo: StateFlow<JamUndo?> = _undo.asStateFlow()
+    private val removals = HashMap<Int, Job>()
 
     private var startedAt = 0L
     private var ringJob: Job? = null
@@ -110,6 +161,12 @@ class JamManager(
         val lines = _lines.value
         _jam.value = null
         _lines.value = emptyList()
+        importJob?.cancel()
+        _import.value = null
+        removals.values.forEach { it.cancel() }
+        removals.clear()
+        _removing.value = emptySet()
+        _undo.value = null
         expanded.value = false
         zen.value = false
         when (reason) {
@@ -177,6 +234,135 @@ class JamManager(
         scope.launch { runCatching { backend.jamCommand(c) }.onFailure { messages.tryEmit(it.friendly()) } }
     }
 
+    /**
+     * Adds a playlist or album ([source]) in the background: songs go in as they're found (with
+     * [playNext], all at once when everything is found, so they stay in order right after the
+     * current song). One at a time; it carries on while the Jam screen is closed.
+     */
+    fun import(source: JamSource, playNext: Boolean): Boolean {
+        if (importJob?.isActive == true) {
+            messages.tryEmit("Still adding ${_import.value?.title?.takeIf { it.isNotBlank() }?.let { "“$it”" } ?: "the last one"}")
+            return false
+        }
+        val room = JamLimits.QUEUE_MAX - (_jam.value?.queue?.size ?: return false)
+        if (room <= 0) {
+            messages.tryEmit(JamResolver.FULL)
+            return false
+        }
+        _import.value = JamImport()
+        importJob = scope.launch {
+            val held = ArrayList<JamTrackInput>()
+            try {
+                val r = resolver.stream(
+                    source,
+                    room,
+                    onTitle = { t -> _import.update { it?.copy(title = t) } },
+                    onTracks = { batch ->
+                        if (playNext) {
+                            held += batch
+                        } else {
+                            addTracks(batch, next = false)
+                            _import.update { it?.copy(added = it.added + batch.size) }
+                        }
+                    },
+                ) { p -> _import.update { it?.copy(done = p.done, total = p.total) } }
+                if (playNext && held.isNotEmpty()) {
+                    addTracks(held, next = true)
+                    _import.update { it?.copy(added = held.size) }
+                }
+                _import.update { it?.copy(title = r.title, unmatched = r.unmatched, note = r.note, finished = true) }
+                val done = _import.value
+                if (done != null && !done.worthShowing) {
+                    _import.value = null
+                    messages.tryEmit(done.line)
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: JamResolveException) {
+                _import.update { it?.copy(error = e.message, finished = true) }
+            } catch (e: Exception) {
+                _import.update { it?.copy(error = e.friendly(), finished = true) }
+            }
+        }
+        return true
+    }
+
+    /** Stops the background add; what was added stays. */
+    fun cancelImport() {
+        val was = _import.value ?: return
+        importJob?.cancel()
+        _import.value = null
+        if (!was.finished) messages.tryEmit("Stopped adding: ${was.added} added")
+    }
+
+    fun dismissImport() {
+        if (importJob?.isActive != true) _import.value = null
+    }
+
+    /** Sends [tracks] in Adds of at most [JamLimits.WINDOW], retrying while the Jam reconnects. */
+    private suspend fun addTracks(tracks: List<JamTrackInput>, next: Boolean) {
+        // "Play next" puts each Add right after the current song: the last part goes first.
+        val parts = tracks.chunked(JamLimits.WINDOW).let { if (next) it.asReversed() else it }
+        for (part in parts) {
+            var tries = 0
+            while (true) {
+                if (_jam.value == null) throw kotlinx.coroutines.CancellationException("left the Jam")
+                try {
+                    backend.jamCommand(JamCommand.Add(part, next))
+                    break
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    if (++tries >= ADD_TRIES) throw e
+                    delay(ADD_RETRY_MS)
+                }
+            }
+        }
+    }
+
+    /**
+     * Swipes [t] out of the queue: hidden here at once, removed for everyone after [UNDO_MS]
+     * unless [undoRemove] comes first.
+     */
+    fun removeWithUndo(t: JamTrack) {
+        val j = _jam.value ?: return
+        if (!j.allows(JamCommand.Remove(t.id))) {
+            messages.tryEmit(JamControl.hint(j))
+            return
+        }
+        removals.remove(t.id)?.cancel()
+        _removing.update { it + t.id }
+        _undo.value = JamUndo(t)
+        removals[t.id] = scope.launch {
+            delay(UNDO_MS)
+            removals.remove(t.id)
+            if (_undo.value?.track?.id == t.id) _undo.value = null
+            runCatching { backend.jamCommand(JamCommand.Remove(t.id)) }.onFailure { messages.tryEmit(it.friendly()) }
+            // Keep it hidden until the host's state no longer has it.
+            delay(REMOVED_GRACE_MS)
+            _removing.update { it - t.id }
+        }
+    }
+
+    /** Puts the latest swiped-away track back. */
+    fun undoRemove() {
+        val u = _undo.value ?: return
+        _undo.value = null
+        removals.remove(u.track.id)?.cancel()
+        _removing.update { it - u.track.id }
+    }
+
+    /** The undo bar went away by itself: nothing to undo any more (the removal goes ahead). */
+    fun undoExpired(u: JamUndo) {
+        if (_undo.value == u) _undo.value = null
+    }
+
+    /**
+     * Clears the queue for everyone, keeping the song that plays. Needs control (the menu only
+     * offers it then) and a 0.7 host.
+     */
+    fun clearQueue() = command(JamCommand.Clear)
+
     /** Hosting: who may control the player. */
     fun setControl(mode: JamControlMode) = scope.launch {
         runCatching { backend.jamSetControl(mode) }.onFailure { messages.tryEmit(it.friendly()) }
@@ -238,5 +424,10 @@ class JamManager(
     companion object {
         const val RING_MS = 30_000L
         const val LINES_KEPT = 500
+        /** How long a swiped-away track can be put back before it goes for everyone. */
+        const val UNDO_MS = 4_000L
+        private const val REMOVED_GRACE_MS = 3_000L
+        private const val ADD_TRIES = 8
+        private const val ADD_RETRY_MS = 1_500L
     }
 }

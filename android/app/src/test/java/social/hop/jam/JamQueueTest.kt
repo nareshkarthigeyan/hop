@@ -103,8 +103,20 @@ class JamQueueTest {
 
     @Test
     fun theQueueHasACap() {
-        val many = (0 until 250).map { JamTrackInput("v%010d".format(it), "s$it", "") }
-        assertEquals(200, JamQueue().apply(JamCommand.Add(many), "a", 0).tracks.size)
+        val many = (0 until 5_300).map { JamTrackInput("v%010d".format(it), "s$it", "") }
+        assertEquals(social.hop.data.model.JamLimits.QUEUE_MAX, JamQueue().apply(JamCommand.Add(many), "a", 0).tracks.size)
+    }
+
+    @Test
+    fun clearKeepsOnlyTheCurrentTrack() {
+        val q = queue(1, 2, 3, 4).apply(JamCommand.Next, "a", 5)
+        val cleared = q.apply(JamCommand.Clear, "a", 6)
+        assertEquals(listOf("Song 2"), cleared.tracks.map { it.title })
+        assertEquals(q.current, cleared.current)
+        assertTrue(cleared.playing)
+        assertSame(cleared, cleared.apply(JamCommand.Clear, "a", 7))
+        val idle = q.copy(current = null, playing = false).apply(JamCommand.Clear, "a", 8)
+        assertTrue(idle.tracks.isEmpty())
     }
 }
 
