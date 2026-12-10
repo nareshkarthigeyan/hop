@@ -251,6 +251,42 @@ fn two_people_jam_from_a_private_chat() {
     );
 }
 
+/// "Ended" means someone said so. A host that is only out of reach (asleep, offline for a
+/// moment) leaves the invite live; once a phone answers that the room is gone, it is Ended.
+#[test]
+fn an_unreachable_host_is_not_an_ended_jam() {
+    let mut net = Net::new();
+    let (a, b) = (node(&mut net), node(&mut net));
+    friends(&a, &b);
+    a.jam_start(b.feed_id(), "Friday".into()).unwrap();
+    assert!(wait_until(T, || invite(&b, &a.feed_id()).is_some()).is_some());
+    let card = invite(&b, &a.feed_id()).unwrap();
+
+    // A goes offline: B can't reach it, and the card stays live.
+    a.stop();
+    let err = b
+        .jam_join(a.feed_id(), card.id.clone())
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("reach"), "{err}");
+    assert!(!err.contains("ended"), "{err}");
+    let j = invite(&b, &a.feed_id()).unwrap().jam.unwrap();
+    assert!(!j.ended, "an unreachable host is not an ended Jam");
+    assert!(jam(&b).is_none());
+
+    // A is back without the room (stopping ended it there): now it has ended.
+    a.start().unwrap();
+    assert!(
+        wait_until(T, || {
+            b.jam_join(a.feed_id(), card.id.clone())
+                .is_err_and(|e| e.to_string().contains("ended"))
+        })
+        .is_some(),
+        "a phone that answers it has no such room ends it"
+    );
+    assert!(invite(&b, &a.feed_id()).unwrap().jam.unwrap().ended);
+}
+
 #[test]
 fn a_wrong_token_is_refused() {
     let mut net = Net::new();

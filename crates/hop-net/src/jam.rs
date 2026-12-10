@@ -46,6 +46,8 @@ use tokio_util::sync::CancellationToken;
 use crate::NetEvent;
 use crate::shared::{Shared, lock};
 
+/// A join that nobody answered (as opposed to one refused because the room ended).
+const JAM_UNREACHABLE: &str = "couldn't reach this Jam. Try again in a moment";
 /// The join handshake (stream, Join, first answer) is given this long.
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 /// Members ping the host this often (clock offset and liveness).
@@ -157,6 +159,10 @@ struct Room {
     samples: VecDeque<(i64, i64)>,
     /// Cancels every task of this room.
     cancel: CancellationToken,
+    /// Hosting only because the host stopped answering and nobody else was found, with
+    /// nobody joined since. The room may well go on at the old host (it was only
+    /// unreachable from here), so leaving does not end it for everyone.
+    took_over: bool,
 }
 
 #[derive(Default)]
@@ -444,6 +450,7 @@ impl Shared {
             offset_ms: 0,
             samples: VecDeque::new(),
             cancel: self.cancel.child_token(),
+            took_over: false,
         };
         let snap = r.snapshot(self.me);
         *slot = Some(r);
@@ -588,7 +595,8 @@ impl Shared {
             }
             tokio::time::sleep(RETRY_GAP).await;
         }
-        self.find_successor(room, token, HashSet::from([to])).await;
+        self.find_successor(room, token, HashSet::from([to]), true)
+            .await;
     }
 
     /// Leaves the room. A host hands it to the next member, or with `end` (or
@@ -609,7 +617,11 @@ impl Shared {
                         let _ = link.tx.try_send(Bytes::from(wire.clone()));
                     }
                 }
-                if ending {
+                if ending && !end && r.took_over {
+                    // Alone in a room I only took over because its host stopped answering:
+                    // it may go on there, so it isn't over for everyone.
+                    (JamEndReason::Left, false)
+                } else if ending {
                     (JamEndReason::Ended, true)
                 } else {
                     (JamEndReason::Left, false)
@@ -702,6 +714,8 @@ impl Shared {
                             if !r.members.contains(&remote) {
                                 r.members.push(remote);
                             }
+                            // Someone came to me: I host this room for real now.
+                            r.took_over = false;
                             let welcome = Frame::Welcome(r.welcome());
                             let control = Frame::Control(r.control.clone());
                             let presence = r.presence();
@@ -1027,13 +1041,20 @@ impl Shared {
                     }
                 }
                 Ok(Answer::Refused(Refusal::Full)) => refused = Some(Refusal::Full),
+                Ok(Answer::Refused(Refusal::NoRoom)) if refused.is_none() => {
+                    refused = Some(Refusal::NoRoom)
+                }
                 _ => {}
             }
         }
         match (found, refused) {
             (Some(f), _) => Ok(f),
             (None, Some(Refusal::Full)) => Err("this Jam is full".into()),
-            _ => Err("this Jam has ended".into()),
+            // Someone answered that the room isn't there: it ended.
+            (None, Some(Refusal::NoRoom)) => Err("this Jam has ended".into()),
+            // Nobody answered at all: the host may only be out of reach for now (a phone
+            // asleep, a network change). Not "ended", or the invite would say so for good.
+            _ => Err(JAM_UNREACHABLE.into()),
         }
     }
 
@@ -1087,6 +1108,7 @@ impl Shared {
                     offset_ms: 0,
                     samples: VecDeque::new(),
                     cancel: room_cancel,
+                    took_over: false,
                 });
             }
             (Some(r), Some(room)) if r.room == room => {
@@ -1340,7 +1362,8 @@ impl Shared {
                 tokio::time::sleep(RETRY_GAP).await;
             }
         }
-        self.find_successor(room, token, HashSet::from([old])).await;
+        self.find_successor(room, token, HashSet::from([old]), !graceful)
+            .await;
     }
 
     /// Reconnecting: joins the first member in join order (not in `skipped`)
@@ -1350,6 +1373,8 @@ impl Shared {
         room: RoomId,
         token: Token,
         mut skipped: HashSet<PublicKey>,
+        // The host stopped answering (rather than handing the room over).
+        lost: bool,
     ) {
         loop {
             let successor = {
@@ -1373,6 +1398,7 @@ impl Shared {
                         r.role = Role::Host {
                             links: HashMap::new(),
                         };
+                        r.took_over = lost;
                         tracing::debug!("jam: now hosting");
                         self.jam_changed(r);
                         return;
