@@ -138,6 +138,7 @@ import social.hop.ui.common.friendly
 import social.hop.ui.common.rememberImagePickers
 import social.hop.ui.components.Hairline
 import social.hop.ui.components.HopIconButton
+import social.hop.ui.components.opensProfile
 import social.hop.ui.components.HopIcons
 import social.hop.ui.components.LocalNow
 import social.hop.ui.components.ThinSpinner
@@ -640,6 +641,7 @@ fun ChatThread(
                                     onQuote = { vm.jumpTo(it) },
                                     onReactions = { reactorsFor = m },
                                     onReact = { e -> haptics.tick(); vm.react(m, e) },
+                                    onAuthor = { nav.profile(m.author.feed) },
                                 )
                             }
                         }
@@ -729,6 +731,8 @@ private fun MessageRow(
     onQuote: (String) -> Unit,
     onReactions: () -> Unit,
     onReact: (String) -> Unit,
+    /** groups: the sender's avatar or name was tapped (opens their profile). */
+    onAuthor: () -> Unit,
 ) {
     val longPress by androidx.compose.runtime.rememberUpdatedState(onLongPress)
     val doubleTap by androidx.compose.runtime.rememberUpdatedState(onDoubleTap)
@@ -787,12 +791,32 @@ private fun MessageRow(
             verticalAlignment = Alignment.Bottom,
         ) {
             if (showAuthor) {
-                Box(Modifier.width(28.dp)) { if (endsGroup) Avatar(m.author, 28.dp) }
+                Box(Modifier.width(28.dp)) {
+                    // A 48dp target, reaching more up (the empty column beside the bubble) than down (the next row).
+                    if (endsGroup) {
+                        Avatar(
+                            m.author,
+                            28.dp,
+                            Modifier
+                                .opensProfile(m.author, outsetX = 10.dp, outsetTop = 12.dp, outsetBottom = 8.dp, bounded = false, onOpen = onAuthor)
+                                .testTag("sender-avatar"),
+                        )
+                    }
+                }
                 Spacer(Modifier.width(8.dp))
             }
             Column(horizontalAlignment = if (m.fromMe) Alignment.End else Alignment.Start) {
                 if (showAuthor && startsGroup) {
-                    Text(m.author.name, style = HopTheme.type.caption.copy(fontWeight = FontWeight.Medium), color = c.secondary, modifier = Modifier.padding(start = 12.dp, bottom = 3.dp).testTag("sender-name"))
+                    Text(
+                        m.author.name,
+                        style = HopTheme.type.caption.copy(fontWeight = FontWeight.Medium),
+                        color = c.secondary,
+                        modifier = Modifier
+                            // Up into the row's top padding only: the message above keeps its taps.
+                            .opensProfile(m.author, outsetTop = 8.dp, outsetBottom = 0.dp, onOpen = onAuthor)
+                            .padding(start = 12.dp, end = 8.dp, bottom = 3.dp)
+                            .testTag("sender-name"),
+                    )
                 }
                 Box(
                     Modifier
@@ -874,7 +898,7 @@ private fun Bubble(
                 else -> Text("An attachment this version can't open", style = HopTheme.type.caption, color = ink.copy(alpha = 0.7f), modifier = Modifier.padding(10.dp))
             }
         }
-        m.sharedPost?.let { SharedPostCard(it, ink, onOpen = { nav.thread(it.id) }) }
+        m.sharedPost?.let { SharedPostCard(it, ink, onOpen = { nav.thread(it.id) }, onAuthor = { nav.profile(it.author.feed) }) }
         if (!m.text.isNullOrEmpty()) {
             // links: mentions by display name, links open the in-app browser, the first link gets a card
             // (a page preview, a YouTube video that plays in place, or the picture), in DMs and groups.
@@ -1152,7 +1176,7 @@ private fun clock(ms: Long): String {
 }
 
 @Composable
-private fun SharedPostCard(post: SharedPost, ink: Color, onOpen: () -> Unit) {
+private fun SharedPostCard(post: SharedPost, ink: Color, onOpen: () -> Unit, onAuthor: () -> Unit) {
     val container = LocalAppContainer.current
     val clickable = post.inNetwork
     Column(
@@ -1165,7 +1189,11 @@ private fun SharedPostCard(post: SharedPost, ink: Color, onOpen: () -> Unit) {
             .padding(10.dp)
             .testTag(if (post.inNetwork) "shared-post" else "shared-post-outside"),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        // Who wrote it opens their profile (when the post is from my network, like the card itself).
+        Row(
+            if (clickable) Modifier.opensProfile(post.author, outsetTop = 10.dp, outsetBottom = 4.dp, onOpen = onAuthor).testTag("shared-post-author") else Modifier,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Avatar(post.author, 20.dp)
             Spacer(Modifier.width(6.dp))
             Text(post.author.name, style = HopTheme.type.caption.copy(fontWeight = FontWeight.Medium), color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, false))

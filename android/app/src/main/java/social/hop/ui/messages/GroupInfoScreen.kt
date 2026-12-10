@@ -6,6 +6,10 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -73,6 +77,7 @@ import social.hop.ui.common.rememberImagePickers
 import social.hop.ui.components.ButtonStyle
 import social.hop.ui.components.CenteredLoader
 import social.hop.ui.components.Hairline
+import social.hop.ui.components.HopIconButton
 import social.hop.ui.components.HopIcons
 import social.hop.ui.components.HopSheet
 import social.hop.ui.components.HopTopBar
@@ -305,7 +310,12 @@ fun GroupInfoScreen(id: String) {
                 }
             }
             items(g.membersByRole(), key = { it.feed }) { p ->
-                MemberRow(p, roleLabel(g.roleOf(p.feed))) { sheetFor = p }
+                MemberRow(
+                    p,
+                    roleLabel(g.roleOf(p.feed)),
+                    onProfile = { nav.profile(p.feed) },
+                    onOptions = if (memberHasOptions(g, p)) ({ sheetFor = p }) else null,
+                )
             }
             if (member && g.isAdmin) {
                 item("settings") {
@@ -408,14 +418,28 @@ private fun InlineEditor(initial: String, max: Int, singleLine: Boolean, tag: St
     }
 }
 
+/**
+ * A member: tap opens their profile. What I can do with them (message, make admin, remove)
+ * is behind the ⋯ button and a long press, when there is anything.
+ */
 @Composable
-private fun MemberRow(p: Profile, role: String?, onClick: () -> Unit) {
+private fun MemberRow(p: Profile, role: String?, onProfile: () -> Unit, onOptions: (() -> Unit)?) {
     val c = HopTheme.colors
+    val label = social.hop.ui.components.ProfileTap.label(p)
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable(remember { MutableInteractionSource() }, ripple(), onClick = onClick)
-            .padding(horizontal = Space.page, vertical = 10.dp)
+            .combinedClickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = ripple(),
+                role = Role.Button,
+                onClickLabel = label,
+                onLongClickLabel = if (onOptions != null) "Member options" else null,
+                onLongClick = onOptions,
+                onClick = onProfile,
+            )
+            .semantics { contentDescription = label }
+            .padding(start = Space.page, end = if (onOptions != null) 4.dp else Space.page, top = 10.dp, bottom = 10.dp)
             .testTag("member-${p.handle}"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -436,8 +460,22 @@ private fun MemberRow(p: Profile, role: String?, onClick: () -> Unit) {
                     .testTag("role-${p.handle}"),
             )
         }
+        if (onOptions != null) {
+            HopIconButton(
+                HopIcons.More,
+                if (p.isMe) "Your options" else "Options for ${p.name}",
+                onOptions,
+                tint = c.tertiary,
+                size = 20.dp,
+                modifier = Modifier.testTag("member-options-${p.handle}"),
+            )
+        }
     }
 }
+
+/** Whether [MemberSheet] has anything for [p] besides their profile: anyone else can be messaged; I may step down. */
+internal fun memberHasOptions(g: Group, p: Profile): Boolean =
+    !p.isMe || (g.iAmMember && g.myRole == GroupRole.Admin)
 
 @Composable
 private fun SheetAction(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String, tag: String, danger: Boolean = false, onClick: () -> Unit) {

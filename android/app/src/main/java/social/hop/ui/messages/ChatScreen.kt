@@ -73,6 +73,7 @@ import social.hop.ui.components.Hairline
 import social.hop.ui.components.HopIconButton
 import social.hop.ui.components.HopIcons
 import social.hop.ui.components.LocalNow
+import social.hop.ui.components.opensProfile
 import social.hop.ui.compose.MentionSuggest
 import social.hop.ui.compose.MentionSuggestions
 import social.hop.ui.theme.HopTheme
@@ -155,8 +156,12 @@ private fun ChatHeader(peer: Profile?, typing: Boolean, onBack: () -> Unit, onPr
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             HopIconButton(HopIcons.Back, "Back", onBack)
             if (peer != null) {
+                // The person opens their profile (36dp tall, reaching into the bar's padding to 48dp).
                 Row(
-                    Modifier.weight(1f).clickable(remember { MutableInteractionSource() }, null, onClick = onProfile),
+                    Modifier
+                        .weight(1f)
+                        .opensProfile(peer, outsetTop = 6.dp, outsetBottom = 6.dp, onOpen = onProfile)
+                        .testTag("chat-peer"),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Avatar(peer, 32.dp)
