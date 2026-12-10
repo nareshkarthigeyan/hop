@@ -581,6 +581,9 @@ fun ChatThread(
     val admins = rememberChatAdmins(vm.chat)
     val myFeed = rememberMyFeed()
     var listFor by remember { mutableStateOf<String?>(null) }
+    // money lane (#95): expense and payment cards, and their sheets.
+    val moneyPeople = social.hop.ui.money.rememberMoneyPeople(vm.chat, state.items)
+    social.hop.ui.money.MoneySheets(vm.chat, state.items)
     // chat lane (#109): doodles (on a photo from the chat) and live canvases.
     var doodleBg by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
     var doodling by remember { mutableStateOf(false) }
@@ -683,7 +686,9 @@ fun ChatThread(
                                 val countdown = if (m.appCard == social.hop.data.model.ChatAppKind.COUNTDOWN) m.countdown(admins) else null
                                 val game = if (m.appCard == social.hop.data.model.ChatAppKind.GAME) m.game() else null
                                 val canvas = if (m.appCard == social.hop.data.model.ChatAppKind.CANVAS) m.canvasStrokes() else null
-                                if (canvas != null) {
+                                if (social.hop.ui.money.moneyCardReads(m)) { // money lane (#95): expenses and payments
+                                    CardRow(m, vm.isGroup && !m.fromMe, cardLongPress) { social.hop.ui.money.MoneyCard(vm.chat, m, moneyPeople) }
+                                } else if (canvas != null) {
                                     CardRow(m, vm.isGroup && !m.fromMe, cardLongPress) { CanvasCard(canvas) { canvasFor = m.id } }
                                 } else if (game != null) {
                                     CardRow(m, vm.isGroup && !m.fromMe, cardLongPress) { GameCardView(m, game, myFeed, names, if (vm.isGroup) null else vm.chat) { gameFor = m.id } }
@@ -736,7 +741,8 @@ fun ChatThread(
         val cardCountdown = if (item.appCard == social.hop.data.model.ChatAppKind.COUNTDOWN) item.countdown(admins) else null
         val cardGame = if (item.appCard == social.hop.data.model.ChatAppKind.GAME) item.game() else null
         val cardCanvas = if (item.appCard == social.hop.data.model.ChatAppKind.CANVAS) item.canvasStrokes() else null
-        val isCard = cardList != null || cardCountdown != null || cardGame != null || cardCanvas != null
+        val cardMoney = social.hop.ui.money.moneyCardReads(item) // money lane (#95)
+        val isCard = cardList != null || cardCountdown != null || cardGame != null || cardCanvas != null || cardMoney
         MessageOverlay(
             target.copy(item = item),
             OverlayActions(
@@ -754,6 +760,7 @@ fun ChatThread(
             onDismiss = { overlay = null },
         ) {
             when {
+                cardMoney -> social.hop.ui.money.MoneyCard(vm.chat, item, moneyPeople)
                 cardList != null -> ListCard(vm.chat, item, cardList, names) {}
                 cardGame != null -> GameCardView(item, cardGame, myFeed, names) {}
                 cardCanvas != null -> CanvasCard(cardCanvas) {}
@@ -1350,9 +1357,9 @@ private fun ChatComposer(vm: ChatThreadViewModel, state: ChatThreadState, enable
     var plusAction by remember { mutableStateOf<PlusAction?>(null) }
     val plusAvailable = remember(vm.isGroup) {
         if (vm.isGroup) {
-            setOf(PlusAction.Game, PlusAction.List, PlusAction.Countdown, PlusAction.Doodle, PlusAction.Canvas)
+            setOf(PlusAction.Game, PlusAction.List, PlusAction.Countdown, PlusAction.Doodle, PlusAction.Canvas, PlusAction.Split)
         } else {
-            setOf(PlusAction.Nudge, PlusAction.Game, PlusAction.List, PlusAction.Countdown, PlusAction.Doodle, PlusAction.Canvas)
+            setOf(PlusAction.Nudge, PlusAction.Game, PlusAction.List, PlusAction.Countdown, PlusAction.Doodle, PlusAction.Canvas, PlusAction.Split)
         }
     }
     if (plusOpen) {
@@ -1385,6 +1392,7 @@ private fun ChatComposer(vm: ChatThreadViewModel, state: ChatThreadState, enable
             onDismiss = { plusAction = null },
         )
         PlusAction.Countdown -> CountdownEditor(vm.chat, null, onDismiss = { plusAction = null })
+        PlusAction.Split -> LaunchedEffect(Unit) { plusAction = null; social.hop.ui.money.MoneyOpen.request(social.hop.ui.money.MoneyOpen.Add(vm.chat)) } // money lane (#95)
         PlusAction.Doodle -> DoodleStartSheet(
             onBlank = { plusAction = null; DoodleOpen.request(vm.chat, null) },
             onPhoto = { plusAction = null; doodlePicker.pick(1) },

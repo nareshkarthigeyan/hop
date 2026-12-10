@@ -1040,6 +1040,10 @@ ChatBody = … | 30..=49 App { target: MsgId, data: bytes ≤ 4096 }   // the va
   "w" width in 1/10000 of the canvas, "p": [x, y, ...] in 0..10000, "e" eraser}`; pieces of one
   stroke repeat their joining point. `{"undo": id}` takes back the author's stroke; `{"clear":
   true}` from the card's author wipes everything before it.
+- **Money lane kinds (60-79)**: a second block with exactly the same rules: 60-69 are cards,
+  70-79 records. 59 and 80+ stay unknown. Apps that only know 30-49 skip these quietly. In use:
+  60 expense, 61 settle-up payment, 70 expense or payment edit/delete, 71 my UPI ID (see
+  "Bill splitting").
 - **Nudge wars**: besides the hourly nudge, replying to the other person's newest nudge is
   allowed while it is under 10 minutes old, at most every 5 seconds.
 

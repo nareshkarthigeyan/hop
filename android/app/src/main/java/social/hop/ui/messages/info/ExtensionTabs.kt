@@ -17,14 +17,15 @@ object FilesTab : ChatInfoTab {
 }
 
 /**
- * Splits (#95): bill splitting (balances, expenses, Settle up).
- *
- * Hidden until it has content. The splits lane fills in [count] and [content].
+ * Splits (#95): bill splitting (balances, expenses, Settle up), from the money lane's
+ * [social.hop.ui.money.SplitsPanel]. Always shown, so a chat can start splitting from here.
  */
 object SplitsTab : ChatInfoTab {
     override val id = "splits"
     override val title = "Splits"
-    override val alwaysShown = false
-    override fun count(ctx: ChatInfoContext) = 0
-    override fun LazyListScope.content(ctx: ChatInfoContext) {}
+    override val alwaysShown = true
+    override fun count(ctx: ChatInfoContext) = social.hop.ui.money.SplitsInfo.count(ctx.items)
+    override fun LazyListScope.content(ctx: ChatInfoContext) {
+        item("splits") { social.hop.ui.money.SplitsPanel(ctx.chat, ctx.items) }
+    }
 }

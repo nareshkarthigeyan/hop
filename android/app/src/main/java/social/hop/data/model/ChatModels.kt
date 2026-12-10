@@ -128,6 +128,12 @@ object ChatAppKind {
     const val STROKES = 44
     const val CARD_MAX = 39
     const val MAX_DATA = 4096
+
+    /** money lane: kinds 60-69 are cards too, 70-79 records (see [social.hop.data.MoneyKind]). */
+    fun isCard(kind: Int): Boolean = kind in 30..CARD_MAX || kind in 60..69
+
+    /** Any app record kind: 30-49 (chat lane) or 60-79 (money lane). */
+    fun isApp(kind: Int): Boolean = kind in 30..49 || kind in 60..79
 }
 
 /** chat: the outcome of forwarding to one chat; [error] is null when it was sent. */

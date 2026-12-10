@@ -38,6 +38,7 @@ object Routes {
     const val DRAFTS = "drafts"
     const val MUTED_WORDS = "mutedWords"
     const val BLOCKED = "blocked"
+    const val MONEY = "money" // money lane (#95)
 
     val tabs = setOf(HOME, DISCOVER, NOTIFICATIONS, MESSAGES, ME)
 

@@ -122,7 +122,7 @@ object ChatResolver {
                 is Body.App -> index[b.target]?.let { i ->
                     val t = base[i]
                     if (t.event == null) {
-                        val card = b.kind <= social.hop.data.model.ChatAppKind.CARD_MAX && t.appCard == null &&
+                        val card = social.hop.data.model.ChatAppKind.isCard(b.kind) && t.appCard == null &&
                             t.author == n.author && !t.nudge && t.jam == null
                         base[i] = t.copy(
                             appCard = if (card) b.kind else t.appCard,

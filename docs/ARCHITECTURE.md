@@ -390,9 +390,9 @@ ChatItemView { id, author, from_me, ts, text?, event?, reply: Option<ChatReplyVi
                forwarded: bool /* 0.7 */,
                app_card: Option<u8> /* chat lane: a card of this kind (30-39) */,
                apps: Vec<ChatAppView { author_feed, from_me, ts, seq, kind, data }> /* its app records */ }
-fn chat_card_send(chat, kind: u8 /* 30-39 */, text: String, data: Vec<u8>) -> ChatItemView
+fn chat_card_send(chat, kind: u8 /* 30-39, 60-69 */, text: String, data: Vec<u8>) -> ChatItemView
     // chat lane: plain text for older apps (0.3 format), then a card record naming it
-fn chat_app_send(chat, target: String, kind: u8 /* 30-49 */, data: Vec<u8>)   // a move, an edit
+fn chat_app_send(chat, target: String, kind: u8 /* 30-49, 60-79 */, data: Vec<u8>)   // a move, an edit
 HopEvent::ChatApp { chat, from_feed, kind, target, data }   // a record from someone else arrived
 ChatReceipts { tick, sent_at: i64, seen, delivered, waiting: Vec<ChatReceiptView> }
 ChatReceiptView { person: ProfileView, delivered_at: Option<i64>, seen_at: Option<i64> }  // ms, if recorded
