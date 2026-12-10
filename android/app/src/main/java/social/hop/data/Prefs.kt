@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
@@ -49,6 +50,10 @@ data class AppSettings(
     val feedFilter: FeedFilter = FeedFilter.Everything,
     /** jam: a Jam keeps playing with the app hidden or the screen off (only where [social.hop.Edition.jamBackgroundPlay]). */
     val jamBackground: Boolean = true,
+    /** The [social.hop.ui.onboarding.Consent.VERSION] this person agreed to; 0 if never. */
+    val consentVersion: Int = 0,
+    /** When they agreed (epoch millis); 0 if never. */
+    val consentAt: Long = 0,
 ) {
     companion object {
         const val DEFAULT_IMAGE_CACHE = 200L * 1024 * 1024
@@ -72,6 +77,8 @@ interface Prefs {
     suspend fun setPhotoGrid(style: PhotoGridStyle)
     suspend fun setFeedFilter(filter: FeedFilter)
     suspend fun setJamBackground(on: Boolean)
+    /** Records agreeing to consent [version] at [at] (epoch millis). */
+    suspend fun setConsent(version: Int, at: Long)
 }
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "hop_settings")
@@ -89,6 +96,8 @@ class DataStorePrefs(private val context: Context, private val demoDefault: Bool
         val photoGrid = stringPreferencesKey("photo_grid")
         val feedFilter = stringPreferencesKey("feed_filter")
         val jamBackground = booleanPreferencesKey("jam_background")
+        val consentVersion = intPreferencesKey("consent_version")
+        val consentAt = longPreferencesKey("consent_at")
     }
 
     override val settings: Flow<AppSettings> = context.dataStore.data.map { p ->
@@ -104,6 +113,8 @@ class DataStorePrefs(private val context: Context, private val demoDefault: Bool
             photoGrid = p[Keys.photoGrid]?.let { runCatching { PhotoGridStyle.valueOf(it) }.getOrNull() } ?: PhotoGridStyle.Portrait,
             feedFilter = p[Keys.feedFilter]?.let { runCatching { FeedFilter.valueOf(it) }.getOrNull() } ?: FeedFilter.Everything,
             jamBackground = p[Keys.jamBackground] ?: true,
+            consentVersion = p[Keys.consentVersion] ?: 0,
+            consentAt = p[Keys.consentAt] ?: 0,
         )
     }
 
@@ -150,6 +161,13 @@ class DataStorePrefs(private val context: Context, private val demoDefault: Bool
     override suspend fun setJamBackground(on: Boolean) {
         context.dataStore.edit { it[Keys.jamBackground] = on }
     }
+
+    override suspend fun setConsent(version: Int, at: Long) {
+        context.dataStore.edit {
+            it[Keys.consentVersion] = version
+            it[Keys.consentAt] = at
+        }
+    }
 }
 
 class MemoryPrefs(initial: AppSettings = AppSettings()) : Prefs {
@@ -166,4 +184,5 @@ class MemoryPrefs(initial: AppSettings = AppSettings()) : Prefs {
     override suspend fun setPhotoGrid(style: PhotoGridStyle) = state.update { it.copy(photoGrid = style) }
     override suspend fun setFeedFilter(filter: FeedFilter) = state.update { it.copy(feedFilter = filter) }
     override suspend fun setJamBackground(on: Boolean) = state.update { it.copy(jamBackground = on) }
+    override suspend fun setConsent(version: Int, at: Long) = state.update { it.copy(consentVersion = version, consentAt = at) }
 }

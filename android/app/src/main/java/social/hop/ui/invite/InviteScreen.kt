@@ -1,5 +1,11 @@
 package social.hop.ui.invite
 
+import social.hop.ui.mascot.Mascot
+import social.hop.ui.mascot.MascotEyes
+import social.hop.ui.mascot.MascotHead
+import social.hop.ui.mascot.MascotMouth
+import social.hop.ui.mascot.drawMascotHead
+import social.hop.ui.mascot.MascotPose
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -81,7 +87,6 @@ import social.hop.ui.components.ButtonStyle
 import social.hop.ui.components.Hairline
 import social.hop.ui.components.HopIcons
 import social.hop.ui.components.HopLoader
-import social.hop.ui.components.HopMark
 import social.hop.ui.components.HopTopBar
 import social.hop.ui.components.PillButton
 import social.hop.ui.theme.HopTheme
@@ -159,7 +164,9 @@ fun InviteScreen() {
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = Space.xl).navigationBarsPadding(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Spacer(Modifier.height(Space.xl))
+            Spacer(Modifier.height(Space.l))
+            Mascot(MascotPose.Hugging, width = 180.dp, height = 112.dp)
+            Spacer(Modifier.height(Space.s))
             Text("Bring a friend in", style = HopTheme.type.display, color = c.text, textAlign = TextAlign.Center)
             Spacer(Modifier.height(Space.s))
             Text(
@@ -347,7 +354,31 @@ fun QrCode(text: String, modifier: Modifier = Modifier) {
                 drawRoundRect(ink, o + Offset(cell * 2f, cell * 2f), Size(cell * 3f, cell * 3f), CornerRadius(cell * 0.9f))
             }
         }
-        HopMark(size = 36.dp, ink = ink, dot = Color(0xFFFF5B2E))
+        QrMark(Modifier.size(44.dp))
+    }
+}
+
+/**
+ * The centre of the invite QR: the app icon's two friends, simplified, on a paper disc so
+ * the code around it keeps its contrast. It sits on modules cleared for it (about 5% of
+ * the code, well inside level H error correction); InviteQrScanTest decodes the result.
+ */
+@Composable
+private fun QrMark(modifier: Modifier) {
+    Canvas(modifier) {
+        val c = Offset(size.width / 2, size.height / 2)
+        val outer = size.minDimension / 2
+        drawCircle(Color(0xFFFAF8F5), outer, c)
+        val disc = outer * 0.86f
+        drawCircle(Color(0xFF141414), disc, c)
+        // As in the icon: heads 1.5 r apart, outer edges at 86% of the disc.
+        val r = disc * 0.86f / 1.75f
+        val left = Offset(c.x - 0.75f * r, c.y)
+        val right = Offset(c.x + 0.75f * r, c.y)
+        val ink = 0xFF141414
+        drawMascotHead(left, r, MascotHead(0xFFF7F3EC, ink, MascotEyes.Dots, MascotMouth.Smile, lookX = -0.12f), simple = true)
+        drawCircle(Color(ink), r * 1.12f, right)
+        drawMascotHead(right, r, MascotHead(0xFFFF5B2E, ink, MascotEyes.Dots, MascotMouth.Smile, lookX = 0.06f), simple = true)
     }
 }
 

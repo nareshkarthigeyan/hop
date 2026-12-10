@@ -1,5 +1,7 @@
 package social.hop.ui.feed
 
+import social.hop.ui.mascot.MascotPose
+import social.hop.ui.mascot.MascotEmptyState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -113,7 +115,8 @@ fun BookmarksScreen() {
             onRetry = vm.pager::retry,
             testTag = "bookmarks-list",
             empty = {
-                EmptyState(
+                MascotEmptyState(
+                    MascotPose.LookingAround,
                     title = "No bookmarks yet",
                     body = "Tap the bookmark on a post to keep it here. Bookmarks stay on this phone; nobody is told.",
                 )
@@ -168,7 +171,7 @@ fun DraftsScreen() {
     Column(Modifier.fillMaxSize().background(c.background)) {
         HopTopBar("Drafts", onBack = nav::back)
         if (local.drafts.isEmpty()) {
-            EmptyState("No drafts", "When you leave a post unsent, it waits here. Drafts stay on this phone.")
+            MascotEmptyState(MascotPose.Sleeping, "No drafts", "When you leave a post unsent, it waits here. Drafts stay on this phone.")
             return@Column
         }
         LazyColumn(Modifier.fillMaxSize().navigationBarsPadding().testTag("drafts-list")) {

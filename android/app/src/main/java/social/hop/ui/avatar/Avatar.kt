@@ -31,6 +31,15 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import social.hop.ui.theme.HopTheme
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import social.hop.ui.mascot.MascotHead
+import social.hop.ui.mascot.blinkAt
+import social.hop.ui.mascot.drawMascotHead
 
 /**
  * A person's avatar: their profile photo when they set one, otherwise the
@@ -104,10 +113,14 @@ private fun rememberAvatarBitmap(bytes: ByteArray): ImageBitmap? {
 val AvatarOutline = RoundedCornerShape(percent = 30)
 
 /**
- * The procedural avatar. Deterministic from [seed] (the 32-byte `avatar_seed`).
+ * The default avatar: a mascot head generated from [seed] (the 32-byte
+ * `avatar_seed`), see [MascotAvatarSpec] and docs/AVATAR_SPEC.md.
  *
- * [assemble] runs from 0 to 1 and builds the picture piece by piece; it is used
- * by onboarding. At 1 the avatar is static.
+ * Below 32 dp the face is simplified and accessories are left off, so it reads at
+ * 24 dp. [blink] lets a large avatar (a profile header) blink now and then; lists
+ * never blink, and reduced motion turns it off.
+ *
+ * [assemble] runs from 0 to 1 and pops the head in (onboarding); at 1 it is static.
  */
 @Composable
 fun Avatar(
@@ -116,14 +129,25 @@ fun Avatar(
     modifier: Modifier = Modifier,
     assemble: Float = 1f,
     contentDescription: String? = null,
+    blink: Boolean = false,
 ) {
-    val spec = remember(seed.contentHashCode()) { AvatarSpec.from(seed) }
+    val spec = remember(seed.contentHashCode()) { MascotAvatarSpec.from(seed) }
+    val head = remember(spec) { spec.toHead() }
     val hairline = HopTheme.colors.avatarRim
     val semantics = if (contentDescription != null) {
         Modifier.semantics { this.contentDescription = contentDescription }
     } else {
         Modifier
     }
+    val blinking = blink && size >= 64.dp && !HopTheme.reducedMotion
+    val clock = if (blinking) {
+        val t = rememberInfiniteTransition(label = "avatar-blink")
+        t.animateFloat(0f, 8f, infiniteRepeatable(tween(8000, easing = LinearEasing), RepeatMode.Restart), label = "avatar-blink-time")
+    } else {
+        null
+    }
+    // Twice in eight seconds, at a moment of its own for each person.
+    val offset = ((seed.firstOrNull()?.toInt() ?: 0) and 0xFF) / 64f
     Box(
         modifier
             .size(size)
@@ -131,10 +155,38 @@ fun Avatar(
             .clip(AvatarOutline)
             .border(if (size < 32.dp) 0.5.dp else 1.dp, hairline, AvatarOutline),
     ) {
-        Canvas(Modifier.size(size)) { drawAvatar(spec, assemble) }
+        Canvas(Modifier.size(size)) {
+            drawMascotAvatar(spec, head, simple = size < 32.dp, accessories = size >= 32.dp, blink = clock?.let { blinkAt(it.value * 0.5f + offset, 0) } ?: 1f, assemble = assemble)
+        }
     }
 }
 
+/**
+ * Draws a default avatar into the whole draw area: the background tint, then the head
+ * at its position, tilted, with its face, cheeks and (when [accessories]) accessory.
+ */
+fun DrawScope.drawMascotAvatar(
+    spec: MascotAvatarSpec,
+    head: MascotHead = spec.toHead(),
+    simple: Boolean = false,
+    accessories: Boolean = true,
+    blink: Float = 1f,
+    assemble: Float = 1f,
+) {
+    val s = this.size.minDimension
+    val bgAlpha = if (assemble >= 1f) 1f else (assemble * 4f).coerceIn(0f, 1f)
+    drawRect(Color(spec.background).copy(alpha = bgAlpha), size = Size(s, s))
+    val c = Offset(spec.position.x * s, spec.position.y * s)
+    val r = AVATAR_HEAD_RADIUS * s
+    if (assemble >= 1f) {
+        drawMascotHead(c, r, head, simple, blink, accessories)
+    } else {
+        val t = ((assemble - 0.15f) / 0.7f).coerceIn(0f, 1f)
+        if (t > 0f) scale(easeOutBack(t), c) { drawMascotHead(c, r, head, simple, blink, accessories && t >= 1f) }
+    }
+}
+
+/** The 0.2-0.8 geometric avatar ([AvatarSpec]), kept for reference and its tests; no longer shown. */
 /** Draws [spec] into the whole draw area. */
 fun DrawScope.drawAvatar(spec: AvatarSpec, assemble: Float = 1f) {
     val s = this.size.minDimension

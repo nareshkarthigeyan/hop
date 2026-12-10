@@ -69,6 +69,7 @@ class HopFlowTest {
     private fun startAndKeepProfile() {
         waitForTag("create-identity")
         rule.onNodeWithTag("create-identity").performClick()
+        agreeIfAsked()
         waitForTag("onboard-profile-continue")
         rule.onNodeWithTag("onboard-profile-continue").performClick()
     }
@@ -168,6 +169,7 @@ class HopFlowTest {
     fun theProfilePhotoIsKeptWhenTheNameIsLeftBlank() {
         waitForTag("create-identity")
         rule.onNodeWithTag("create-identity").performClick()
+        agreeIfAsked()
         waitForTag("onboard-choose-photo")
         rule.onNodeWithTag("onboard-choose-photo").performClick()
         waitForTag("crop-use")
@@ -181,4 +183,14 @@ class HopFlowTest {
     }
 
     private fun androidx.compose.ui.test.SemanticsNodeInteraction.assertExistsCompat() = assertExists()
+
+    /** The consent step after "Get started": tick all five points and agree (skipped if already agreed). */
+    private fun agreeIfAsked() {
+        val asked = runCatching { rule.waitUntilAtLeastOneExists(androidx.compose.ui.test.hasTestTag("consent-agree"), 5_000) }.isSuccess
+        if (!asked) return
+        for (tag in social.hop.ui.onboarding.Consent.POINTS.map { it.tag }) {
+            rule.onNodeWithTag(tag).performScrollTo().performClick()
+        }
+        rule.onNodeWithTag("consent-agree").performClick()
+    }
 }

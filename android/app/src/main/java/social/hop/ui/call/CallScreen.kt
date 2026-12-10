@@ -333,9 +333,40 @@ private fun VoiceCall(calls: CallManager, call: CallUi, accept: (Boolean) -> Uni
         } else if (!call.ended) {
             ActiveControls(calls, call, onCamera, dark = false)
         } else {
-            Spacer(Modifier.height(132.dp))
+            val nav = social.hop.ui.LocalNavigator.current
+            val startCall = rememberCallStarter()
+            CallEndedFigure(
+                call,
+                onTryAgain = { calls.dismissEnded(); startCall(call.peer, call.video) },
+                onMessage = { calls.dismissEnded(); nav.chat(call.peer.feed) },
+                onClose = calls::dismissEnded,
+            )
         }
         Spacer(Modifier.height(Space.xxl))
+    }
+}
+
+/**
+ * Where the controls were, once a call is over. A call of mine that was never answered
+ * ([social.hop.call.CallManager.waitsForChoice]) shows one lonely friend beside an empty
+ * place and stays until I choose Try again, Send a message or Close; other ends leave the
+ * same space empty for the moment the screen lingers, so nothing jumps.
+ */
+@Composable
+internal fun CallEndedFigure(call: CallUi, onTryAgain: () -> Unit = {}, onMessage: () -> Unit = {}, onClose: () -> Unit = {}) {
+    if (!social.hop.call.CallManager.waitsForChoice(call)) {
+        Spacer(Modifier.height(132.dp).fillMaxWidth())
+        return
+    }
+    Column(Modifier.fillMaxWidth().padding(horizontal = Space.xl), horizontalAlignment = Alignment.CenterHorizontally) {
+        social.hop.ui.mascot.Mascot(social.hop.ui.mascot.MascotPose.Lonely, width = 200.dp, height = 120.dp, modifier = Modifier.testTag("call-ended-mascot"))
+        Spacer(Modifier.height(Space.l))
+        Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+            social.hop.ui.components.PillButton("Try again", onTryAgain, style = social.hop.ui.components.ButtonStyle.Ink, modifier = Modifier.weight(1f).testTag("call-try-again"))
+            social.hop.ui.components.PillButton("Send a message", onMessage, style = social.hop.ui.components.ButtonStyle.Outline, modifier = Modifier.weight(1f).testTag("call-send-message"))
+        }
+        Spacer(Modifier.height(Space.s))
+        social.hop.ui.components.PillButton("Close", onClose, style = social.hop.ui.components.ButtonStyle.Quiet, modifier = Modifier.fillMaxWidth().testTag("call-close"))
     }
 }
 

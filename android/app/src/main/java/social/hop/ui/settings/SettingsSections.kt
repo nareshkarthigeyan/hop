@@ -437,6 +437,10 @@ private fun AboutSettings() {
         SettingsNavRow("Get support", "Report a problem or ask a question on GitHub", tag = "settings-support") { openLink(context, SUPPORT_URL) }
         SettingsNavRow("Privacy policy", "What Hop keeps, where, and how to delete it", tag = "settings-privacy-policy") { openLink(context, PRIVACY_URL) }
         SettingsNavRow("Website", "hop.nareshkarthigeyan.com", tag = "settings-website") { openLink(context, WEBSITE_URL) }
+        SettingsNavRow("What you agreed to", "The five points you accepted before entering Hop", tag = "settings-consent") { nav.go(SettingsRoutes.CONSENT) }
+        if (BuildConfig.DEBUG) {
+            SettingsNavRow("Mascot gallery", "Debug builds: every pose and 40 avatars", tag = "settings-mascot-gallery") { nav.go(SettingsRoutes.MASCOT_GALLERY) }
+        }
 
         SettingsHeader("Credits")
         SettingsFootnote("Hop is built in the open by these people. Thank you for every line, fix and idea.")

@@ -3,4 +3,6 @@
     <color name="paper">#FAF8F5</color>
     <color name="ink">#111214</color>
     <color name="persimmon">#FF5B2E</color>
+    <!-- The app icon and the Android 12+ splash background. -->
+    <color name="icon_black">#141414</color>
 </resources>

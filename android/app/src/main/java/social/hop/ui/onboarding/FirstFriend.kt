@@ -99,8 +99,17 @@ internal fun FirstFriendStep(state: OnboardingState, vm: OnboardingViewModel) {
     LaunchedEffect(Unit) { vm.offerClipboard(runCatching { clipboard.getText()?.text }.getOrNull()) }
 
     Page(
+        // Choosing: the friend, the copy and the three ways sit centred above the pinned button.
+        centered = state.friendMode == FriendMode.Choose,
         content = {
-            Spacer(Modifier.height(Space.s))
+            if (state.friendMode == FriendMode.Choose) {
+                // On their own for now: the empty place is where the first friend goes.
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    social.hop.ui.mascot.Mascot(social.hop.ui.mascot.MascotPose.Lonely, width = 180.dp, height = 112.dp)
+                }
+            } else {
+                Spacer(Modifier.height(Space.s))
+            }
             StepTitle(
                 "Add your first friend",
                 when (state.friendMode) {
@@ -320,74 +329,22 @@ internal fun FriendMadeStep(state: OnboardingState, onContinue: () -> Unit) {
     )
 }
 
+/** You and your new friend hug, each in the colours of your own mascot, under a heart. */
 @Composable
 private fun Celebration(me: Profile, friend: Profile) {
-    val c = HopTheme.colors
-    val reduced = HopTheme.reducedMotion
     val haptics = rememberHaptics()
-    val meet = remember { Animatable(if (reduced) 1f else 0f) }
-    val hop = remember { Animatable(if (reduced) 1f else 0f) }
-    val land = remember { Animatable(if (reduced) 1f else 0f) }
-    LaunchedEffect(friend.feed) {
-        if (reduced) {
-            haptics.tick()
-            return@LaunchedEffect
-        }
-        meet.animateTo(1f, tween(520, easing = FastOutSlowInEasing))
-        hop.animateTo(1f, tween(620, easing = FastOutSlowInEasing))
-        haptics.tick()
-        land.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.45f, stiffness = 380f))
-        delay(200)
+    LaunchedEffect(friend.feed) { haptics.tick() }
+    val colors = remember(me.feed, friend.feed) {
+        listOf(me, friend).map { social.hop.ui.avatar.MascotAvatarSpec.from(it.avatarSeed).head }
     }
-    val av = 76.dp
     Box(
         Modifier
             .fillMaxWidth()
-            .height(150.dp)
-            .semantics(mergeDescendants = true) { contentDescription = "You and ${friend.name}" },
-        contentAlignment = Alignment.BottomCenter,
+            .height(170.dp)
+            .semantics(mergeDescendants = true) { contentDescription = "You and ${friend.name}" }
+            .testTag("friend-made-avatar"),
+        contentAlignment = Alignment.Center,
     ) {
-        // Apart → together: each avatar starts 40dp further out.
-        val spread = (1f - meet.value) * 40f
-        Canvas(Modifier.fillMaxWidth().height(150.dp)) {
-            val cx = av.toPx()
-            val y = this.size.height - cx / 2f
-            val gap = cx * 0.9f
-            val x0 = this.size.width / 2f - gap - spread.dp.toPx()
-            val x1 = this.size.width / 2f + gap + spread.dp.toPx()
-            val top = y - cx * 1.3f
-            val path = Path().apply {
-                moveTo(x0, y - cx / 2f)
-                quadraticTo((x0 + x1) / 2f, top, x1, y - cx / 2f)
-            }
-            drawPath(
-                path,
-                c.tertiary.copy(alpha = meet.value),
-                style = Stroke(1.5.dp.toPx(), cap = StrokeCap.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(2.dp.toPx(), 5.dp.toPx()))),
-            )
-            if (hop.value > 0f) {
-                val t = hop.value
-                val u = 1f - t
-                val sy = y - cx / 2f
-                val px = u * u * x0 + 2 * u * t * ((x0 + x1) / 2f) + t * t * x1
-                val py = u * u * sy + 2 * u * t * top + t * t * sy
-                drawCircle(c.accent, 5.dp.toPx(), Offset(px, py))
-            }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(av * 0.8f)) {
-            Avatar(me, av, modifier = Modifier.graphicsLayer { translationX = -spread.dp.toPx() })
-            Avatar(
-                friend, av,
-                modifier = Modifier
-                    .graphicsLayer {
-                        translationX = spread.dp.toPx()
-                        val s = 0.94f + 0.06f * land.value
-                        scaleX = s
-                        scaleY = s
-                        translationY = -6.dp.toPx() * (land.value * (1f - land.value)) * 4f
-                    }
-                    .testTag("friend-made-avatar"),
-            )
-        }
+        social.hop.ui.mascot.Mascot(social.hop.ui.mascot.MascotPose.Hugging, width = 260.dp, height = 170.dp, colors = colors, contentDescription = "You and ${friend.name} hugging")
     }
 }

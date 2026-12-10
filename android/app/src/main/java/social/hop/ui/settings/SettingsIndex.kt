@@ -168,4 +168,8 @@ object SettingsRoutes {
 
     /** account: Account → Delete account. */
     const val DELETE_ACCOUNT = "settingsDeleteAccount"
+
+    /** mascot: About → Mascot gallery, debug builds only. */
+    const val MASCOT_GALLERY = "settingsMascotGallery"
+    const val CONSENT = "settingsConsent"
 }
