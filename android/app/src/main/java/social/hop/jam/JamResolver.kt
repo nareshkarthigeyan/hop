@@ -84,7 +84,9 @@ class JamResolver(
                 val list = JamParsers.spotifyEmbed(page)?.takeIf { it.tracks.isNotEmpty() }
                     ?: throw JamResolveException("Couldn't read that Spotify link")
                 onTitle(list.title)
-                match(list, limit, spotifyNote(source, list), onTracks, progress)
+                // A hard limit: Spotify shares no more than this without signing in (Hop doesn't sign in).
+                val shared = list.copy(tracks = list.tracks.take(SPOTIFY_EMBED_MAX))
+                match(shared, limit, spotifyNote(source, list), onTracks, progress)
             }
             is JamSource.AppleMusic -> {
                 val page = fetch(source.url) ?: throw JamResolveException("Couldn't open that Apple Music link")
@@ -182,16 +184,13 @@ class JamResolver(
 
     /**
      * Spotify's embed page lists at most [SPOTIFY_EMBED_MAX] tracks, and Spotify shares no more
-     * without signing in. When a list fills the embed, its public page says how many it has.
+     * without signing in. When a list fills the embed, its public page says how many it has: a
+     * longer one (or one that doesn't say) gets a plain note.
      */
     private fun spotifyNote(source: JamSource.Spotify, list: FoundList): String? {
         if (source.kind == "track" || list.tracks.size < SPOTIFY_EMBED_MAX) return null
         val count = fetch("https://open.spotify.com/${source.kind}/${source.id}")?.let(JamParsers::spotifySongCount)
-        return if (count != null && count > list.tracks.size) {
-            "Spotify only shares the first ${list.tracks.size} of its $count songs without signing in"
-        } else {
-            null
-        }
+        return if (count == null || count > SPOTIFY_EMBED_MAX) SPOTIFY_NOTE else null
     }
 
     companion object {
@@ -202,6 +201,7 @@ class JamResolver(
         /** Matched tracks are added this many at a time. */
         const val BATCH = 12
         const val SPOTIFY_EMBED_MAX = 100
+        const val SPOTIFY_NOTE = "Added the first 100 songs. Spotify only shares 100 without signing in."
         /** A playlist page holds ~100 videos: enough pages for a full queue, and a stop if YouTube loops. */
         const val MAX_PAGES = JamLimits.QUEUE_MAX / 50
         const val CONTINUATION_URL = "https://www.youtube.com/youtubei/v1/browse?prettyPrint=false"

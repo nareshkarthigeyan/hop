@@ -119,7 +119,21 @@ class JamResolverTest {
         assertEquals(100, batches.sum())
         assertEquals(JamProgress(100, 100, 100), seen.last())
         assertEquals(1, opened)
-        assertEquals("Spotify only shares the first 100 of its 150 songs without signing in", out.note)
+        assertEquals("Added the first 100 songs. Spotify only shares 100 without signing in.", out.note)
+    }
+
+    @Test
+    fun aFullSpotifyListWhoseSizeIsUnknownStillSaysSo() = runBlocking {
+        val r = JamResolver(fetch = { url ->
+            when {
+                url.startsWith("https://open.spotify.com/embed/playlist/") -> page("spotify_playlist_100.html")
+                url.startsWith("https://www.youtube.com/results?") -> page("yt_search.html")
+                else -> null
+            }
+        })
+        val out = r.resolve(JamSource.Spotify("playlist", "37i9dQZF1DX4UtSsGT1Sbe"))
+        assertEquals(JamResolver.SPOTIFY_EMBED_MAX, out.tracks.size)
+        assertEquals(JamResolver.SPOTIFY_NOTE, out.note)
     }
 
     @Test
