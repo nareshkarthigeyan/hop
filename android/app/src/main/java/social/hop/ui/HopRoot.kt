@@ -365,6 +365,8 @@ private fun NavGraphBuilder.graph() {
     screen(social.hop.ui.settings.SettingsRoutes.CONTRIBUTORS) { social.hop.ui.settings.ContributorsScreen() } // settings
     screen(social.hop.ui.settings.SettingsRoutes.DELETE_ACCOUNT) { social.hop.ui.settings.DeleteAccountScreen() } // account
     screen(Routes.EDIT_PROFILE) { EditProfileScreen() }
+    screen(social.hop.ui.profile.ProfileRoutes.ALBUMS) { social.hop.ui.profile.AlbumsScreen() } // profile
+    screen(social.hop.ui.profile.ProfileRoutes.ARCHIVE) { social.hop.ui.profile.ArchiveScreen() } // profile
     // The profile's "Share media": the composer, already in Media mode.
     screen(Routes.NEW_PHOTO) { ComposeScreen(replyTo = null, quote = null, draft = null, startInMedia = true) }
     screen(Routes.NEW_MESSAGE) { NewMessageScreen() }

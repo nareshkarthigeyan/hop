@@ -1,27 +1,6 @@
 package social.hop.ui.profile
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.unit.dp
 import social.hop.data.PhotoGridStyle
-import social.hop.ui.components.Hairline
-import social.hop.ui.components.HopSheet
-import social.hop.ui.settings.settingsSwitchColors
-import social.hop.ui.theme.HopTheme
-import social.hop.ui.theme.Space
 
 /**
  * How a profile's owner wants others to see it: the media grid layout, whether Media comes before Posts, and
@@ -86,46 +65,4 @@ object ProfileTabs {
 
     /** The tab shown: the one the viewer picked ([picked]) while it is still there, else the first of [visible]. */
     fun shown(picked: Int?, visible: List<Int>): Int = picked?.takeIf { it in visible } ?: visible.first()
-}
-
-/** My profile's options: which tab comes first, and whether others see my Likes and Replies. */
-@Composable
-fun ProfileOptionsSheet(layout: ProfileLayout, onDismiss: () -> Unit, onMediaFirst: (Boolean) -> Unit, onHideActivity: (Boolean) -> Unit) {
-    val c = HopTheme.colors
-    HopSheet(onDismiss, tag = "profile-options-sheet") {
-        Text("Your profile", style = HopTheme.type.title, color = c.text)
-        Spacer(Modifier.height(Space.s))
-        OptionRow(
-            "Show Media first",
-            "Your profile opens on Media instead of Posts, for you and everyone who visits.",
-            layout.mediaFirst, "profile-media-first", onMediaFirst,
-        )
-        Hairline()
-        OptionRow(
-            "Hide Likes and Replies",
-            "Others don't see those tabs on your profile. You still do.",
-            layout.hideActivity, "profile-hide-activity", onHideActivity,
-        )
-        Spacer(Modifier.height(Space.s))
-        Text(
-            "Others see these once your profile reaches their phone. Older versions of Hop ignore them.",
-            style = HopTheme.type.caption, color = c.secondary,
-        )
-    }
-}
-
-@Composable
-private fun OptionRow(title: String, body: String, checked: Boolean, tag: String, onChange: (Boolean) -> Unit) {
-    val c = HopTheme.colors
-    Row(
-        Modifier.fillMaxWidth().clickable(role = Role.Switch) { onChange(!checked) }.padding(vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = HopTheme.type.body, color = c.text)
-            Text(body, style = HopTheme.type.caption, color = c.secondary, modifier = Modifier.padding(top = 2.dp))
-        }
-        Spacer(Modifier.width(Space.m))
-        Switch(checked, onChange, colors = settingsSwitchColors(), modifier = Modifier.testTag(tag))
-    }
 }

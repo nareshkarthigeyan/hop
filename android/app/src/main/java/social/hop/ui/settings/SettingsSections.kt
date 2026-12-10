@@ -115,7 +115,7 @@ private fun AccountSettings() {
                 }
             }
         }
-        SettingsNavRow("Edit profile", "Name, photo and bio", tag = "settings-edit-profile") { nav.go(Routes.EDIT_PROFILE) }
+        SettingsNavRow("Edit profile", "Name, photo, bio, privacy and layout", tag = "settings-edit-profile") { nav.go(Routes.EDIT_PROFILE) }
 
         SettingsHeader("Backup words")
         SettingsFootnote("You are a key pair on this phone. There's no password and no account to recover: these 24 words are the only backup.")
