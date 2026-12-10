@@ -104,6 +104,7 @@ import social.hop.ui.components.FriendButton
 import social.hop.ui.components.HopTopBar
 import social.hop.ui.components.PillButton
 import social.hop.ui.theme.HopTheme
+import social.hop.ui.theme.Motion
 import social.hop.ui.theme.Space
 import social.hop.util.rememberHaptics
 import kotlin.math.sqrt
@@ -311,8 +312,8 @@ internal fun GraphContent(data: GraphData, updated: Map<String, Profile>, onFoll
         AnimatedVisibility(
             selected >= 0,
             modifier = Modifier.align(Alignment.BottomCenter),
-            enter = if (reduced) EnterTransition.None else slideInVertically { it / 2 } + fadeIn(tween(180)),
-            exit = if (reduced) ExitTransition.None else slideOutVertically { it / 2 } + fadeOut(tween(140)),
+            enter = if (reduced) EnterTransition.None else slideInVertically { it / 2 } + fadeIn(tween(Motion.MEDIUM)),
+            exit = if (reduced) ExitTransition.None else slideOutVertically { it / 2 } + fadeOut(tween(Motion.FAST)),
         ) {
             val p = profile(shownIndex)
             if (p != null) {
@@ -382,12 +383,12 @@ private fun PersonCard(p: Profile, context: String?, onOpen: () -> Unit, onFollo
                 onClick = onOpen,
                 style = ButtonStyle.Ink,
                 small = true,
-                modifier = Modifier.testTag("graph-view-profile"),
+                modifier = Modifier.weight(1f).testTag("graph-view-profile"),
             )
             when {
                 p.isMe -> Unit
-                state == FriendState.Friends -> PillButton("Message", onClick = onMessage, style = ButtonStyle.Outline, small = true)
-                else -> FriendButton(state, p.name, onFollow, Modifier.testTag("graph-add-friend"))
+                state == FriendState.Friends -> PillButton("Message", onClick = onMessage, style = ButtonStyle.Outline, small = true, modifier = Modifier.weight(1f))
+                else -> FriendButton(state, p.name, onFollow, Modifier.weight(1f).testTag("graph-add-friend"))
             }
         }
     }

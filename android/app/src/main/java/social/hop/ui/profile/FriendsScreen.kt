@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -228,8 +229,8 @@ private fun RequestRow(p: Profile, onOpen: () -> Unit, onAccept: () -> Unit, onD
                 Text("Wants to be friends", style = HopTheme.type.callout, color = c.secondary, maxLines = 1)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                PillButton("Decline", onDecline, style = ButtonStyle.Outline, small = true, modifier = Modifier.testTag("decline-${p.handle}"))
-                PillButton("Accept", onAccept, style = ButtonStyle.Ink, small = true, modifier = Modifier.testTag("accept-${p.handle}"))
+                PillButton("Decline", onDecline, style = ButtonStyle.Outline, small = true, modifier = Modifier.widthIn(min = 88.dp).testTag("decline-${p.handle}"))
+                PillButton("Accept", onAccept, style = ButtonStyle.Ink, small = true, modifier = Modifier.widthIn(min = 88.dp).testTag("accept-${p.handle}"))
             }
         }
         Hairline(Modifier.padding(start = Space.page + 44.dp + Space.m))

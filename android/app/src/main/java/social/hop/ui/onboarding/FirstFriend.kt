@@ -254,8 +254,8 @@ private fun MyCode(state: OnboardingState, onShare: (String) -> Unit, onOther: (
                 textAlign = TextAlign.Center,
             )
             Spacer(Modifier.height(Space.l))
-            Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                PillButton("Share invite", { onShare(code) }, style = ButtonStyle.Accent, leading = HopIcons.Share, modifier = Modifier.testTag("invite-share"))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+                PillButton("Share invite", { onShare(code) }, style = ButtonStyle.Accent, leading = HopIcons.Share, modifier = Modifier.weight(1f).testTag("invite-share"))
                 PillButton(
                     "Copy link",
                     {
@@ -264,7 +264,7 @@ private fun MyCode(state: OnboardingState, onShare: (String) -> Unit, onOther: (
                     },
                     style = ButtonStyle.Outline,
                     leading = HopIcons.Copy,
-                    modifier = Modifier.testTag("invite-copy"),
+                    modifier = Modifier.weight(1f).testTag("invite-copy"),
                 )
             }
             Spacer(Modifier.height(Space.l))

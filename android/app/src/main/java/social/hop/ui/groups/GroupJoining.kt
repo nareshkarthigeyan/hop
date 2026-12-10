@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -250,12 +251,12 @@ fun GroupInviteScreen(id: String) {
                             modifier = Modifier.padding(horizontal = Space.xxl).testTag("invite-url"),
                         )
                         Spacer(Modifier.height(Space.m))
-                        Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                            PillButton("Share", { shareText(context, GroupLinks.shareMessage(s.name, link.code)) }, small = true, modifier = Modifier.testTag("invite-share"))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+                            PillButton("Share", { shareText(context, GroupLinks.shareMessage(s.name, link.code)) }, small = true, modifier = Modifier.weight(1f).testTag("invite-share"))
                             PillButton("Copy link", {
                                 copyText(context, url)
                                 vm.toast("Link copied")
-                            }, small = true, style = ButtonStyle.Outline, modifier = Modifier.testTag("invite-copy"))
+                            }, small = true, style = ButtonStyle.Outline, modifier = Modifier.weight(1f).testTag("invite-copy"))
                         }
                         Spacer(Modifier.height(Space.s))
                         Text(GroupJoinCopy.uses(link), style = HopTheme.type.caption, color = c.tertiary)
@@ -316,8 +317,8 @@ fun GroupInviteScreen(id: String) {
                 modifier = Modifier.padding(top = Space.xs, bottom = Space.m),
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                PillButton("Show it", { confirmPublic = false; vm.setPublic(true) }, small = true, style = ButtonStyle.Ink, modifier = Modifier.testTag("public-yes"))
-                PillButton("Not now", { confirmPublic = false }, small = true, style = ButtonStyle.Outline)
+                PillButton("Show it", { confirmPublic = false; vm.setPublic(true) }, small = true, style = ButtonStyle.Ink, modifier = Modifier.weight(1f).testTag("public-yes"))
+                PillButton("Not now", { confirmPublic = false }, small = true, style = ButtonStyle.Outline, modifier = Modifier.weight(1f))
             }
         }
     }
@@ -331,8 +332,8 @@ fun GroupInviteScreen(id: String) {
                 modifier = Modifier.padding(top = Space.xs, bottom = Space.m),
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                PillButton("Turn off", { confirmOff = false; vm.turnOff() }, small = true, style = ButtonStyle.Ink, modifier = Modifier.testTag("invite-off-yes"))
-                PillButton("Keep it", { confirmOff = false }, small = true, style = ButtonStyle.Outline)
+                PillButton("Turn off", { confirmOff = false; vm.turnOff() }, small = true, style = ButtonStyle.Ink, modifier = Modifier.weight(1f).testTag("invite-off-yes"))
+                PillButton("Keep it", { confirmOff = false }, small = true, style = ButtonStyle.Outline, modifier = Modifier.weight(1f))
             }
         }
     }
@@ -351,9 +352,9 @@ private fun RequestRow(r: GroupJoinRequest, onProfile: () -> Unit, onApprove: ()
             Text(r.from.name, style = HopTheme.type.headline, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text("@${r.from.handle}", style = HopTheme.type.caption, color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        PillButton("Decline", onDecline, small = true, style = ButtonStyle.Quiet, modifier = Modifier.testTag("join-decline"))
+        PillButton("Decline", onDecline, small = true, style = ButtonStyle.Quiet, modifier = Modifier.widthIn(min = 88.dp).testTag("join-decline"))
         Spacer(Modifier.width(Space.xs))
-        PillButton("Let in", onApprove, small = true, modifier = Modifier.testTag("join-approve"))
+        PillButton("Let in", onApprove, small = true, modifier = Modifier.widthIn(min = 88.dp).testTag("join-approve"))
     }
 }
 
@@ -494,7 +495,7 @@ private fun PasteGroupLink(onOpen: (String) -> Unit) {
             color = c.secondary,
             modifier = Modifier.padding(top = Space.xs, bottom = Space.m),
         )
-        Box(Modifier.fillMaxWidth().background(c.raised, RoundedCornerShape(12.dp)).padding(horizontal = 14.dp, vertical = 12.dp)) {
+        Box(Modifier.fillMaxWidth().background(c.raised, RoundedCornerShape(12.dp)).padding(horizontal = Space.l, vertical = Space.m)) {
             if (text.isEmpty()) Text("hop.nareshkarthigeyan.com/g#…", style = HopTheme.type.callout, color = c.tertiary)
             androidx.compose.foundation.text.BasicTextField(
                 value = text,
