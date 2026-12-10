@@ -51,6 +51,7 @@ class HopNotifier(private val context: Context, private val container: AppContai
             container.backend.events.collect { event ->
                 // Clearing runs in the foreground too: replying in the app takes the notification away.
                 runCatching { clearAnswered(event) }
+                container.nudges.onEvent(event) // chat lane (#99): nudge kinds
                 if (event is HopEvent.Nudged) {
                     runCatching { onNudged(event) }
                     return@collect
@@ -126,14 +127,20 @@ class HopNotifier(private val context: Context, private val container: AppContai
         if (!container.session.opened) return
         if (container.chatPrefs.isMuted(event.fromFeed)) return
         val prefs = container.friendPrefs
-        if (!social.hop.data.NudgeRules.shouldNotify(prefs.lastNudgeNotified(event.fromFeed), event.ts, container.clock())) return
-        prefs.setNudgeNotified(event.fromFeed, event.ts)
+        val now = container.clock()
+        if (now - event.ts > social.hop.data.NudgeRules.INTERVAL_MS) return // an old one, only now arrived
         val name = runCatching { container.backend.profile(event.fromFeed).name }.getOrDefault("A friend")
+        // chat lane (#99): its kind and the nudge war; in front, the pop-up (every nudge, so wars
+        // flow); behind, one alert an hour, or every reply in a war.
+        val nudge = container.nudges.received(event.fromFeed, event.ts, name)
         if (container.sync?.appInForeground == true) {
-            container.toast("$name nudged you")
-        } else {
-            NudgeNotifications.show(context, event.fromFeed, name, event.ts)
+            container.nudges.popUp(nudge)
+            return
         }
+        if (nudge.war < 2 && !social.hop.data.NudgeRules.shouldNotify(prefs.lastNudgeNotified(event.fromFeed), event.ts, now)) return
+        prefs.setNudgeNotified(event.fromFeed, event.ts)
+        NudgeNotifications.show(context, event.fromFeed, name, event.ts, nudge.kind, nudge.war)
+        container.nudges.buzz(nudge.kind, social.hop.data.NudgeWar.tier(nudge.war))
     }
 
     private suspend fun notifyGroup(groupId: String) { // growth

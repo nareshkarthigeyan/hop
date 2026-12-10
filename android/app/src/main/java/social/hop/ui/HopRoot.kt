@@ -1,5 +1,6 @@
 package social.hop.ui
 
+import social.hop.ui.messages.nudgeShake
 import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -248,7 +249,7 @@ private fun RootContent(container: AppContainer, nav: Navigator, deepLink: Strin
     val jamExpanded by container.jam.expanded.collectAsStateWithLifecycle()
     val jamBarOffTabs = jamNow != null && !jamExpanded && route !in Routes.tabs
     Box(Modifier.fillMaxSize().background(c.background).semantics { testTagsAsResourceId = true }) {
-        Column(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().nudgeShake()) { // chat lane (#99): a nudge shakes the screen
             val callBarShown = call != null && callMinimized && call?.ended == false
             AnimatedVisibility(callBarShown, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
                 val last = remember { mutableStateOf(call) }
@@ -305,6 +306,7 @@ private fun RootContent(container: AppContainer, nav: Navigator, deepLink: Strin
         }
         social.hop.ui.karma.KarmaCelebrationHost(container.karma, Modifier.align(Alignment.TopCenter))
         social.hop.ui.jam.JamOverlay() // jam
+        social.hop.ui.messages.NudgePopupHost(Modifier.align(Alignment.TopCenter)) // chat lane (#99)
         SnackbarHost(
             snackbar,
             Modifier

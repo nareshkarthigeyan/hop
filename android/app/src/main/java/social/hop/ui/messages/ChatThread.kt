@@ -572,6 +572,8 @@ fun ChatThread(
     val reminderBook by rememberReminders().book.collectAsState()
     val callBack = social.hop.ui.call.rememberCallLogCallBack()
     val lastMine = state.lastMineId
+    // chat lane (#99): nudge-war counts and high-five combos, from this chat's own nudges.
+    val nudges = remember(state.items) { nudgeStates(state.items) }
     // The newest row changing (not the count: a capped thread keeps its size) brings it into view.
     LaunchedEffect(state.newestKey) { if (rows.isNotEmpty() && state.highlight == null) list.animateScrollToItem(0) }
     // Coming back to the chat catches up on anything missed meanwhile.
@@ -611,7 +613,8 @@ fun ChatThread(
                         if (showTime) TimeDivider(row.ts)
                         when (row) {
                             is ChatRow.System -> if (row.item.nudge) {
-                                NudgeNote(row.item, peerName)
+                                val (war, combo) = nudges[row.item.id] ?: (1 to false)
+                                NudgeSticker(row.item, peerName, war, combo)
                             } else {
                                 SystemNote(row.item.event.orEmpty())
                             }
@@ -707,13 +710,6 @@ internal fun SystemNote(text: String) {
         textAlign = TextAlign.Center,
         modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp).testTag("system-line"),
     )
-}
-
-/** 0.6: "Aria nudged you · 9:41" / "You nudged Aria · 9:41", centred like a system line. */
-@Composable
-internal fun NudgeNote(item: ChatItem, peerName: String?) {
-    val name = if (item.fromMe) peerName ?: "them" else item.author.name
-    SystemNote(social.hop.data.NudgeRules.rowText(item.fromMe, name) + " · " + Format.chat(item.ts, LocalNow.current))
 }
 
 @Composable
@@ -1252,6 +1248,21 @@ private fun ChatComposer(vm: ChatThreadViewModel, state: ChatThreadState, enable
     // Voice notes: hold the mic, release to send, slide left to cancel, slide up to lock (VoiceMic.kt).
     val mic = remember { VoiceMicState() }
     val recording = mic.recording
+    // chat lane: the "+" sheet and what it opens.
+    var plusOpen by remember { mutableStateOf(false) }
+    var plusAction by remember { mutableStateOf<PlusAction?>(null) }
+    val plusAvailable = remember(vm.isGroup) { if (vm.isGroup) emptySet() else setOf(PlusAction.Nudge) }
+    if (plusOpen) {
+        ChatPlusSheet(vm.chat, vm.isGroup, plusAvailable, onPick = { plusOpen = false; plusAction = it }, onDismiss = { plusOpen = false })
+    }
+    when (plusAction) {
+        PlusAction.Nudge -> {
+            val name by androidx.compose.runtime.produceState("them", vm.chat) { value = runCatching { container.backend.profile(vm.chat).name }.getOrDefault("them") }
+            val send = rememberNudgeSender()
+            NudgeKindSheet(name, container.nudges.wakeUsed(vm.chat), onPick = { k -> plusAction = null; send(vm.chat, name, k) }, onDismiss = { plusAction = null })
+        }
+        else -> Unit
+    }
 
     Column(Modifier.background(c.background).windowInsetsPadding(WindowInsets.navigationBars)) {
         Hairline()
@@ -1285,6 +1296,9 @@ private fun ChatComposer(vm: ChatThreadViewModel, state: ChatThreadState, enable
             if (recording) {
                 RecordingStrip(mic, onDelete = { mic.onDelete() }, modifier = Modifier.weight(1f))
             } else {
+                if (state.editing == null && plusAvailable.isNotEmpty()) {
+                    HopIconButton(ChatIcons.Plus, "Start something", { haptics.tick(); plusOpen = true }, enabled = enabled, modifier = Modifier.testTag("chat-plus"))
+                }
                 if (state.editing == null) {
                     HopIconButton(HopIcons.Photo, "Send a photo or GIF", { pickers.pick(ChatLimits.MEDIA_PER_MESSAGE) }, enabled = enabled && state.sendingMedia == 0, modifier = Modifier.testTag("chat-photo-pick"))
                     // Only while the field is empty: typing gives the text the room.

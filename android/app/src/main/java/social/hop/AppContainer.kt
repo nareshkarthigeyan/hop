@@ -185,6 +185,9 @@ class AppContainer(
     }
 
     /** 0.6: declined friend requests and nudge quiet periods, kept on this phone. */
+    /** chat lane (#99): nudge kinds, the pop-up, the shake and nudge wars. */
+    val nudges: social.hop.service.NudgeCenter by lazy { social.hop.service.NudgeCenter(context, this) }
+
     val friendPrefs: social.hop.data.FriendPrefs by lazy {
         context?.let { social.hop.data.DataStoreFriendPrefs(it, scope) } ?: social.hop.data.MemoryFriendPrefs()
     }
