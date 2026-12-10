@@ -392,7 +392,7 @@ fn friends(feed) -> Vec<Profile>             // mutual follows of feed (empty wh
 fn friends_count(feed) -> Option<u32>        // None unless feed is me or within 1 hop
 fn friend_requests() -> Vec<Profile>         // follow me, I don't follow back (no pubs), newest first
 fn friend_requests_sent() -> Vec<Profile>    // I follow, they don't follow back
-fn friends_timeline(limit, before_ts) -> Vec<Post>   // Home "Friends": friends and me
+fn friends_timeline(limit, before_ts) -> Vec<Post>   // Home "Friends": me, friends, requests I sent
 fn nudge(feed) -> i64                        // friends only, once an hour; returns ts
 fn last_nudge_sent(feed) -> Option<i64>      fn nudge_interval_ms() -> i64
 

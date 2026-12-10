@@ -136,10 +136,13 @@ class FakeBackendFriendsTest {
         b.follow(kenji)
         assertTrue(b.friendRequests().isEmpty())
         assertEquals(count + 1, b.friendsCount(me))
-        // Posts (or reposts) by friends and me only.
-        val home = b.friendsTimeline(50)
+        // Posts (or reposts) by me, friends and people I asked: never by people who only asked me.
+        val home = b.friendsTimeline(200)
         assertTrue(home.isNotEmpty())
-        assertTrue(home.all { (it.repostedBy ?: it.author).let { p -> p.isMe || p.iFollow && p.followsMe } })
+        assertTrue(home.all { (it.repostedBy ?: it.author).let { p -> p.isMe || p.iFollow } })
+        // A request I sent shows their posts while it waits (they may not have seen it yet).
+        val sentFeeds = sent.map { it.feed }.toSet()
+        assertTrue(home.any { it.repostedBy == null && it.author.feed in sentFeeds })
     }
 
     @Test
