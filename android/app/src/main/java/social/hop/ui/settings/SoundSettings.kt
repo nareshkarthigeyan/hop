@@ -25,6 +25,9 @@ import social.hop.sound.HopSounds
 import social.hop.sound.HopSounds.Kind
 
 /** Plays one preview at a time; a new one (or leaving the screen) stops the last. */
+/** Matches the level call tones play at during a call (see CallSounds). */
+private const val CALL_TONE_GAIN = 0.3f
+
 private class Preview(private val context: Context) {
     private var player: MediaPlayer? = null
     private var ringtone: Ringtone? = null
@@ -33,11 +36,13 @@ private class Preview(private val context: Context) {
         stop()
         val res = sound?.res
         if (res != null) {
-            player = HopSounds.player(context, res, AudioAttributes.USAGE_MEDIA, looping = false)
+            // Call tones preview at the same reduced level they play at in a call.
+            val gain = if (kind == Kind.CallTones) CALL_TONE_GAIN else 1f
+            player = HopSounds.player(context, res, AudioAttributes.USAGE_MEDIA, looping = false, volume = gain)
             // Call tones: "connected", then "hang up" right after it.
             if (kind == Kind.CallTones) player?.setOnCompletionListener {
                 runCatching { it.release() }
-                player = HopSounds.player(context, R.raw.tone_hangup, AudioAttributes.USAGE_MEDIA, looping = false)
+                player = HopSounds.player(context, R.raw.tone_hangup, AudioAttributes.USAGE_MEDIA, looping = false, volume = CALL_TONE_GAIN)
             }
             return
         }

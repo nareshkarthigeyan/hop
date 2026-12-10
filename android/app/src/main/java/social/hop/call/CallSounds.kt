@@ -120,10 +120,10 @@ class CallSounds(context: Context) {
     private companion object {
         /** Percent of the call volume: ringback stays in the background. */
         const val RINGBACK_VOLUME = 35
-        const val BLIP_VOLUME = 50
+        const val BLIP_VOLUME = 25
         /** Hop's sounds go out as call signalling, so they follow the call's route and volume. */
         const val SIGNALLING = android.media.AudioAttributes.USAGE_VOICE_COMMUNICATION_SIGNALLING
         const val RINGBACK_GAIN = 0.45f
-        const val BLIP_GAIN = 0.6f
+        const val BLIP_GAIN = 0.3f
     }
 }
