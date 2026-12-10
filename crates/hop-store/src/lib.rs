@@ -4,6 +4,7 @@
 //! All ingest happens in a transaction (a savepoint per message in batches),
 //! so a failure leaves the store unchanged. The store never panics on input.
 
+pub mod account; // account: delete account
 pub mod blobs;
 mod chat;
 mod graph;

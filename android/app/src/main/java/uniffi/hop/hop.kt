@@ -803,6 +803,10 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_hop_core_checksum_func_parse_pubs_json(
     ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_check_mnemonic(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_delete_account(
+    ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_album_photos(
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_archive_post(
@@ -1120,6 +1124,10 @@ internal object UniffiLib {
     ): Long
     external fun uniffi_hop_core_fn_constructor_hopnode_restore(`dataDir`: RustBuffer.ByValue,`mnemonic`: RustBuffer.ByValue,`config`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Long
+    external fun uniffi_hop_core_fn_method_hopnode_check_mnemonic(`ptr`: Long,`words`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Byte
+    external fun uniffi_hop_core_fn_method_hopnode_delete_account(`ptr`: Long,`words`: RustBuffer.ByValue,`waitSecs`: Int,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_hop_core_fn_method_hopnode_album_photos(`ptr`: Long,`feed`: RustBuffer.ByValue,`album`: RustBuffer.ByValue,`limit`: Int,`beforeTs`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_hop_core_fn_method_hopnode_archive_post(`ptr`: Long,`id`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -1533,6 +1541,12 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_func_parse_pubs_json() and 0xFFFF) != 55200) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_check_mnemonic() and 0xFFFF) != 32187) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_delete_account() and 0xFFFF) != 9409) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_album_photos() and 0xFFFF) != 48210) {
@@ -2495,6 +2509,23 @@ public object FfiConverterByteArray: FfiConverterRustBuffer<ByteArray> {
 public interface HopNodeInterface {
     
     /**
+     * Kotlin: `checkMnemonic`. True if `words` are this identity's 24
+     * backup words (case and spacing don't matter).
+     */
+    fun `checkMnemonic`(`words`: kotlin.String): kotlin.Boolean
+    
+    /**
+     * Kotlin: `deleteAccount`. Deletes my account from this phone, after
+     * checking `words` against this identity: deletes every post and
+     * repost of mine, takes back my likes, publishes an empty profile (no
+     * name, bio or photo), unfollows everyone, waits up to `wait_secs`
+     * (at most 30) for connected peers and pubs to be sent all of it, stops
+     * the node and removes the identity, database and images. The node is
+     * unusable afterwards; the app drops it and starts over.
+     */
+    fun `deleteAccount`(`words`: kotlin.String, `waitSecs`: kotlin.UInt): AccountDeletion
+    
+    /**
      * `feed`'s photos in `album`, newest first.
      */
     fun `albumPhotos`(`feed`: kotlin.String, `album`: kotlin.String, `limit`: kotlin.UInt, `beforeTs`: kotlin.Long?): List<PostView>
@@ -3252,6 +3283,49 @@ open class HopNode: Disposable, AutoCloseable, HopNodeInterface
             }
         }
     }
+
+    
+    /**
+     * Kotlin: `checkMnemonic`. True if `words` are this identity's 24
+     * backup words (case and spacing don't matter).
+     */override fun `checkMnemonic`(`words`: kotlin.String): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_check_mnemonic(
+        it,
+        
+        FfiConverterString.lower(`words`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Kotlin: `deleteAccount`. Deletes my account from this phone, after
+     * checking `words` against this identity: deletes every post and
+     * repost of mine, takes back my likes, publishes an empty profile (no
+     * name, bio or photo), unfollows everyone, waits up to `wait_secs`
+     * (at most 30) for connected peers and pubs to be sent all of it, stops
+     * the node and removes the identity, database and images. The node is
+     * unusable afterwards; the app drops it and starts over.
+     */
+    @Throws(HopException::class)override fun `deleteAccount`(`words`: kotlin.String, `waitSecs`: kotlin.UInt): AccountDeletion {
+            return FfiConverterTypeAccountDeletion.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_delete_account(
+        it,
+        
+        FfiConverterString.lower(`words`),
+        FfiConverterUInt.lower(`waitSecs`),_status)
+}
+    }
+    )
+    }
+    
 
     
     /**
@@ -5689,6 +5763,78 @@ public object FfiConverterTypeHopNode: FfiConverter<HopNode, Long> {
 
     override fun write(value: HopNode, buf: ByteBuffer) {
         buf.putLong(lower(value))
+    }
+}
+
+
+
+/**
+ * What `delete_account` did.
+ */
+data class AccountDeletion (
+    /**
+     * Posts (with replies and quotes) and reposts deleted.
+     */
+    var `postsDeleted`: kotlin.UInt
+    , 
+    /**
+     * Likes taken back.
+     */
+    var `likesRemoved`: kotlin.UInt
+    , 
+    /**
+     * People unfollowed (friends and everyone else I followed).
+     */
+    var `unfollowed`: kotlin.UInt
+    , 
+    /**
+     * Connected peers (friends' phones, pubs) that were sent everything
+     * before the wait ran out. 0 when offline.
+     */
+    var `peersReached`: kotlin.UInt
+    , 
+    /**
+     * The identity, database and images are gone from this phone.
+     */
+    var `wiped`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeAccountDeletion: FfiConverterRustBuffer<AccountDeletion> {
+    override fun read(buf: ByteBuffer): AccountDeletion {
+        return AccountDeletion(
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: AccountDeletion) = (
+            FfiConverterUInt.allocationSize(value.`postsDeleted`) +
+            FfiConverterUInt.allocationSize(value.`likesRemoved`) +
+            FfiConverterUInt.allocationSize(value.`unfollowed`) +
+            FfiConverterUInt.allocationSize(value.`peersReached`) +
+            FfiConverterBoolean.allocationSize(value.`wiped`)
+    )
+
+    override fun write(value: AccountDeletion, buf: ByteBuffer) {
+            FfiConverterUInt.write(value.`postsDeleted`, buf)
+            FfiConverterUInt.write(value.`likesRemoved`, buf)
+            FfiConverterUInt.write(value.`unfollowed`, buf)
+            FfiConverterUInt.write(value.`peersReached`, buf)
+            FfiConverterBoolean.write(value.`wiped`, buf)
     }
 }
 
@@ -10137,7 +10283,11 @@ enum class KarmaKind {
     NAME,
     LIKE_RECEIVED,
     REPLY_RECEIVED,
-    SHARE_RECEIVED;
+    SHARE_RECEIVED,
+    /**
+     * Someone joined through my invite and is my friend.
+     */
+    INVITED_FRIEND;
 
     
 

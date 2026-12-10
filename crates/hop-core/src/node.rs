@@ -22,12 +22,12 @@ use tokio::task::JoinHandle;
 use crate::types::*;
 use crate::views::Ctx;
 
-const IDENTITY_FILE: &str = "identity.key";
-const DB_FILE: &str = "hop.db";
+pub(crate) const IDENTITY_FILE: &str = "identity.key";
+pub(crate) const DB_FILE: &str = "hop.db";
 const META_RESTORE: &str = "restore_pending";
 pub(crate) const META_IMAGE_LIMIT: &str = "image_cache_limit";
 pub(crate) const META_AUTO_NETWORK: &str = "auto_download_network";
-const BLOBS_DIR: &str = "blobs";
+pub(crate) const BLOBS_DIR: &str = "blobs";
 /// After this long online with peers, a restore is considered complete even
 /// if no peer held our feed (a brand-new account has nothing to fetch).
 const RESTORE_GRACE: Duration = Duration::from_secs(120);
@@ -75,6 +75,9 @@ pub(crate) struct Inner {
     /// chat: people the app hides in chats besides my blocks (its local
     /// block list; memory only, see `set_chat_hidden`).
     pub(crate) chat_hidden: Mutex<std::collections::HashSet<PublicKey>>,
+    /// account: the data directory (identity, database, blobs), for
+    /// `delete_account`.
+    pub(crate) dir: PathBuf,
 }
 
 impl Drop for Inner {
@@ -302,6 +305,7 @@ impl HopNode {
                 pub_task: Mutex::new(None),
                 jam: Mutex::default(),
                 chat_hidden: Mutex::default(),
+                dir: dir.to_path_buf(),
             }),
         });
         // chat: delivery-tick sampler.

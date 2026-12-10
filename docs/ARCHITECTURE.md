@@ -161,6 +161,12 @@ fn stop()
 fn set_listener(listener: Box<dyn HopListener>)
 fn me() -> ProfileView
 fn export_mnemonic() -> String
+fn check_mnemonic(words: String) -> bool          // account: are these this identity's 24 words?
+fn delete_account(words: String, wait_secs: u32) -> AccountDeletion { posts_deleted, likes_removed, unfollowed, peers_reached, wiped }
+    // account: checks the words, deletes my posts and reposts, unlikes, publishes an empty
+    // profile (no name, bio, photo), unfollows everyone, waits ≤ wait_secs (max 30) until
+    // connected peers and pubs were sent my whole feed, stops, removes identity.key, hop.db
+    // and blobs/. The node is unusable afterwards.
 
 fn post(text: String, reply_to: Option<String>, quote: Option<String>) -> PostView
 fn like(id: String)  fn unlike(id: String)  fn repost(id: String)  fn delete_post(id: String)

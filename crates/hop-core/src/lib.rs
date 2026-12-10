@@ -3,6 +3,7 @@
 //! The node owns its tokio runtime; every exported method is blocking from
 //! the caller's point of view (call it from `Dispatchers.IO` on Android).
 
+mod account; // account: delete account
 #[cfg(target_os = "android")]
 mod android;
 mod archive; // feed
@@ -20,6 +21,7 @@ mod types;
 mod v02;
 mod views;
 
+pub use account::AccountDeletion; // account
 pub use chat::{
     ChatItemView, ChatMediaInput, ChatMediaView, ChatPreview, ChatReactionView, ChatReceiptView,
     ChatReceipts, ChatReplyView, ChatSendInput, ChatTick, PREVIEW_ATTACHMENT, PREVIEW_EVENT,
