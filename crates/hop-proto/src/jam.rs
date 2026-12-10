@@ -215,6 +215,14 @@ pub enum Command {
     /// `hop/jam/2` only (0.7): takes every track out of the queue except the
     /// current one, which keeps playing.
     Clear,
+    /// `hop/jam/2` only (0.7): puts the tracks after the current one (all of
+    /// them with none current) in this order, by id: a shuffle, drawn by the
+    /// sender. Ids that aren't there are skipped; tracks not named keep their
+    /// order after the named ones. The current track keeps playing. A member of
+    /// a 0.6 host sends the same as `Move`s.
+    Shuffle {
+        order: Vec<u32>,
+    },
 }
 
 /// The shared player.
@@ -432,6 +440,18 @@ impl JamState {
                 let cur = self.current;
                 self.queue.retain(|t| Some(t.id) == cur);
             }
+            Command::Shuffle { order } => {
+                let start = self.current_index().map_or(0, |i| i + 1);
+                let mut rest = self.queue.split_off(start);
+                let mut placed = Vec::with_capacity(rest.len());
+                for id in order {
+                    if let Some(p) = rest.iter().position(|t| t.id == *id) {
+                        placed.push(rest.remove(p));
+                    }
+                }
+                self.queue.extend(placed);
+                self.queue.extend(rest);
+            }
         }
         let changed = *self != before;
         if changed {
@@ -582,6 +602,12 @@ impl SyncAssembler {
 
 impl Command {
     pub fn validate(&self) -> Result<(), ProtoError> {
+        if let Command::Shuffle { order } = self {
+            let mut seen = std::collections::HashSet::new();
+            if order.len() > MAX_QUEUE_V2 || !order.iter().all(|id| seen.insert(*id)) {
+                return Err(ProtoError::Invalid("bad order".into()));
+            }
+        }
         if let Command::Add { tracks, .. } = self {
             if tracks.is_empty() || tracks.len() > MAX_QUEUE {
                 return Err(ProtoError::Invalid("bad track list".into()));
@@ -1099,6 +1125,49 @@ mod tests {
             next: false,
         };
         assert!(big.validate().is_err());
+    }
+
+    #[test]
+    fn shuffle_reorders_what_comes_after_the_current_track() {
+        let mut s = JamState::default();
+        s.apply(
+            &Command::Add {
+                tracks: vec![nt("aaaaaaaaaaa"); 5],
+                next: false,
+            },
+            A,
+            1,
+        );
+        s.apply(&Command::Select { item: 1 }, A, 2);
+        let ids = |s: &JamState| s.queue.iter().map(|t| t.id).collect::<Vec<_>>();
+        assert_eq!(ids(&s), [0, 1, 2, 3, 4]);
+        // Unknown and already-played ids are skipped; tracks not named keep their place after.
+        assert!(s.apply(
+            &Command::Shuffle {
+                order: vec![4, 99, 0, 2]
+            },
+            A,
+            3
+        ));
+        assert_eq!(ids(&s), [0, 1, 4, 2, 3]);
+        assert_eq!(s.current, Some(1));
+        assert!(s.playing, "the song plays on");
+        assert!(
+            !s.apply(
+                &Command::Shuffle {
+                    order: vec![4, 2, 3]
+                },
+                A,
+                4
+            ),
+            "same order: no change"
+        );
+        assert!(Command::Shuffle { order: vec![1, 1] }.validate().is_err());
+        let c = Control {
+            mode: ControlMode::HostOnly,
+            allowed: vec![],
+        };
+        assert!(!c.permits(&Command::Shuffle { order: vec![] }, &s, &B, &H));
     }
 
     #[test]
@@ -1633,6 +1702,7 @@ mod tests {
                     7 => Command::Next,
                     8 => Command::Prev,
                     9 if flag && item == 0 => Command::Clear,
+                    9 if flag && item == 1 => Command::Shuffle { order: (0..(ms % 9) as u32).rev().collect() },
                     _ => Command::Ended { item },
                 };
                 let rev = s.rev;

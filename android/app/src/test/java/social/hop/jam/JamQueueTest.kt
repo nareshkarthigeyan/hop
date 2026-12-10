@@ -96,6 +96,17 @@ class JamQueueTest {
     }
 
     @Test
+    fun shuffleReordersOnlyWhatComesNext() {
+        val q = queue(0, 1, 2, 3, 4).apply(JamCommand.Select(1), "a", 1_000)
+        val s = q.apply(JamCommand.Shuffle(listOf(4, 99, 0, 2)), "a", 2_000)
+        assertEquals(listOf(0, 1, 4, 2, 3), s.tracks.map { it.id })
+        assertEquals(1, s.current)
+        assertTrue(s.playing)
+        assertEquals(q.rev + 1, s.rev)
+        assertEquals("same order: no change", s, s.apply(JamCommand.Shuffle(listOf(4, 2, 3)), "a", 3_000))
+    }
+
+    @Test
     fun addingToAFinishedQueuePlaysItForWhoeverControls() {
         val done = queue(1).apply(JamCommand.Ended(0), "a", 200_000)
         assertTrue(done.finished)

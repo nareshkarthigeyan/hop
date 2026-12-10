@@ -413,6 +413,21 @@ class JamManager(
      */
     fun clearQueue() = command(JamCommand.Clear)
 
+    /** Shuffles Up next once, for everyone; the current song plays on. */
+    fun shuffle(random: kotlin.random.Random = kotlin.random.Random.Default) {
+        val j = _jam.value ?: return
+        val gone = removing.value
+        val order = j.upNext.filter { it.id != j.current && it.id !in gone }.map { it.id }
+        if (order.size < 2) {
+            messages.tryEmit("Nothing to shuffle")
+            return
+        }
+        var shuffled = order.shuffled(random)
+        // Always a different order: two songs always swap.
+        while (shuffled == order) shuffled = order.shuffled(random)
+        command(JamCommand.Shuffle(shuffled))
+    }
+
     /** Hosting: who may control the player. */
     fun setControl(mode: JamControlMode) = scope.launch {
         runCatching { backend.jamSetControl(mode) }.onFailure { messages.tryEmit(it.friendly()) }

@@ -152,6 +152,8 @@ sealed interface JamCommand {
     data class Ended(val item: Int) : JamCommand
     /** Takes every track out of the queue except the one playing (needs control and a 0.7 host). */
     data object Clear : JamCommand
+    /** Puts what's after the current track in this [order] (track ids): a shuffle, for everyone. Needs control. */
+    data class Shuffle(val order: List<Int>) : JamCommand
 }
 
 object JamLimits {

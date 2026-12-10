@@ -10038,6 +10038,19 @@ sealed class JamCommand {
     object Clear : JamCommand()
     
     
+    /**
+     * Puts what's after the current track in this order (a shuffle, drawn by
+     * the app). Needs control; with a 0.6 host it goes as moves.
+     */
+    data class Shuffle(
+        val `order`: List<kotlin.UInt>) : JamCommand()
+        
+    {
+        
+
+        companion object
+    }
+    
 
     
 
@@ -10079,6 +10092,9 @@ public object FfiConverterTypeJamCommand : FfiConverterRustBuffer<JamCommand>{
                 FfiConverterUInt.read(buf),
                 )
             11 -> JamCommand.Clear
+            12 -> JamCommand.Shuffle(
+                FfiConverterSequenceUInt.read(buf),
+                )
             else -> throw RuntimeException("invalid enum value, something is very wrong!!")
         }
     }
@@ -10158,6 +10174,13 @@ public object FfiConverterTypeJamCommand : FfiConverterRustBuffer<JamCommand>{
                 4UL
             )
         }
+        is JamCommand.Shuffle -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterSequenceUInt.allocationSize(value.`order`)
+            )
+        }
     }
 
     override fun write(value: JamCommand, buf: ByteBuffer) {
@@ -10212,6 +10235,11 @@ public object FfiConverterTypeJamCommand : FfiConverterRustBuffer<JamCommand>{
             }
             is JamCommand.Clear -> {
                 buf.putInt(11)
+                Unit
+            }
+            is JamCommand.Shuffle -> {
+                buf.putInt(12)
+                FfiConverterSequenceUInt.write(value.`order`, buf)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }

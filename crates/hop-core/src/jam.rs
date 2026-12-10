@@ -157,6 +157,11 @@ pub enum JamCommand {
     /// Takes every track out of the queue except the one playing (needs
     /// control, and a 0.7 host).
     Clear,
+    /// Puts what's after the current track in this order (a shuffle, drawn by
+    /// the app). Needs control; with a 0.6 host it goes as moves.
+    Shuffle {
+        order: Vec<u32>,
+    },
 }
 
 /// A Jam invite in a chat timeline.
@@ -201,6 +206,7 @@ fn to_command(c: JamCommand) -> Command {
         JamCommand::Prev => Command::Prev,
         JamCommand::Ended { item } => Command::Ended { item },
         JamCommand::Clear => Command::Clear,
+        JamCommand::Shuffle { order } => Command::Shuffle { order },
     }
 }
 

@@ -479,6 +479,37 @@ impl Shared {
             Role::Member { link } if !link.v2 && cmd == Command::Clear => {
                 Err("the host's Hop is too old to clear the queue".into())
             }
+            // A 0.6 host can't read Shuffle either: the same order as moves, one track at a
+            // time into place after the current one.
+            Role::Member { link } if !link.v2 && matches!(cmd, Command::Shuffle { .. }) => {
+                let Command::Shuffle { order } = &cmd else {
+                    unreachable!()
+                };
+                let mut q: Vec<u32> = r.state.queue.iter().map(|t| t.id).collect();
+                let start = r.state.current_index().map_or(0, |i| i + 1);
+                let mut to = start;
+                for id in order {
+                    let Some(from) = q.iter().position(|x| x == id) else {
+                        continue;
+                    };
+                    if from < start {
+                        continue;
+                    }
+                    if from != to {
+                        let x = q.remove(from);
+                        q.insert(to, x);
+                        send_on(
+                            link,
+                            &Frame::Command(Command::Move {
+                                item: *id,
+                                to: to as u32,
+                            }),
+                        )?;
+                    }
+                    to += 1;
+                }
+                Ok(())
+            }
             Role::Member { link } => send_on(link, &Frame::Command(cmd)),
             Role::Reconnecting => Err("reconnecting to the Jam".into()),
         }

@@ -881,6 +881,11 @@ private fun QueuePane(m: JamManager, j: Jam, onAdd: () -> Unit) {
                     Box {
                         HopIconButton(HopIcons.More, "Queue options", { menu = true }, modifier = Modifier.testTag("jam-queue-menu"))
                         HopMenu(menu, { menu = false }) {
+                            HopMenuItem("Shuffle up next", HopIcons.Shuffle) {
+                                menu = false
+                                haptics.tick()
+                                m.shuffle()
+                            }
                             HopMenuItem("Clear queue", HopIcons.Trash, destructive = true) {
                                 menu = false
                                 if (clearable > 0) confirmClear = true else m.messages.tryEmit("Nothing to clear")

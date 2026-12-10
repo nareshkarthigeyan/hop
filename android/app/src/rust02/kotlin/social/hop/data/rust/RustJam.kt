@@ -88,5 +88,6 @@ internal object RustJam {
         JamCommand.Prev -> CoreCommand.Prev
         is JamCommand.Ended -> CoreCommand.Ended(item.toUInt())
         JamCommand.Clear -> CoreCommand.Clear
+        is JamCommand.Shuffle -> CoreCommand.Shuffle(order.map { it.toUInt() })
     }
 }

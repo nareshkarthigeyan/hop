@@ -110,6 +110,13 @@ data class JamQueue(
                 else -> advance(now)
             }
             JamCommand.Clear -> copy(tracks = tracks.filter { it.id == current })
+            is JamCommand.Shuffle -> {
+                // Same as the core: the named ones first in that order, the rest after as they were.
+                val start = currentIndex + 1
+                val rest = tracks.drop(start).toMutableList()
+                val placed = cmd.order.mapNotNull { id -> rest.indexOfFirst { it.id == id }.takeIf { it >= 0 }?.let { rest.removeAt(it) } }
+                copy(tracks = tracks.take(start) + placed + rest)
+            }
         }
         // Same rule as the core: any change bumps the revision.
         val same = next.copy(rev = rev) == this

@@ -772,3 +772,66 @@ fn a_host_leaving_a_long_queue_hands_it_to_a_0_7_phone() {
     assert_eq!(jam(&b).unwrap().queue.len(), 403, "nothing lost");
     assert!(wait_until(T, || window_of(&jam(&b).unwrap(), &jam(&c).unwrap())).is_some());
 }
+
+/// What follows the current track, by id.
+fn up_next(v: &JamView) -> Vec<u32> {
+    let at = v
+        .current
+        .and_then(|c| v.queue.iter().position(|t| t.id == c))
+        .map_or(0, |i| i + 1);
+    v.queue[at..].iter().map(|t| t.id).collect()
+}
+
+#[test]
+fn a_shuffle_reaches_everyone_and_works_with_a_0_6_host() {
+    let (_net, a, b, c) = trio_with_an_old_phone();
+    add_many(&a, 3);
+    a.jam_command(JamCommand::Select {
+        item: jam(&a).unwrap().queue[0].id,
+    })
+    .unwrap();
+    assert!(
+        wait_until(T, || in_sync(&a, &b)
+            && in_sync(&a, &c)
+            && up_next(&jam(&c).unwrap()).len() == 5)
+        .is_some()
+    );
+    let current = jam(&a).unwrap().current;
+    let mut order = up_next(&jam(&b).unwrap());
+    order.reverse();
+
+    // B (0.7) shuffles on a 0.7 host: C (0.6) just sees the new order; the song plays on.
+    b.jam_command(JamCommand::Shuffle {
+        order: order.clone(),
+    })
+    .unwrap();
+    for n in [&a, &b, &c] {
+        assert!(
+            wait_until(T, || jam(n)
+                .is_some_and(|v| up_next(&v) == order && v.current == current))
+            .is_some(),
+            "everyone has the shuffled order"
+        );
+    }
+
+    // C (0.6) hosts: B's shuffle goes as moves and lands the same.
+    a.jam_make_host(c.feed_id()).unwrap();
+    assert!(
+        wait_until(T, || jam(&b)
+            .is_some_and(|v| v.connected && v.host.feed == c.feed_id()))
+        .is_some()
+    );
+    order.rotate_left(2);
+    b.jam_command(JamCommand::Shuffle {
+        order: order.clone(),
+    })
+    .unwrap();
+    for n in [&a, &b, &c] {
+        assert!(
+            wait_until(T, || jam(n)
+                .is_some_and(|v| up_next(&v) == order && v.current == current))
+            .is_some(),
+            "a 0.6 host takes the shuffle as moves"
+        );
+    }
+}
