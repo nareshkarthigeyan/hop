@@ -686,7 +686,9 @@ fun ChatThread(
                                 val countdown = if (m.appCard == social.hop.data.model.ChatAppKind.COUNTDOWN) m.countdown(admins) else null
                                 val game = if (m.appCard == social.hop.data.model.ChatAppKind.GAME) m.game() else null
                                 val canvas = if (m.appCard == social.hop.data.model.ChatAppKind.CANVAS) m.canvasStrokes() else null
-                                if (social.hop.ui.money.moneyCardReads(m)) { // money lane (#95): expenses and payments
+                                if (moneyPeople.inFileBurst(m.id)) {
+                                    // money lane (#94): drawn in the grouped card of the files sent with it.
+                                } else if (social.hop.ui.money.moneyCardReads(m)) { // money lane (#95): expenses and payments
                                     CardRow(m, vm.isGroup && !m.fromMe, cardLongPress) { social.hop.ui.money.MoneyCard(vm.chat, m, moneyPeople) }
                                 } else if (canvas != null) {
                                     CardRow(m, vm.isGroup && !m.fromMe, cardLongPress) { CanvasCard(canvas) { canvasFor = m.id } }
@@ -1393,7 +1395,7 @@ private fun ChatComposer(vm: ChatThreadViewModel, state: ChatThreadState, enable
         )
         PlusAction.Countdown -> CountdownEditor(vm.chat, null, onDismiss = { plusAction = null })
         PlusAction.Split -> LaunchedEffect(Unit) { plusAction = null; social.hop.ui.money.MoneyOpen.request(social.hop.ui.money.MoneyOpen.Add(vm.chat)) } // money lane (#95)
-        PlusAction.File -> LaunchedEffect(Unit) { plusAction = null; social.hop.ui.money.MoneyOpen.request(social.hop.ui.money.MoneyOpen.SendFile(vm.chat)) } // money lane (#94)
+        PlusAction.File -> LaunchedEffect(Unit) { plusAction = null; social.hop.ui.money.MoneyOpen.request(social.hop.ui.money.MoneyOpen.Files(vm.chat)) } // money lane (#94): the Files screen
         PlusAction.Doodle -> DoodleStartSheet(
             onBlank = { plusAction = null; DoodleOpen.request(vm.chat, null) },
             onPhoto = { plusAction = null; doodlePicker.pick(1) },

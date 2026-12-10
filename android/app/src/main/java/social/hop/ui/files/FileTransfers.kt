@@ -107,7 +107,7 @@ class FileTransfers private constructor(private val container: AppContainer) {
         val (uri, pending) = withContext(Dispatchers.IO) { createDestination(ctx, offer.name, offer.mime) }
         val fd = withContext(Dispatchers.IO) { ctx.contentResolver.openFileDescriptor(uri, "rw")?.detachFd() }
             ?: throw social.hop.data.model.HopException.Unavailable("Couldn't create the file")
-        remember(offer.id, JSONObject().put("d", uri.toString()).put("p", pending))
+        remember(offer.id, JSONObject().put("d", uri.toString()).put("p", pending).put("w", saveFolderLabel()))
         try {
             container.backend.fileAccept(chat, card, fd)
         } catch (e: Exception) {
@@ -128,6 +128,39 @@ class FileTransfers private constructor(private val container: AppContainer) {
 
     /** The saved file of a finished download, to open or share. */
     fun savedUri(id: String): Uri? = record(id)?.optString("d")?.takeIf { it.isNotEmpty() }?.let(Uri::parse)
+
+    /** Where a download was saved ("Downloads/Hop" or the picked folder's name). */
+    fun savedWhere(id: String): String = record(id)?.optString("w")?.takeIf { it.isNotEmpty() } ?: DOWNLOADS_LABEL
+
+    /** The file on this phone: the saved download, or the one being sent. */
+    fun localUri(id: String): Uri? = savedUri(id) ?: record(id)?.optString("s")?.takeIf { it.isNotEmpty() }?.let(Uri::parse)
+
+    /**
+     * A small preview of an image or video on this phone (null for other files, or when it
+     * can't be read). Slow: call off the main thread.
+     */
+    fun thumbnail(id: String, mime: String, px: Int = 320): android.graphics.Bitmap? {
+        val ctx = context ?: return null
+        if (!mime.startsWith("image/") && !mime.startsWith("video/")) return null
+        val uri = localUri(id) ?: return null
+        return runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                ctx.contentResolver.loadThumbnail(uri, android.util.Size(px, px), null)
+            } else if (mime.startsWith("video/")) {
+                android.media.MediaMetadataRetriever().run {
+                    try { setDataSource(ctx, uri); frameAtTime } finally { release() }
+                }
+            } else {
+                val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                ctx.contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, bounds) }
+                var sample = 1
+                while (bounds.outWidth / (sample * 2) >= px && bounds.outHeight / (sample * 2) >= px) sample *= 2
+                ctx.contentResolver.openInputStream(uri)?.use {
+                    android.graphics.BitmapFactory.decodeStream(it, null, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample })
+                }
+            }
+        }.getOrNull()
+    }
 
     // ---- where files live ----
 

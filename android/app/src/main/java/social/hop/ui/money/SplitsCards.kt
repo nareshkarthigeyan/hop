@@ -47,7 +47,18 @@ import social.hop.ui.components.HopIcons
 import social.hop.ui.theme.HopTheme
 
 /** The people of a chat for splitting: everyone in it now, me first. */
-data class MoneyPeople(val me: FeedId?, val members: List<Profile>, private val known: Map<FeedId, String> = emptyMap()) {
+data class MoneyPeople(
+    val me: FeedId?,
+    val members: List<Profile>,
+    private val known: Map<FeedId, String> = emptyMap(),
+    /** #94: files sent together, by their first card (drawn as one grouped card). */
+    val fileBursts: Map<String, List<ChatItem>> = emptyMap(),
+) {
+    private val followers: Set<String> = fileBursts.values.flatMap { it.drop(1).map { i -> i.id } }.toSet()
+
+    /** A file offer drawn inside an earlier offer's grouped card (so the chat skips it). */
+    fun inFileBurst(id: String): Boolean = id in followers
+
     /** "You", their name, or a name from the chat for someone who has left. */
     fun name(feed: FeedId): String = when {
         feed == me -> "You"
@@ -70,6 +81,7 @@ data class MoneyPeople(val me: FeedId?, val members: List<Profile>, private val 
 fun rememberMoneyPeople(chat: String, items: List<ChatItem>): MoneyPeople {
     val container = LocalAppContainer.current
     val known = remember(items) { MoneyPeople.known(items) }
+    val bursts = remember(items) { social.hop.data.FileWords.bursts(items) }
     val loaded by produceState<Pair<FeedId?, List<Profile>>>(null to emptyList(), chat) {
         val me = runCatching { container.backend.me() }.getOrNull()
         val members = if (ChatIds.isGroup(chat)) {
@@ -80,7 +92,7 @@ fun rememberMoneyPeople(chat: String, items: List<ChatItem>): MoneyPeople {
         val ordered = members.distinctBy { it.feed }.sortedWith(compareBy<Profile>({ it.feed != me?.feed }, { it.name.lowercase() }))
         value = me?.feed to (if (me != null && ordered.none { it.feed == me.feed }) listOf(me) + ordered else ordered)
     }
-    return remember(loaded, known) { MoneyPeople(loaded.first, loaded.second, known) }
+    return remember(loaded, known, bursts) { MoneyPeople(loaded.first, loaded.second, known, bursts) }
 }
 
 /** What the sheets are asked to show, from a card, the info page or the "+" sheet. */
@@ -230,7 +242,7 @@ fun PaymentCard(p: Payment, people: MoneyPeople, onOpen: () -> Unit) {
 @Composable
 fun MoneyCard(chat: String, item: ChatItem, people: MoneyPeople) {
     if (item.appCard == social.hop.data.MoneyKind.FILE_OFFER) {
-        social.hop.ui.files.FileOfferCardView(chat, item, people) // #94
+        social.hop.ui.files.FileOfferCardView(chat, item, people, people.fileBursts[item.id]) // #94
         return
     }
     val e = remember(item) { Splits.expense(item) }

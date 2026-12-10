@@ -111,11 +111,7 @@ fun MoneySheets(chat: String, items: List<ChatItem>) {
         // money lane (#94): files
         is MoneyOpen.SendFile -> social.hop.ui.files.SendFilesLauncher(chat, onDone = close)
         is MoneyOpen.FileOffer -> items.firstOrNull { it.id == a.card }?.let { social.hop.ui.files.FileAcceptSheet(chat, a.card, it, people, onDismiss = close) } ?: close()
-        is MoneyOpen.Files -> social.hop.ui.components.HopSheet(onDismiss = close, tag = "files-sheet") {
-            androidx.compose.foundation.layout.Column(Modifier.heightIn(max = 600.dp).verticalScroll(rememberScrollState())) {
-                social.hop.ui.files.FilesPanel(chat, items)
-            }
-        }
+        is MoneyOpen.Files -> social.hop.ui.files.FilesScreen(chat, items, people, onBack = close)
     }
     celebrate?.let { who -> SettledCelebration(who) { celebrate = null } }
 }

@@ -14,7 +14,7 @@ object FilesTab : ChatInfoTab {
     override val alwaysShown = true
     override fun count(ctx: ChatInfoContext) = ctx.items.count { it.appCard == social.hop.data.MoneyKind.FILE_OFFER && !it.removed }
     override fun LazyListScope.content(ctx: ChatInfoContext) {
-        item("files") { social.hop.ui.files.FilesPanel(ctx.chat, ctx.items) }
+        item("files") { social.hop.ui.files.FilesPanel(ctx.chat, ctx.items, social.hop.ui.money.rememberMoneyPeople(ctx.chat, ctx.items)) }
     }
 }
 

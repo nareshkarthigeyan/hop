@@ -143,3 +143,94 @@ object FileShare {
         null -> null
     }
 }
+
+/** What a file is, for its tile (colour and icon). */
+enum class FileKind { Image, Video, Audio, Pdf, Doc, Sheet, Slides, Archive, App, Code, Text, Other;
+
+    companion object {
+        fun of(name: String, mime: String): FileKind {
+            val ext = FileTypes.extension(name)
+            val m = mime.lowercase()
+            return when {
+                ext in setOf("apk", "apks", "aab", "xapk", "exe", "msi", "dmg", "pkg", "deb", "rpm", "appimage", "bat", "cmd", "ps1", "sh", "jar", "ipa") -> App
+                ext in setOf("zip", "7z", "rar", "gz", "tgz", "xz", "zst", "bz2", "tar") || m.contains("zip") || m.contains("x-tar") -> Archive
+                ext == "pdf" || m == "application/pdf" -> Pdf
+                ext in setOf("xls", "xlsx", "ods", "csv", "tsv", "numbers") -> Sheet
+                ext in setOf("ppt", "pptx", "odp", "key") -> Slides
+                ext in setOf("doc", "docx", "odt", "rtf", "pages", "epub") -> Doc
+                ext in setOf("kt", "java", "py", "js", "ts", "rs", "go", "c", "cpp", "h", "swift", "rb", "php", "html", "css", "json", "xml", "yaml", "yml", "toml", "sql") -> Code
+                m.startsWith("image/") || ext in setOf("jpg", "jpeg", "png", "webp", "heic", "heif", "gif", "bmp", "tiff", "svg", "avif") -> Image
+                m.startsWith("video/") || ext in setOf("mp4", "mkv", "mov", "webm", "avi", "m4v", "3gp") -> Video
+                m.startsWith("audio/") || ext in setOf("mp3", "aac", "m4a", "ogg", "opus", "flac", "wav") -> Audio
+                m.startsWith("text/") || ext in setOf("txt", "md", "log") -> Text
+                else -> Other
+            }
+        }
+    }
+}
+
+/** money lane (#94): words and groupings for the Files screen and the chat's file cards. */
+object FileWords {
+    /**
+     * The one status line on a row: "Sending · 3.3 MB/s · 4 min left", "Paused · 210 MB of 700 MB",
+     * "Saved to Downloads/Hop". [where] is where a finished download went.
+     */
+    fun line(t: FileTransfer, where: String = "Downloads/Hop"): String = when (t.state) {
+        FileState.Receiving, FileState.Sending -> listOfNotNull(
+            if (t.incoming) "Receiving" else "Sending",
+            t.bytesPerSec.takeIf { it > 0 }?.let { FileShare.speed(it) },
+            FileShare.eta(t.secondsLeft)?.removePrefix("about ") ?: "${(t.progress * 100).toInt()}%",
+        ).joinToString(" · ")
+        FileState.Waiting -> if (t.incoming) "Connecting to them…" else "Starting…"
+        FileState.Paused -> "Paused · ${FileShare.size(t.done)} of ${FileShare.size(t.size)}"
+        FileState.Done -> if (t.incoming) "Saved to $where" else "Sent"
+        else -> FileShare.status(t)
+    }
+
+    /** "Today", "Yesterday", "Mon 8 Dec", or "8 Dec 2025" in another year. */
+    fun day(ts: Long, now: Long = System.currentTimeMillis(), zone: java.util.TimeZone = java.util.TimeZone.getDefault()): String {
+        fun cal(t: Long) = java.util.Calendar.getInstance(zone).apply { timeInMillis = t }
+        val a = cal(ts)
+        val b = cal(now)
+        val days = run {
+            val x = cal(ts).apply { set(java.util.Calendar.HOUR_OF_DAY, 12); set(java.util.Calendar.MINUTE, 0) }
+            val y = cal(now).apply { set(java.util.Calendar.HOUR_OF_DAY, 12); set(java.util.Calendar.MINUTE, 0) }
+            Math.round((y.timeInMillis - x.timeInMillis) / 86_400_000.0)
+        }
+        val fmt = { p: String -> java.text.SimpleDateFormat(p, java.util.Locale.UK).apply { timeZone = zone }.format(java.util.Date(ts)) }
+        return when {
+            days == 0L -> "Today"
+            days == 1L -> "Yesterday"
+            a.get(java.util.Calendar.YEAR) == b.get(java.util.Calendar.YEAR) -> fmt("EEE d MMM")
+            else -> fmt("d MMM yyyy")
+        }
+    }
+
+    /** How far apart two offers can be and still be one "3 files" card. */
+    const val BURST_GAP_MS = 2 * 60_000L
+
+    /**
+     * Offers sent together (one person, back to back in the chat, minutes apart) draw as one
+     * grouped card. Returns each group of two or more, by its first card's id, oldest first.
+     */
+    fun bursts(items: List<ChatItem>): Map<String, List<ChatItem>> {
+        val out = LinkedHashMap<String, List<ChatItem>>()
+        var run = mutableListOf<ChatItem>()
+        fun close() {
+            if (run.size > 1) out[run.first().id] = run
+            run = mutableListOf()
+        }
+        for (i in items.sortedBy { it.ts }) {
+            val isOffer = FileShare.offer(i) != null
+            val last = run.lastOrNull()
+            if (isOffer && last != null && last.author.feed == i.author.feed && i.ts - last.ts <= BURST_GAP_MS) {
+                run.add(i)
+            } else {
+                close()
+                if (isOffer) run.add(i)
+            }
+        }
+        close()
+        return out
+    }
+}

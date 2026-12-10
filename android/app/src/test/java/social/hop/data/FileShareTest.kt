@@ -67,4 +67,47 @@ class FileShareTest {
         assertEquals("Sent", FileShare.status(done.copy(incoming = false, wire = 45 * mb)))
         assertNull(FileShare.compressed(done.copy(size = 2 * mb, done = 2 * mb, wire = mb + mb / 2)))
     }
+
+    @Test
+    fun filesSentTogetherGroupUp() {
+        fun at(id: String, by: social.hop.data.model.Profile, ts: Long) = item().copy(id = id, author = by, ts = ts, apps = listOf(ChatApp(by.feed, false, ts, 1, MoneyKind.FILE_OFFER, offer)))
+        val text = ChatItem(id = "t", author = ana, fromMe = false, ts = 50_000, text = "look")
+        val items = listOf(
+            at("a1", ana, 0), at("a2", ana, 30_000), // a pair from Ana
+            text,
+            at("a3", ana, 60_000), at("b1", ben, 70_000), // broken by text, then by Ben
+            at("a4", ana, 500_000), at("a5", ana, 520_000), at("a6", ana, 620_000), // a trio within 2 min of each other
+            at("a7", ana, 800_000), // more than 2 min after
+        ).shuffled(java.util.Random(4))
+        val b = FileWords.bursts(items)
+        assertEquals(listOf("a1", "a4"), b.keys.toList())
+        assertEquals(listOf("a1", "a2"), b["a1"]!!.map { it.id })
+        assertEquals(listOf("a4", "a5", "a6"), b["a4"]!!.map { it.id })
+    }
+
+    @Test
+    fun rowLinesAndDays() {
+        val mb = 1_048_576L
+        val t = FileTransfer(id, ana.feed, "m1", false, "a.mp4", 100 * mb, "video/mp4", 40 * mb, 3_460_000, FileState.Sending, true)
+        assertEquals("Sending · 3.3 MB/s · 18 s left", FileWords.line(t))
+        assertEquals("Receiving · 40%", FileWords.line(t.copy(incoming = true, bytesPerSec = 0, state = FileState.Receiving)))
+        assertEquals("Saved to Hop files", FileWords.line(t.copy(incoming = true, state = FileState.Done), "Hop files"))
+        assertEquals("Paused · 40.0 MB of 100.0 MB", FileWords.line(t.copy(state = FileState.Paused)))
+        val utc = java.util.TimeZone.getTimeZone("UTC")
+        val now = 1_765_400_000_000L // Wed 10 Dec 2025, 20:53 UTC
+        assertEquals("Today", FileWords.day(now - 3_600_000, now, utc))
+        assertEquals("Yesterday", FileWords.day(now - 86_400_000, now, utc))
+        assertEquals("Sun 7 Dec", FileWords.day(now - 3 * 86_400_000L, now, utc))
+        assertEquals("10 Dec 2024", FileWords.day(now - 365 * 86_400_000L, now, utc))
+    }
+
+    @Test
+    fun kindsForTiles() {
+        assertEquals(FileKind.App, FileKind.of("game.apk", "image/jpeg"))
+        assertEquals(FileKind.Image, FileKind.of("x", "image/heic"))
+        assertEquals(FileKind.Sheet, FileKind.of("budget.xlsx", ""))
+        assertEquals(FileKind.Archive, FileKind.of("photos.zip", ""))
+        assertEquals(FileKind.Pdf, FileKind.of("t.pdf", ""))
+        assertEquals(FileKind.Other, FileKind.of("blob", ""))
+    }
 }
