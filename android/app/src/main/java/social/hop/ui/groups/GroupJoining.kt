@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -413,6 +414,7 @@ fun JoinGroupScreen(code: String) {
         HopTopBar("Join a group", onBack = nav::back)
         val p = s.preview
         when {
+            code.isBlank() -> PasteGroupLink { nav.go(Routes.joinGroup(it)) } // profile (#97): from Discover's "Join a group"
             s.loading -> CenteredLoader()
             p == null -> EmptyState("This link doesn't work", s.error ?: "Copy the whole link and try again.", modifier = Modifier.testTag("join-error"))
             else -> Column(
@@ -475,5 +477,38 @@ fun GroupMonogram(name: String, size: androidx.compose.ui.unit.Dp = 96.dp) {
             style = if (size >= 64.dp) HopTheme.type.display else HopTheme.type.headline,
             color = c.text,
         )
+    }
+}
+
+/** profile (#97): paste a group link someone sent you. */
+@Composable
+private fun PasteGroupLink(onOpen: (String) -> Unit) {
+    val c = HopTheme.colors
+    var text by remember { mutableStateOf("") }
+    val code = GroupLinks.parse(text)
+    Column(Modifier.fillMaxWidth().padding(horizontal = Space.page, vertical = Space.xl).testTag("paste-group-link")) {
+        Text("Paste a group link", style = HopTheme.type.headline, color = c.text)
+        Text(
+            "Someone in the group can share it from the group's info. Public groups around you are in Discover.",
+            style = HopTheme.type.callout,
+            color = c.secondary,
+            modifier = Modifier.padding(top = Space.xs, bottom = Space.m),
+        )
+        Box(Modifier.fillMaxWidth().background(c.raised, RoundedCornerShape(12.dp)).padding(horizontal = 14.dp, vertical = 12.dp)) {
+            if (text.isEmpty()) Text("hop.nareshkarthigeyan.com/g#…", style = HopTheme.type.callout, color = c.tertiary)
+            androidx.compose.foundation.text.BasicTextField(
+                value = text,
+                onValueChange = { text = it },
+                textStyle = HopTheme.type.callout.copy(color = c.text),
+                cursorBrush = androidx.compose.ui.graphics.SolidColor(c.accent),
+                maxLines = 3,
+                modifier = Modifier.fillMaxWidth().testTag("group-link-input"),
+            )
+        }
+        if (text.isNotBlank() && code == null) {
+            Text("That isn't a Hop group link.", style = HopTheme.type.caption, color = c.danger, modifier = Modifier.padding(top = 6.dp))
+        }
+        Spacer(Modifier.height(Space.l))
+        PillButton("Open", { code?.let(onOpen) }, enabled = code != null, modifier = Modifier.fillMaxWidth().testTag("group-link-open"))
     }
 }

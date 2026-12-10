@@ -426,6 +426,15 @@ interface HopBackend {
     /** profile (#97): friends whose phones are connected to mine right now. */
     suspend fun friendsOnline(): List<social.hop.data.model.Profile> = emptyList()
 
+    /**
+     * profile (#97): Jams I can join right now (in my groups, and friends' personal Jams, #92), for
+     * Discover's Live now. Empty until the Jam lane provides them.
+     */
+    fun liveJams(): kotlinx.coroutines.flow.Flow<List<social.hop.data.model.LiveJam>> = kotlinx.coroutines.flow.flowOf(emptyList())
+
+    /** profile (#97): whether this build can start a personal Jam (#92): `jamStart("", title)`. */
+    val personalJams: Boolean get() = false
+
     /** [feed]'s albums, the one with the newest photo first. */
     suspend fun photoAlbums(feed: FeedId): List<social.hop.data.model.PhotoAlbum> = emptyList()
 

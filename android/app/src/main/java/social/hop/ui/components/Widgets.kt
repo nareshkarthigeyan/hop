@@ -36,8 +36,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import social.hop.ui.avatar.AvatarOutline
-import social.hop.ui.avatar.AvatarSpec
-import social.hop.ui.avatar.drawAvatar
+import social.hop.ui.avatar.MascotAvatarSpec
+import social.hop.ui.avatar.drawMascotAvatar
 import social.hop.ui.theme.HopTheme
 import kotlin.math.cos
 import kotlin.math.sin
@@ -147,8 +147,8 @@ fun ReachDiagram(
     caption: String = "Your posts travel this far, phone to phone.",
 ) {
     val c = HopTheme.colors
-    val centerSpec = remember(centerSeed.contentHashCode()) { AvatarSpec.from(centerSeed) }
-    val highlightSpec = remember(highlightSeed?.contentHashCode()) { highlightSeed?.let { AvatarSpec.from(it) } }
+    val centerSpec = remember(centerSeed.contentHashCode()) { MascotAvatarSpec.from(centerSeed) }
+    val highlightSpec = remember(highlightSeed?.contentHashCode()) { highlightSeed?.let { MascotAvatarSpec.from(it) } }
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         Canvas(
             Modifier
@@ -178,7 +178,7 @@ fun ReachDiagram(
                 val outline = AvatarOutline.createOutline(Size(a, a), layoutDirection, this)
                 val path = androidx.compose.ui.graphics.Path().apply { addOutline(outline) }
                 clipPath(path) {
-                    drawIntoSized(a) { drawAvatar(centerSpec) }
+                    drawIntoSized(a) { drawMascotAvatar(centerSpec) }
                 }
             }
             if (highlightHop == 1 || highlightHop == 2) {
@@ -190,7 +190,7 @@ fun ReachDiagram(
                     translate(p.x - hs / 2f, p.y - hs / 2f) {
                         val outline = AvatarOutline.createOutline(Size(hs, hs), layoutDirection, this)
                         val path = androidx.compose.ui.graphics.Path().apply { addOutline(outline) }
-                        clipPath(path) { drawIntoSized(hs) { drawAvatar(highlightSpec) } }
+                        clipPath(path) { drawIntoSized(hs) { drawMascotAvatar(highlightSpec) } }
                     }
                 } else {
                     drawCircle(c.accent, 4.dp.toPx(), p)

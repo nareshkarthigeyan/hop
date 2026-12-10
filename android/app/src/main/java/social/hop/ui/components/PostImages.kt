@@ -143,6 +143,8 @@ fun ImageTile(
     protect: Boolean = false,
     onDoubleTap: (() -> Unit)? = null,
     onLongPress: (() -> Unit)? = null,
+    /** profile (#97): false where the parent shows one "Tap to load" for many tiles (Discover's mosaic). */
+    loadPill: Boolean = true,
     onOpen: (Int) -> Unit,
 ) {
     val container = LocalAppContainer.current
@@ -253,7 +255,7 @@ fun ImageTile(
             }
         }
         if (!available && full == null) {
-            LoadPill(loading)
+            if (loadPill) LoadPill(loading) else if (loading) ThinSpinner(18.dp, Color.White)
         }
     }
 }
@@ -262,7 +264,7 @@ fun ImageTile(
 private const val QUICK_MS = 120L
 
 @Composable
-private fun LoadPill(loading: Boolean) {
+internal fun LoadPill(loading: Boolean, text: String = "Tap to load") {
     Row(
         Modifier
             .background(Color(0x99111214), CircleShape)
@@ -277,7 +279,7 @@ private fun LoadPill(loading: Boolean) {
         } else {
             Icon(HopIcons.Download, null, Modifier.size(14.dp), tint = Color.White)
             Spacer(Modifier.width(6.dp))
-            Text("Tap to load", style = HopTheme.type.caption, color = Color.White)
+            Text(text, style = HopTheme.type.caption, color = Color.White)
         }
     }
 }

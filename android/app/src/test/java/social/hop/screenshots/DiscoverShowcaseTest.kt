@@ -80,39 +80,117 @@ class DiscoverShowcaseTest : ScreenshotTest() {
 
     private fun list(): SemanticsNodeInteraction = rule.onNode(hasTestTag("discover-list"))
 
-    private fun discover(dark: Boolean, sections: Boolean) {
-        val (container, backend) = container()
-        val call = liveCall(backend)
+    /** The demo network with almost nothing around: no friends yet, two public groups. */
+    private class Sparse(private val b: FakeBackend) : social.hop.data.HopBackend by b {
+        override suspend fun suggestions(limit: Int) = emptyList<social.hop.data.model.Profile>()
+        override suspend fun popularWithFriends(limit: Int) = emptyList<social.hop.ui.discover.PopularPost>()
+        override suspend fun friendsOnline() = emptyList<social.hop.data.model.Profile>()
+        override suspend fun networkTimeline(limit: Int, beforeTs: Long?) = emptyList<social.hop.data.model.Post>()
+        override suspend fun friendsTimeline(limit: Int, beforeTs: Long?) = emptyList<social.hop.data.model.Post>()
+        override suspend fun friends(feed: String) = emptyList<social.hop.data.model.Profile>()
+        override suspend fun friendsCount(feed: String): Int? = 0
+        override fun liveJams() = flowOf(emptyList<social.hop.data.model.LiveJam>())
+    }
+
+    /** Downloads the demo's photos first, the way a phone with them already would show them. */
+    private fun preloadPhotos(backend: FakeBackend) = runBlocking {
+        val posts = backend.friendsTimeline(120, null) + backend.networkTimeline(120, null)
+        for (img in social.hop.ui.discover.AroundYou.networkPhotos(posts).flatMap { it.images }) {
+            if (!img.available) runCatching { backend.fetchImage(img.hash) }
+        }
+        Thread.sleep(FakeBackend.FETCH_MS + 600)
+    }
+
+    private fun discover(name: String, dark: Boolean, sections: Boolean, sparse: Boolean = false, quiet: Boolean = false) {
+        val (base, backend) = container()
+        preloadPhotos(backend)
+        val container = if (!sparse) base else AppContainer(null, Sparse(backend), MemoryPrefs(AppSettings(onboardingDone = true)), isDemo = true, clock = { now })
+        val calls = if (sparse || quiet) emptyList() else listOf(liveCall(backend))
+        val jams = if (quiet) flowOf(emptyList()) else container.backend.liveJams()
         rule.setContent {
             App(container, dark) {
                 // The same model DiscoverScreen asks for, given a running call.
-                hopViewModel(key = "discover-") { DiscoverViewModel(it, null, flowOf(listOf(call))) }
+                hopViewModel(key = "discover-") { DiscoverViewModel(it, null, flowOf(calls), jams) }
                 DiscoverScreen()
             }
         }
-        for (t in listOf("discover-list", "live-call")) {
-            runCatching { waitTag(t, 8_000) }.onFailure { save("debug-missing-$t-${if (dark) "dark" else "light"}"); println("MISSING $t") }
-        }
-        val sfx = if (dark) "dark" else "light"
-        save("97-discover-top-$sfx")
+        waitTag("discover-list")
+        runCatching { waitTag(if (sparse) "discover-looking-around" else if (quiet) "live-empty" else "live-jam", 8_000) }
+        rule.mainClock.advanceTimeBy(1_500)
+        save("$name-top")
         if (!sections) return
-        for (key in listOf("popular-title", "people-header", "photos-title", "groups-title", "links-title", "graph-title")) {
-            runCatching { list().performScrollToKey(key) }.onSuccess {
-                rule.mainClock.advanceTimeBy(1_500)
-                save("97-discover-${key.removeSuffix("-title").removeSuffix("-header")}-$sfx")
+        runCatching { list().performScrollToKey("people-header") }.onSuccess {
+            // The mosaic's photos decode off the main thread: wait for them, not a fixed time.
+            runCatching {
+                rule.waitUntil(20_000) {
+                    rule.mainClock.advanceTimeBy(200)
+                    rule.onAllNodes(
+                        androidx.compose.ui.test.SemanticsMatcher("full image") {
+                            it.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsProperties.TestTag) { null }?.startsWith("image-full-") == true
+                        },
+                        useUnmergedTree = true,
+                    ).fetchSemanticsNodes().size >= 6
+                }
             }
+            rule.mainClock.advanceTimeBy(1_500)
+            save("$name-middle")
+        }
+        runCatching { list().performScrollToKey("groups-title") }.onSuccess {
+            runCatching {
+                rule.waitUntil(20_000) {
+                    rule.onAllNodes(androidx.compose.ui.test.hasText("friends of friends", substring = true), useUnmergedTree = true)
+                        .fetchSemanticsNodes().isNotEmpty()
+                }
+            }
+            rule.mainClock.advanceTimeBy(3_000)
+            save("$name-bottom")
         }
     }
 
-    @Test fun discoverLight() = discover(dark = false, sections = true)
+    @Test fun discoverLight() = discover("97-discover-light", dark = false, sections = true)
 
-    @Test fun discoverDark() = discover(dark = true, sections = true)
+    @Test fun discoverDark() = discover("97-discover-dark", dark = true, sections = true)
 
     @Test
     @Config(qualifiers = "w360dp-h640dp-port-420dpi")
-    fun discoverSmallPhone() = discover(dark = false, sections = false).also {
-        java.io.File("${outDir()}/97-discover-top-light.png").renameTo(java.io.File("${outDir()}/97-discover-top-small.png"))
+    fun discoverSmallPhone() = discover("97-discover-small", dark = false, sections = true)
+
+    @Test fun quietLight() = discover("97-live-empty-light", dark = false, sections = false, quiet = true)
+
+    @Test fun quietDark() = discover("97-live-empty-dark", dark = true, sections = false, quiet = true)
+
+    /** Start a Jam from Discover: the choice, then the chat list. */
+    private fun startJam(dark: Boolean) {
+        val (container, backend) = container()
+        val suffix = if (dark) "dark" else "light"
+        rule.setContent {
+            App(container, dark) {
+                hopViewModel(key = "discover-") { DiscoverViewModel(it, null, flowOf(listOf(liveCall(backend)))) }
+                DiscoverScreen()
+            }
+        }
+        waitTag("discover-start-jam")
+        rule.onNode(hasTestTag("discover-start-jam")).performClick()
+        waitTag("jam-in-chat")
+        rule.mainClock.advanceTimeBy(1_000)
+        save("97-start-jam-$suffix", screen = true)
+        rule.onNode(hasTestTag("jam-in-chat")).performClick()
+        waitTag("jam-chat-list")
+        rule.mainClock.advanceTimeBy(1_000)
+        save("97-start-jam-chats-$suffix", screen = true)
     }
+
+    @Test fun startJamLight() = startJam(false)
+
+    @Test fun startJamDark() = startJam(true)
+
+    @Test fun sparseLight() = discover("97-discover-new-user-light", dark = false, sections = false, sparse = true)
+
+    @Test fun sparseDark() = discover("97-discover-new-user-dark", dark = true, sections = false, sparse = true)
+
+    @Test
+    @Config(qualifiers = "w360dp-h640dp-port-420dpi")
+    fun sparseSmallPhone() = discover("97-discover-new-user-small", dark = false, sections = false, sparse = true)
 
     @OptIn(ExperimentalRoborazziApi::class)
     private fun outDir() = roborazziSystemPropertyOutputDirectory()
