@@ -632,14 +632,15 @@ screens stay in plain language.
 
 ```
 Settings
-├── Account            profile (name, photo, @handle) · Edit profile · Backup words
+├── Account            profile (name, photo, @handle) · Edit profile · Backup words · Delete account
 ├── Privacy & safety   Read receipts · [Link previews] · Who can call you · Muted words · Blocked accounts
 ├── Notifications      Notifications permission (13+) · Incoming calls full screen (14+) · Muted chats
 ├── Appearance         Theme (System / Light / Dark) · Colours (palette)
 ├── Network & data     Sync mode · Run in the background · Pubs (list, add, community pubs)
 │                      · How reachable am I · Storage
 ├── Bookmarks, Drafts  open their lists directly
-├── About & support    Version and updates · How Hop works · Credits (contributors) · GitHub · Host a pub · Licences
+├── About & support    Version and updates · How Hop works · Credits (contributors) · Support (issues)
+│                      · Privacy policy · Website · Source code · Licence · Host a pub
 └── Advanced           This node (status, peers, feeds, messages, relay) · Node id · Developer (debug builds)
 ```
 
@@ -656,3 +657,7 @@ Settings
   person's GitHub picture bundled as `assets/contributors/<login>` (96 px). Nothing is
   fetched at runtime; without a bundled picture (F-Droid, a fresh checkout) the row shows
   the generated avatar.
+- **Delete account** (Account): explains what happens, asks for the 24 backup words
+  (typed, or from the password manager) and a typed "Delete", then calls
+  `delete_account`, clears the app's own files and settings and restarts into onboarding
+  (`AccountDeletion` state machine in `ui/settings/DeleteAccount.kt`).
