@@ -12,6 +12,7 @@ mod chat;
 mod friends; // 0.6 friends and nudges
 mod health; // growth
 mod jam; // jam
+mod jam_live; // jam: personal Jams (#92)
 mod karma;
 mod logging;
 mod node;

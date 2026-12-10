@@ -473,7 +473,16 @@ JamChatLine { id, author: ProfileView, from_me, text, ts }
 ChatItemView.jam: Option<JamInviteView { room, title, host: ProfileView, ended, joined }>
 HopEvent::JamChanged { jam } | JamChat { line } | JamEnded { room, chat, reason: "left"|"ended"|"lost" }
         | JamInvited { chat, message_id, from, title }       // ring like a call
+        | FriendsJamsChanged                                  // #92: read friends_jams again
+fn jam_start_personal(title, friends_can_join: bool, show_to_friends: bool) -> JamView   // #92
+fn friends_jams() -> Vec<FriendJamView { room, host, title, track, playing, listeners,
+                                         can_join, joined, started_ms, active_ms }>
+fn jam_join_friend(host_feed: String) -> JamView             // only a friend, only with can_join
 ```
+
+Discover reads `HopBackend.liveJams()` (`social.hop.jam.LiveJams`): friends'
+joinable personal Jams plus the live Jam of each of my groups. A personal one
+joins with `JamManager.join("", hostFeed)`; `startJam("", title)` starts one.
 
 One room per phone. From 0.9 no phone owns a room (#90): every change is a
 signed event (`hop_proto::jam_room`), every member keeps the room's events in

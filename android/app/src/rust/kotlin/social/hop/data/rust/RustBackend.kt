@@ -325,6 +325,12 @@ class RustBackend(
     override suspend fun jamMakeHost(member: String) = call { RustJam.makeHost(this, member) }
     override suspend fun jamCurrent() = if (RustJam.AVAILABLE) call { RustJam.current(this) } else null
     override suspend fun jamChatLog() = if (RustJam.AVAILABLE) call { RustJam.chatLog(this) } else emptyList()
+    override suspend fun jamStartPersonal(title: String, friendsCanJoin: Boolean, showToFriends: Boolean) =
+        call { RustJam.startPersonal(this, title, friendsCanJoin, showToFriends) }
+    override suspend fun friendsJams() = if (RustJam.AVAILABLE) call { RustJam.friendsJams(this) } else emptyList()
+    override suspend fun jamJoinFriend(host: String) = call { RustJam.joinFriend(this, host) }
+    override fun liveJams() = if (RustJam.AVAILABLE) social.hop.jam.LiveJams.flow(this) else kotlinx.coroutines.flow.flowOf(emptyList())
+    override val personalJams: Boolean get() = RustJam.AVAILABLE
 
     // ---- growth: network health --------------------------------------------
 

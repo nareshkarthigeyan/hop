@@ -214,7 +214,13 @@ fun HomeScreen() {
             // The mark sits in the middle of the bar. Inviting a friend lives on your profile's bar.
             centered = true,
             titleContent = { HopMark(size = 26.dp) },
-            actions = { FeedFilterMenu(vm) },
+            actions = {
+                // jam (#92): a Jam of my own, for friends to drop into.
+                var personal by remember { mutableStateOf(false) }
+                HopIconButton(HopIcons.Jam, "Start a Jam", { haptics.tick(); personal = true }, Modifier.testTag("home-jam"))
+                if (personal) social.hop.ui.jam.JamPersonalSheet(onDismiss = { personal = false })
+                FeedFilterMenu(vm)
+            },
         )
         HopTabs(
             tabs = listOf("Friends", "Network"),
@@ -263,7 +269,11 @@ fun HomeScreen() {
                         // the first pull scrolls back to it instead of refreshing (#79).
                         header = {
                             item("starter", contentType = "starter") {
-                                Box(Modifier.fillMaxWidth().heightIn(min = 1.dp)) { StarterArea(starter) }
+                                Column(Modifier.fillMaxWidth().heightIn(min = 1.dp)) {
+                                    // jam (#92): friends in a Jam now, with Join.
+                                    social.hop.ui.jam.FriendJamsHome()
+                                    StarterArea(starter)
+                                }
                             }
                         },
                         empty = {

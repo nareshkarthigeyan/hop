@@ -1,0 +1,333 @@
+//! jam (#92): personal Jams. A Jam that isn't tied to a chat: my friends see
+//! I'm in one (what's playing, who's in) and, if I let them, join it.
+//!
+//! Starting one posts `Content::JamLive` to my feed: a [`LiveBody`] sealed
+//! to my friends (up to 31 per record, as many records as it takes), carrying
+//! the room, its relay key and tag, and with "Friends can join" the token. A
+//! friend's phone opens it, reads the room's relay records (`JamRelay`, sealed
+//! with that key) from the host's and our friends' feeds, and folds them like
+//! a member does: that's the "in a Jam · Song" line. It is over when the room
+//! has ended, or nothing happened in it for [`QUIET_MS`]. Only friends can
+//! read the announcement, so only friends can join: membership is "friends of
+//! the host".
+
+use std::collections::HashSet;
+
+use hop_proto::jam::{self, JamInvite, RoomId, Token};
+use hop_proto::jam_room::{self, Event, LiveBody, MAX_LIVE_RECIPIENTS, RoomKind, RoomLog};
+use hop_proto::keys::random_bytes;
+use hop_proto::{Content, ContentKind, PublicKey};
+
+use crate::jam::{Current, JamTrackView, JamView, clip, net_err};
+use crate::node::{HopNode, lock};
+use crate::types::HopError;
+use crate::types::ProfileView;
+use crate::views::{Ctx, hex};
+
+fn parse_feed(s: &str) -> Result<PublicKey, HopError> {
+    PublicKey::parse(s.trim()).map_err(|_| HopError::invalid(format!("not a feed id: {s}")))
+}
+
+/// Announcements older than this are not read.
+const LIVE_HORIZON_MS: i64 = 12 * 60 * 60 * 1000;
+/// A room with nothing happening this long is not shown as live.
+pub(crate) const QUIET_MS: i64 = 20 * 60 * 1000;
+/// Announcements read per friend (the newest that opens wins).
+const LIVE_READ: u32 = 6;
+/// Relay records read per author for a friend's room.
+const RELAY_READ: u32 = 300;
+
+/// A friend's personal Jam, as my phone sees it.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FriendJamView {
+    /// Hex room id.
+    pub room: String,
+    pub host: ProfileView,
+    pub title: String,
+    /// What's playing (None before the first song).
+    pub track: Option<JamTrackView>,
+    pub playing: bool,
+    /// Who's in, the host first.
+    pub listeners: Vec<ProfileView>,
+    /// The host lets friends join ("Friends can join").
+    pub can_join: bool,
+    /// I'm in it.
+    pub joined: bool,
+    pub started_ms: i64,
+    /// When something last happened in it.
+    pub active_ms: i64,
+}
+
+/// A friend's announcement that opened, and the room it comes to.
+struct Live {
+    body: LiveBody,
+    log: RoomLog,
+}
+
+impl HopNode {
+    /// Posts the announcement of my room to my friends (sealed, in batches).
+    fn announce_live(&self, body: &LiveBody) -> Result<(), HopError> {
+        let friends = self.my_friends()?;
+        for chunk in friends.chunks(MAX_LIVE_RECIPIENTS) {
+            let sealed = jam_room::seal_live(&self.inner.identity, chunk, body)?;
+            self.publish_raw(Content::JamLive { sealed })?;
+        }
+        Ok(())
+    }
+
+    /// The events of a room sealed with `key` and `tag` that `authors` posted (newest day).
+    pub(crate) fn relay_events_with(
+        &self,
+        key: &[u8; 32],
+        tag: &[u8; 16],
+        authors: &[PublicKey],
+        limit: u32,
+    ) -> Vec<Event> {
+        let since = hop_proto::now_ms() - crate::jam::RELAY_HORIZON_MS;
+        let store = self.store();
+        let mut seen = HashSet::new();
+        let mut out = Vec::new();
+        for a in authors {
+            if !seen.insert(*a) {
+                continue;
+            }
+            for m in store
+                .messages_of_kind(a, ContentKind::JamRelay, since, limit)
+                .unwrap_or_default()
+            {
+                if let Content::JamRelay { tag: t, sealed } = m.content
+                    && t == *tag
+                    && let Some(evs) = jam_room::open_relay(key, tag, &sealed)
+                {
+                    out.extend(evs);
+                }
+            }
+        }
+        out
+    }
+
+    /// `friend`'s newest announcement that opens for me, with its room folded
+    /// from the relay records here.
+    fn live_of(&self, friend: &PublicKey, friends: &[PublicKey]) -> Option<Live> {
+        let since = hop_proto::now_ms() - LIVE_HORIZON_MS;
+        let body = self
+            .store()
+            .messages_of_kind(friend, ContentKind::JamLive, since, LIVE_READ)
+            .ok()?
+            .into_iter()
+            .find_map(|m| match m.content {
+                Content::JamLive { sealed } => {
+                    jam_room::open_live(&self.inner.identity, friend, &sealed)
+                }
+                _ => None,
+            })?;
+        let mut log = match &body.token {
+            Some(t) => RoomLog::new(body.room, t, body.host),
+            None => RoomLog::viewer(body.room, body.host),
+        };
+        let mut authors = vec![*friend, self.inner.me];
+        authors.extend_from_slice(friends);
+        for e in self.relay_events_with(&body.relay_key, &body.relay_tag, &authors, RELAY_READ) {
+            let _ = log.insert(e);
+        }
+        Some(Live { body, log })
+    }
+
+    /// Is `live` still going, as far as this phone can tell?
+    fn is_live(live: &Live, now: i64) -> bool {
+        let v = live.log.view();
+        let active = v.last_ts.max(live.body.started_ms);
+        !v.ended && now.saturating_sub(active) < QUIET_MS
+    }
+
+    fn friend_jam_view(
+        &self,
+        ctx: &Ctx,
+        live: &Live,
+        joined: bool,
+    ) -> Result<FriendJamView, HopError> {
+        let v = live.log.view();
+        let s = &v.state;
+        let track = match s.current.and_then(|c| s.queue.iter().find(|t| t.id == c)) {
+            Some(t) => Some(JamTrackView {
+                id: t.id,
+                video_id: t.video.clone(),
+                title: t.title.clone(),
+                artist: t.artist.clone(),
+                duration_ms: t.duration_ms,
+                added_by: ctx.profile(&PublicKey(t.added_by))?,
+            }),
+            None => None,
+        };
+        let mut listeners = Vec::new();
+        for k in v.present() {
+            listeners.push(ctx.profile(&PublicKey(k))?);
+        }
+        Ok(FriendJamView {
+            room: hex(&live.body.room),
+            host: ctx.profile(&PublicKey(live.body.host))?,
+            title: live.body.title.clone(),
+            track,
+            playing: s.playing,
+            listeners,
+            can_join: live.body.token.is_some(),
+            joined,
+            started_ms: live.body.started_ms,
+            active_ms: v.last_ts.max(live.body.started_ms),
+        })
+    }
+}
+
+#[uniffi::export]
+impl HopNode {
+    /// Starts a personal Jam (#92): not tied to a chat. With `show_to_friends`
+    /// my friends see it (sealed to them); with `friends_can_join` any of them
+    /// can join, otherwise they only see it.
+    pub fn jam_start_personal(
+        &self,
+        title: String,
+        friends_can_join: bool,
+        show_to_friends: bool,
+    ) -> Result<JamView, HopError> {
+        let title = clip(&title, jam::MAX_ROOM_TITLE_CHARS);
+        let title = if title.is_empty() {
+            "Jam".to_string()
+        } else {
+            title
+        };
+        if self.with_net(|n| n.jam_snapshot()).flatten().is_some() {
+            return Err(HopError::invalid("you are already in a Jam"));
+        }
+        let mut room: RoomId = [0u8; 16];
+        let mut token: Token = [0u8; 16];
+        random_bytes(&mut room);
+        random_bytes(&mut token);
+        let invite = JamInvite {
+            room,
+            host: self.inner.me.0,
+            title: title.clone(),
+            token,
+        };
+        invite.validate()?;
+        {
+            let mut jam = lock(&self.inner.jam);
+            jam.remember_relay(room, &token);
+            jam.current = Some(Current {
+                room,
+                chat: None,
+                invite,
+            });
+        }
+        let kind = RoomKind::Personal { friends_can_join };
+        if let Err(e) = self
+            .with_net(|n| n.jam_open(room, token, title.clone(), kind))
+            .ok_or_else(|| HopError::Network {
+                msg: "not started".into(),
+            })
+            .and_then(|r| r.map_err(net_err))
+        {
+            lock(&self.inner.jam).current = None;
+            return Err(e);
+        }
+        if show_to_friends {
+            let (relay_key, relay_tag) = jam_room::relay_keys(&room, &token);
+            let body = LiveBody {
+                room,
+                host: self.inner.me.0,
+                title,
+                started_ms: hop_proto::now_ms(),
+                relay_key,
+                relay_tag,
+                token: friends_can_join.then_some(token),
+            };
+            if let Err(e) = self.announce_live(&body) {
+                tracing::debug!("jam: could not tell friends: {e}");
+            }
+        }
+        self.current_view()?
+            .ok_or_else(|| HopError::invalid("the Jam closed"))
+    }
+
+    /// My friends' personal Jams going on now, most recently active first.
+    pub fn friends_jams(&self) -> Result<Vec<FriendJamView>, HopError> {
+        let friends = self.my_friends()?;
+        let now = hop_proto::now_ms();
+        let mine = lock(&self.inner.jam).current.as_ref().map(|c| c.room);
+        // Read first: the store is locked while the views are made.
+        let lives: Vec<Live> = friends
+            .iter()
+            .filter_map(|f| self.live_of(f, &friends))
+            .filter(|l| Self::is_live(l, now))
+            .collect();
+        let store = self.store();
+        let blobs = self.blobs();
+        let ctx = Ctx::new(&store, &blobs)?;
+        let mut out = Vec::new();
+        for live in &lives {
+            out.push(self.friend_jam_view(&ctx, live, mine == Some(live.body.room))?);
+        }
+        out.sort_by(|a, b| b.active_ms.cmp(&a.active_ms).then(a.room.cmp(&b.room)));
+        Ok(out)
+    }
+
+    /// Joins `host_feed`'s personal Jam (it must let friends join). Blocks
+    /// while someone in it is found: up to ~30 s.
+    pub fn jam_join_friend(&self, host_feed: String) -> Result<JamView, HopError> {
+        let host = parse_feed(&host_feed)?;
+        let friends = self.my_friends()?;
+        if !friends.contains(&host) {
+            return Err(HopError::invalid("only their friends can join their Jams"));
+        }
+        let live = self
+            .live_of(&host, &friends)
+            .filter(|l| Self::is_live(l, hop_proto::now_ms()))
+            .ok_or_else(|| HopError::invalid("this Jam has ended"))?;
+        let token = live
+            .body
+            .token
+            .ok_or_else(|| HopError::invalid("they haven't let friends join this Jam"))?;
+        let room = live.body.room;
+        if let Some(snap) = self.with_net(|n| n.jam_snapshot()).flatten() {
+            if snap.room == room {
+                return self
+                    .jam_current()?
+                    .ok_or_else(|| HopError::invalid("the Jam closed"));
+            }
+            return Err(HopError::invalid("leave your Jam first"));
+        }
+        let relay: Vec<Event> = live.log.events().cloned().collect();
+        // Whoever is in, the host first: any of them lets me in.
+        let mut candidates = vec![host];
+        for k in live.log.view().present() {
+            if k != host.0 && k != self.inner.me.0 {
+                candidates.push(PublicKey(k));
+            }
+        }
+        let invite = JamInvite {
+            room,
+            host: host.0,
+            title: live.body.title.clone(),
+            token,
+        };
+        let join = self
+            .with_net(|n| n.jam_join_room(room, token, host, candidates, relay))
+            .ok_or_else(|| HopError::Network {
+                msg: "not started".into(),
+            })?;
+        {
+            let mut jam = lock(&self.inner.jam);
+            jam.remember_relay(room, &token);
+            jam.current = Some(Current {
+                room,
+                chat: None,
+                invite,
+            });
+        }
+        if let Err(e) = self.block_on(join) {
+            lock(&self.inner.jam).current = None;
+            return Err(net_err(e));
+        }
+        self.current_view()?
+            .ok_or_else(|| HopError::invalid("the Jam closed"))
+    }
+}

@@ -136,6 +136,7 @@ class AppContainer(
         // The head-bob's tempo (Deezer, title and artist only); not in unit tests.
         tempoSource = context?.let { social.hop.jam.JamTempo() },
     ).also { m ->
+        m.showToFriends = { prefs.current().jamShowFriends }
         m.start()
         // Video or audio is this phone's choice, kept across Jams and restarts.
         context?.getSharedPreferences("jam", android.content.Context.MODE_PRIVATE)?.let { p ->

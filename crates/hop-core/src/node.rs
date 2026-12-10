@@ -673,14 +673,22 @@ impl HopNode {
                     for i in list {
                         karma |= i.new && crate::karma::affects_karma(i.kind);
                         // jam: a member's events of the room I am in, carried by a feed.
-                        if i.new && i.kind == ContentKind::JamRelay {
-                            self.jam_relay_ingested(&i.id);
+                        if i.new
+                            && i.kind == ContentKind::JamRelay
+                            && !self.jam_relay_ingested(&i.id)
+                        {
+                            // Not my room: maybe a friend's personal Jam (#92).
+                            push(&mut out, HopEvent::FriendsJamsChanged);
+                        }
+                        if i.new && i.kind == ContentKind::JamLive {
+                            push(&mut out, HopEvent::FriendsJamsChanged);
                         }
                         match i.kind {
                             ContentKind::Dm
                             | ContentKind::Invite
                             | ContentKind::GroupMsg
-                            | ContentKind::JamRelay => {}
+                            | ContentKind::JamRelay
+                            | ContentKind::JamLive => {}
                             _ => push(&mut out, HopEvent::TimelineChanged),
                         }
                         if i.notified {

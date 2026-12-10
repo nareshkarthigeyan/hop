@@ -33,7 +33,7 @@ const MAX_STALE_CLOSED: usize = 8;
 /// Relay records read per author when joining (about an hour of busy Jam).
 const RELAY_READ_LIMIT: u32 = 600;
 /// Relay records older than this are not read when joining.
-const RELAY_HORIZON_MS: i64 = 24 * 60 * 60 * 1000;
+pub(crate) const RELAY_HORIZON_MS: i64 = 24 * 60 * 60 * 1000;
 /// Rooms whose relay keys are kept (my last events go out after I leave).
 const MAX_RELAY_KEYS: usize = 16;
 
@@ -57,7 +57,7 @@ pub(crate) struct JamCtx {
 }
 
 impl JamCtx {
-    fn remember_relay(&mut self, room: RoomId, token: &Token) {
+    pub(crate) fn remember_relay(&mut self, room: RoomId, token: &Token) {
         if self.relay.len() >= MAX_RELAY_KEYS && !self.relay.contains_key(&room) {
             self.relay.clear();
         }
@@ -227,7 +227,7 @@ pub struct JamInviteView {
 
 // ------------------------------------------------------------------ helpers
 
-fn net_err(e: String) -> HopError {
+pub(crate) fn net_err(e: String) -> HopError {
     HopError::Invalid { msg: e }
 }
 
@@ -260,7 +260,7 @@ fn to_command(c: JamCommand) -> Command {
 }
 
 /// Trims, flattens to one line and cuts at `max` characters (titles from web pages can be long).
-fn clip(s: &str, max: usize) -> String {
+pub(crate) fn clip(s: &str, max: usize) -> String {
     let one: String = s
         .chars()
         .map(|c| if c.is_control() { ' ' } else { c })
@@ -348,7 +348,7 @@ impl HopNode {
             .unwrap_or_default()
     }
 
-    fn current_view(&self) -> Result<Option<JamView>, HopError> {
+    pub(crate) fn current_view(&self) -> Result<Option<JamView>, HopError> {
         let Some(snap) = self.with_net(|n| n.jam_snapshot()).flatten() else {
             return Ok(None);
         };
@@ -599,20 +599,24 @@ impl HopNode {
 
     /// A relay record arrived in someone's feed (event pump): the room I am
     /// in takes its events.
-    pub(crate) fn jam_relay_ingested(&self, id: &MsgId) {
+    /// A relay record arrived; true when it was of the room I am in.
+    pub(crate) fn jam_relay_ingested(&self, id: &MsgId) -> bool {
         let Some(cur) = lock(&self.inner.jam).current.clone() else {
-            return;
+            return false;
         };
         let (key, tag) = jam_room::relay_keys(&cur.room, &cur.invite.token);
         let Ok(Some(msg)) = self.store().message(id) else {
-            return;
+            return false;
         };
         if let Content::JamRelay { tag: t, sealed } = msg.content
             && t == tag
-            && let Some(events) = jam_room::open_relay(&key, &tag, &sealed)
         {
-            self.with_net(|n| n.jam_relay_in(cur.room, events));
+            if let Some(events) = jam_room::open_relay(&key, &tag, &sealed) {
+                self.with_net(|n| n.jam_relay_in(cur.room, events));
+            }
+            return true;
         }
+        false
     }
 
     /// The events of `room` that `authors` posted to their feeds (newest day).

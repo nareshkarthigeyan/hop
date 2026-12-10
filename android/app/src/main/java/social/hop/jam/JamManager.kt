@@ -112,6 +112,33 @@ class JamManager(
     private val _lines = MutableStateFlow<List<JamChatLine>>(emptyList())
     val lines: StateFlow<List<JamChatLine>> = _lines.asStateFlow()
 
+    private val _friends = MutableStateFlow<List<social.hop.data.model.FriendJam>>(emptyList())
+    /** #92: my friends' personal Jams going on now, most recently active first. */
+    val friends: StateFlow<List<social.hop.data.model.FriendJam>> = _friends.asStateFlow()
+
+    /** #92: "Show my Jams to friends" (Settings); read when a personal Jam starts. */
+    var showToFriends: suspend () -> Boolean = { true }
+
+    /** Re-reads [friends] (on events, and while something shows them: a quiet Jam drops off). */
+    fun refreshFriends() {
+        if (friendsPreview) return
+        scope.launch {
+            runCatching { backend.friendsJams() }.onSuccess { if (!friendsPreview) _friends.value = it }
+        }
+    }
+
+    private var friendsPreview = false
+
+    /** False in screenshots: what's shown is fixed, nothing polls. */
+    val friendsLive: Boolean get() = !friendsPreview
+
+    /** Screenshots and previews: friends' Jams as given (and kept: nothing re-reads them). */
+    @androidx.annotation.VisibleForTesting
+    internal fun previewFriends(list: List<social.hop.data.model.FriendJam>) {
+        friendsPreview = true
+        _friends.value = list
+    }
+
     /** Screenshots and previews: show [jam] and [lines] as they are, with nothing sent or heard. */
     @androidx.annotation.VisibleForTesting
     internal fun preview(jam: Jam?, lines: List<JamChatLine> = emptyList()) {
@@ -191,7 +218,8 @@ class JamManager(
                     is HopEvent.JamChanged -> onChanged(e.jam)
                     is HopEvent.JamChat -> _lines.update { l -> if (l.any { it.id == e.line.id }) l else (l + e.line).takeLast(LINES_KEPT) }
                     is HopEvent.JamAction -> if (_jam.value != null) note(JamActivity.of(e.action))
-                    is HopEvent.JamEnded -> onEnded(e.chat, e.reason)
+                    is HopEvent.JamEnded -> { onEnded(e.chat, e.reason); refreshFriends() }
+                    is HopEvent.FriendsJamsChanged -> refreshFriends()
                     is HopEvent.JamInvited -> ring(JamRinging(e.chat, e.messageId, e.from, e.title))
                     else -> Unit
                 }
@@ -208,6 +236,7 @@ class JamManager(
                     }
             }
         }
+        refreshFriends()
         // Back from a restart of the UI (the core keeps the room).
         scope.launch {
             runCatching { backend.jamCurrent() }.getOrNull()?.let { j ->
@@ -285,7 +314,7 @@ class JamManager(
             "lost" -> messages.tryEmit("Lost the Jam: nobody could be reached")
         }
         val said = lines.filter { !it.system }
-        if (said.isNotEmpty()) ended.value = JamEndedSession(chat, j.title, startedAt, clock(), said, reason, songs = j.queue.size)
+        if (said.isNotEmpty() && chat.isNotEmpty()) ended.value = JamEndedSession(chat, j.title, startedAt, clock(), said, reason, songs = j.queue.size)
     }
 
     private fun ring(r: JamRinging) {
@@ -298,12 +327,45 @@ class JamManager(
         }
     }
 
-    /** Starts a Jam in [chat] (hosted here) and opens it. */
-    fun startJam(chat: String, title: String) = launchBusy(chat) {
+    /** Starts a Jam in [chat] (hosted here) and opens it; [chat] "" starts a personal Jam (#92). */
+    fun startJam(chat: String, title: String) {
+        if (chat.isEmpty()) return startPersonal(title, friendsCanJoin = true)
+        startChatJam(chat, title)
+    }
+
+    private fun startChatJam(chat: String, title: String) = launchBusy(chat) {
         val j = backend.jamStart(chat, title)
         onChanged(j)
         _lines.value = emptyList()
         expanded.value = true
+    }
+
+    /**
+     * #92: starts a personal Jam (not tied to a chat) and opens it. My friends see it unless
+     * "Show my Jams to friends" is off; with [friendsCanJoin] they can join.
+     */
+    fun startPersonal(title: String, friendsCanJoin: Boolean) = launchBusy(PERSONAL) {
+        val j = backend.jamStartPersonal(title, friendsCanJoin, showToFriends())
+        onChanged(j)
+        _lines.value = emptyList()
+        expanded.value = true
+    }
+
+    /** #92: joins [host]'s personal Jam (or opens it, if I'm in it already). */
+    fun joinFriend(host: String) {
+        val current = _jam.value
+        val theirs = _friends.value.firstOrNull { it.host.feed == host }
+        if (current != null) {
+            if (theirs != null && current.room == theirs.room) expanded.value = true else messages.tryEmit("Leave your Jam first")
+            return
+        }
+        launchBusy(friendKey(host)) {
+            val j = backend.jamJoinFriend(host)
+            onChanged(j)
+            _lines.value = runCatching { backend.jamChatLog() }.getOrDefault(emptyList())
+            expanded.value = true
+            refreshFriends()
+        }
     }
 
     /** Each open chat's live Jam invite, as its thread shows it (for the start button). */
@@ -333,8 +395,12 @@ class JamManager(
         }
     }
 
-    /** Joins the Jam of the invite [messageId] in [chat] and opens it. */
+    /**
+     * Joins the Jam of the invite [messageId] in [chat] and opens it. [chat] "" joins a friend's
+     * personal Jam: [messageId] is then its host's feed ([social.hop.data.model.LiveJam.inviteId]).
+     */
     fun join(chat: String, messageId: String) {
+        if (chat.isEmpty()) return joinFriend(messageId)
         ringing.value = null
         val current = _jam.value
         if (current != null) {
@@ -672,6 +738,10 @@ class JamManager(
     }
 
     companion object {
+        /** [busy] while a personal Jam starts. */
+        const val PERSONAL = "jam:personal"
+        /** [busy] while joining [host]'s personal Jam. */
+        fun friendKey(host: String) = "jam:friend:$host"
         const val RING_MS = 30_000L
         /** Adds by one person this close together are one line ("added 37 songs"). */
         const val COALESCE_MS = 5_000L

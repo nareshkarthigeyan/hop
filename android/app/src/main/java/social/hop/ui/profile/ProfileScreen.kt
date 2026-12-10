@@ -676,20 +676,24 @@ fun ProfileScreen(feed: String?, sharedKey: String?, isTab: Boolean = false) {
                 },
                 header = {
                     item("header") {
-                        ProfileHeader(
-                            p = p,
-                            me = state.me,
-                            networkSize = state.networkSize,
-                            sharedKey = sharedKey,
-                            onFollow = { haptics.tick(); vm.toggleFollow() },
-                            onMessage = { nav.chat(p.feed) },
-                            onCall = { startCall(p, false) },
-                            onEdit = { nav.go(Routes.EDIT_PROFILE) },
-                            friends = FriendsInfo(state.friendsCount, state.lastNudge, state.declined),
-                            onFriends = { nav.go(Routes.friends(p.feed)) },
-                            onDecline = { haptics.select(); vm.declineRequest() },
-                            onNudge = vm::nudge,
-                        )
+                        androidx.compose.foundation.layout.Column {
+                            ProfileHeader(
+                                p = p,
+                                me = state.me,
+                                networkSize = state.networkSize,
+                                sharedKey = sharedKey,
+                                onFollow = { haptics.tick(); vm.toggleFollow() },
+                                onMessage = { nav.chat(p.feed) },
+                                onCall = { startCall(p, false) },
+                                onEdit = { nav.go(Routes.EDIT_PROFILE) },
+                                friends = FriendsInfo(state.friendsCount, state.lastNudge, state.declined),
+                                onFriends = { nav.go(Routes.friends(p.feed)) },
+                                onDecline = { haptics.select(); vm.declineRequest() },
+                                onNudge = vm::nudge,
+                            )
+                            // jam (#92): they're in a Jam I can see (theirs or a friend's), with Join.
+                            if (!p.isMe) social.hop.ui.jam.FriendJamBar(listOf(p.feed), divider = false)
+                        }
                     }
                     stickyHeader("tabs") {
                         HopTabs(

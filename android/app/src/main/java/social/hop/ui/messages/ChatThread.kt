@@ -628,6 +628,12 @@ fun ChatThread(
     Column(modifier) {
         // jam: the chat's live Jam stays in reach above the messages.
         social.hop.ui.jam.JamChatBar(vm.chat, state.items)
+        // jam (#92): or a friend here is in a personal Jam I can see (one bar at a time).
+        val chatJam = remember(state.items) { social.hop.jam.JamChats.active(state.items) }
+        if (chatJam == null) {
+            val feeds = remember(vm.chat, members) { if (vm.isGroup) members.filterNot { it.isMe }.map { it.feed } else listOf(vm.chat) }
+            social.hop.ui.jam.FriendJamBar(feeds)
+        }
         Box(Modifier.weight(1f).chatWallpaper(wallpaper, colors)) {
             LazyColumn(
                 Modifier.fillMaxSize().testTag("chat"),

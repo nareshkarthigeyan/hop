@@ -1080,6 +1080,27 @@ read them by tag when joining (last 24 hours, ≤ 600 records per author) and
 take new ones while in the room. So a late joiner or rejoiner gets the room
 from any member or from the pub. `JamRelay` is never shown in a timeline.
 
+**Personal Jams (#92).** A Jam not tied to a chat (`RoomKind::Personal`) is
+announced to the opener's friends as `Content::JamLive` (ContentKind 81):
+
+```
+JamLive  = { sealed: Vec<u8> }                       // ext index 81
+sealed   = 1 ‖ eph_pub(32) ‖ n(1) ‖ slot[48]·n ‖ nonce(12)
+           ‖ ChaCha20-Poly1305(content_key, nonce, postcard(LiveBody), aad = header)
+LiveBody = { room, host, title, started_ms, relay_key, relay_tag,
+             token: Option<[u8; 16]> }               // None: friends can't join
+```
+
+The envelope is the group-chat layout with its own HKDF info
+("hop/jam-live/1/wrap"), sealed to at most 31 friends and the author per record
+(more friends: more records). A reader opens the newest announcement of each
+friend (last 12 hours), folds the room's `JamRelay` records from the host's,
+its own and its friends' feeds (a *viewer* log when there is no token: roles
+and signatures are checked, joins taken as they come), and shows the Jam
+unless it has ended or nothing happened in it for 20 minutes. Only friends
+can open it, so only friends of the host can join. "Show my Jams to friends"
+off: nothing is posted.
+
 **Old phones (0.8 and 0.6).** A 0.9 phone serves `hop/jam/2` and `hop/jam/1`
 too, and dials `hop/jam/3` first:
 

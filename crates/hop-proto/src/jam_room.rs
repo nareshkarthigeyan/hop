@@ -351,6 +351,8 @@ struct Rules {
     join_key: [u8; 32],
     founder: Key,
     founder_open: bool,
+    /// A viewer without the token: joins can't be checked, so they count.
+    viewer: bool,
 }
 
 impl RoomView {
@@ -582,7 +584,7 @@ impl RoomView {
                 true
             }
             Action::Join { proof } => {
-                *proof == join_proof(&rules.join_key, &a) && self.admit(a, None)
+                (rules.viewer || *proof == join_proof(&rules.join_key, &a)) && self.admit(a, None)
             }
             Action::Leave => self.depart(a, true),
             Action::Gone { who } => {
@@ -667,9 +669,20 @@ pub struct RoomLog {
     view: RoomView,
     founder_open: bool,
     max_lamport: u64,
+    viewer: bool,
 }
 
 impl RoomLog {
+    /// A read-only log for showing a room I can't join (a friend's personal
+    /// Jam without "Friends can join"): signatures and roles are checked,
+    /// joins are taken as they come. Never author events into it.
+    pub fn viewer(room: RoomId, founder: Key) -> RoomLog {
+        RoomLog {
+            viewer: true,
+            ..RoomLog::new(room, &[0; 16], founder)
+        }
+    }
+
     /// An empty log for `room`. `founder` is the room's opener as its invite
     /// or announcement says: its `Open` beats any other.
     pub fn new(room: RoomId, token: &Token, founder: Key) -> RoomLog {
@@ -682,6 +695,7 @@ impl RoomLog {
             view: RoomView::default(),
             founder_open: false,
             max_lamport: 0,
+            viewer: false,
         }
     }
 
@@ -738,6 +752,7 @@ impl RoomLog {
             join_key: self.join_key,
             founder: self.founder,
             founder_open: self.founder_open,
+            viewer: self.viewer,
         }
     }
 
@@ -795,6 +810,9 @@ impl RoomLog {
 
     /// Signs and inserts my next event. The event, to send everywhere.
     pub fn author(&mut self, me: &Identity, ts: i64, action: Action) -> Result<Event, ProtoError> {
+        if self.viewer {
+            return Err(ProtoError::Invalid("a viewer does not take part".into()));
+        }
         let ev = Event::sign(
             me,
             EventBody {
