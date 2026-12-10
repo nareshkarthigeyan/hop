@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -60,6 +61,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.layout.positionOnScreen
@@ -895,9 +897,26 @@ private fun rememberChatMedia(media: ChatMedia): ByteArray? {
 @Composable
 private fun ChatPhoto(media: ChatMedia, shape: RoundedCornerShape) {
     val c = HopTheme.colors
-    val bytes = rememberChatMedia(media)
-    val bitmap = remember(bytes) { bytes?.let { ImageCodec.decodeBytes(it, 1600) } }
+    val store = LocalAppContainer.current.images
+    val cached = remember(media.hash) { store.cachedChatPhoto(media.hash) }
+    // Bytes are only read when the photo isn't decoded already.
+    val bytes = if (cached == null) rememberChatMedia(media) else null
+    // Decoded off the main thread, so scrolling a chat full of photos doesn't stutter.
+    val decoded by produceState(cached, media.hash, bytes) {
+        if (value == null && bytes != null) value = store.chatPhoto(media.hash, bytes)
+    }
+    val bitmap = decoded?.asAndroidBitmap()
     val preview = remember(media.preview) { if (media.preview.isNotEmpty()) ImageCodec.decodeBytes(media.preview, 64) else null }
+    val reduced = HopTheme.reducedMotion
+    val reveal = remember(media.hash) { Animatable(if (cached != null) 1f else 0f) }
+    LaunchedEffect(decoded) {
+        if (decoded != null && reveal.value < 1f) {
+            if (reduced) reveal.snapTo(1f) else reveal.animateTo(1f, tween(320, easing = FastOutSlowInEasing))
+        }
+    }
+    // The spinner waits a moment: a photo that loads quickly never flashes one.
+    var slow by remember(media.hash) { mutableStateOf(false) }
+    LaunchedEffect(media.hash) { delay(500); slow = true }
     val ratio = if (media.width > 0 && media.height > 0) (media.width.toFloat() / media.height).coerceIn(0.6f, 1.8f) else 1f
     var open by remember { mutableStateOf(false) }
     Box(
@@ -911,9 +930,13 @@ private fun ChatPhoto(media: ChatMedia, shape: RoundedCornerShape) {
             .testTag("chat-photo"),
         contentAlignment = Alignment.Center,
     ) {
-        val shown = bitmap ?: preview
-        if (shown != null) Image(shown.asImageBitmap(), "Photo", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        if (bitmap == null) ThinSpinner(18.dp, Color.White)
+        if (preview != null && reveal.value < 1f) {
+            Image(preview.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        }
+        decoded?.let {
+            Image(it, "Photo", Modifier.fillMaxSize().graphicsLayer { alpha = reveal.value }, contentScale = ContentScale.Crop)
+        }
+        if (decoded == null && slow) ThinSpinner(18.dp, Color.White)
     }
     if (open && bitmap != null) {
         Dialog(onDismissRequest = { open = false }, properties = androidx.compose.ui.window.DialogProperties(

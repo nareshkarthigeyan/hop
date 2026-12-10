@@ -156,7 +156,15 @@ fun ImageTile(
     var full by remember(image.hash) { mutableStateOf(store.cachedFull(image.hash)) }
     val reduced = HopTheme.reducedMotion
     val alpha = remember(image.hash) { Animatable(if (full != null) 1f else 0f) }
+    // The blurred preview only comes in if the photo takes a moment: a photo that is ready almost at once
+    // appears directly, instead of flashing blur first.
+    val previewAlpha = remember(image.hash) { Animatable(0f) }
+    val shownAt = remember(image.hash) { System.nanoTime() }
     val density = LocalDensity.current
+    LaunchedEffect(image.hash) {
+        kotlinx.coroutines.delay(QUICK_MS)
+        if (alpha.value < 1f) { if (reduced) previewAlpha.snapTo(1f) else previewAlpha.animateTo(1f, tween(200)) }
+    }
 
     // The core may not be running yet, or a read may fail: keep trying (with back-off, and at once when the
     // image arrives or the node starts) instead of leaving a blurred preview for good.
@@ -170,7 +178,8 @@ fun ImageTile(
     }
     LaunchedEffect(full) {
         if (full != null && alpha.value < 1f) {
-            if (reduced) alpha.snapTo(1f) else alpha.animateTo(1f, tween(320))
+            val quick = (System.nanoTime() - shownAt) / 1_000_000 < QUICK_MS
+            if (reduced || quick) alpha.snapTo(1f) else alpha.animateTo(1f, tween(360, easing = androidx.compose.animation.core.FastOutSlowInEasing))
         }
     }
 
@@ -192,7 +201,7 @@ fun ImageTile(
             .testTag("image-${image.hash}"),
         contentAlignment = Alignment.Center,
     ) {
-        if (preview != null && alpha.value < 1f) {
+        if (preview != null && alpha.value < 1f && previewAlpha.value > 0f) {
             val blur = with(density) { 18.dp.toPx() }
             Image(
                 preview,
@@ -201,6 +210,7 @@ fun ImageTile(
                 filterQuality = FilterQuality.Low,
                 modifier = Modifier
                     .fillMaxSize()
+                    .graphicsLayer { this.alpha = previewAlpha.value }
                     .then(
                         if (Build.VERSION.SDK_INT >= 31) {
                             Modifier.graphicsLayer {
@@ -221,7 +231,13 @@ fun ImageTile(
                 null,
                 contentScale = ContentScale.Crop,
                 filterQuality = FilterQuality.Medium,
-                modifier = Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha.value }.testTag("image-full-${image.hash}"),
+                modifier = Modifier.fillMaxSize().graphicsLayer {
+                    this.alpha = alpha.value
+                    // Settles in from a touch larger as it fades: it eases in rather than popping.
+                    val s = 1f + 0.03f * (1f - alpha.value)
+                    scaleX = s
+                    scaleY = s
+                }.testTag("image-full-${image.hash}"),
             )
         }
         if (!available && full == null) {
@@ -229,6 +245,9 @@ fun ImageTile(
         }
     }
 }
+
+/** A photo ready within this long after its tile appears shows directly, with no blur or fade. */
+private const val QUICK_MS = 120L
 
 @Composable
 private fun LoadPill(loading: Boolean) {

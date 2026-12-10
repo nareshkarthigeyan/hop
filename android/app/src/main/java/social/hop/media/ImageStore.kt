@@ -39,6 +39,10 @@ class ImageStore(private val backend: HopBackend, private val scope: CoroutineSc
         override fun sizeOf(key: String, value: ImageBitmap): Int = value.width * value.height * 4
     }
     private val previews = LruCache<String, ImageBitmap>(400)
+    /** Decoded chat photos, so scrolling back through a chat doesn't decode them again. */
+    private val chatPhotos = object : LruCache<String, ImageBitmap>(CHAT_CACHE_BYTES) {
+        override fun sizeOf(key: String, value: ImageBitmap): Int = value.width * value.height * 4
+    }
 
     private val _ready = MutableSharedFlow<String>(extraBufferCapacity = 64)
     /** Hashes whose full image just arrived on this phone. */
@@ -99,6 +103,15 @@ class ImageStore(private val backend: HopBackend, private val scope: CoroutineSc
 
     fun cachedFull(hash: String): ImageBitmap? = full.get(hash)
 
+    fun cachedChatPhoto(hash: String): ImageBitmap? = chatPhotos.get(hash)
+
+    /** A chat photo decoded off the main thread, at most [maxEdge] px, and kept for the next time it scrolls by. */
+    suspend fun chatPhoto(hash: String, bytes: ByteArray, maxEdge: Int = 1200): ImageBitmap? {
+        chatPhotos.get(hash)?.let { return it }
+        val bmp = withContext(Dispatchers.Default) { runCatching { ImageCodec.decodeBytes(bytes, maxEdge) }.getOrNull() } ?: return null
+        return bmp.asImageBitmap().also { chatPhotos.put(hash, it) }
+    }
+
     /** The stored bytes of a full image, if it's on this phone. */
     suspend fun bytes(hash: String): ByteArray? = runCatching { backend.image(hash) }.getOrNull()
 
@@ -135,7 +148,10 @@ class ImageStore(private val backend: HopBackend, private val scope: CoroutineSc
     }
 
     companion object {
-        private const val FULL_CACHE_BYTES = 48 * 1024 * 1024
+        /** A sixth of the app's heap, between 48 and 128 MB: enough that scrolling back doesn't decode again. */
+        private val FULL_CACHE_BYTES: Int =
+            (Runtime.getRuntime().maxMemory() / 6).coerceIn(48L * 1024 * 1024, 128L * 1024 * 1024).toInt()
+        private const val CHAT_CACHE_BYTES = 32 * 1024 * 1024
         const val MAX_ATTEMPTS = 8
 
         /** Wait before retry [attempt]: 0.5 s doubling up to 30 s (0.5, 1, 2, 4, 8, 16, 30, 30). */
