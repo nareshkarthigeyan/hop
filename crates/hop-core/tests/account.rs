@@ -48,16 +48,13 @@ fn delete_account_withdraws_everything_and_wipes_the_phone() {
     assert!(done.wiped);
     assert!(done.peers_reached >= 1, "{done:?}");
 
-    // B's phone drops the posts, the like, the profile and the follow.
+    // B's phone drops the posts, the like, the profile and the follow. A
+    // peer counts as reached only once it has stored everything, so the
+    // deletions are already on B when delete_account returns.
     let a_id = a.feed_id();
-    assert!(
-        wait_until(T, || {
-            !has_post(&b, &a_id, "first")
-                && !has_post(&b, &a_id, "second")
-                && !reply_held(&b, &a_id)
-        })
-        .is_some()
-    );
+    assert!(!has_post(&b, &a_id, "first"));
+    assert!(!has_post(&b, &a_id, "second"));
+    assert!(!reply_held(&b, &a_id));
     assert!(
         wait_until(T, || {
             b.profile(a_id.clone())

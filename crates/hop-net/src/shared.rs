@@ -103,6 +103,9 @@ pub(crate) struct Peer {
     pub rehello: Notify,
     /// The peer sent a Hello: answer it.
     pub answer: Notify,
+    /// account: send what the peer lacks, then end our stream and wait for
+    /// the peer to close the connection (see `Net::drain`).
+    pub drain: Notify,
     /// Extra frames to send (invite handshake, DM hints).
     pub control: mpsc::Sender<Frame>,
     pub cancel: CancellationToken,

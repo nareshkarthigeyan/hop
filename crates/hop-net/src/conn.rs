@@ -250,6 +250,16 @@ impl Writer {
                     }
                 }
                 _ = peer.rehello.notified() => self.maybe_rehello().await?,
+                _ = peer.drain.notified() => {
+                    // account: everything the peer lacks, then the end of our stream. The
+                    // peer's reader stores every frame before it reads the end, and then
+                    // closes the connection: that close is the proof it has it all. Don't
+                    // close it ourselves (that would drop data still in flight).
+                    self.send_diffs(None).await?;
+                    let _ = self.send.finish();
+                    peer.conn.closed().await;
+                    return Ok(());
+                }
                 Some(f) = control.recv() => self.write(&f).await?,
                 Some(feed) = dirty.recv() => {
                     let mut feeds = vec![feed];
@@ -376,6 +386,7 @@ pub(crate) async fn run(
         dirty: dirty_tx,
         rehello: Notify::new(),
         answer: Notify::new(),
+        drain: Notify::new(),
         control: control_tx,
         cancel: cancel.clone(),
     });

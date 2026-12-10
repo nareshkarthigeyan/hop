@@ -11,13 +11,11 @@ use std::time::{Duration, Instant};
 
 use hop_proto::{AvatarField, Content, mnemonic};
 
-use crate::node::{BLOBS_DIR, DB_FILE, HopNode, IDENTITY_FILE};
+use crate::node::{BLOBS_DIR, DB_FILE, HopNode, IDENTITY_FILE, lock};
 use crate::types::HopError;
 
-/// Longest `delete_account` waits for peers to take the withdrawals.
+/// Longest `delete_account` waits for peers to store the withdrawals.
 const MAX_WAIT_SECS: u32 = 30;
-/// How often it checks while waiting.
-const POLL: Duration = Duration::from_millis(200);
 
 /// What `delete_account` did.
 #[derive(Clone, Debug, Default, PartialEq, Eq, uniffi::Record)]
@@ -36,20 +34,26 @@ pub struct AccountDeletion {
 }
 
 impl HopNode {
-    /// Waits until every connected peer that replicates my feed has been
-    /// sent all of it, or until `deadline`. Returns how many have.
-    fn wait_pushed(&self, deadline: Instant) -> u32 {
-        let me = self.public_key();
-        loop {
-            let head = self.head_seq(&me);
-            let listing = self.peers_listing(&me);
-            let reached = listing.iter().filter(|(_, s)| *s >= head).count() as u32;
-            let all = !listing.is_empty() && reached as usize == listing.len();
-            if all || Instant::now() >= deadline {
-                return reached;
-            }
-            std::thread::sleep(POLL);
-        }
+    /// Makes sure connected peers that replicate my feed have stored all of
+    /// it (`Net::drain`), waiting until `deadline`. Returns how many have.
+    ///
+    /// Not "sent": what the sync writer counts as sent has only been queued
+    /// on the connection, and stopping the node closes connections, which
+    /// drops anything still in flight. Wiping after that could leave a friend
+    /// with none of the deletions.
+    ///
+    /// Takes the network out of the node first (as `stop` does) so nothing
+    /// waits on its lock meanwhile, and shuts it down after.
+    fn drain_peers(&self, deadline: Instant) -> u32 {
+        let Some(net) = lock(&self.inner.net).take() else {
+            return 0;
+        };
+        let left = deadline.saturating_duration_since(Instant::now());
+        self.block_on(async move {
+            let reached = net.drain(left).await;
+            net.shutdown().await;
+            reached
+        })
     }
 
     /// Removes this node's identity key, database and image store.
@@ -127,15 +131,13 @@ impl HopNode {
             is_pub: false,
             avatar: Some(AvatarField::Clear),
         })?;
-        // Half the time for these, the rest after unfollowing (which may
-        // let my side drop connections to people I no longer follow).
-        self.wait_pushed(started + wait / 2);
-
         for feed in &activity.following {
             self.publish(Content::Unfollow { feed: *feed })?;
             out.unfollowed += 1;
         }
-        out.peers_reached = self.wait_pushed(started + wait);
+        // Everything is published: hand it all to connected peers and wait
+        // until they have stored it, before the node and its files go.
+        out.peers_reached = self.drain_peers(started + wait);
 
         self.stop();
         self.wipe_files()?;
