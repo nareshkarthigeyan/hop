@@ -38,6 +38,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Row
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -239,6 +240,9 @@ fun HomeScreen() {
         }
         Box(Modifier.weight(1f).tabSwipeAtEdges { pager.currentPage }) {
             HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { it }) { page ->
+                // Each page keeps its drawing to itself: the neighbouring page is composed beside it, and
+                // anything drawn past a page's edge (an animating image, a ripple) would show on the other.
+                Box(Modifier.fillMaxSize().clipToBounds()) {
                 if (page == 0) {
                     PostList(
                         state = following,
@@ -286,6 +290,7 @@ fun HomeScreen() {
                             )
                         },
                     )
+                }
                 }
             }
             ComposeFab(

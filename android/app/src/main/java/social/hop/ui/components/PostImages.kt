@@ -35,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
@@ -186,6 +187,10 @@ fun ImageTile(
     val loading = image.hash in fetching
     Box(
         modifier
+            // The blurred preview is drawn 8% oversize and the full image scales in from 3% larger: keep both
+            // inside the tile, or they spill over the tiles beside it (the grid's 2dp gaps) and, at a page's
+            // edge, into the neighbouring page of a pager (a Network image on Friends' right side).
+            .clipToBounds()
             .background(c.raised)
             // With a double tap (like), a single tap waits a short moment to be sure it is one.
             .quickTaps(
