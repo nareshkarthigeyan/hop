@@ -162,6 +162,66 @@ class MoneyShots : ScreenshotTest() {
         }
     }
 
+    /** Today's rates, as fetched (fixed numbers; dated today so the sheet says "today"). */
+    private val rates = social.hop.data.RateTable(
+        "INR", java.time.LocalDate.now().toString(),
+        mapOf("USD" to java.math.BigDecimal("0.011979"), "EUR" to java.math.BigDecimal("0.01105"), "GBP" to java.math.BigDecimal("0.00941")),
+    )
+
+    /** Kenji pays his ₹ share in dollars, at today's rate. */
+    @Test
+    fun settleUpCrossCurrency() = shots("money-settle-up-cross") { WithContainer {
+        val ctx = androidx.compose.ui.platform.LocalContext.current
+        androidx.compose.runtime.remember { social.hop.data.FxRates.get(ctx).apply { setOn(true); cache(rates) } }
+        SheetShot({ ChatBehind() }) {
+            SettleUpBody(group, items, ledger, people, MoneyOpen.Settle(group, kenji.feed, me.feed, null, "INR"), initialPayCurrency = "USD") {}
+        }
+    } }
+
+    /** Rates off (or none for this currency): it asks for the rate. */
+    @Test
+    fun settleUpCrossCurrencyNoRates() = shots("money-settle-up-cross-manual") { WithContainer {
+        val ctx = androidx.compose.ui.platform.LocalContext.current
+        androidx.compose.runtime.remember { social.hop.data.FxRates.get(ctx).apply { setOn(false) } }
+        SheetShot({ ChatBehind() }) {
+            SettleUpBody(group, items, ledger, people, MoneyOpen.Settle(group, kenji.feed, me.feed, null, "INR"), initialPayCurrency = "USD") {}
+        }
+    } }
+
+    /** Add expense → the currency chip: recent and common first, then every currency. */
+    @Test
+    fun currencyList() = shots("money-add-expense-currencies") {
+        SheetShot({ ChatBehind() }) { social.hop.ui.money.CurrencyPickerBody("INR", listOf("USD", "THB"), {}) }
+    }
+
+    @Test
+    fun currencySearch() = shots("money-currency-search") {
+        SheetShot({ ChatBehind() }) { social.hop.ui.money.CurrencyPickerBody("INR", listOf("USD"), {}, initialQuery = "dollar") }
+    }
+
+    /** "Show everything in ₹": approximate totals; the real figures stay per currency. */
+    @Test
+    fun moneyPageConverted() = shots("money-page-converted") {
+        Column {
+            HopTopBar("Money", onBack = {})
+            MoneyContent(
+                MoneyState(
+                    loaded = true,
+                    friends = listOf(
+                        MoneyLine(kenji.feed, "Kenji", kenji, mapOf("INR" to 211_650L)),
+                        MoneyLine(maya.feed, "Maya", maya, mapOf("INR" to -63_000L, "EUR" to 4_000L)),
+                        MoneyLine(ana.feed, "Ana", ana, mapOf("INR" to 61_650L, "USD" to -1_250L)),
+                    ),
+                    groups = listOf(MoneyLine(group, "Goa trip", null, mapOf("INR" to 210_300L))),
+                    overall = mapOf("INR" to 210_300L, "USD" to -1_250L, "EUR" to 4_000L),
+                ),
+                upi = "naresh@okhdfc",
+                onUpi = {}, onFriend = {}, onGroup = {},
+                convert = social.hop.ui.money.ConvertView(true, "INR", rates.copy(date = "2026-12-10"), true),
+            )
+        }
+    }
+
     @Test
     fun moneyEmpty() = shots("money-page-empty") {
         Column {

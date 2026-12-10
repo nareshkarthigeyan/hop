@@ -19,6 +19,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -31,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import social.hop.data.Expense
 import social.hop.data.Ledger
 import social.hop.data.Money
+import social.hop.data.amountWords
 import social.hop.data.MoneyPrefs
 import social.hop.data.Payment
 import social.hop.data.Splits
@@ -67,6 +70,15 @@ fun SplitsPanel(chat: String, items: List<ChatItem>) {
     val context = LocalContext.current
     val prefs = remember { MoneyPrefs.get(context) }
     val noSimplify by prefs.noSimplify.collectAsState()
+    val fx = remember { social.hop.data.FxRates.get(context) }
+    val convertOn by fx.converted.collectAsState()
+    val home by fx.home.collectAsState()
+    val table by fx.table.collectAsState()
+    val ratesOn by fx.on.collectAsState()
+    val recent by fx.recent.collectAsState()
+    var pickHome by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(convertOn, home, ratesOn) { if (convertOn) fx.refresh() }
+    if (pickHome) CurrencySheet(home, recent, onPick = { fx.setHome(it); pickHome = false }, onDismiss = { pickHome = false })
     MoneySheets(chat, items)
     SplitsContent(
         chat = chat,
@@ -77,6 +89,9 @@ fun SplitsPanel(chat: String, items: List<ChatItem>) {
         onAdd = { MoneyOpen.request(MoneyOpen.Add(chat)) },
         onSettle = { from, to, amount, cur -> MoneyOpen.request(MoneyOpen.Settle(chat, from, to, amount, cur)) },
         onOpen = { MoneyOpen.request(MoneyOpen.Details(chat, it)) },
+        convert = ConvertView(convertOn, home, table?.takeIf { it.has(home) }, ratesOn),
+        onConvert = fx::setConverted,
+        onHome = { pickHome = true },
     )
 }
 
@@ -91,6 +106,9 @@ fun SplitsContent(
     onAdd: () -> Unit,
     onSettle: (from: FeedId?, to: FeedId?, amount: Long?, currency: String?) -> Unit,
     onOpen: (id: String) -> Unit,
+    convert: ConvertView = ConvertView(),
+    onConvert: (Boolean) -> Unit = {},
+    onHome: () -> Unit = {},
 ) {
     val c = HopTheme.colors
     val me = people.me
@@ -127,6 +145,15 @@ fun SplitsContent(
                     color = c.text,
                 )
             }
+            val conv = convert.total(mine.toMap())?.takeIf { mine.size > 1 || mine.any { it.first != convert.home } }
+            if (conv != null) {
+                Text(
+                    "≈ " + myStanding(conv.total, conv.currency).replaceFirstChar { it.lowercase() }.let { if (conv.total == 0L) "all square" else it } + " in all",
+                    style = HopTheme.type.callout.copy(fontFeatureSettings = "tnum"),
+                    color = c.secondary,
+                    modifier = Modifier.testTag("splits-converted"),
+                )
+            }
             Text(
                 "${ledger.live.size} expense${if (ledger.live.size == 1) "" else "s"}" + (ledger.livePayments.size.takeIf { it > 0 }?.let { " · $it payment${if (it == 1) "" else "s"}" } ?: ""),
                 style = HopTheme.type.caption,
@@ -137,6 +164,10 @@ fun SplitsContent(
             Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
                 PillButton("Add expense", onAdd, style = ButtonStyle.Accent, small = true, modifier = Modifier.testTag("splits-add"))
                 PillButton("Settle up", { onSettle(null, null, null, null) }, style = ButtonStyle.Outline, small = true, modifier = Modifier.testTag("splits-settle"))
+            }
+            if (convert.offered(ledger.currencies) || (convert.on && ledger.currencies.size > 1)) {
+                Spacer(Modifier.height(Space.m))
+                ConvertRow(convert, onConvert, onHome)
             }
         }
 
@@ -279,7 +310,7 @@ private fun PaymentRow(p: Payment, people: MoneyPeople, onClick: () -> Unit) {
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        Text(Money.format(p.amount, p.currency), style = HopTheme.type.callout.copy(fontFeatureSettings = "tnum"), color = c.secondary)
+        Text(p.amountWords(), style = HopTheme.type.callout.copy(fontFeatureSettings = "tnum"), color = c.secondary, maxLines = 1)
     }
 }
 

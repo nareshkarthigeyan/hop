@@ -243,6 +243,7 @@ private fun PrivacySettings() {
         SettingsHeader("Chats", first = true)
         social.hop.ui.messages.ChatPrivacySettings() // chat: read receipts ("Seen")
         social.hop.ui.components.LinkPreviewSetting() // links: pref `link_previews`, default on
+        social.hop.ui.money.ExchangeRatesSetting() // money lane (#95): rates for splits, default on
 
         SettingsHeader("Media")
         val container = LocalAppContainer.current

@@ -6,11 +6,11 @@ import social.hop.data.model.ChatItem
 import social.hop.data.model.FeedId
 
 /** How an expense is shared. */
-enum class SplitType(val code: String, val label: String) {
-    EQUAL("eq", "Equally"),
-    EXACT("ex", "Exact amounts"),
-    PERCENT("pc", "Percentages"),
-    SHARES("sh", "Shares"),
+enum class SplitType(val code: String, val label: String, val short: String) {
+    EQUAL("eq", "Equally", "Equally"),
+    EXACT("ex", "Exact amounts", "Exact"),
+    PERCENT("pc", "Percentages", "Percent"),
+    SHARES("sh", "Shares", "Shares"),
     ;
 
     companion object {
@@ -83,7 +83,14 @@ data class Payment(
     val currency: String,
     val note: String = "",
     val deleted: Boolean = false,
-)
+    /** Paid in another currency: what changed hands, at [rate] ([currency] per one [paidCurrency]). */
+    val paid: Long? = null,
+    val paidCurrency: String? = null,
+    val rate: String? = null,
+) {
+    /** Paid in a different currency from the debt it settles. */
+    val crossCurrency: Boolean get() = paid != null && paidCurrency != null && paidCurrency != currency
+}
 
 /** "[from] pays [to] [amount]". */
 data class Transfer(val from: FeedId, val to: FeedId, val amount: Long, val currency: String)
@@ -182,8 +189,9 @@ object Splits {
     fun fallback(name: String, d: ExpenseData): String =
         "$name added ${Money.format(d.amount, d.currency)} · ${d.note.ifBlank { "an expense" }}\nUpdate Hop to see the split"
 
-    fun paymentFallback(fromName: String, toName: String, amount: Long, currency: String): String =
-        "$fromName paid $toName ${Money.format(amount, currency)}\nUpdate Hop to see it"
+    fun paymentFallback(fromName: String, toName: String, amount: Long, currency: String, paid: Long? = null, paidCurrency: String? = null): String =
+        "$fromName paid $toName " + (if (paid != null && paidCurrency != null && paidCurrency != currency) "${Money.format(paid, paidCurrency)} (${Money.format(amount, currency)})" else Money.format(amount, currency)) +
+            "\nUpdate Hop to see it"
 
     fun encode(d: ExpenseData, op: String? = null): String = JSONObject().apply {
         if (op != null) put("op", op)
@@ -201,9 +209,25 @@ object Splits {
     fun edit(d: ExpenseData): String = encode(d, "edit")
     fun delete(): String = JSONObject().put("op", "del").toString()
 
-    fun payment(from: FeedId, to: FeedId, amount: Long, currency: String, note: String = "", upi: String? = null): String = JSONObject()
+    /**
+     * A payment. [amount] in [currency] is what it settles (and what balances use, on every
+     * phone, old ones included). Paid in another currency: [paid] of [paidCurrency] at [rate]
+     * ([currency] per one [paidCurrency]), kept so everyone sees exactly what was used.
+     */
+    fun payment(
+        from: FeedId,
+        to: FeedId,
+        amount: Long,
+        currency: String,
+        note: String = "",
+        upi: String? = null,
+        paid: Long? = null,
+        paidCurrency: String? = null,
+        rate: String? = null,
+    ): String = JSONObject()
         .put("v", 1).put("f", from).put("t", to).put("a", amount).put("c", currency).put("n", note.trim().take(NOTE_MAX))
         .apply { upi?.let { put("u", it) } }
+        .apply { if (paid != null && paidCurrency != null && paidCurrency != currency && rate != null) put("pa", paid).put("pc", paidCurrency).put("r", rate) }
         .toString()
 
     fun upiRecord(upi: String): String = JSONObject().put("u", upi.trim()).toString()
@@ -271,7 +295,14 @@ object Splits {
         if (from.isEmpty() || to.isEmpty() || from == to || adder !in setOf(from, to)) return null
         if (amount !in 1..Money.MAX_MINOR || !Money.isCurrency(cur)) return null
         val deleted = edits(item.apps, adder).any { runCatching { JSONObject(it.data).optString("op") }.getOrNull() == "del" }
-        return Payment(item.id, adder, item.ts, from, to, amount, cur, clean(o.optString("n"), NOTE_MAX), deleted)
+        val pc = o.optString("pc").takeIf { Money.isCurrency(it) && it != cur }
+        val pa = o.optLong("pa", -1).takeIf { pc != null && it in 1..Money.MAX_MINOR }
+        val r = o.optString("r").takeIf { pa != null && Fx.parseRate(it) != null }
+        val cross = pc != null && pa != null && r != null
+        return Payment(
+            item.id, adder, item.ts, from, to, amount, cur, clean(o.optString("n"), NOTE_MAX), deleted,
+            paid = if (cross) pa else null, paidCurrency = if (cross) pc else null, rate = if (cross) r else null,
+        )
     }
 
     /** The adder's edits, in the order they made them. */

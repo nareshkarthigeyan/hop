@@ -61,6 +61,11 @@ import social.hop.data.Expense
 import social.hop.data.ExpenseData
 import social.hop.data.Ledger
 import social.hop.data.Money
+import social.hop.data.rateWords
+import social.hop.data.Fx
+import social.hop.data.FxRates
+import social.hop.data.RateTable
+import social.hop.data.amountWords
 import social.hop.data.MoneyKind
 import social.hop.data.MoneyPrefs
 import social.hop.data.Payment
@@ -96,8 +101,8 @@ fun MoneySheets(chat: String, items: List<ChatItem>) {
     var celebrate by remember { mutableStateOf<String?>(null) }
     val close = { MoneyOpen.clear() }
     when (a) {
-        is MoneyOpen.Add -> ExpenseEditor(chat, null, people, onDismiss = close)
-        is MoneyOpen.Edit -> ledger.expenses.firstOrNull { it.id == a.id }?.let { ExpenseEditor(chat, it, people, onDismiss = close) } ?: close()
+        is MoneyOpen.Add -> ExpenseEditor(chat, null, people, ledger, onDismiss = close)
+        is MoneyOpen.Edit -> ledger.expenses.firstOrNull { it.id == a.id }?.let { ExpenseEditor(chat, it, people, ledger, onDismiss = close) } ?: close()
         is MoneyOpen.Details -> {
             val e = ledger.expenses.firstOrNull { it.id == a.id }
             val p = ledger.payments.firstOrNull { it.id == a.id }
@@ -185,21 +190,23 @@ internal fun pct(bp: Long): String = if (bp % 100 == 0L) "${bp / 100}%" else "${
 
 /** Adds an expense, or edits one I added. */
 @Composable
-fun ExpenseEditor(chat: String, existing: Expense?, people: MoneyPeople, onDismiss: () -> Unit) {
-    HopSheet(onDismiss = onDismiss, tag = "expense-editor") { ExpenseEditorBody(chat, existing, people, onDismiss) }
+fun ExpenseEditor(chat: String, existing: Expense?, people: MoneyPeople, ledger: Ledger?, onDismiss: () -> Unit) {
+    HopSheet(onDismiss = onDismiss, tag = "expense-editor") { ExpenseEditorBody(chat, existing, people, ledger, onDismiss = onDismiss) }
 }
 
 /** The editor's content (the sheet, or a screenshot). */
 @Composable
-fun ExpenseEditorBody(chat: String, existing: Expense?, people: MoneyPeople, onDismiss: () -> Unit) {
+fun ExpenseEditorBody(chat: String, existing: Expense?, people: MoneyPeople, ledger: Ledger? = null, onDismiss: () -> Unit) {
     val c = HopTheme.colors
     val container = LocalAppContainer.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val haptics = rememberHaptics()
     val upi by MoneyPrefs.get(context).upi.collectAsState()
+    val fx = remember { FxRates.get(context) }
+    val recent by fx.recent.collectAsState()
     val d0 = existing?.current
-    var currency by rememberSaveable { mutableStateOf(d0?.currency ?: Money.DEFAULT_CURRENCY) }
+    var currency by rememberSaveable { mutableStateOf(d0?.currency ?: Fx.defaultCurrency(ledger, recent)) }
     var amountText by rememberSaveable { mutableStateOf(d0?.let { Money.plain(it.amount, it.currency).removeSuffix(".00") } ?: "") }
     var note by rememberSaveable { mutableStateOf(d0?.note ?: "") }
     var payer by rememberSaveable { mutableStateOf(d0?.payer) }
@@ -238,20 +245,11 @@ fun ExpenseEditorBody(chat: String, existing: Expense?, people: MoneyPeople, onD
             Spacer(Modifier.height(Space.l))
             // The amount, big, with its currency.
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier.clip(CircleShape).background(c.raised).clickable { currencyOpen = !currencyOpen }.padding(horizontal = 12.dp, vertical = 8.dp).testTag("expense-currency"),
-                ) { Text("${Money.symbol(currency).trim()} $currency", style = HopTheme.type.label, color = c.text) }
+                CurrencyChip(currency, "expense-currency") { currencyOpen = true }
                 Spacer(Modifier.width(Space.m))
                 val focus = remember { FocusRequester() }
                 LaunchedEffect(Unit) { if (existing == null) runCatching { focus.requestFocus() } }
                 AmountField(amountText, { amountText = it }, currency, "expense-amount", focus, showSymbol = false, modifier = Modifier.weight(1f))
-            }
-            if (currencyOpen) {
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = Space.s), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Money.COMMON.forEach { code ->
-                        Chip(code, code == currency) { currency = code; currencyOpen = false }
-                    }
-                }
             }
             Spacer(Modifier.height(Space.m))
             MoneyTextField(note, { note = it.take(Splits.NOTE_MAX) }, "What was it for?", "expense-note")
@@ -261,9 +259,12 @@ fun ExpenseEditorBody(chat: String, existing: Expense?, people: MoneyPeople, onD
             Spacer(Modifier.height(Space.l))
 
             SectionLabel("Split")
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                SplitType.entries.forEach { t -> Chip(t.label, t == type, tag = "split-type-${t.code}") { type = t } }
-            }
+            Segmented(
+                SplitType.entries.map { it.short },
+                SplitType.entries.indexOf(type),
+                { type = SplitType.entries[it] },
+                tags = SplitType.entries.map { "split-type-${it.code}" },
+            )
             Spacer(Modifier.height(Space.s))
             val owed = if (amount != null && check.ok) check.split?.owed(amount) else null
             everyone.forEach { f ->
@@ -302,6 +303,7 @@ fun ExpenseEditorBody(chat: String, existing: Expense?, people: MoneyPeople, onD
                     val json = if (existing == null) Splits.encode(d) else Splits.edit(d)
                     if (!Splits.fits(json)) { container.toast("That's too many people for one expense"); return@PillButton }
                     sending = true
+                    fx.used(currency)
                     scope.launch {
                         runCatching {
                             if (existing == null) {
@@ -333,6 +335,9 @@ fun ExpenseEditorBody(chat: String, existing: Expense?, people: MoneyPeople, onD
             onPick = { payer = it; pickingPayer = false },
             onDismiss = { pickingPayer = false },
         )
+    }
+    if (currencyOpen) {
+        CurrencySheet(currency, recent, onPick = { currency = it; currencyOpen = false }, onDismiss = { currencyOpen = false })
     }
 }
 
@@ -512,7 +517,17 @@ fun PaymentDetails(chat: String, p: Payment, people: MoneyPeople, onDismiss: () 
     HopSheet(onDismiss = onDismiss, tag = "payment-details") {
         Text("${people.name(p.from)} paid ${people.inline(p.to)}", style = HopTheme.type.headline, color = c.text)
         Spacer(Modifier.height(Space.s))
-        Text(Money.format(p.amount, p.currency, decimals = p.amount % 100 != 0L), style = amountStyle(), color = if (p.deleted) c.tertiary else c.text)
+        if (p.crossCurrency) {
+            Text(Money.format(p.paid!!, p.paidCurrency!!, decimals = p.paid % 100 != 0L), style = amountStyle(), color = if (p.deleted) c.tertiary else c.text)
+            Text(
+                "Settles ${Money.format(p.amount, p.currency, decimals = true)} ${p.rateWords().orEmpty()}",
+                style = HopTheme.type.callout.copy(fontFeatureSettings = "tnum"),
+                color = c.text,
+                modifier = Modifier.testTag("payment-rate"),
+            )
+        } else {
+            Text(Money.format(p.amount, p.currency, decimals = p.amount % 100 != 0L), style = amountStyle(), color = if (p.deleted) c.tertiary else c.text)
+        }
         Text(
             "Recorded by ${people.inline(p.adder)} · ${moneyDay(p.ts)}" + if (p.deleted) " · deleted" else "",
             style = HopTheme.type.callout,
@@ -551,12 +566,20 @@ fun upiUri(upi: String, name: String, amount: Long, note: String): Uri = Uri.Bui
  */
 @Composable
 fun SettleUpSheet(chat: String, items: List<ChatItem>, ledger: Ledger, people: MoneyPeople, ask: MoneyOpen.Settle, onDone: (evenWith: String?) -> Unit, onDismiss: () -> Unit) {
-    HopSheet(onDismiss = onDismiss, tag = "settle-sheet") { SettleUpBody(chat, items, ledger, people, ask, onDone) }
+    HopSheet(onDismiss = onDismiss, tag = "settle-sheet") { SettleUpBody(chat, items, ledger, people, ask, onDone = onDone) }
 }
 
 /** Settle up's content (the sheet, or a screenshot). */
 @Composable
-fun SettleUpBody(chat: String, items: List<ChatItem>, ledger: Ledger, people: MoneyPeople, ask: MoneyOpen.Settle, onDone: (evenWith: String?) -> Unit) {
+fun SettleUpBody(
+    chat: String,
+    items: List<ChatItem>,
+    ledger: Ledger,
+    people: MoneyPeople,
+    ask: MoneyOpen.Settle,
+    initialPayCurrency: String? = null,
+    onDone: (evenWith: String?) -> Unit,
+) {
     val c = HopTheme.colors
     val container = LocalAppContainer.current
     val context = LocalContext.current
@@ -587,13 +610,43 @@ fun SettleUpBody(chat: String, items: List<ChatItem>, ledger: Ledger, people: Mo
     // Prefill only an amount that belongs to this pair (a suggestion for another pair would mislead).
     val prefill = ask.amount ?: full
     var amountText by remember { mutableStateOf(prefill?.let { Money.plain(it, currency).removeSuffix(".00") } ?: "") }
+    // "Full": the field follows the whole debt (in whatever currency I pay in).
+    var fullMode by remember { mutableStateOf(prefill != null && prefill == full) }
     var picking by remember { mutableStateOf<String?>(null) }
     val amountFocus = remember { FocusRequester() }
     var sending by remember { mutableStateOf(false) }
     var paidWithUpi by remember { mutableStateOf(false) }
-    val amount = Money.parse(amountText, currency)
+
+    // Paying in another currency: at today's rate (editable), or one I type when rates are off.
+    val fx = remember { FxRates.get(context) }
+    val ratesOn by fx.on.collectAsState()
+    val table by fx.table.collectAsState()
+    val recent by fx.recent.collectAsState()
+    var payCurrency by remember { mutableStateOf(initialPayCurrency ?: currency) }
+    var choosingCurrency by remember { mutableStateOf(false) }
+    val cross = payCurrency != currency
+    val auto = if (cross && ratesOn) table?.rate(payCurrency, currency) else null
+    var rateText by remember(payCurrency, currency, auto) { mutableStateOf(auto?.let { Fx.showRate(it) } ?: "") }
+    LaunchedEffect(cross, ratesOn) { if (cross && ratesOn) fx.refresh() }
+    val rate = if (cross) Fx.parseRate(rateText) else null
+    val fullPaid = full?.let { if (!cross) it else rate?.let { r -> Fx.cost(it, currency, payCurrency, r) } }
+    val shownText = when {
+        !fullMode -> amountText
+        fullPaid != null -> Money.plain(fullPaid, payCurrency).removeSuffix(".00")
+        cross -> ""
+        else -> amountText
+    }
+    val paid = Money.parse(shownText, payCurrency)
+    // What it settles, in the debt's currency (what every phone's balances use).
+    val amount = when {
+        paid == null -> null
+        !cross -> paid
+        rate == null -> null
+        full != null && paid == fullPaid -> full
+        else -> Fx.convert(paid, payCurrency, currency, rate)
+    }
     val payeeUpi = to?.let { Splits.upiOf(items, it) }
-    val canUpi = from == me && to != null && to != me && payeeUpi != null && currency == "INR" && amount != null
+    val canUpi = from == me && to != null && to != me && payeeUpi != null && payCurrency == "INR" && paid != null
     val valid = from != null && to != null && from != to && amount != null && (from == me || to == me)
     val everyone = remember(people, ledger) { (people.members.map { it.feed } + ledger.people).distinct() }
 
@@ -613,8 +666,9 @@ fun SettleUpBody(chat: String, items: List<ChatItem>, ledger: Ledger, people: Mo
                             .clip(RoundedCornerShape(14.dp))
                             .background(if (on) c.raised else c.background)
                             .clickable {
-                                from = t.from; to = t.to; currency = t.currency
+                                from = t.from; to = t.to; currency = t.currency; payCurrency = t.currency
                                 amountText = Money.plain(t.amount, t.currency).removeSuffix(".00")
+                                fullMode = true
                             }
                             .padding(horizontal = 12.dp, vertical = 10.dp)
                             .testTag("settle-suggestion"),
@@ -635,31 +689,55 @@ fun SettleUpBody(chat: String, items: List<ChatItem>, ledger: Ledger, people: Mo
                 onPickTo = { picking = "to" },
                 onSwap = {
                     val f = from; from = to; to = f
-                    fullFor(from, to, currency)?.let { amountText = Money.plain(it, currency).removeSuffix(".00") }
+                    fullFor(from, to, currency)?.let { amountText = Money.plain(it, currency).removeSuffix(".00"); fullMode = true }
                 },
             )
             Spacer(Modifier.height(Space.m))
             Spacer(Modifier.height(Space.s))
-            AmountField(amountText, { amountText = it }, currency, "settle-amount", amountFocus)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CurrencyChip(payCurrency, "settle-currency") { choosingCurrency = true }
+                Spacer(Modifier.width(Space.m))
+                AmountField(shownText, { amountText = it; fullMode = false }, payCurrency, "settle-amount", amountFocus, showSymbol = false, modifier = Modifier.weight(1f))
+            }
             if (full != null) {
-                Row(Modifier.padding(top = Space.s), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Chip("Full amount ${Money.format(full, currency)}", amount == full, tag = "settle-full") {
-                        amountText = Money.plain(full, currency).removeSuffix(".00")
-                    }
-                    Chip("Part", amount != null && amount < full, tag = "settle-part") {
-                        amountText = ""
-                        runCatching { amountFocus.requestFocus() }
-                    }
-                }
+                Spacer(Modifier.height(Space.s))
+                Segmented(
+                    listOf("Full ${Money.format(full, currency)}", "Part"),
+                    if (fullMode || (paid != null && paid == fullPaid)) 0 else 1,
+                    { i ->
+                        if (i == 0) {
+                            fullMode = true
+                        } else {
+                            fullMode = false
+                            amountText = ""
+                            runCatching { amountFocus.requestFocus() }
+                        }
+                    },
+                    tags = listOf("settle-full", "settle-part"),
+                )
+            }
+            if (cross) {
+                Spacer(Modifier.height(Space.m))
+                RateBox(
+                    paid = paid, payCurrency = payCurrency, settles = amount, currency = currency,
+                    rateText = rateText, onRate = { rateText = it },
+                    source = when {
+                        auto != null && rate != null && Fx.showRate(auto) == Fx.showRate(rate) -> table?.let { rateSource(it) }
+                        rate != null -> "your rate"
+                        else -> null
+                    },
+                    unavailable = auto == null,
+                    ratesOn = ratesOn,
+                )
             }
             if (from != null && to != null && from != me && to != me) {
                 Text("You can record payments you made or got.", style = HopTheme.type.caption, color = c.accentText, modifier = Modifier.padding(top = Space.s))
             }
             Spacer(Modifier.height(Space.l))
             if (canUpi) {
-                PillButton("Pay ${Money.format(amount!!, currency)} with UPI", {
+                PillButton("Pay ${Money.format(paid!!, payCurrency)} with UPI", {
                     val name = people.name(to!!)
-                    val uri = upiUri(payeeUpi!!, name, amount, "Hop: settle up")
+                    val uri = upiUri(payeeUpi!!, name, paid, "Hop: settle up")
                     try {
                         context.startActivity(Intent(Intent.ACTION_VIEW, uri))
                         paidWithUpi = true
@@ -688,7 +766,14 @@ fun SettleUpBody(chat: String, items: List<ChatItem>, ledger: Ledger, people: Mo
                         val fromName = if (f == me) names else people.name(f)
                         val toName = if (t == me) names else people.name(t)
                         runCatching {
-                            ChatApps.start(container, chat, MoneyKind.PAYMENT, Splits.paymentFallback(fromName, toName, a, currency), Splits.payment(f, t, a, currency, upi = myUpi))
+                            val p = if (cross) paid else null
+                            val r = if (cross) rate?.let { Fx.wireRate(it) } else null
+                            ChatApps.start(
+                                container, chat, MoneyKind.PAYMENT,
+                                Splits.paymentFallback(fromName, toName, a, currency, p, payCurrency),
+                                Splits.payment(f, t, a, currency, upi = myUpi, paid = p, paidCurrency = if (cross) payCurrency else null, rate = r),
+                            )
+                            fx.used(payCurrency)
                         }.onSuccess { haptics.threshold(); onDone(if (even) people.name(other) else null) }
                             .onFailure { sending = false; container.toast(it.friendly()) }
                     }
@@ -710,10 +795,75 @@ fun SettleUpBody(chat: String, items: List<ChatItem>, ledger: Ledger, people: Mo
             disabled = if (side == "from") to else from,
             onPick = { f ->
                 if (side == "from") from = f else to = f
-                fullFor(from, to, currency)?.let { amountText = Money.plain(it, currency).removeSuffix(".00") }
+                fullFor(from, to, currency)?.let { amountText = Money.plain(it, currency).removeSuffix(".00"); fullMode = true }
                 picking = null
             },
             onDismiss = { picking = null },
         )
+    }
+    if (choosingCurrency) {
+        CurrencySheet(payCurrency, recent, onPick = { if (it != payCurrency && !fullMode) amountText = ""; payCurrency = it; choosingCurrency = false }, onDismiss = { choosingCurrency = false })
+    }
+}
+
+/** "today" or "rates from 10 Dec". */
+internal fun rateSource(t: RateTable, today: java.time.LocalDate = java.time.LocalDate.now()): String =
+    if (t.date == today.toString()) "today" else "rates from ${t.shortDate()}"
+
+/**
+ * Paying a debt in another currency: "$21.40 ≈ ₹1,786.50 at 83.48 (today)", the rate editable.
+ * Without rates it asks for one.
+ */
+@Composable
+private fun RateBox(
+    paid: Long?,
+    payCurrency: String,
+    settles: Long?,
+    currency: String,
+    rateText: String,
+    onRate: (String) -> Unit,
+    source: String?,
+    unavailable: Boolean,
+    ratesOn: Boolean,
+) {
+    val c = HopTheme.colors
+    val debtSym = Money.symbol(currency).trim()
+    val paySym = Money.symbol(payCurrency).trim()
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.raised).padding(horizontal = 14.dp, vertical = 12.dp).testTag("settle-rate"),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Rate", style = HopTheme.type.label.copy(fontWeight = FontWeight.SemiBold), color = c.text)
+            Spacer(Modifier.width(Space.s))
+            Text("$debtSym per ${paySym}1", style = HopTheme.type.caption, color = c.secondary, modifier = Modifier.weight(1f))
+            Box(Modifier.width(112.dp).clip(RoundedCornerShape(10.dp)).background(c.surface).padding(horizontal = 10.dp, vertical = 8.dp), contentAlignment = Alignment.CenterEnd) {
+                if (rateText.isEmpty()) Text("0.00", style = HopTheme.type.body, color = c.tertiary)
+                BasicTextField(
+                    value = rateText,
+                    onValueChange = { v -> onRate(v.filter { it.isDigit() || it == '.' || it == ',' }.take(14)) },
+                    singleLine = true,
+                    textStyle = HopTheme.type.body.copy(color = c.text, textAlign = TextAlign.End, fontFeatureSettings = "tnum"),
+                    cursorBrush = SolidColor(c.accent),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+                    modifier = Modifier.fillMaxWidth().testTag("settle-rate-field"),
+                )
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        val rate = Fx.parseRate(rateText)
+        Text(
+            when {
+                paid != null && settles != null && rate != null ->
+                    "${Money.format(paid, payCurrency, decimals = true)} ≈ ${Money.format(settles, currency, decimals = true)} at ${Fx.showRate(rate)}" + (source?.let { " ($it)" } ?: "")
+                rate == null && !ratesOn -> "Exchange rates are off in Settings. Enter the rate you used."
+                rate == null && unavailable -> "No rate for $payCurrency right now. Enter the rate you used."
+                rate == null -> "Enter the rate you used."
+                else -> "Enter the amount paid in $payCurrency."
+            },
+            style = HopTheme.type.callout.copy(fontFeatureSettings = "tnum"),
+            color = if (rate == null) c.accentText else c.text,
+            modifier = Modifier.testTag("settle-rate-line"),
+        )
+        Text("The rate goes on the payment, so everyone's balances use the same one.", style = HopTheme.type.caption, color = c.tertiary, modifier = Modifier.padding(top = 2.dp))
     }
 }

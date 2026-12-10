@@ -22,6 +22,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -184,6 +185,14 @@ fun MoneyScreen() {
     val prefs = remember { MoneyPrefs.get(context) }
     val upi by prefs.upi.collectAsState()
     var editUpi by remember { mutableStateOf(false) }
+    val fx = remember { social.hop.data.FxRates.get(context) }
+    val convertOn by fx.converted.collectAsState()
+    val home by fx.home.collectAsState()
+    val table by fx.table.collectAsState()
+    val ratesOn by fx.on.collectAsState()
+    val recent by fx.recent.collectAsState()
+    var pickHome by remember { mutableStateOf(false) }
+    LaunchedEffect(convertOn, home, ratesOn) { if (convertOn) fx.refresh() }
     androidx.lifecycle.compose.LifecycleResumeEffect(vm) {
         vm.reload()
         onPauseOrDispose { }
@@ -199,8 +208,14 @@ fun MoneyScreen() {
                 onUpi = { editUpi = true },
                 onFriend = { nav.go(Routes.chatInfo(it)) },
                 onGroup = { nav.go(Routes.groupInfo(it)) },
+                convert = ConvertView(convertOn, home, table?.takeIf { it.has(home) }, ratesOn),
+                onConvert = fx::setConverted,
+                onHome = { pickHome = true },
             )
         }
+    }
+    if (pickHome) {
+        CurrencySheet(home, recent, onPick = { fx.setHome(it); pickHome = false }, onDismiss = { pickHome = false })
     }
     if (editUpi) {
         UpiSheet(upi, onSave = { v ->
@@ -213,7 +228,16 @@ fun MoneyScreen() {
 
 /** Pure content of the Money page (screenshots pass fake data). */
 @Composable
-fun MoneyContent(state: MoneyState, upi: String?, onUpi: () -> Unit, onFriend: (FeedId) -> Unit, onGroup: (String) -> Unit) {
+fun MoneyContent(
+    state: MoneyState,
+    upi: String?,
+    onUpi: () -> Unit,
+    onFriend: (FeedId) -> Unit,
+    onGroup: (String) -> Unit,
+    convert: ConvertView = ConvertView(),
+    onConvert: (Boolean) -> Unit = {},
+    onHome: () -> Unit = {},
+) {
     val c = HopTheme.colors
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding()) {
         Column(
@@ -227,7 +251,22 @@ fun MoneyContent(state: MoneyState, upi: String?, onUpi: () -> Unit, onFriend: (
                 .testTag("money-overall"),
         ) {
             Text("Overall", style = HopTheme.type.caption, color = c.secondary)
-            if (state.overall.isEmpty()) {
+            val conv = convert.total(state.overall)
+            if (state.overall.isNotEmpty() && conv != null) {
+                // Display only: one approximate figure, with the real per-currency ones under it.
+                Text(
+                    "≈ " + if (conv.total == 0L) "${Money.format(0, conv.currency)} overall" else currencyStanding(conv.total, conv.currency),
+                    style = HopTheme.type.title.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
+                    color = c.text,
+                    modifier = Modifier.testTag("money-overall-converted"),
+                )
+                Text(
+                    state.overall.entries.joinToString("  ·  ") { (cur, net) -> currencyStanding(net, cur) } +
+                        (if (conv.missing.isNotEmpty()) "\nNo rate for ${conv.missing.joinToString()}, left out" else ""),
+                    style = HopTheme.type.caption.copy(fontFeatureSettings = "tnum"),
+                    color = c.secondary,
+                )
+            } else if (state.overall.isEmpty()) {
                 Text("You're all square", style = HopTheme.type.title.copy(fontWeight = FontWeight.SemiBold), color = c.text)
             } else {
                 if (state.overall.size == 1) {
@@ -241,8 +280,13 @@ fun MoneyContent(state: MoneyState, upi: String?, onUpi: () -> Unit, onFriend: (
                         color = c.text,
                         modifier = Modifier.testTag("money-overall-currencies"),
                     )
-                    Text("Each currency is kept separate, never converted or added.", style = HopTheme.type.caption, color = c.secondary)
+                    if (!convert.ratesOn) Text("Each currency is kept separate, never converted or added.", style = HopTheme.type.caption, color = c.secondary)
                 }
+            }
+            val currencies = (state.overall.keys + state.friends.flatMap { it.net.keys } + state.groups.flatMap { it.net.keys }).toSet()
+            if (convert.offered(currencies) || convert.on) {
+                Spacer(Modifier.height(Space.m))
+                ConvertRow(convert, onConvert, onHome)
             }
             Spacer(Modifier.height(Space.xs))
             Text("Only you see this page. Balances never show on anyone's profile, yours included.", style = HopTheme.type.caption, color = c.tertiary)
@@ -273,11 +317,11 @@ fun MoneyContent(state: MoneyState, upi: String?, onUpi: () -> Unit, onFriend: (
         }
         if (state.friends.isNotEmpty()) {
             SectionHeader("Friends")
-            state.friends.forEach { l -> MoneyRow(l, onClick = { onFriend(l.chat) }) }
+            state.friends.forEach { l -> MoneyRow(l, convert, onClick = { onFriend(l.chat) }) }
         }
         if (state.groups.isNotEmpty()) {
             SectionHeader("Groups")
-            state.groups.forEach { l -> MoneyRow(l, onClick = { onGroup(l.chat) }) }
+            state.groups.forEach { l -> MoneyRow(l, convert, onClick = { onGroup(l.chat) }) }
         }
         Spacer(Modifier.height(Space.xxl))
     }
@@ -288,7 +332,7 @@ internal fun currencyStanding(net: Long, currency: String): String =
     if (net > 0) "${Money.format(net, currency)} owed to you" else "${Money.format(-net, currency)} you owe"
 
 @Composable
-private fun MoneyRow(l: MoneyLine, onClick: () -> Unit) {
+private fun MoneyRow(l: MoneyLine, convert: ConvertView, onClick: () -> Unit) {
     val c = HopTheme.colors
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = Space.page, vertical = 10.dp).testTag("money-row"),
@@ -306,6 +350,26 @@ private fun MoneyRow(l: MoneyLine, onClick: () -> Unit) {
         Column(horizontalAlignment = Alignment.End) {
             if (l.net.isEmpty()) Text("settled up", style = HopTheme.type.callout, color = c.tertiary)
             val group = l.profile == null
+            val conv = convert.total(l.net)?.takeIf { l.net.keys.any { it != convert.home } }
+            if (conv != null && conv.total != 0L) {
+                val x = conv.total
+                Text(
+                    "≈ " + when {
+                        group && x > 0 -> "you're owed ${Money.format(x, conv.currency)}"
+                        group -> "you owe ${Money.format(-x, conv.currency)}"
+                        x > 0 -> "owes you ${Money.format(x, conv.currency)}"
+                        else -> "you owe ${Money.format(-x, conv.currency)}"
+                    },
+                    style = HopTheme.type.callout.copy(fontFeatureSettings = "tnum"),
+                    color = if (x < 0) c.accentText else c.text,
+                )
+                Text(
+                    l.net.entries.joinToString(" · ") { (cur, v) -> (if (v > 0) "+" else "") + Money.format(v, cur) },
+                    style = HopTheme.type.caption.copy(fontFeatureSettings = "tnum"),
+                    color = c.tertiary,
+                )
+                return@Column
+            }
             l.net.forEach { (cur, x) ->
                 Text(
                     when {

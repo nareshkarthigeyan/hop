@@ -36,6 +36,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import social.hop.data.Expense
 import social.hop.data.Money
+import social.hop.data.amountWords
 import social.hop.data.Payment
 import social.hop.data.Splits
 import social.hop.data.model.ChatIds
@@ -230,7 +231,7 @@ fun PaymentCard(p: Payment, people: MoneyPeople, onOpen: () -> Unit) {
                 color = if (p.deleted) c.secondary else c.text,
             )
             Text(
-                Money.format(p.amount, p.currency) + (if (p.note.isNotBlank()) " · ${p.note}" else "") + if (p.deleted) " · deleted" else " · settled up",
+                p.amountWords() + (if (p.note.isNotBlank()) " · ${p.note}" else "") + if (p.deleted) " · deleted" else " · settled up",
                 style = HopTheme.type.caption.copy(fontFeatureSettings = "tnum"),
                 color = c.secondary,
             )
