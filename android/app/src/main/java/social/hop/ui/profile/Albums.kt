@@ -81,8 +81,11 @@ object AlbumChoice {
 
 /** Whether my own grid layout must be published: what others see now ([published] code, null = never) differs. */
 object GridSync {
-    fun needsPublish(published: Int?, mine: social.hop.data.PhotoGridStyle): Boolean =
-        social.hop.data.PhotoGridStyle.fromCode(published) != mine && (published == null || social.hop.data.PhotoGridStyle.entries.any { it.code == published })
+    /** Only the grid part of the code counts ([ProfileLayout]); a grid code from a newer app is left alone. */
+    fun needsPublish(published: Int?, mine: social.hop.data.PhotoGridStyle): Boolean {
+        val grid = published?.and(ProfileLayout.STYLE_MASK)
+        return social.hop.data.PhotoGridStyle.fromCode(grid) != mine && (grid == null || social.hop.data.PhotoGridStyle.entries.any { it.code == grid })
+    }
 }
 
 /**

@@ -93,9 +93,9 @@ import social.hop.ui.theme.Space
 import social.hop.util.Format
 import social.hop.util.rememberHaptics
 
-/** Posts is the first tab, so a profile opens on Posts. Then Media (the grid), Replies, Likes. */
-private const val POSTS_TAB = 0
-private const val MEDIA_TAB = 1
+/** The lists behind the tabs ([ProfileTabs]); the owner can put Media first ([ProfileLayout]). */
+private const val POSTS_TAB = ProfileTabs.POSTS
+private const val MEDIA_TAB = ProfileTabs.MEDIA
 
 data class ProfileState(
     val profile: Profile? = null,
@@ -130,6 +130,11 @@ class ProfileViewModel(container: AppContainer, private val feedArg: String?) : 
     private val _gridStyle = MutableStateFlow<PhotoGridStyle?>(null)
     /** Someone else's profile: the grid layout they chose (null until known, then their choice or the default). */
     val ownerGridStyle = _gridStyle.asStateFlow()
+    private val _layout = MutableStateFlow(ProfileLayout())
+    /** The owner's published layout (tab order, hidden tabs); for my own profile, mine. */
+    val layout = _layout.asStateFlow()
+    /** My own profile: the layout code I last published (null: none, or not read yet). */
+    private var published: Int? = null
     /** My own profile: whether my layout was checked against what I published, once. */
     private var gridSynced = false
 
@@ -266,16 +271,25 @@ class ProfileViewModel(container: AppContainer, private val feedArg: String?) : 
      * see differs from it (a layout chosen before the layout was shared).
      */
     private suspend fun syncGridStyle(p: Profile) {
+        val read = runCatching { backend.profileGrid(p.feed) }
         if (!p.isMe) {
-            val code = runCatching { backend.profileGrid(p.feed) }.getOrNull()
-            _gridStyle.value = PhotoGridStyle.fromCode(code)
+            val l = ProfileLayout.fromCode(read.getOrNull())
+            _gridStyle.value = l.grid
+            _layout.value = l
             return
+        }
+        read.onSuccess { code ->
+            published = code
+            _layout.value = ProfileLayout.fromCode(code)
         }
         if (gridSynced) return
         gridSynced = true
         val mine = runCatching { container.prefs.settings.first().photoGrid }.getOrDefault(container.photoGrid.value)
-        runCatching { backend.profileGrid(p.feed) }.onSuccess { published ->
-            if (GridSync.needsPublish(published, mine)) runCatching { backend.setProfileGrid(mine.code) }
+        read.onSuccess { code ->
+            if (GridSync.needsPublish(code, mine)) {
+                val next = ProfileLayout.withGrid(code, mine)
+                runCatching { backend.setProfileGrid(next) }.onSuccess { published = next }
+            }
         }
     }
 
@@ -376,8 +390,31 @@ class ProfileViewModel(container: AppContainer, private val feedArg: String?) : 
     fun setGridStyle(style: PhotoGridStyle) {
         viewModelScope.launch {
             container.prefs.setPhotoGrid(style)
-            runCatching { backend.setProfileGrid(style.code) }
+            // The flags (tab order, hidden tabs) share the code: keep them.
+            val next = ProfileLayout.withGrid(published, style)
+            runCatching { backend.setProfileGrid(next) }
+                .onSuccess { published = next }
                 .onFailure { container.toast("Saved here. Others will see the new layout once Hop is running.") }
+        }
+    }
+
+    /** My profile: Media before Posts, for me and everyone who opens it. */
+    fun setMediaFirst(on: Boolean) = setLayoutFlag(ProfileLayout.MEDIA_FIRST, on) { it.copy(mediaFirst = on) }
+
+    /** My profile: hide the Likes and Replies tabs from others (I still see them). */
+    fun setHideActivity(on: Boolean) = setLayoutFlag(ProfileLayout.HIDE_ACTIVITY, on) { it.copy(hideActivity = on) }
+
+    private fun setLayoutFlag(flag: Int, on: Boolean, change: (ProfileLayout) -> ProfileLayout) {
+        val before = _layout.value
+        _layout.value = change(before)
+        viewModelScope.launch {
+            val next = ProfileLayout.withFlag(published, container.photoGrid.value, flag, on)
+            runCatching { backend.setProfileGrid(next) }
+                .onSuccess { published = next }
+                .onFailure { e ->
+                    _layout.value = before
+                    container.toast(e.friendly())
+                }
         }
     }
 
@@ -477,7 +514,13 @@ fun ProfileScreen(feed: String?, sharedKey: String?, isTab: Boolean = false) {
     val state by vm.state.collectAsStateWithLifecycle()
     val nav = LocalNavigator.current
     val actions = rememberPostActions(vm)
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    // The tabs in the order the owner chose (Media first, Likes and Replies hidden from others): known before the
+    // profile shows, so it opens on the right one. Until you pick a tab, the first one shows.
+    val layout by vm.layout.collectAsStateWithLifecycle()
+    val visibleTabs = remember(layout, state.profile?.isMe) { layout.tabs(isOwner = state.profile?.isMe != false) }
+    var pickedTab by rememberSaveable { mutableStateOf<Int?>(null) }
+    val tab = ProfileTabs.shown(pickedTab, visibleTabs)
+    var profileOptions by remember { mutableStateOf(false) }
     val pager = vm.tabPager(tab)
     val pagedRaw by pager.state.collectAsStateWithLifecycle()
     // On a tab switch the collected state keeps the previous tab's list for a frame,
@@ -526,10 +569,8 @@ fun ProfileScreen(feed: String?, sharedKey: String?, isTab: Boolean = false) {
         if (isTab) {
             swipeState.profileTab.collect { t ->
                 if (t != null) {
-                    if (tab != t) {
-                        tab = t
-                        vm.startTab(t)
-                    }
+                    // [t] is a position in the tab row: 0 is whichever tab comes first.
+                    pickedTab = if (t == 0) null else visibleTabs.getOrNull(t)
                     swipeState.profileTab.value = null
                 }
             }
@@ -559,6 +600,7 @@ fun ProfileScreen(feed: String?, sharedKey: String?, isTab: Boolean = false) {
             actions = {
                 if (p?.isMe == true) {
                     HopIconButton(HopIcons.PersonAdd, "Invite a friend", { nav.go(Routes.INVITE) }, modifier = Modifier.testTag("profile-invite"))
+                    HopIconButton(HopIcons.More, "Profile options", { profileOptions = true }, modifier = Modifier.testTag("profile-options"))
                     Box {
                         HopIconButton(HopIcons.Settings, "Settings", { nav.go(Routes.SETTINGS) }, modifier = Modifier.testTag("open-settings"))
                         social.hop.ui.update.UpdateDot(Modifier.align(Alignment.TopEnd).padding(top = 10.dp, end = 10.dp))
@@ -644,7 +686,16 @@ fun ProfileScreen(feed: String?, sharedKey: String?, isTab: Boolean = false) {
                         )
                     }
                     stickyHeader("tabs") {
-                        HopTabs(listOf("Posts", "Media", "Replies", "Likes"), tab, onSelect = { haptics.select(); if (isTab) swipeState.pick(Routes.ME, it); tab = it; vm.startTab(it) })
+                        HopTabs(
+                            visibleTabs.map { ProfileTabs.TITLES[it] },
+                            visibleTabs.indexOf(tab).coerceAtLeast(0),
+                            onSelect = { i ->
+                                haptics.select()
+                                if (isTab) swipeState.pick(Routes.ME, i)
+                                pickedTab = visibleTabs[i]
+                                vm.startTab(visibleTabs[i])
+                            },
+                        )
                     }
                     if (swipePages) {
                         // The album's name shows only on an album page; "All" has no title. Dots show how many pages there are.
@@ -742,6 +793,14 @@ fun ProfileScreen(feed: String?, sharedKey: String?, isTab: Boolean = false) {
         }
     }
 
+    if (profileOptions) {
+        ProfileOptionsSheet(
+            layout = layout,
+            onDismiss = { profileOptions = false },
+            onMediaFirst = { haptics.select(); vm.setMediaFirst(it) },
+            onHideActivity = { haptics.select(); vm.setHideActivity(it) },
+        )
+    }
     manage?.let { post ->
         HopSheet({ manage = null }, tag = "photo-manage") {
             Text(if (archivedView) "Archived post" else "Your post", style = HopTheme.type.title, color = c.text)

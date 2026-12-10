@@ -15,6 +15,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import social.hop.ui.profile.ProfileLayout
 import social.hop.AppContainer
 import social.hop.data.AppSettings
 import social.hop.data.MemoryPrefs
@@ -232,6 +233,33 @@ class ViewModelTest {
         val kenji = ProfileViewModel(container, backend.feedOf("kenji"))
         advanceUntilIdle()
         assertEquals(social.hop.data.PhotoGridStyle.Portrait, kenji.ownerGridStyle.value)
+    }
+
+    @Test
+    fun myProfileOptionsArePublishedWithTheGridAndSurviveIt() = runTest(dispatcher) {
+        val me = backend.me().feed
+        container.prefs.setPhotoGrid(social.hop.data.PhotoGridStyle.Large)
+        val mine = ProfileViewModel(container, null)
+        advanceUntilIdle()
+        mine.setMediaFirst(true)
+        advanceUntilIdle()
+        mine.setHideActivity(true)
+        advanceUntilIdle()
+        val code = backend.profileGrid(me)
+        assertEquals(ProfileLayout(social.hop.data.PhotoGridStyle.Large, mediaFirst = true, hideActivity = true), ProfileLayout.fromCode(code))
+        // A new layout keeps the options.
+        mine.setGridStyle(social.hop.data.PhotoGridStyle.Square)
+        advanceUntilIdle()
+        assertEquals(ProfileLayout(social.hop.data.PhotoGridStyle.Square, mediaFirst = true, hideActivity = true), ProfileLayout.fromCode(backend.profileGrid(me)))
+        // Opening the profile again reads them back.
+        val again = ProfileViewModel(container, null)
+        advanceUntilIdle()
+        assertTrue(again.layout.value.mediaFirst)
+        assertTrue(again.layout.value.hideActivity)
+        // Turning one off leaves the other.
+        again.setHideActivity(false)
+        advanceUntilIdle()
+        assertEquals(ProfileLayout(social.hop.data.PhotoGridStyle.Square, mediaFirst = true), ProfileLayout.fromCode(backend.profileGrid(me)))
     }
 
     @Test
