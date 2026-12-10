@@ -88,7 +88,7 @@ class GamesTest {
             assertEquals(t, GameCard.decode(c.encode())!!.type)
         }
         assertEquals(20_000L, GameCard.decode(GameCard(GameType.WORDS, day = 20_000).encode())!!.day)
-        assertNull(GameCard.decode("""{"g":"chess"}"""))
+        assertNull(GameCard.decode("""{"g":"go"}"""))
         assertNull(GameCard.decode("nope"))
         assertTrue(GameType.TTT.fallback("Maya").startsWith("Maya started a game of tic-tac-toe\n"))
     }

@@ -11,6 +11,7 @@ enum class GameType(val id: String, val title: String, val emoji: String, val bl
     C4("c4", "Connect Four", "🔴", "Four in a row, drop by drop"),
     WORDS("words", "Hop Words", "🟩", "Today's five-letter word"),
     TRIVIA("trivia", "Trivia", "🧠", "Five quick questions"),
+    CHESS("chess", "Chess", "♟️", "Take your time, move by move"),
     ;
 
     /** The text older apps show for the card (its first line is the card's title in the inbox). */
@@ -19,6 +20,7 @@ enum class GameType(val id: String, val title: String, val emoji: String, val bl
         C4 -> "$name started a game of Connect Four"
         WORDS -> "$name is playing Hop Words"
         TRIVIA -> "$name started a trivia round"
+        CHESS -> "$name started a game of chess"
     } + "\nUpdate Hop to play"
 
     companion object {
@@ -30,17 +32,26 @@ enum class GameType(val id: String, val title: String, val emoji: String, val bl
  * A game card's settings: its type, and for the day's word or a trivia round, which ones.
  * Everything else comes from the moves, checked on every phone.
  */
-data class GameCard(val type: GameType, val day: Long = 0, val seed: Long = 0) {
+data class GameCard(
+    val type: GameType,
+    val day: Long = 0,
+    val seed: Long = 0,
+    /** Chess: does the creator play white, and the time per move (0: none). */
+    val creatorWhite: Boolean = true,
+    val perMove: Long = 0,
+) {
     fun encode(): String = JSONObject().put("g", type.id).apply {
         if (type == GameType.WORDS) put("day", day)
         if (type == GameType.TRIVIA) put("seed", seed)
+        if (type == GameType.CHESS) put("cw", creatorWhite).put("tc", perMove)
     }.toString()
 
     companion object {
         fun decode(data: String): GameCard? {
             val o = runCatching { JSONObject(data) }.getOrNull() ?: return null
             val type = GameType.of(o.optString("g")) ?: return null
-            return GameCard(type, o.optLong("day", 0L), o.optLong("seed", 0L))
+            val tc = o.optLong("tc", 0L).takeIf { it == 0L || it == ChessGame.DAY } ?: 0L
+            return GameCard(type, o.optLong("day", 0L), o.optLong("seed", 0L), o.optBoolean("cw", true), tc)
         }
 
         /** The card on a game item by [creator], from its records. */
@@ -48,6 +59,10 @@ data class GameCard(val type: GameType, val day: Long = 0, val seed: Long = 0) {
             apps.firstOrNull { it.kind == ChatAppKind.GAME && it.author == creator }?.let { decode(it.data) }
     }
 }
+
+/** A chess game's moves with their times. */
+internal fun chessMoves(apps: List<ChatApp>): List<Triple<FeedId, JSONObject, Long>> =
+    apps.filter { it.kind == ChatAppKind.GAME_MOVE }.mapNotNull { r -> runCatching { JSONObject(r.data) }.getOrNull()?.let { Triple(r.author, it, r.ts) } }
 
 /** The moves of a game (its [ChatAppKind.GAME_MOVE] records), in the order every phone sees them. */
 internal fun gameMoves(apps: List<ChatApp>): List<Pair<FeedId, JSONObject>> =

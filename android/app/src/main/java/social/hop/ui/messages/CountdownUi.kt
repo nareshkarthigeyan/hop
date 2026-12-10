@@ -1,5 +1,7 @@
 package social.hop.ui.messages
 
+import social.hop.ui.components.PlayfulButton
+import social.hop.ui.components.PlayfulTone
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -55,11 +57,9 @@ import social.hop.data.model.FeedId
 import social.hop.service.Reminders
 import social.hop.ui.common.LocalAppContainer
 import social.hop.ui.common.friendly
-import social.hop.ui.components.ButtonStyle
 import social.hop.ui.components.Hairline
 import social.hop.ui.components.HopSheet
 import social.hop.ui.components.LocalNow
-import social.hop.ui.components.PillButton
 import social.hop.ui.theme.HopTheme
 import social.hop.ui.theme.Space
 import social.hop.util.rememberHaptics
@@ -282,11 +282,11 @@ internal fun CountdownEditor(chat: String, existing: Pair<String, Countdown>?, o
         }
         Spacer(Modifier.height(Space.m))
         val ok = title.isNotBlank() && at?.let { Countdowns.valid(it, System.currentTimeMillis()) } == true
-        PillButton(
+        PlayfulButton(
             if (busy) "Saving…" else if (old == null) "Start countdown" else "Save",
             {
                 val t = title.trim()
-                val when0 = at ?: return@PillButton
+                val when0 = at ?: return@PlayfulButton
                 if (existing == null) {
                     done { ChatApps.start(container, chat, ChatAppKind.COUNTDOWN, Countdowns.fallback(ChatApps.myName(container), t, emoji, when0), Countdowns.card(t, emoji, when0)) }
                 } else {
@@ -294,18 +294,18 @@ internal fun CountdownEditor(chat: String, existing: Pair<String, Countdown>?, o
                 }
             },
             Modifier.fillMaxWidth().testTag("countdown-save"),
-            style = ButtonStyle.Accent,
+            tone = PlayfulTone.Accent,
             enabled = ok && !busy,
         )
         if (at != null && !Countdowns.valid(at!!, System.currentTimeMillis())) {
             Text("Pick a time that hasn't passed yet", style = HopTheme.type.caption, color = c.danger, modifier = Modifier.padding(top = 6.dp))
         }
         if (existing != null) {
-            PillButton(
+            PlayfulButton(
                 "Remove countdown",
                 { done { ChatApps.send(container, chat, existing.first, ChatAppKind.COUNTDOWN_EDIT, Countdowns.remove()) } },
                 Modifier.fillMaxWidth().padding(top = Space.s).testTag("countdown-remove"),
-                style = ButtonStyle.Quiet,
+                tone = PlayfulTone.Soft,
                 enabled = !busy,
             )
         }

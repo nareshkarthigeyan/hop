@@ -1,5 +1,7 @@
 package social.hop.ui.messages
 
+import social.hop.ui.components.PlayfulButton
+import social.hop.ui.components.PlayfulTone
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
@@ -61,9 +63,7 @@ import social.hop.data.model.ChatItem
 import social.hop.ui.avatar.Avatar
 import social.hop.ui.common.LocalAppContainer
 import social.hop.ui.common.friendly
-import social.hop.ui.components.ButtonStyle
 import social.hop.ui.components.HopSheet
-import social.hop.ui.components.PillButton
 import social.hop.ui.theme.HopTheme
 import social.hop.ui.theme.Space
 import social.hop.util.Format
@@ -325,15 +325,15 @@ fun NudgePopupHost(modifier: Modifier = Modifier) {
             }
             Spacer(Modifier.height(Space.m))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                PillButton("Later", { container.nudges.dismiss() }, Modifier.weight(1f).testTag("nudge-later"), style = ButtonStyle.Quiet)
-                PillButton(
+                PlayfulButton("Later", { container.nudges.dismiss() }, Modifier.weight(1f).testTag("nudge-later"), tone = PlayfulTone.Soft)
+                PlayfulButton(
                     "Nudge back " + NudgeWar.backKind(i.kind, container.nudges.wakeUsed(i.feed)).emoji,
                     {
                         container.nudges.dismiss()
                         send(i.feed, i.name, NudgeWar.backKind(i.kind, container.nudges.wakeUsed(i.feed)))
                     },
                     Modifier.weight(2f).testTag("nudge-back"),
-                    style = ButtonStyle.Accent,
+                    tone = PlayfulTone.Accent,
                 )
             }
             Spacer(Modifier.width(1.dp))

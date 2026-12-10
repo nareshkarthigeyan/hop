@@ -69,7 +69,14 @@ import social.hop.ui.components.ButtonStyle
 import social.hop.ui.components.HopIconButton
 import social.hop.ui.components.HopIcons
 import social.hop.ui.components.HopSheet
+import social.hop.ui.components.Celebrate
+import social.hop.ui.components.CountUp
+import social.hop.ui.components.Moment
 import social.hop.ui.components.PillButton
+import social.hop.ui.components.PlayfulButton
+import social.hop.ui.components.PlayfulTone
+import social.hop.ui.components.StreakFlame
+import social.hop.ui.components.wiggle
 import social.hop.ui.theme.HopTheme
 import social.hop.ui.theme.Space
 import social.hop.util.rememberHaptics
@@ -85,6 +92,7 @@ internal sealed interface GameView {
     data class Grid(override val card: GameCard, val s: GridState) : GameView
     data class Words(override val card: GameCard, val day: LocalDate, val players: Map<FeedId, HopWords.Player>) : GameView
     data class Quiz(override val card: GameCard, val round: List<Trivia.Question>, val players: Map<FeedId, Trivia.Player>) : GameView
+    data class Chess(override val card: GameCard, val game: social.hop.data.ChessGame) : GameView
 }
 
 internal fun ChatItem.game(): GameView? {
@@ -95,11 +103,13 @@ internal fun ChatItem.game(): GameView? {
         GameType.TTT, GameType.C4 -> GameView.Grid(card, GridState.play(card.type, author.feed, moves))
         GameType.WORDS -> LocalDate.ofEpochDay(card.day).let { d -> GameView.Words(card, d, HopWords.play(d, moves)) }
         GameType.TRIVIA -> Trivia.round(card.seed).let { r -> GameView.Quiz(card, r, Trivia.play(moves)) }
+        GameType.CHESS -> GameView.Chess(card, social.hop.data.ChessGame.play(author.feed, card.creatorWhite, card.perMove, ts, social.hop.data.chessMoves(apps)))
     }
 }
 
 /** A finished game's result for the pair score, if it is finished (both played, for words and trivia). */
 internal fun GameView.result(at: Long): GameResult? = when (this) {
+    is GameView.Chess -> game.end?.let { GameResult(it.winner, at) }
     is GameView.Grid -> if (!s.over) null else GameResult(if (s.winner == 0) null else s.player(s.winner), at)
     is GameView.Words -> {
         val done = players.values.filter { it.done }
@@ -131,7 +141,7 @@ internal fun GameView.status(me: FeedId?, names: Map<FeedId, String>): String {
         is GameView.Grid -> when {
             s.winner != 0 -> if (s.player(s.winner) == me) "You won! 🎉" else "${name(s.player(s.winner)).replaceFirstChar { it.uppercase() }} won"
             s.draw -> "It's a draw"
-            me != null && s.canMove(me) -> "Your move"
+            me != null && s.canMove(me) -> "Your move!"
             s.turn == 2 && s.player(2) == null -> "Waiting for someone to play"
             else -> "${name(s.player(s.turn)).replaceFirstChar { it.uppercase() }}'s move"
         }
@@ -143,6 +153,17 @@ internal fun GameView.status(me: FeedId?, names: Map<FeedId, String>): String {
                 mine.done -> "Out of tries"
                 else -> "${HopWords.TRIES - mine.guesses.size} tries left"
             } + if (players.size > (if (mine == null) 0 else 1)) " · ${players.size - (if (mine == null) 0 else 1)} more playing" else ""
+        }
+        is GameView.Chess -> {
+            val e = game.end
+            when {
+                e != null && e.winner == null -> "Draw by ${e.reason.text}"
+                e != null -> (if (e.winner == me) "You won" else "${name(e.winner).replaceFirstChar { it.uppercase() }} won") + " by ${e.reason.text}" + (if (e.winner == me) "! 🎉" else "")
+                game.drawOffer != null && game.drawOffer != me && game.colorOf(me) != 0 -> "${name(game.drawOffer).replaceFirstChar { it.uppercase() }} offers a draw"
+                me != null && game.canMove(me) -> if (game.position.inCheck()) "Check! Your move" else "Your move!"
+                game.playerOf(game.position.side) == null -> "Waiting for someone to play ${if (game.position.side > 0) "white" else "black"}"
+                else -> "${name(game.playerOf(game.position.side)).replaceFirstChar { it.uppercase() }}'s move"
+            }
         }
         is GameView.Quiz -> {
             val mine = players[me]
@@ -171,8 +192,8 @@ internal fun rememberGameMove(chat: String, cardId: String): (JSONObject) -> Uni
 }
 
 /** Starts a game of [type] in [chat]. */
-internal suspend fun startGame(container: social.hop.AppContainer, chat: String, type: GameType): ChatItem {
-    val card = GameCard(type, day = LocalDate.now(ZoneId.systemDefault()).toEpochDay(), seed = java.security.SecureRandom().nextLong())
+internal suspend fun startGame(container: social.hop.AppContainer, chat: String, type: GameType, creatorWhite: Boolean = true, perMove: Long = 0): ChatItem {
+    val card = GameCard(type, day = LocalDate.now(ZoneId.systemDefault()).toEpochDay(), seed = java.security.SecureRandom().nextLong(), creatorWhite = creatorWhite, perMove = perMove)
     return ChatApps.start(container, chat, ChatAppKind.GAME, type.fallback(ChatApps.myName(container)), card.encode())
 }
 
@@ -209,10 +230,12 @@ internal fun GameCardView(item: ChatItem, g: GameView, me: FeedId?, names: Map<F
         is GameView.Grid -> me != null && g.s.canMove(me)
         is GameView.Words -> g.players[me]?.done != true
         is GameView.Quiz -> g.players[me]?.done != true
+        is GameView.Chess -> me != null && g.game.canMove(me)
     }
     Column(
         Modifier
             .widthIn(max = 280.dp)
+            .wiggle(yourTurn)
             .clip(RoundedCornerShape(20.dp))
             .background(c.surface)
             .border(1.dp, if (yourTurn) c.accent else c.hairline, RoundedCornerShape(20.dp))
@@ -234,6 +257,7 @@ internal fun GameCardView(item: ChatItem, g: GameView, me: FeedId?, names: Map<F
             is GameView.Grid -> GridBoard(g.s, cell = if (g.card.type == GameType.TTT) 30 else 18, onPlay = null)
             is GameView.Words -> WordsMini(g, me, names)
             is GameView.Quiz -> QuizMini(g, names)
+            is GameView.Chess -> ChessBoard(g.game.position, g.game.colorOf(me) < 0, g.game.last, canMove = false, onMove = {}, modifier = Modifier.width(200.dp), small = true)
         }
         Spacer(Modifier.height(10.dp))
         Text(g.status(me, names), style = HopTheme.type.callout, color = if (yourTurn) c.accentText else c.secondary, modifier = Modifier.testTag("game-status"))
@@ -384,7 +408,7 @@ private fun WordsBoard(chat: String, item: ChatItem, g: GameView.Words, me: Feed
             !today -> Text("This one's over. Start today's from +", style = HopTheme.type.callout, color = c.secondary)
         }
         if (mine?.done == true) {
-            PillButton(
+            PlayfulButton(
                 "Share my grid",
                 {
                     scope.launch {
@@ -394,7 +418,7 @@ private fun WordsBoard(chat: String, item: ChatItem, g: GameView.Words, me: Feed
                     }
                 },
                 Modifier.padding(top = Space.s).testTag("words-share"),
-                style = ButtonStyle.Outline,
+                tone = PlayfulTone.Soft,
                 small = true,
             )
         }
@@ -570,12 +594,26 @@ internal fun GameScreen(chat: String, item: ChatItem, items: List<ChatItem>, me:
     val haptics = rememberHaptics()
     val g = item.game() ?: run { LaunchedEffect(Unit) { onDismiss() }; return }
     val move = rememberGameMove(chat, item.id)
+    val rematch: () -> Unit = {
+        haptics.send()
+        scope.launch {
+            val flip = (g as? GameView.Chess)?.let { cg -> cg.game.colorOf(me) > 0 } ?: true
+            runCatching { startGame(container, chat, g.card.type, creatorWhite = !flip || g !is GameView.Chess, perMove = g.card.perMove) }
+                .onSuccess { GameOpen.request(chat, it.id); onDismiss() }
+                .onFailure { container.toast(it.friendly()) }
+        }
+    }
+    // The big moment, when a game ends (or I finish my round) while it's open.
+    val moment = g.moment(me)
+    var shownMoment by remember(item.id) { mutableStateOf(moment) }
+    var celebrating by remember { mutableStateOf<Pair<Moment, String?>?>(null) }
+    LaunchedEffect(moment) {
+        if (moment != null && shownMoment == null) celebrating = moment
+        shownMoment = moment
+    }
     var pending by remember { mutableStateOf(-1) }
     val movesSeen = (g as? GameView.Grid)?.s?.moves
     LaunchedEffect(movesSeen) { pending = -1 }
-    // The win buzz, once.
-    val over = (g as? GameView.Grid)?.s?.over == true
-    LaunchedEffect(over) { if (over) haptics.threshold() }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Column(Modifier.fillMaxSize().background(c.background).statusBarsPadding().navigationBarsPadding().testTag("game-screen")) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -592,13 +630,18 @@ internal fun GameScreen(chat: String, item: ChatItem, items: List<ChatItem>, me:
                     GameStats.score(items.mapNotNull { i -> i.game()?.result(i.apps.lastOrNull()?.ts ?: i.ts) }, me, System.currentTimeMillis())
                 }
                 if (score.mine + score.theirs + score.draws > 0) {
-                    Text(
-                        "You ${score.mine} – ${score.theirs} ${names[chat] ?: "them"}" + (if (score.draws > 0) " · ${score.draws} drawn" else "") +
-                            (if (score.streakDays >= 2) " · 🔥 ${score.streakDays} days" else ""),
-                        style = HopTheme.type.callout,
-                        color = c.secondary,
-                        modifier = Modifier.padding(horizontal = Space.page).testTag("game-score"),
-                    )
+                    Row(Modifier.padding(horizontal = Space.page).testTag("game-score"), verticalAlignment = Alignment.CenterVertically) {
+                        val bold = HopTheme.type.callout.copy(fontWeight = FontWeight.Bold)
+                        Text("You ", style = HopTheme.type.callout, color = c.secondary)
+                        CountUp(score.mine, style = bold, color = c.text)
+                        Text(" – ", style = HopTheme.type.callout, color = c.secondary)
+                        CountUp(score.theirs, style = bold, color = c.text)
+                        Text(" ${names[chat] ?: "them"}" + (if (score.draws > 0) " · ${score.draws} drawn" else ""), style = HopTheme.type.callout, color = c.secondary)
+                        if (score.streakDays >= 2) {
+                            Spacer(Modifier.width(10.dp))
+                            StreakFlame(score.streakDays)
+                        }
+                    }
                 }
             }
             Column(
@@ -633,25 +676,48 @@ internal fun GameScreen(chat: String, item: ChatItem, items: List<ChatItem>, me:
                             )
                         }
                         if (s.over) {
-                            PillButton(
-                                "Rematch",
-                                {
-                                    haptics.send()
-                                    scope.launch {
-                                        runCatching { startGame(container, chat, g.card.type) }
-                                            .onSuccess { onDismiss() }
-                                            .onFailure { container.toast(it.friendly()) }
-                                    }
-                                },
-                                Modifier.padding(top = Space.xl).testTag("game-rematch"),
-                                style = ButtonStyle.Accent,
-                            )
+                            PlayfulButton("Rematch", rematch, Modifier.padding(top = Space.xl).testTag("game-rematch"), leading = "🔁")
                         }
                     }
                     is GameView.Words -> WordsBoard(chat, item, g, me, names)
                     is GameView.Quiz -> QuizBoard(chat, item, g, me, names)
+                    is GameView.Chess -> ChessPlay(chat, item, g, me, names, onRematch = rematch)
                 }
             }
+        }
+        celebrating?.let { (m, title) ->
+            val again = (g is GameView.Grid || g is GameView.Chess) && m != Moment.Win
+            if (title != null) {
+                Celebrate(m, onDone = { celebrating = null }, title = title, action = if (again) "Rematch" to rematch else null)
+            } else {
+                Celebrate(m, onDone = { celebrating = null }, action = if (again) "Rematch" to rematch else null)
+            }
+        }
+    }
+}
+
+/** How a game went for [me], once it's settled for me: null while it's still going. */
+internal fun GameView.moment(me: FeedId?): Pair<Moment, String?>? {
+    if (me == null) return null
+    return when (this) {
+        is GameView.Grid -> when {
+            s.winner != 0 && s.player(s.winner) == me -> Moment.Win to null
+            s.winner != 0 && s.sideOf(me) != 0 -> Moment.Loss to null
+            s.draw && s.sideOf(me) != 0 -> Moment.Draw to null
+            else -> null
+        }
+        is GameView.Chess -> game.end?.let { e ->
+            when {
+                game.colorOf(me) == 0 -> null
+                e.winner == me -> Moment.Win to null
+                e.winner == null -> Moment.Draw to null
+                else -> Moment.Loss to null
+            }
+        }
+        is GameView.Words -> players[me]?.takeIf { it.done }?.let { p -> if (p.solved) Moment.Win to "Got it in ${p.guesses.size}!" else Moment.Loss to "So close!" }
+        is GameView.Quiz -> players[me]?.takeIf { it.done }?.let { p ->
+            val n = p.score(round)
+            if (n >= 3) Moment.Win to "$n/${Trivia.ROUND}!" else Moment.Draw to "$n/${Trivia.ROUND}"
         }
     }
 }

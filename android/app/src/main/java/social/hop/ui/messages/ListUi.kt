@@ -1,5 +1,7 @@
 package social.hop.ui.messages
 
+import social.hop.ui.components.PlayfulButton
+import social.hop.ui.components.PlayfulTone
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -67,11 +69,9 @@ import social.hop.data.model.ChatItem
 import social.hop.data.model.FeedId
 import social.hop.ui.common.LocalAppContainer
 import social.hop.ui.common.friendly
-import social.hop.ui.components.ButtonStyle
 import social.hop.ui.components.Hairline
 import social.hop.ui.components.HopIcons
 import social.hop.ui.components.HopSheet
-import social.hop.ui.components.PillButton
 import social.hop.ui.theme.HopTheme
 import social.hop.ui.theme.Space
 import social.hop.util.rememberHaptics
@@ -103,15 +103,7 @@ internal fun rememberListOps(chat: String, cardId: String): (String) -> Unit {
 /** A round tick: fills with the accent and pops a little when ticked. */
 @Composable
 private fun TickCircle(done: Boolean, size: Int = 22) {
-    val c = HopTheme.colors
-    val bg by animateColorAsState(if (done) c.accent else c.surface, label = "tick")
-    val pop by animateFloatAsState(if (done) 1f else 0.6f, spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMedium), label = "pop")
-    Box(
-        Modifier.size(size.dp).clip(CircleShape).background(bg).border(1.5.dp, if (done) c.accent else c.tertiary, CircleShape),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (done) Icon(HopIcons.Check, null, Modifier.size((size - 8).dp).scale(pop), tint = c.onAccent)
-    }
+    social.hop.ui.components.PopCheck(done, size = size.dp)
 }
 
 @Composable
@@ -437,7 +429,7 @@ internal fun NewListSheet(chat: String, onDismiss: () -> Unit) {
         Spacer(Modifier.height(Space.s))
         Field(items, { items = it }, "First items, one per line (optional)", single = false, modifier = Modifier.testTag("new-list-items"))
         Spacer(Modifier.height(Space.m))
-        PillButton(
+        PlayfulButton(
             if (busy) "Creating…" else "Create list",
             {
                 busy = true
@@ -451,7 +443,7 @@ internal fun NewListSheet(chat: String, onDismiss: () -> Unit) {
                 }
             },
             Modifier.fillMaxWidth().testTag("new-list-create"),
-            style = ButtonStyle.Accent,
+            tone = PlayfulTone.Accent,
             enabled = title.isNotBlank() && !busy,
         )
         Spacer(Modifier.height(Space.s))
