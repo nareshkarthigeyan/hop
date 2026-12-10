@@ -206,36 +206,64 @@ private fun Modifier.drawInput(enabled: Boolean, onTap: (Offset) -> Boolean, onS
 
 /** The pens, colours and eraser under a canvas. */
 @Composable
-private fun ToolBar(ink: Long, onInk: (Long) -> Unit, width: Int, onWidth: (Int) -> Unit, erasing: Boolean, onErase: () -> Unit, extra: @Composable () -> Unit = {}) {
+private fun ToolBar(
+    ink: Long,
+    onInk: (Long) -> Unit,
+    width: Int,
+    onWidth: (Int) -> Unit,
+    erasing: Boolean,
+    onErase: () -> Unit,
+    tray: (@Composable () -> Unit)? = null,
+    extra: @Composable () -> Unit = {},
+) {
     val c = HopTheme.colors
     val haptics = rememberHaptics()
-    Column(Modifier.fillMaxWidth().padding(horizontal = Space.page, vertical = Space.s)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            LiveCanvas.WIDTHS.indices.forEach { i ->
-                val on = !erasing && width == i
+    // One dock: an optional tray (stickers), the tools, then the colours.
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .clip(RoundedCornerShape(24.dp))
+            .background(c.surface)
+            .border(1.dp, c.hairline, RoundedCornerShape(24.dp))
+            .padding(12.dp)
+            .testTag("doodle-dock"),
+    ) {
+        if (tray != null) {
+            tray()
+            Spacer(Modifier.height(10.dp))
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.clip(CircleShape).background(c.raised).padding(3.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                LiveCanvas.WIDTHS.indices.forEach { i ->
+                    val on = !erasing && width == i
+                    Box(
+                        Modifier.size(38.dp).clip(CircleShape).background(if (on) c.surface else Color.Transparent).clickable { haptics.select(); onWidth(i) }
+                            .semantics { contentDescription = listOf("Thin pen", "Medium pen", "Thick pen")[i] }.testTag("doodle-pen-$i"),
+                        contentAlignment = Alignment.Center,
+                    ) { Box(Modifier.size((5 + i * 6).dp).clip(CircleShape).background(Color(ink)).border(1.dp, c.hairline, CircleShape)) }
+                }
                 Box(
-                    Modifier.size(40.dp).clip(CircleShape).background(if (on) c.accentSoft else c.raised).clickable { haptics.select(); onWidth(i) }
-                        .semantics { contentDescription = listOf("Thin pen", "Medium pen", "Thick pen")[i] }.testTag("doodle-pen-$i"),
+                    Modifier.size(38.dp).clip(CircleShape).background(if (erasing) c.surface else Color.Transparent).clickable { haptics.select(); onErase() }
+                        .semantics { contentDescription = "Eraser" }.testTag("doodle-eraser"),
                     contentAlignment = Alignment.Center,
-                ) { Box(Modifier.size((5 + i * 6).dp).clip(CircleShape).background(Color(ink))) }
+                ) { Icon(ChatIcons.Eraser, null, Modifier.size(20.dp), tint = if (erasing) c.accentText else c.text) }
             }
-            Box(
-                Modifier.size(40.dp).clip(CircleShape).background(if (erasing) c.accentSoft else c.raised).clickable { haptics.select(); onErase() }
-                    .semantics { contentDescription = "Eraser" }.testTag("doodle-eraser"),
-                contentAlignment = Alignment.Center,
-            ) { Icon(ChatIcons.Eraser, null, Modifier.size(20.dp), tint = c.text) }
             Spacer(Modifier.weight(1f))
             extra()
         }
-        Spacer(Modifier.height(10.dp))
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Spacer(Modifier.height(12.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             INKS.forEach { k ->
+                val on = k == ink && !erasing
+                val scale by androidx.compose.animation.core.animateFloatAsState(if (on) 1.15f else 1f, social.hop.ui.components.PlayfulMotion.bouncy(), label = "ink")
                 Box(
                     Modifier
-                        .size(32.dp)
+                        .size(30.dp)
+                        .graphicsLayer { scaleX = scale; scaleY = scale }
                         .clip(CircleShape)
                         .background(Color(k))
-                        .border(if (k == ink && !erasing) 3.dp else 1.dp, if (k == ink && !erasing) c.accent else c.hairline, CircleShape)
+                        .border(if (on) 3.dp else 1.dp, if (on) c.text else c.hairline, CircleShape)
                         .clickable { haptics.select(); onInk(k) }
                         .semantics { contentDescription = "Colour" }
                         .testTag("doodle-ink"),
@@ -265,7 +293,7 @@ internal fun DoodleEditor(background: Bitmap?, onSend: (Bitmap) -> Unit, onDismi
     var stickers by remember { mutableStateOf(false) }
     val aspect = background?.let { it.width.toFloat() / it.height } ?: 0.75f
     fun current() = Stroke(live.toList(), ink, LiveCanvas.WIDTHS[width] * (if (erasing) 2f else 1f), erasing)
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    FullScreen(onDismiss) {
         Column(Modifier.fillMaxSize().background(c.background).statusBarsPadding().navigationBarsPadding().testTag("doodle-editor")) {
             Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 HopIconButton(HopIcons.Close, "Discard", onDismiss)
@@ -340,26 +368,30 @@ internal fun DoodleEditor(background: Bitmap?, onSend: (Bitmap) -> Unit, onDismi
                     )
                 }
             }
-            ToolBar(ink, { ink = it; erasing = false }, width, { width = it; erasing = false }, erasing, { erasing = !erasing }) {
+            ToolBar(
+                ink, { ink = it; erasing = false }, width, { width = it; erasing = false }, erasing, { erasing = !erasing },
+                tray = if (!stickers) null else {
+                    {
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            STICKERS.forEach { s ->
+                                Box(
+                                    Modifier.size(44.dp).clip(CircleShape).background(c.raised).clickable { placing = s; stickers = false; haptics.select() }.testTag("doodle-sticker"),
+                                    contentAlignment = Alignment.Center,
+                                ) { Text(s, fontSize = 22.sp) }
+                            }
+                        }
+                    }
+                },
+            ) {
                 Box(
                     Modifier.size(40.dp).clip(CircleShape).background(c.raised).clickable { writing = true }.semantics { contentDescription = "Add text" }.testTag("doodle-text"),
                     contentAlignment = Alignment.Center,
                 ) { Icon(ChatIcons.Text, null, Modifier.size(20.dp), tint = c.text) }
-                Spacer(Modifier.width(10.dp))
+                Spacer(Modifier.width(8.dp))
                 Box(
-                    Modifier.size(40.dp).clip(CircleShape).background(c.raised).clickable { stickers = !stickers }.semantics { contentDescription = "Stickers" }.testTag("doodle-stickers"),
+                    Modifier.size(40.dp).clip(CircleShape).background(if (stickers) c.accentSoft else c.raised).clickable { stickers = !stickers }.semantics { contentDescription = "Stickers" }.testTag("doodle-stickers"),
                     contentAlignment = Alignment.Center,
                 ) { Text("😀", fontSize = 18.sp) }
-            }
-            if (stickers) {
-                Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Space.page, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    STICKERS.forEach { s ->
-                        Box(
-                            Modifier.size(44.dp).clip(CircleShape).background(c.raised).clickable { placing = s; stickers = false; haptics.select() }.testTag("doodle-sticker"),
-                            contentAlignment = Alignment.Center,
-                        ) { Text(s, fontSize = 22.sp) }
-                    }
-                }
             }
         }
         if (writing) {
@@ -481,7 +513,7 @@ internal fun LiveCanvasScreen(chat: String, item: ChatItem, me: FeedId?, onSave:
             flush(final = false)
         }
     }
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    FullScreen(onDismiss) {
         Column(Modifier.fillMaxSize().background(c.background).statusBarsPadding().navigationBarsPadding().testTag("canvas-screen")) {
             Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 HopIconButton(HopIcons.Close, "Close", onDismiss)
