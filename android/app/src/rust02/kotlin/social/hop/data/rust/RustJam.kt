@@ -66,6 +66,7 @@ internal object RustJam {
         },
         controllers = controllers,
         canControl = canControl,
+        personal = personal,
     )
 
     private fun JamControlMode.toCore(): CoreControl = when (this) {

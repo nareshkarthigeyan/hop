@@ -7667,6 +7667,11 @@ data class JamView (
     var `control`: JamControlMode
     , 
     /**
+     * A personal Jam (#92): not tied to a chat (`chat` is empty).
+     */
+    var `personal`: kotlin.Boolean
+    , 
+    /**
      * Feed ids the host chose (counts while `control` is `Chosen`).
      */
     var `controllers`: List<kotlin.String>
@@ -7705,6 +7710,7 @@ public object FfiConverterTypeJamView: FfiConverterRustBuffer<JamView> {
             FfiConverterULong.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterTypeJamControlMode.read(buf),
+            FfiConverterBoolean.read(buf),
             FfiConverterSequenceString.read(buf),
             FfiConverterBoolean.read(buf),
         )
@@ -7725,6 +7731,7 @@ public object FfiConverterTypeJamView: FfiConverterRustBuffer<JamView> {
             FfiConverterULong.allocationSize(value.`rev`) +
             FfiConverterBoolean.allocationSize(value.`connected`) +
             FfiConverterTypeJamControlMode.allocationSize(value.`control`) +
+            FfiConverterBoolean.allocationSize(value.`personal`) +
             FfiConverterSequenceString.allocationSize(value.`controllers`) +
             FfiConverterBoolean.allocationSize(value.`canControl`)
     )
@@ -7744,6 +7751,7 @@ public object FfiConverterTypeJamView: FfiConverterRustBuffer<JamView> {
             FfiConverterULong.write(value.`rev`, buf)
             FfiConverterBoolean.write(value.`connected`, buf)
             FfiConverterTypeJamControlMode.write(value.`control`, buf)
+            FfiConverterBoolean.write(value.`personal`, buf)
             FfiConverterSequenceString.write(value.`controllers`, buf)
             FfiConverterBoolean.write(value.`canControl`, buf)
     }

@@ -43,6 +43,8 @@ data class Jam(
     val controllers: List<FeedId> = emptyList(),
     /** I may control the player now (the core works it out). */
     val canControl: Boolean = true,
+    /** A personal Jam (#92): not tied to a chat ([chat] is empty). */
+    val personal: Boolean = false,
 ) {
     val currentIndex: Int get() = queue.indexOfFirst { it.id == current }
     val currentTrack: JamTrack? get() = queue.firstOrNull { it.id == current }
