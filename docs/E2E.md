@@ -22,6 +22,41 @@ python3 -u scripts/e2e/two_phones.py --peers --shots brand/screenshots/e2e
 
 Every step prints `PASS`/`FAIL` with its timing. When a step fails, the script saves `fail-A.png`/`fail-B.png` and both logcats to `$HOP_E2E_SHOTS` (default `/tmp/hop-e2e/shots`). Every CLI and pub process it starts is killed on exit.
 
+## Screenshots without an emulator
+
+For UI work you rarely need a phone. [Roborazzi](https://github.com/takahirom/roborazzi) (Apache-2.0) renders any composable on the JVM through Robolectric, with real fonts and Hop's theme, in seconds:
+
+```sh
+cd android
+./gradlew --max-workers=3 :app:recordRoborazziDebug                                   # every shot
+./gradlew --max-workers=3 :app:recordRoborazziDebug --tests 'social.hop.screenshots.ShowcaseTest'   # one class
+open app/screenshots/                                                                   # the PNGs (git-ignored)
+```
+
+The tests live in `android/app/src/test/java/social/hop/screenshots/`. Each extends `ScreenshotTest`, which runs on a 1080 x 2400 px, 420 dpi phone with a plain `Application` (the core, `HopApp` and the services never start), and gives you:
+
+- `shot(name, dark = false, frame = Frame.Phone) { ... }`: one PNG, `screenshots/<name>.png`.
+- `shots(name, frame) { ... }`: `<name>-light.png` and `<name>-dark.png`.
+- Frames: `Frame.Phone` (exactly 1080 x 2400 on the theme background), `Frame.Component` (wraps the content with a 16 dp margin) and `Frame.Pixels(px, background)` (an exact square, for icons).
+
+Motion is off (`reducedMotion = true`), so every shot is deterministic. To add a screen, pass it fake data, not a ViewModel:
+
+```kotlin
+class InboxShots : ScreenshotTest() {
+    @Test
+    fun empty() = shots("inbox-empty") {
+        InboxContent(threads = emptyList(), onOpen = {})
+    }
+
+    @Test
+    fun threeThreads() = shots("inbox-three") {
+        InboxContent(threads = listOf(fakeThread("Ana"), fakeThread("Bo"), fakeThread("Cy")), onOpen = {})
+    }
+}
+```
+
+`ShowcaseTest.kt` is the minimal example. Screenshot tests only run for a Roborazzi task (or with `-Phop.screenshots=true`), so `:app:testDebugUnitTest` stays as fast as before. The first run downloads Robolectric's Android 15 jar (about 200 MB) once.
+
 ## Results: release APK, 2026-12-08 (final run, all green)
 
 | # | Step | Result | Step time | Propagation |
