@@ -28,6 +28,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -141,7 +146,7 @@ internal fun JamFullPlayer(
     // A dot on the Chat tab for what others said since it was last open (it never opens itself).
     val seenLines by m.chatSeen.collectAsStateWithLifecycle()
     androidx.compose.runtime.LaunchedEffect(sheet, lines.size) { if (sheet == JamSheet.Chat) m.chatSeen.value = lines.size }
-    val unread = lines.drop(seenLines.coerceAtMost(lines.size)).any { !it.system && !it.fromMe }
+    val unread = lines.drop(seenLines.coerceAtMost(lines.size)).count { !it.system && !it.fromMe }
     // How high the drawers may reach: under the video (a picture laid over the app can't be
     // covered), else under the header. Measured within the player, so its slide doesn't count.
     var rootCoords by remember { mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null) }
@@ -436,7 +441,7 @@ private fun TitleRow(m: JamManager, j: Jam, onAdd: () -> Unit, menu: Boolean, on
             )
         }
         Spacer(Modifier.width(8.dp))
-        RoundButton(HopIcons.Plus, "Add to the queue", onAdd, Modifier.testTag("jam-add-open"))
+        AddPill(onAdd, Modifier.testTag("jam-add-open"))
         Spacer(Modifier.width(8.dp))
         Box {
             RoundButton(HopIcons.More, "More", { onMenu(true) }, Modifier.testTag("jam-more"))
@@ -447,11 +452,28 @@ private fun TitleRow(m: JamManager, j: Jam, onAdd: () -> Unit, menu: Boolean, on
                     HopMenuItem("Show the video", HopIcons.Video) { onMenu(false); m.mode.value = JamMode.Video }
                 }
                 HopMenuItem("Zen mode", HopIcons.Fullscreen) { onMenu(false); m.zen.value = true }
-                HopMenuItem("People listening", HopIcons.People) { onMenu(false); onSheet(JamSheet.People) }
-                HopMenuItem("Chat", HopIcons.Messages) { onMenu(false); onSheet(JamSheet.Chat) }
                 HopMenuItem("Leave the Jam", HopIcons.Leave, destructive = true) { onMenu(false); m.leaveAsk.value = true }
             }
         }
+    }
+}
+
+/** "+ Add songs": the one way in to adding, said in words rather than a bare plus. */
+@Composable
+private fun AddPill(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val c = HopTheme.colors
+    Row(
+        modifier
+            .height(40.dp)
+            .clip(CircleShape)
+            .background(c.text)
+            .clickable(onClickLabel = "Add songs to the queue", onClick = onClick)
+            .padding(start = 12.dp, end = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(HopIcons.Plus, null, Modifier.size(18.dp), tint = c.background)
+        Spacer(Modifier.width(6.dp))
+        Text("Add songs", style = HopTheme.type.label, color = c.background, maxLines = 1)
     }
 }
 
@@ -655,29 +677,49 @@ private fun VolumeRow() {
  * preview, or a swipe up (on the player) opens it.
  */
 @Composable
-private fun PeekBar(m: JamManager, j: Jam, tab: JamSheet, unread: Boolean, onSelect: (JamSheet) -> Unit, onOpen: (JamSheet) -> Unit) {
+private fun PeekBar(m: JamManager, j: Jam, tab: JamSheet, unread: Int, onSelect: (JamSheet) -> Unit, onOpen: (JamSheet) -> Unit) {
     val c = HopTheme.colors
     val removing by m.removing.collectAsStateWithLifecycle()
     val lines by m.lines.collectAsStateWithLifecycle()
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 4.dp, bottom = 6.dp).testTag("jam-peek")) {
-        Box(Modifier.align(Alignment.CenterHorizontally).size(width = 36.dp, height = 4.dp).background(c.hairline, CircleShape))
-        Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-            for ((p, label) in listOf(JamSheet.Queue to "Up next", JamSheet.Chat to "Chat", JamSheet.People to "People ${j.members.size}")) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .shadow(6.dp, RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp), clip = false)
+            .background(c.raised, RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
+            .border(1.dp, c.hairline, RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
+            .padding(horizontal = 12.dp)
+            .padding(top = 8.dp, bottom = 6.dp)
+            .testTag("jam-peek"),
+    ) {
+        Box(Modifier.align(Alignment.CenterHorizontally).size(width = 36.dp, height = 4.dp).background(c.tertiary.copy(alpha = 0.5f), CircleShape))
+        Row(Modifier.fillMaxWidth().height(56.dp).padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            for ((p, label, icon) in listOf(
+                Triple(JamSheet.Queue, "Up next", HopIcons.Queue),
+                Triple(JamSheet.Chat, "Chat", HopIcons.Messages),
+                Triple(JamSheet.People, "People ${j.members.size}", HopIcons.People),
+            )) {
                 val on = p == tab
                 Row(
                     Modifier
-                        .clip(CircleShape)
-                        .background(if (on) c.raised else Color.Transparent)
-                        .clickable(onClickLabel = "Open $label") { if (on) onOpen(p) else onSelect(p) }
-                        .padding(horizontal = 14.dp, vertical = 6.dp)
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (on) c.background else Color.Transparent)
+                        .clickable(onClickLabel = "Open $label") { onSelect(p); onOpen(p) }
                         .semantics { selected = on }
                         .testTag("jam-peek-${p.name.lowercase()}"),
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
                 ) {
-                    Text(label, style = HopTheme.type.label, color = if (on) c.text else c.secondary)
-                    if (p == JamSheet.Chat && unread) {
-                        Spacer(Modifier.width(5.dp))
-                        Box(Modifier.size(7.dp).background(c.accent, CircleShape).testTag("jam-chat-unread"))
+                    Icon(icon, null, Modifier.size(20.dp), tint = if (on) c.text else c.secondary)
+                    Spacer(Modifier.width(6.dp))
+                    Text(label, style = HopTheme.type.label, color = if (on) c.text else c.secondary, maxLines = 1)
+                    if (p == JamSheet.Chat && unread > 0) {
+                        Spacer(Modifier.width(6.dp))
+                        Box(
+                            Modifier.heightIn(min = 18.dp).widthIn(min = 18.dp).background(c.accent, CircleShape).padding(horizontal = 5.dp).testTag("jam-chat-unread"),
+                            contentAlignment = Alignment.Center,
+                        ) { Text(if (unread > 9) "9+" else "$unread", style = HopTheme.type.caption.copy(fontWeight = FontWeight.SemiBold), color = Color.White) }
                     }
                 }
             }

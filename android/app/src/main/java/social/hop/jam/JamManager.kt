@@ -88,6 +88,8 @@ data class JamEndedSession(
     val endedAt: Long,
     val lines: List<JamChatLine>,
     val reason: String,
+    /** Songs in its queue when it ended. */
+    val songs: Int = 0,
 )
 
 /**
@@ -279,7 +281,7 @@ class JamManager(
             "lost" -> messages.tryEmit("Lost the Jam: nobody could be reached")
         }
         val said = lines.filter { !it.system }
-        if (said.isNotEmpty()) ended.value = JamEndedSession(chat, j.title, startedAt, clock(), said, reason)
+        if (said.isNotEmpty()) ended.value = JamEndedSession(chat, j.title, startedAt, clock(), said, reason, songs = j.queue.size)
     }
 
     private fun ring(r: JamRinging) {

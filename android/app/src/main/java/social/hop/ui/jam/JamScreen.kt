@@ -778,7 +778,7 @@ internal fun QueuePane(m: JamManager, j: Jam, onAdd: () -> Unit) {
                 }
                 Spacer(Modifier.width(12.dp))
                 // Just the title here; what can be added is said in the add sheet.
-                Text("Add songs or videos", style = HopTheme.type.label, color = c.text, modifier = Modifier.weight(1f))
+                Text("Add songs", style = HopTheme.type.label, color = c.text, modifier = Modifier.weight(1f))
             }
         }
         import?.let { im -> item(key = "import") { ImportCard(m, im) } }
