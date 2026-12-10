@@ -7,7 +7,7 @@
 //! the phones in it, and are gone when it ends. The last host posts
 //! `JamEnded` to the chat so invite cards can say so.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use hop_net::jam::{JamEndReason, JamEvent, JamSnapshot};
 use hop_proto::chat::ChatBody;
@@ -152,6 +152,9 @@ pub enum JamCommand {
     Ended {
         item: u32,
     },
+    /// Takes every track out of the queue except the one playing (needs
+    /// control, and a 0.7 host).
+    Clear,
 }
 
 /// A Jam invite in a chat timeline.
@@ -195,6 +198,7 @@ fn to_command(c: JamCommand) -> Command {
         JamCommand::Next => Command::Next,
         JamCommand::Prev => Command::Prev,
         JamCommand::Ended { item } => Command::Ended { item },
+        JamCommand::Clear => Command::Clear,
     }
 }
 
@@ -217,14 +221,24 @@ impl HopNode {
     fn jam_view(&self, ctx: &Ctx, snap: &JamSnapshot, chat: &str) -> Result<JamView, HopError> {
         let s = &snap.state;
         let mut queue = Vec::with_capacity(s.queue.len());
+        // A long queue has thousands of tracks from a handful of people: look each up once.
+        let mut people: HashMap<[u8; 32], ProfileView> = HashMap::new();
         for t in &s.queue {
+            let added_by = match people.get(&t.added_by) {
+                Some(p) => p.clone(),
+                None => {
+                    let p = ctx.profile(&PublicKey(t.added_by))?;
+                    people.insert(t.added_by, p.clone());
+                    p
+                }
+            };
             queue.push(JamTrackView {
                 id: t.id,
                 video_id: t.video.clone(),
                 title: t.title.clone(),
                 artist: t.artist.clone(),
                 duration_ms: t.duration_ms,
-                added_by: ctx.profile(&PublicKey(t.added_by))?,
+                added_by,
             });
         }
         Ok(JamView {

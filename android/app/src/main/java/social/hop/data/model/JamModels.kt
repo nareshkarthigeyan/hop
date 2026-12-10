@@ -134,10 +134,18 @@ sealed interface JamCommand {
     data object Prev : JamCommand
     /** [item] finished on my player. */
     data class Ended(val item: Int) : JamCommand
+    /** Takes every track out of the queue except the one playing (needs control and a 0.7 host). */
+    data object Clear : JamCommand
 }
 
 object JamLimits {
-    const val QUEUE_MAX = 200
+    /**
+     * Tracks in a room's queue on a 0.7 host (the core's `MAX_QUEUE_V2`). A 0.6 phone in the room
+     * sees a window of [WINDOW] of them; a 0.6 host keeps at most [WINDOW].
+     */
+    const val QUEUE_MAX = 5_000
+    /** The most tracks one Add carries, and a 0.6 phone's whole queue (the core's `MAX_QUEUE`). */
+    const val WINDOW = 200
     const val CHAT_MAX_CHARS = 300
     const val TITLE_MAX_CHARS = 64
     const val MEMBERS_MAX = 16

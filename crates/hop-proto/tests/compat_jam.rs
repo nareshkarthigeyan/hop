@@ -358,3 +358,82 @@ fn jam_v1_frames_are_unchanged_and_control_is_v2_only() {
     .unwrap();
     assert!(postcard::from_bytes::<v06_frames::Frame>(&control[4..]).is_err());
 }
+
+/// 0.6's `Command`, frozen (0.7 appended `Clear`).
+mod v06_command {
+    use hop_proto::jam::NewTrack;
+    use serde::{Deserialize, Serialize};
+
+    #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+    pub enum Command {
+        Add { tracks: Vec<NewTrack>, next: bool },
+        Remove { item: u32 },
+        Move { item: u32, to: u32 },
+        Select { item: u32 },
+        Play,
+        Pause,
+        Seek { position_ms: u64 },
+        Next,
+        Prev,
+        Ended { item: u32 },
+    }
+}
+
+/// A 0.7 host keeps up to 5,000 tracks; a 0.6 member only ever gets a window
+/// it accepts (≤ 200 tracks, one frame), and none of the long-queue frames.
+#[test]
+fn long_queues_reach_0_6_phones_as_a_window() {
+    use hop_proto::jam::{
+        Command, Frame, JamState, MAX_ARTIST_CHARS, MAX_FRAME, MAX_QUEUE, MAX_QUEUE_V2,
+        MAX_TRACK_TITLE_CHARS, NewTrack,
+    };
+    let big = NewTrack {
+        video: "aaaaaaaaaaa".into(),
+        title: "\u{1F3B6}".repeat(MAX_TRACK_TITLE_CHARS),
+        artist: "\u{1F3B6}".repeat(MAX_ARTIST_CHARS),
+        duration_ms: u32::MAX,
+    };
+    let mut s = JamState::default();
+    while s.queue.len() < MAX_QUEUE_V2 {
+        s.apply(
+            &Command::Add {
+                tracks: vec![big.clone(); MAX_QUEUE],
+                next: false,
+            },
+            [1; 32],
+            0,
+        );
+    }
+    s.apply(&Command::Select { item: 2500 }, [1; 32], 1);
+    let wire = Frame::State(s.window()).encode().unwrap();
+    assert!(wire.len() - 4 <= MAX_FRAME);
+    let Ok(v06_frames::Frame::State(w)) = postcard::from_bytes::<v06_frames::Frame>(&wire[4..])
+    else {
+        panic!("a 0.6 phone reads the window")
+    };
+    assert_eq!(w.queue.len(), MAX_QUEUE);
+    assert!(w.validate().is_ok(), "within 0.6's limits");
+    assert_eq!(w.current, Some(2500));
+    // The whole queue never goes in one State.
+    assert!(Frame::State(s.clone()).encode().is_err());
+    // The long-queue frames and Clear are unreadable to 0.6: hop/jam/2 only.
+    for f in s.sync_frames().into_iter().take(2).chain([
+        Frame::Resync,
+        Frame::Applied {
+            cmd: Command::Pause,
+            by: [1; 32],
+            at_ms: 0,
+            rev: 1,
+        },
+    ]) {
+        let wire = f.encode().unwrap();
+        assert!(postcard::from_bytes::<v06_frames::Frame>(&wire[4..]).is_err());
+    }
+    let clear = postcard::to_allocvec(&Command::Clear).unwrap();
+    assert!(postcard::from_bytes::<v06_command::Command>(&clear).is_err());
+    let pause = postcard::to_allocvec(&Command::Pause).unwrap();
+    assert_eq!(
+        postcard::from_bytes::<v06_command::Command>(&pause).unwrap(),
+        v06_command::Command::Pause
+    );
+}

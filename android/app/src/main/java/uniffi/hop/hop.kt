@@ -9814,6 +9814,13 @@ sealed class JamCommand {
         companion object
     }
     
+    /**
+     * Takes every track out of the queue except the one playing (needs
+     * control, and a 0.7 host).
+     */
+    object Clear : JamCommand()
+    
+    
 
     
 
@@ -9854,6 +9861,7 @@ public object FfiConverterTypeJamCommand : FfiConverterRustBuffer<JamCommand>{
             10 -> JamCommand.Ended(
                 FfiConverterUInt.read(buf),
                 )
+            11 -> JamCommand.Clear
             else -> throw RuntimeException("invalid enum value, something is very wrong!!")
         }
     }
@@ -9927,6 +9935,12 @@ public object FfiConverterTypeJamCommand : FfiConverterRustBuffer<JamCommand>{
                 + FfiConverterUInt.allocationSize(value.`item`)
             )
         }
+        is JamCommand.Clear -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
     }
 
     override fun write(value: JamCommand, buf: ByteBuffer) {
@@ -9977,6 +9991,10 @@ public object FfiConverterTypeJamCommand : FfiConverterRustBuffer<JamCommand>{
             is JamCommand.Ended -> {
                 buf.putInt(10)
                 FfiConverterUInt.write(value.`item`, buf)
+                Unit
+            }
+            is JamCommand.Clear -> {
+                buf.putInt(11)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }

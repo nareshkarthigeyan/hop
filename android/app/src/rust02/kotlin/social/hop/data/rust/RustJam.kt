@@ -87,5 +87,6 @@ internal object RustJam {
         JamCommand.Next -> CoreCommand.Next
         JamCommand.Prev -> CoreCommand.Prev
         is JamCommand.Ended -> CoreCommand.Ended(item.toUInt())
+        JamCommand.Clear -> CoreCommand.Clear
     }
 }

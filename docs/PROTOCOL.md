@@ -846,8 +846,8 @@ ChatLine = { id: u64, from: [u8;32], text (1..=300 chars), ts: i64 }
   first, then the chat's other members at once (≤ 12): a member who is in the
   room but not hosting answers `Redirect`; up to 2 redirects are followed.
 - Liveness: no frame from the host for 10 s (members ping every 2 s), or from
-  a member for 15 s, drops the link. Each link queues ≤ 64 frames; one that
-  falls behind is dropped. Every read, write and handshake has a timeout.
+  a member for 15 s, drops the link. Each link queues ≤ 64 frames (0.7: 128);
+  one that falls behind is dropped. Every read, write and handshake has a timeout.
 - Hand-off: when the host sends `Leave` (or, after 3 retries 1.5 s apart,
   can't be reached), the first remaining member in join order hosts from then
   on with the state everyone holds; the others reconnect to it (up to 15 s per
@@ -880,6 +880,54 @@ Control = { mode: 0 Everyone | 1 HostOnly | 2 Chosen, allowed: Vec<[u8;32]> (≤
   member list (`Presence`), sends `Leave`, and rejoins the new host as a
   member. Everyone, 0.6 phones included, follows the usual hand-off to the
   first remaining member. The new host keeps the `Control` it last received.
+
+**Long queues (0.7).** A 0.6 phone accepts at most 200 tracks in a
+`JamState` and 256 KiB per frame, and drops the link on anything else; a
+5,000-track `State` would be ~0.6 MiB (up to ~3.7 MiB with long titles), and
+resending it on every play or pause would be wasteful anyway. So:
+
+```
+Command  = … | 10 Clear                                  // hop/jam/2 only
+Frame    = … | 13 Applied { cmd: Command, by: [u8;32], at_ms: i64, rev: u64 }  // host → member
+             | 14 Resync                                 // member → host
+             | 15 Sync(SyncHead)                         // host → member
+             | 16 Tracks { rev: u64, tracks: Vec<Track> (1..=200) }            // host → member
+SyncHead = { current: Option<u32>, playing: bool, position_ms: u64, at_ms: i64,
+             rev: u64, next_id: u32, total: u32 (≤ 5000) }
+```
+
+- A 0.7 host keeps up to **5,000 tracks** (`MAX_QUEUE_V2`). Not unlimited:
+  every phone in the room holds the whole queue in memory and the app lists
+  it, and a joiner downloads it (≤ 26 frames). 5,000 songs is about two weeks
+  of music, more than any playlist people paste. `Add` still carries 1..=200
+  tracks; the app sends a long import as several `Add`s.
+- `hop/jam/1` links (0.6 phones) get, in `Welcome` and in `State` after every
+  change, a **window**: the same state with at most 200 tracks, starting 10
+  before the current one (or at the start), never past the end
+  (`JamState::window`). A `Move { to }` from such a member is an index in its
+  window; the host adds the window's start. A 0.6 member sees and can act on
+  only that slice; what it appends goes to the end of the whole queue.
+- `hop/jam/2` links (0.7) get, after every change, `Applied` instead of
+  `State`: the command as the host applied it (a window `Move` already
+  shifted), who sent it, the host time it used, and the new `rev`. A member at
+  `rev − 1` replays it with the same `JamState::apply` and lands on the same
+  state; a member that is not (it missed something) sends `Resync`, ignores
+  `Applied` until the whole state arrives, then continues.
+- The whole state (joining, `Resync`, a refused command) goes to a
+  `hop/jam/2` member as one `State` if it has ≤ 200 tracks, else as `Sync`
+  then `Tracks` with the same `rev`, in queue order, 200 per frame, until
+  `total` tracks have come; the host writes them back to back. A joiner gets
+  the `Welcome` (with the window), `Control`, then the parts.
+- `Clear` removes every track except the current one, which keeps playing;
+  it needs control (`Control::permits`). A 0.6 host can't read it, so a 0.7
+  member of a 0.6 host is told the host's app is too old instead of sending it.
+- Hand-off: a host leaving a queue of more than 200 tracks first moves a 0.7
+  member ahead of any 0.6 one in the member list (`Presence`) so the whole
+  queue survives. If a 0.6 phone does become host (it was the only one left,
+  or the host vanished without `Leave`), the room continues with its window.
+- `compat_jam.rs` checks that a window of a full 5,000-track state decodes
+  as a frozen 0.6 `State` within 0.6's limits, and that the new frames and
+  `Clear` don't.
 
 ## Forwarded messages (0.7)
 

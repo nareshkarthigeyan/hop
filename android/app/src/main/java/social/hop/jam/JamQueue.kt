@@ -94,6 +94,7 @@ data class JamQueue(
                 }
             }
             is JamCommand.Ended -> if (current == cmd.item) advance(now) else this
+            JamCommand.Clear -> copy(tracks = tracks.filter { it.id == current })
         }
         // Same rule as the core: any change bumps the revision.
         val same = next.copy(rev = rev) == this
