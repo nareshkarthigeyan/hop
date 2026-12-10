@@ -2,6 +2,7 @@ package social.hop.ui
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -57,6 +58,35 @@ class ViewModelTest {
         val more = vm.following.state.value
         assertTrue(more.items.size > 20)
         assertEquals(more.items.size, more.items.map { it.rowKey }.toSet().size)
+    }
+
+    @Test
+    fun homeNeverEmptiesWhileRefreshing() = runTest(dispatcher) {
+        // A saved filter (not the default) is the case where Home used to reload from scratch.
+        container = AppContainer(null, backend, MemoryPrefs(AppSettings(onboardingDone = true, feedFilter = social.hop.data.FeedFilter.Posts)), isDemo = true, clock = { 1_765_190_000_000L })
+        val vm = HomeViewModel(container)
+        advanceUntilIdle()
+        assertTrue(vm.following.state.value.items.isNotEmpty())
+        val seen = mutableListOf<social.hop.ui.common.PagedState>()
+        val watch = backgroundScope.launch { vm.following.state.collect { seen += it } }
+        vm.following.refresh()
+        advanceUntilIdle()
+        vm.following.refresh()
+        advanceUntilIdle()
+        watch.cancel()
+        assertTrue(seen.size > 1)
+        assertTrue(seen.all { it.items.isNotEmpty() && !it.loading })
+    }
+
+    @Test
+    fun changingTheFilterStillReloadsHome() = runTest(dispatcher) {
+        val vm = HomeViewModel(container)
+        advanceUntilIdle()
+        vm.setFilter(social.hop.data.FeedFilter.Photos)
+        advanceUntilIdle()
+        val items = vm.following.state.value.items
+        assertFalse(vm.following.state.value.loading)
+        assertTrue(items.all(social.hop.data.FeedFilter.Photos::keep))
     }
 
     @Test

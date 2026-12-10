@@ -91,9 +91,9 @@ fun PostList(
         LazyColumn(Modifier.fillMaxSize().testTag(testTag), state = listState, contentPadding = contentPadding) {
             header()
             when {
-                state.loading -> item("loading") { CenteredLoader() }
-                state.error != null && state.items.isEmpty() -> item("error") { ErrorState(state.error, onRetry) }
-                state.isEmpty -> item("empty") { empty() }
+                state.body == PagedBody.Loading -> item("loading") { CenteredLoader() }
+                state.body == PagedBody.Error -> item("error") { ErrorState(state.error.orEmpty(), onRetry) }
+                state.body == PagedBody.Empty -> item("empty") { empty() }
                 feed != null -> {
                     items(feed, key = { it.key }, contentType = { if (it is FeedItem.Thread) "thread" else "post" }) { item ->
                         when (item) {

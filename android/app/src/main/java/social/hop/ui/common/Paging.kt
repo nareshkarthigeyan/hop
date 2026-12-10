@@ -22,7 +22,20 @@ data class PagedState(
     val error: String? = null,
 ) {
     val isEmpty: Boolean get() = !loading && error == null && items.isEmpty()
+
+    /**
+     * What the list shows below its header. Posts on screen always win: a refresh, a reload or a
+     * late first page never swaps them for the loader, the error or the empty state.
+     */
+    val body: PagedBody get() = when {
+        items.isNotEmpty() -> PagedBody.Items
+        loading -> PagedBody.Loading
+        error != null -> PagedBody.Error
+        else -> PagedBody.Empty
+    }
 }
+
+enum class PagedBody { Loading, Error, Empty, Items }
 
 /**
  * Cursor pagination over a backend timeline (newest first, `beforeTs` cursors).

@@ -12,6 +12,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import social.hop.ui.common.PagedBody
+import social.hop.ui.common.PagedState
 import social.hop.ui.common.PostPager
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -134,4 +136,40 @@ class PagingTest {
         assertEquals(1, pager.state.value.items.size)
     }
 
+    @Test
+    fun aRefreshKeepsThePostsOnScreenUntilTheNewOnesLand() = runTest(StandardTestDispatcher()) {
+        var source = "old"
+        var gate: CompletableDeferred<Unit>? = null
+        val pager = PostPager(this) { _, _ ->
+            gate?.await()
+            posts(source, 3)
+        }
+        pager.start()
+        advanceUntilIdle()
+        gate = CompletableDeferred()
+        source = "new"
+        pager.refresh(minDurationMs = 0)
+        runCurrent()
+        val during = pager.state.value
+        assertTrue(during.refreshing)
+        assertFalse(during.loading)
+        assertEquals(PagedBody.Items, during.body)
+        assertEquals(listOf("old3", "old2", "old1"), during.items.map { it.id })
+        gate!!.complete(Unit)
+        advanceUntilIdle()
+        val after = pager.state.value
+        assertFalse(after.refreshing)
+        assertEquals(PagedBody.Items, after.body)
+        assertEquals(listOf("new3", "new2", "new1"), after.items.map { it.id })
+    }
+
+    @Test
+    fun postsOnScreenWinOverTheLoaderErrorAndEmptyState() {
+        val some = posts("p", 2)
+        assertEquals(PagedBody.Loading, PagedState().body)
+        assertEquals(PagedBody.Items, PagedState(items = some, loading = true).body)
+        assertEquals(PagedBody.Items, PagedState(items = some, loading = false, error = "offline").body)
+        assertEquals(PagedBody.Error, PagedState(loading = false, error = "offline").body)
+        assertEquals(PagedBody.Empty, PagedState(loading = false).body)
+    }
 }
