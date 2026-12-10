@@ -109,7 +109,8 @@ class ChatShared private constructor(
 
     companion object {
         fun of(items: List<ChatItem>): ChatShared {
-            val live = items.filter { !it.removed && it.event == null }.sortedByDescending { it.ts }
+            // chat lane (#121): view-once photos never appear here.
+            val live = items.filter { !it.removed && it.event == null && !social.hop.data.ViewOnce.isViewOnce(it) }.sortedByDescending { it.ts }
             val photos = live.flatMap { i -> i.media.filter { it.kind == ChatMediaKind.IMAGE }.map { Photo(i, it) } }
             val seen = HashSet<String>()
             val links = ArrayList<Link>()

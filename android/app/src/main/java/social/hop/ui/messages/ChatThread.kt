@@ -226,7 +226,7 @@ data class ChatThreadState(
     val matches: List<String> get() {
         val q = query.trim()
         if (q.isEmpty()) return emptyList()
-        return items.filter { it.event == null && it.text?.contains(q, ignoreCase = true) == true }.map { it.id }.asReversed()
+        return items.filter { it.event == null && !social.hop.data.ViewOnce.isViewOnce(it) && it.text?.contains(q, ignoreCase = true) == true }.map { it.id }.asReversed()
     }
 
     val canSend: Boolean get() {
@@ -380,6 +380,20 @@ class ChatThreadViewModel(private val container: AppContainer, val chat: String)
                     _state.update { it.copy(pending = it.pending - listOfNotNull(temp).toSet(), draft = restoreDraft ?: it.draft, draftVersion = it.draftVersion + 1, replyTo = reply) }
                     container.toast(e.friendly())
                 }
+        }
+    }
+
+    /** chat lane (#121): a view-once photo: encoded like any photo, sealed by the core, never kept in the clear. */
+    fun sendViewOnce(bitmap: Bitmap) {
+        _state.update { it.copy(sendingMedia = it.sendingMedia + 1) }
+        viewModelScope.launch {
+            runCatching {
+                val img = withContext(Dispatchers.Default) { ImageCodec.postImage(bitmap) }
+                val item = container.backend.viewOnceSend(chat, img.data, social.hop.data.ViewOnce.details(social.hop.data.ViewOnce.PHOTO, img.width, img.height))
+                img.data.fill(0)
+                container.viewOnce.sent(item)
+            }.onSuccess { load() }.onFailure { container.toast(it.friendly()) }
+            _state.update { s -> s.copy(sendingMedia = s.sendingMedia - 1) }
         }
     }
 
@@ -683,7 +697,12 @@ fun ChatThread(
                                 val countdown = if (m.appCard == social.hop.data.model.ChatAppKind.COUNTDOWN) m.countdown(admins) else null
                                 val game = if (m.appCard == social.hop.data.model.ChatAppKind.GAME) m.game() else null
                                 val canvas = if (m.appCard == social.hop.data.model.ChatAppKind.CANVAS) m.canvasStrokes() else null
-                                if (canvas != null) {
+                                val once = social.hop.data.ViewOnce.of(m)
+                                if (once != null) {
+                                    CardRow(m, vm.isGroup && !m.fromMe, cardLongPress) {
+                                        ViewOnceCardFor(vm.chat, m, once, myFeed, names, if (vm.isGroup) members.count { !it.isMe } else 1)
+                                    }
+                                } else if (canvas != null) {
                                     CardRow(m, vm.isGroup && !m.fromMe, cardLongPress) { CanvasCard(canvas) { canvasFor = m.id } }
                                 } else if (game != null) {
                                     CardRow(m, vm.isGroup && !m.fromMe, cardLongPress) { GameCardView(m, game, myFeed, names, if (vm.isGroup) null else vm.chat) { gameFor = m.id } }
@@ -736,13 +755,15 @@ fun ChatThread(
         val cardCountdown = if (item.appCard == social.hop.data.model.ChatAppKind.COUNTDOWN) item.countdown(admins) else null
         val cardGame = if (item.appCard == social.hop.data.model.ChatAppKind.GAME) item.game() else null
         val cardCanvas = if (item.appCard == social.hop.data.model.ChatAppKind.CANVAS) item.canvasStrokes() else null
-        val isCard = cardList != null || cardCountdown != null || cardGame != null || cardCanvas != null
+        // chat lane (#121): a view-once photo is never quoted, copied, forwarded or drawn on.
+        val viewOnce = social.hop.data.ViewOnce.isViewOnce(item)
+        val isCard = cardList != null || cardCountdown != null || cardGame != null || cardCanvas != null || viewOnce
         MessageOverlay(
             target.copy(item = item),
             OverlayActions(
                 onReact = { e -> haptics.tick(); vm.react(item, e) },
                 onMoreEmoji = { pickerFor = item },
-                onReply = if (enabled) ({ vm.reply(item) }) else null,
+                onReply = if (enabled && !viewOnce) ({ vm.reply(item) }) else null,
                 onCopy = if (!isCard && !item.text.isNullOrEmpty()) ({ clipboard.setText(AnnotatedString(item.text)); container.toast("Copied") }) else null,
                 onInfo = if (mine) ({ vm.openInfo(item) }) else null,
                 onEdit = if (!isCard && mine && (item.sharedPost == null || !item.text.isNullOrEmpty())) ({ vm.startEdit(item) }) else null,
@@ -758,6 +779,7 @@ fun ChatThread(
                 cardGame != null -> GameCardView(item, cardGame, myFeed, names) {}
                 cardCanvas != null -> CanvasCard(cardCanvas) {}
                 cardCountdown != null -> CountdownCard(vm.chat, item, cardCountdown, myFeed, admins)
+                viewOnce -> social.hop.data.ViewOnce.of(item)?.let { ViewOnceBubble(item, if (item.fromMe) ViewOnceLook.Sent else ViewOnceLook.Opened, emptyList(), 1, emptyList()) {} }
                 else -> Bubble(item, startsGroup = true, endsGroup = true, pending = false, query = "", onQuote = {}, interactive = false)
             }
         }
@@ -1347,12 +1369,22 @@ private fun ChatComposer(vm: ChatThreadViewModel, state: ChatThreadState, enable
         )
     }
     val doodlePicker = rememberImagePickers(maxEdge = 1600, onImages = { b -> b.firstOrNull()?.let { DoodleOpen.request(vm.chat, it) } }, onError = container::toast)
+    // chat lane (#121): a view-once photo, previewed with its "1" toggle before it goes.
+    var oncePhoto by remember { mutableStateOf<Bitmap?>(null) }
+    val oncePicker = rememberImagePickers(maxEdge = 1600, onImages = { b -> oncePhoto = b.firstOrNull() }, onError = container::toast)
+    oncePhoto?.let { photo ->
+        ViewOncePreviewSheet(
+            photo,
+            onSend = { once -> oncePhoto = null; if (once) vm.sendViewOnce(photo) else vm.sendPhotos(listOf(photo)) },
+            onDismiss = { oncePhoto = null },
+        )
+    }
     var plusAction by remember { mutableStateOf<PlusAction?>(null) }
     val plusAvailable = remember(vm.isGroup) {
         if (vm.isGroup) {
-            setOf(PlusAction.Game, PlusAction.List, PlusAction.Countdown, PlusAction.Doodle, PlusAction.Canvas)
+            setOf(PlusAction.ViewOnce, PlusAction.Game, PlusAction.List, PlusAction.Countdown, PlusAction.Doodle, PlusAction.Canvas)
         } else {
-            setOf(PlusAction.Nudge, PlusAction.Game, PlusAction.List, PlusAction.Countdown, PlusAction.Doodle, PlusAction.Canvas)
+            setOf(PlusAction.ViewOnce, PlusAction.Nudge, PlusAction.Game, PlusAction.List, PlusAction.Countdown, PlusAction.Doodle, PlusAction.Canvas)
         }
     }
     if (plusOpen) {
@@ -1365,6 +1397,7 @@ private fun ChatComposer(vm: ChatThreadViewModel, state: ChatThreadState, enable
             NudgeKindSheet(name, container.nudges.wakeUsed(vm.chat), onPick = { k -> plusAction = null; send(vm.chat, name, k) }, onDismiss = { plusAction = null })
         }
         PlusAction.List -> NewListSheet(vm.chat, onDismiss = { plusAction = null })
+        PlusAction.ViewOnce -> LaunchedEffect(Unit) { plusAction = null; oncePicker.pick(1) }
         PlusAction.Game -> GamePickerSheet(
             onPick = { t ->
                 plusAction = null

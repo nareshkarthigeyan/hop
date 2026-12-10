@@ -314,6 +314,11 @@ class RustBackend(
         if (RustFriends.AVAILABLE) call { RustFriends.nudgeWith(this, feed, kind, data) } else super.nudgeWith(feed, kind, data)
     override suspend fun chatCardSend(chat: String, kind: Int, text: String, data: String) = call { RustChat.cardSend(this, chat, kind, text, data) }
     override suspend fun chatAppSend(chat: String, target: String, kind: Int, data: String) = call { RustChat.appSend(this, chat, target, kind, data) }
+    override suspend fun viewOnceSend(chat: String, media: ByteArray, details: String) = call { RustChat.viewOnceSend(this, chat, media, details) }
+    override suspend fun viewOnceHeld(hash: String): Boolean = call { RustChat.viewOnceHeld(this, hash) }
+    override suspend fun viewOnceFetch(hash: String, size: Int, author: FeedId) = call { RustChat.viewOnceFetch(this, hash, size, author) }
+    override suspend fun viewOnceOpen(hash: String, key: ByteArray): ByteArray? = call { RustChat.viewOnceOpen(this, hash, key) }
+    override suspend fun viewOnceForget(hash: String) = call { RustChat.viewOnceForget(this, hash) }
     override suspend fun lastNudgeSent(feed: FeedId): Long? =
         if (RustFriends.AVAILABLE) call { RustFriends.lastNudgeSent(this, feed) } else super.lastNudgeSent(feed)
 

@@ -20,6 +20,7 @@ mod polls; // feed
 mod pubs;
 mod types;
 mod v02;
+mod view_once; // chat lane (#121): view-once photos and videos
 mod views;
 
 pub use account::AccountDeletion; // account

@@ -1085,6 +1085,16 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_storage_usage(
     ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_chat_view_once_send(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_view_once_fetch(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_view_once_forget(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_view_once_held(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_view_once_open(
+    ): Int
     external fun uniffi_hop_core_checksum_constructor_hopnode_open(
     ): Int
     external fun uniffi_hop_core_checksum_constructor_hopnode_restore(
@@ -1411,6 +1421,16 @@ internal object UniffiLib {
     external fun uniffi_hop_core_fn_method_hopnode_set_network_metered(`ptr`: Long,`metered`: Byte,uniffi_out_err: Pointer, 
     ): Unit
     external fun uniffi_hop_core_fn_method_hopnode_storage_usage(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_hop_core_fn_method_hopnode_chat_view_once_send(`ptr`: Long,`chat`: RustBuffer.ByValue,`text`: RustBuffer.ByValue,`media`: RustBuffer.ByValue,`details`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_hop_core_fn_method_hopnode_view_once_fetch(`ptr`: Long,`hash`: RustBuffer.ByValue,`size`: Int,`author`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_hop_core_fn_method_hopnode_view_once_forget(`ptr`: Long,`hash`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Byte
+    external fun uniffi_hop_core_fn_method_hopnode_view_once_held(`ptr`: Long,`hash`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Byte
+    external fun uniffi_hop_core_fn_method_hopnode_view_once_open(`ptr`: Long,`hash`: RustBuffer.ByValue,`key`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_hop_core_fn_init_callback_vtable_callmedialistener(`vtable`: UniffiVTableCallbackInterfaceCallMediaListener,
     ): Unit
@@ -1976,6 +1996,21 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_storage_usage() and 0xFFFF) != 40389) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_chat_view_once_send() and 0xFFFF) != 24651) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_view_once_fetch() and 0xFFFF) != 21787) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_view_once_forget() and 0xFFFF) != 51110) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_view_once_held() and 0xFFFF) != 6139) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_view_once_open() and 0xFFFF) != 39485) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_constructor_hopnode_open() and 0xFFFF) != 63211) {
@@ -3209,6 +3244,36 @@ public interface HopNodeInterface {
     fun `setNetworkMetered`(`metered`: kotlin.Boolean)
     
     fun `storageUsage`(): StorageUsage
+    
+    /**
+     * chat lane (#121): sends a view-once photo or video. `media` is the plaintext (it is sealed
+     * here and only the ciphertext is kept); `details` is the app's JSON (kind, size, mime;
+     * never a preview). `text` is the line older apps show. Returns the card.
+     */
+    fun `chatViewOnceSend`(`chat`: kotlin.String, `text`: kotlin.String, `media`: kotlin.ByteArray, `details`: kotlin.ByteArray): ChatItemView
+    
+    /**
+     * chat lane (#121): asks the sender (`author`) for a view-once attachment again.
+     */
+    fun `viewOnceFetch`(`hash`: kotlin.String, `size`: kotlin.UInt, `author`: kotlin.String)
+    
+    /**
+     * chat lane (#121): drops a view-once attachment's ciphertext (the sender, once it was
+     * opened or after 14 days; the recipient, when the card goes away).
+     */
+    fun `viewOnceForget`(`hash`: kotlin.String): kotlin.Boolean
+    
+    /**
+     * chat lane (#121): the view-once ciphertext is on this phone.
+     */
+    fun `viewOnceHeld`(`hash`: kotlin.String): kotlin.Boolean
+    
+    /**
+     * chat lane (#121): opens a view-once attachment once. The ciphertext is read, deleted from
+     * disk, then decrypted in memory; the plaintext is only ever returned, never stored. `None`
+     * if it isn't here (already opened, or not downloaded) or the key doesn't match.
+     */
+    fun `viewOnceOpen`(`hash`: kotlin.String, `key`: kotlin.ByteArray): kotlin.ByteArray?
     
     companion object
 }
@@ -5800,6 +5865,103 @@ open class HopNode: Disposable, AutoCloseable, HopNodeInterface
     UniffiLib.uniffi_hop_core_fn_method_hopnode_storage_usage(
         it,
         _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * chat lane (#121): sends a view-once photo or video. `media` is the plaintext (it is sealed
+     * here and only the ciphertext is kept); `details` is the app's JSON (kind, size, mime;
+     * never a preview). `text` is the line older apps show. Returns the card.
+     */
+    @Throws(HopException::class)override fun `chatViewOnceSend`(`chat`: kotlin.String, `text`: kotlin.String, `media`: kotlin.ByteArray, `details`: kotlin.ByteArray): ChatItemView {
+            return FfiConverterTypeChatItemView.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_chat_view_once_send(
+        it,
+        
+        FfiConverterString.lower(`chat`),
+        FfiConverterString.lower(`text`),
+        FfiConverterByteArray.lower(`media`),
+        FfiConverterByteArray.lower(`details`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * chat lane (#121): asks the sender (`author`) for a view-once attachment again.
+     */
+    @Throws(HopException::class)override fun `viewOnceFetch`(`hash`: kotlin.String, `size`: kotlin.UInt, `author`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_view_once_fetch(
+        it,
+        
+        FfiConverterString.lower(`hash`),
+        FfiConverterUInt.lower(`size`),
+        FfiConverterString.lower(`author`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * chat lane (#121): drops a view-once attachment's ciphertext (the sender, once it was
+     * opened or after 14 days; the recipient, when the card goes away).
+     */override fun `viewOnceForget`(`hash`: kotlin.String): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_view_once_forget(
+        it,
+        
+        FfiConverterString.lower(`hash`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * chat lane (#121): the view-once ciphertext is on this phone.
+     */override fun `viewOnceHeld`(`hash`: kotlin.String): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_view_once_held(
+        it,
+        
+        FfiConverterString.lower(`hash`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * chat lane (#121): opens a view-once attachment once. The ciphertext is read, deleted from
+     * disk, then decrypted in memory; the plaintext is only ever returned, never stored. `None`
+     * if it isn't here (already opened, or not downloaded) or the key doesn't match.
+     */override fun `viewOnceOpen`(`hash`: kotlin.String, `key`: kotlin.ByteArray): kotlin.ByteArray? {
+            return FfiConverterOptionalByteArray.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_view_once_open(
+        it,
+        
+        FfiConverterString.lower(`hash`),
+        FfiConverterByteArray.lower(`key`),_status)
 }
     }
     )

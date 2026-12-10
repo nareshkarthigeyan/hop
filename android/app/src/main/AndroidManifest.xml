@@ -17,6 +17,8 @@
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- chat lane (#121): tell the sender when a view-once photo's screen is captured (Android 14+). -->
+    <uses-permission android:name="android.permission.DETECT_SCREEN_CAPTURE" />
     <!-- chat: message reminders ring on time when the user allows exact alarms, and come back after a restart. -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
@@ -106,6 +108,15 @@
             android:theme="@style/Theme.Hop" />
 
         <!-- Portrait-locked scanner from zxing-android-embedded. -->
+        <!-- chat lane (#121): the view-once viewer (secure window, never in Recents). -->
+        <activity
+            android:name=".ui.messages.ViewOnceActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode" />
+
         <activity
             android:name="com.journeyapps.barcodescanner.CaptureActivity"
             android:screenOrientation="portrait"

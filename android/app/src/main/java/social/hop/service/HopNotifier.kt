@@ -47,11 +47,13 @@ class HopNotifier(private val context: Context, private val container: AppContai
 
     fun start() {
         createChannels(context)
+        container.scope.launch { runCatching { container.viewOnce.sweep() } } // chat lane (#121): 14-day expiry
         container.scope.launch {
             container.backend.events.collect { event ->
                 // Clearing runs in the foreground too: replying in the app takes the notification away.
                 runCatching { clearAnswered(event) }
                 container.nudges.onEvent(event) // chat lane (#99): nudge kinds
+                runCatching { container.viewOnce.onEvent(event) } // chat lane (#121): view-once keys and receipts
                 runCatching { countdownArrived(event) } // chat lane (#103)
                 if (event is HopEvent.ChatApp && event.kind == social.hop.data.model.ChatAppKind.GAME_MOVE && container.sync?.appInForeground != true) {
                     runCatching { yourMove(event) } // chat lane (#104)

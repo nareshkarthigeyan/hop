@@ -378,7 +378,15 @@ pub(crate) fn record(
     // Only messages (and Jam invites) from others are unread; annotations (and nudges, which
     // notify on their own) never are.
     let read = from_me || !matches!(body, ChatBody::Message(_) | ChatBody::JamInvite(_));
-    let bytes = body
+    // chat lane (#121): a view-once card is stored without its key; the app gets the key once,
+    // from the ingest report, and keeps it wrapped by the phone's keystore.
+    let stored = match body {
+        ChatBody::App(a) if a.kind == hop_proto::chat::APP_VIEW_ONCE => {
+            ChatBody::App(a.strip_secret())
+        }
+        _ => body.clone(),
+    };
+    let bytes = stored
         .encode()
         .map_err(|e| crate::sql_err(&format!("chat body: {e}")))?;
     let added = tx.execute(

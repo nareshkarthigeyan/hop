@@ -85,6 +85,18 @@ pub const APP_CARD_MAX: u8 = 39;
 /// Largest `AppRecord::data`.
 pub const MAX_APP_DATA: usize = 4096;
 
+/// chat lane (#121): a view-once photo or video (a card). `data` is
+/// `key(32) ‖ hash(32) ‖ size(u32 LE) ‖ JSON details`: the attachment's key travels only inside
+/// this end-to-end sealed record, and every phone's store keeps the record with the key zeroed
+/// (see [`AppRecord::strip_secret`]), so the key never sits in a database.
+pub const APP_VIEW_ONCE: u8 = 34;
+/// chat lane (#121): "I opened it" (the sender can then drop its copy).
+pub const APP_VIEW_OPENED: u8 = 45;
+/// chat lane (#121): "I tried to capture the screen while it was open".
+pub const APP_VIEW_CAPTURED: u8 = 46;
+/// The fixed head of a view-once record's data.
+pub const VIEW_ONCE_HEAD: usize = 68;
+
 /// chat lane: an app record (see the module docs). `kind` is its variant number, 30-49.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AppRecord {
@@ -95,6 +107,29 @@ pub struct AppRecord {
 }
 
 impl AppRecord {
+    /// chat lane (#121): the view-once key, hash and ciphertext size, if this is a view-once card.
+    pub fn view_once(&self) -> Option<([u8; 32], [u8; 32], u32)> {
+        if self.kind != APP_VIEW_ONCE || self.data.len() < VIEW_ONCE_HEAD {
+            return None;
+        }
+        let mut key = [0u8; 32];
+        key.copy_from_slice(&self.data[0..32]);
+        let mut hash = [0u8; 32];
+        hash.copy_from_slice(&self.data[32..64]);
+        let size = u32::from_le_bytes(self.data[64..68].try_into().ok()?);
+        Some((key, hash, size))
+    }
+
+    /// The record as it may be stored: a view-once card loses its key (zeroed).
+    pub fn strip_secret(&self) -> AppRecord {
+        let mut r = self.clone();
+        if r.kind == APP_VIEW_ONCE {
+            let n = r.data.len().min(32);
+            r.data[..n].iter_mut().for_each(|b| *b = 0);
+        }
+        r
+    }
+
     /// A card kind (30-39): turns its target message into a card.
     pub fn is_card(&self) -> bool {
         self.kind <= APP_CARD_MAX
@@ -468,6 +503,40 @@ pub fn open_media(ciphertext: &[u8], key: &[u8; 32], hash: &[u8; 32]) -> Option<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn view_once_records_store_without_their_key() {
+        let mut data = vec![9u8; 32];
+        data.extend_from_slice(&[1u8; 32]);
+        data.extend_from_slice(&77u32.to_le_bytes());
+        data.extend_from_slice(b"{}");
+        let r = AppRecord {
+            kind: APP_VIEW_ONCE,
+            target: crate::keys::Hash([3; 32]),
+            data,
+        };
+        let (key, hash, size) = r.view_once().unwrap();
+        assert_eq!((key, hash, size), ([9; 32], [1; 32], 77));
+        let s = r.strip_secret();
+        assert_eq!(s.view_once().unwrap().0, [0; 32]);
+        assert_eq!(&s.data[32..], &r.data[32..]);
+        // Other kinds are untouched; short data is not a view-once record.
+        let other = AppRecord {
+            kind: 32,
+            target: crate::keys::Hash([3; 32]),
+            data: vec![5; 40],
+        };
+        assert_eq!(other.strip_secret(), other);
+        assert!(
+            AppRecord {
+                kind: APP_VIEW_ONCE,
+                target: crate::keys::Hash([3; 32]),
+                data: vec![1; 10]
+            }
+            .view_once()
+            .is_none()
+        );
+    }
     use crate::keys::{Hash, Identity};
     use proptest::prelude::*;
 

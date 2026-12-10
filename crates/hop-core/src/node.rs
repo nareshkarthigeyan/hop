@@ -724,6 +724,10 @@ impl HopNode {
                             };
                             if let Some(k) = key {
                                 for rec in &i.chat_apps {
+                                    // chat lane (#121): fetch a view-once attachment (ciphertext).
+                                    if let Some((_, h, size)) = rec.view_once() {
+                                        chat_media.push((i.author, h, size));
+                                    }
                                     out.push(self.chat_app_event(&i.author, k, rec));
                                 }
                             }

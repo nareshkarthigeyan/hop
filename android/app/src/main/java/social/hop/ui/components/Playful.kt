@@ -133,6 +133,8 @@ fun PlayfulButton(
                     },
                 )
             },
+        // A full-width button (fillMaxWidth on [modifier]) gets a full-width face.
+        propagateMinConstraints = true,
     ) {
         // The edge, then the face over it, sinking into it as it's pressed.
         Box(Modifier.matchParentSize().padding(top = edgeDp).clip(shape).background(if (enabled) edge else c.hairline))
@@ -148,7 +150,7 @@ fun PlayfulButton(
             horizontalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
         ) {
             if (leading != null) {
-                Text(leading, style = HopTheme.type.body)
+                Text(leading, style = HopTheme.type.body, color = ink)
                 Spacer(Modifier.width(8.dp))
             }
             Text(

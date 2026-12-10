@@ -188,6 +188,14 @@ class AppContainer(
     /** chat lane (#99): nudge kinds, the pop-up, the shake and nudge wars. */
     val nudges: social.hop.service.NudgeCenter by lazy { social.hop.service.NudgeCenter(context, this) }
 
+    /** chat lane (#121): view-once keys (keystore-wrapped, in the no-backup dir) and receipts. */
+    val viewOnce: social.hop.service.ViewOnceCenter by lazy {
+        val dir = context?.let { social.hop.service.ViewOnceCenter.dir(it.noBackupFilesDir) }
+            ?: kotlin.io.path.createTempDirectory("viewonce").toFile()
+        val wrap = if (context != null) social.hop.service.KeystoreKeyWrap() else social.hop.service.MemoryKeyWrap()
+        social.hop.service.ViewOnceCenter(this, social.hop.data.ViewOnceVault(dir, wrap, clock))
+    }
+
     val friendPrefs: social.hop.data.FriendPrefs by lazy {
         context?.let { social.hop.data.DataStoreFriendPrefs(it, scope) } ?: social.hop.data.MemoryFriendPrefs()
     }

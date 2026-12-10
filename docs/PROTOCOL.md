@@ -1040,6 +1040,11 @@ ChatBody = … | 30..=49 App { target: MsgId, data: bytes ≤ 4096 }   // the va
   "w" width in 1/10000 of the canvas, "p": [x, y, ...] in 0..10000, "e" eraser}`; pieces of one
   stroke repeat their joining point. `{"undo": id}` takes back the author's stroke; `{"clear":
   true}` from the card's author wipes everything before it.
+- **View once** (card 34, opened 45, captured 46): the card's data is binary, `key(32) ‖
+  blake3(ciphertext)(32) ‖ ciphertext size (u32 LE) ‖ details JSON {"t": "photo", "w", "h"}`. The
+  ciphertext is a chat-media blob (same cipher and AAD as attachments). Stores keep the record
+  with the key zeroed; the app gets it once from the arrival event. `45` and `46` carry `{}`.
+  Older apps show the card's text and never learn the key. See docs/SECURITY.md.
 - **Nudge wars**: besides the hourly nudge, replying to the other person's newest nudge is
   allowed while it is under 10 minutes old, at most every 5 seconds.
 

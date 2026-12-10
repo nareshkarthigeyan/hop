@@ -33,7 +33,7 @@ import social.hop.ui.theme.HopTheme
 import social.hop.ui.theme.Space
 
 /** chat lane: what the composer's "+" can start in a chat. */
-internal enum class PlusAction { Nudge, List, Countdown, Game, Doodle, Canvas }
+internal enum class PlusAction { ViewOnce, Nudge, List, Countdown, Game, Doodle, Canvas }
 
 /** One tile of the "+" sheet. */
 private data class PlusTile(val action: PlusAction, val title: String, val icon: ImageVector?, val emoji: String?)
@@ -50,6 +50,7 @@ internal fun ChatPlusSheet(chat: String, isGroup: Boolean, available: Set<PlusAc
         value = !isGroup && runCatching { FriendRules.state(container.backend.profile(chat)) == FriendState.Friends }.getOrDefault(false)
     }
     val tiles = listOfNotNull(
+        PlusTile(PlusAction.ViewOnce, "View once", null, "①"),
         PlusTile(PlusAction.Nudge, "Nudge", null, "👉").takeIf { friend },
         PlusTile(PlusAction.List, "List", ChatIcons.List, null),
         PlusTile(PlusAction.Countdown, "Countdown", ChatIcons.Hourglass, null),

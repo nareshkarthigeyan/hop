@@ -29,4 +29,9 @@ internal object RustChat {
     fun typing(n: HopNode, chat: String) {}
     fun cardSend(n: HopNode, chat: String, kind: Int, text: String, data: String): ChatItem = old()
     fun appSend(n: HopNode, chat: String, target: String, kind: Int, data: String): Unit = old()
+    fun viewOnceSend(n: HopNode, chat: String, media: ByteArray, details: String): ChatItem = old()
+    fun viewOnceHeld(n: HopNode, hash: String): Boolean = false
+    fun viewOnceFetch(n: HopNode, hash: String, size: Int, author: String) = Unit
+    fun viewOnceOpen(n: HopNode, hash: String, key: ByteArray): ByteArray? = null
+    fun viewOnceForget(n: HopNode, hash: String) = Unit
 }

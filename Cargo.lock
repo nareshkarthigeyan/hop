@@ -1332,6 +1332,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "uniffi",
+ "zeroize",
 ]
 
 [[package]]

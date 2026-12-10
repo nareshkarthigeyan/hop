@@ -197,6 +197,15 @@ impl BlobStore {
         }
     }
 
+    /// chat lane (#121): deletes a blob (pinned or cached) from disk. True if it was held.
+    pub fn remove(&mut self, h: &BlobHash) -> bool {
+        let held = self.has(h);
+        self.forget(h);
+        let _ = fs::remove_file(self.own_dir.join(to_hex(h)));
+        let _ = fs::remove_file(self.cache_dir.join(to_hex(h)));
+        held
+    }
+
     /// Stores one of my own images (pinned). Returns its hash.
     pub fn put_own(&mut self, bytes: &[u8]) -> std::io::Result<BlobHash> {
         let h = *blake3::hash(bytes).as_bytes();

@@ -2099,6 +2099,58 @@ class FakeBackend(
 
     override suspend fun chatMedia(hash: String): ByteArray? = io { chatMediaBytes[hash] }
 
+    // chat lane (#121): view-once, with real AES-GCM so the demo and tests hold the same promises.
+    private val viewOnceBlobs = HashMap<String, ByteArray>()
+
+    private fun sealViewOnce(media: ByteArray): Triple<String, ByteArray, ByteArray> {
+        val key = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
+        val c = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+        c.init(javax.crypto.Cipher.ENCRYPT_MODE, javax.crypto.spec.SecretKeySpec(key, "AES"), javax.crypto.spec.GCMParameterSpec(128, ByteArray(12)))
+        val ct = c.doFinal(media)
+        val hash = social.hop.data.ViewOnce.hex(java.security.MessageDigest.getInstance("SHA-256").digest(ct))
+        return Triple(hash, key, ct)
+    }
+
+    private fun viewOnceRecord(key: ByteArray?, hash: String, size: Int, details: String): String =
+        org.json.JSONObject().put("k", key?.let { social.hop.data.ViewOnce.hex(it) } ?: "").put("h", hash).put("n", size)
+            .put("d", runCatching { org.json.JSONObject(details) }.getOrDefault(org.json.JSONObject())).toString()
+
+    override suspend fun viewOnceSend(chat: String, media: ByteArray, details: String): social.hop.data.model.ChatItem {
+        val (hash, key, ct) = sealViewOnce(media)
+        media.fill(0)
+        key.fill(0)
+        synchronized(lock) { viewOnceBlobs[hash] = ct }
+        return chatCardSend(chat, social.hop.data.ViewOnce.KIND, social.hop.data.ViewOnce.fallback(), viewOnceRecord(null, hash, ct.size, details))
+    }
+
+    /** Test and demo hook: [from] sends me a view-once photo in [chat]; the key comes in the event only. */
+    fun simulateViewOnce(chat: String, from: FeedId, media: ByteArray, details: String, held: Boolean = true): String {
+        val (hash, key, ct) = sealViewOnce(media)
+        val id = synchronized(lock) {
+            if (held) viewOnceBlobs[hash] = ct
+            val id = addChatEntryLocked(chat, from, social.hop.data.ChatResolver.Body.Text(social.hop.data.ViewOnce.fallback()))
+            addChatEntryLocked(chat, from, social.hop.data.ChatResolver.Body.App(id, social.hop.data.ViewOnce.KIND, viewOnceRecord(null, hash, ct.size, details)))
+            id
+        }
+        emitChat(chat)
+        emit(HopEvent.ChatApp(chat, from, social.hop.data.ViewOnce.KIND, id, viewOnceRecord(key, hash, ct.size, details)))
+        key.fill(0)
+        return id
+    }
+
+    override suspend fun viewOnceHeld(hash: String): Boolean = io { hash in viewOnceBlobs }
+
+    override suspend fun viewOnceOpen(hash: String, key: ByteArray): ByteArray? = io {
+        val ct = viewOnceBlobs.remove(hash) ?: return@io null
+        runCatching {
+            val c = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+            c.init(javax.crypto.Cipher.DECRYPT_MODE, javax.crypto.spec.SecretKeySpec(key, "AES"), javax.crypto.spec.GCMParameterSpec(128, ByteArray(12)))
+            c.doFinal(ct)
+        }.getOrNull().also { ct.fill(0) }
+    }
+
+    override suspend fun viewOnceForget(hash: String) { io { viewOnceBlobs.remove(hash)?.fill(0) } }
+
     override suspend fun fetchChatMedia(hash: String) {
         if (io { hash in chatMediaBytes }) emit(HopEvent.ImageReady(hash))
     }
