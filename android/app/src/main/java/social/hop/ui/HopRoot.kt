@@ -364,6 +364,9 @@ private fun NavGraphBuilder.graph() {
     }
     screen(social.hop.ui.settings.SettingsRoutes.CONTRIBUTORS) { social.hop.ui.settings.ContributorsScreen() } // settings
     screen(social.hop.ui.settings.SettingsRoutes.DELETE_ACCOUNT) { social.hop.ui.settings.DeleteAccountScreen() } // account
+    if (social.hop.BuildConfig.DEBUG) { // mascot
+        screen(social.hop.ui.settings.SettingsRoutes.MASCOT_GALLERY) { social.hop.ui.mascot.MascotGalleryScreen(onBack = LocalNavigator.current::back) }
+    }
     screen(Routes.EDIT_PROFILE) { EditProfileScreen() }
     // The profile's "Share media": the composer, already in Media mode.
     screen(Routes.NEW_PHOTO) { ComposeScreen(replyTo = null, quote = null, draft = null, startInMedia = true) }
