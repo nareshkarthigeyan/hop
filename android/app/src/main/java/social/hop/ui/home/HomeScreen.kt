@@ -75,7 +75,8 @@ class HomeViewModel(container: AppContainer) : PostListViewModel(container) {
     val filter = container.prefs.settings.map { it.feedFilter }.stateIn(viewModelScope, SharingStarted.Eagerly, social.hop.data.FeedFilter.Everything)
     val following = PostPager(viewModelScope) { limit, before ->
         val f = filter.value
-        social.hop.ui.common.loadFiltered(limit, before, { n, b -> backend.friendsTimeline(n, b) }, f::keep) // 0.6: friends (mutuals) and me
+        // 0.6: me, friends, and people I asked (their posts show while the request waits).
+        social.hop.ui.common.loadFiltered(limit, before, { n, b -> backend.friendsTimeline(n, b) }, f::keep)
     }
     val network = PostPager(viewModelScope) { limit, before ->
         val f = filter.value
@@ -89,6 +90,9 @@ class HomeViewModel(container: AppContainer) : PostListViewModel(container) {
     val justPosted = container.justPosted
     private val _reach = MutableStateFlow<Reach?>(null)
     val reach = _reach.asStateFlow()
+    /** How many people I've added (friends and requests I sent); null until read. For the empty feed's words. */
+    private val _following = MutableStateFlow<Int?>(null)
+    val followingCount = _following.asStateFlow()
     private val shownAt = container.clock()
 
     override fun pagers() = listOf(following, network)
@@ -108,10 +112,12 @@ class HomeViewModel(container: AppContainer) : PostListViewModel(container) {
         }
         following.start()
         network.start()
+        viewModelScope.launch { updateFollowing() }
         viewModelScope.launch {
             backend.events.filter { it is HopEvent.TimelineChanged || it is HopEvent.ProfilesChanged || it is HopEvent.ImageReady }.collect {
                 following.reloadSilently()
                 network.reloadSilently()
+                if (it !is HopEvent.ImageReady) updateFollowing()
             }
         }
         if (!container.isDemo) {
@@ -127,7 +133,7 @@ class HomeViewModel(container: AppContainer) : PostListViewModel(container) {
 
     private suspend fun updateReach() {
         val status = runCatching { backend.status() }.getOrNull() ?: return
-        val following = runCatching { backend.me().followingCount }.getOrDefault(0)
+        val following = updateFollowing() ?: 0
         val elapsed = container.clock() - shownAt
         // The OS knows about airplane mode / no signal immediately; the node's own view
         // (relay connection, peers) only notices once connections time out.
@@ -141,6 +147,9 @@ class HomeViewModel(container: AppContainer) : PostListViewModel(container) {
             else -> null
         }
     }
+
+    private suspend fun updateFollowing(): Int? =
+        runCatching { backend.me().followingCount }.getOrNull()?.also { _following.value = it }
 
     private companion object {
         /** Give the node a moment to reach its relay before calling the phone offline. */
@@ -168,6 +177,7 @@ fun HomeScreen() {
     val followingList = rememberLazyListState()
     val networkList = rememberLazyListState()
     val reach by vm.reach.collectAsStateWithLifecycle()
+    val followingCount by vm.followingCount.collectAsStateWithLifecycle()
     val starter = hopViewModel { StarterViewModel(it) }
 
     // A swipe back from Explore arrives on Network, not Following.
@@ -242,11 +252,18 @@ fun HomeScreen() {
                         // The starter checklist (or the backup card) scrolls with the posts.
                         header = { item("starter", contentType = "starter") { StarterArea(starter) } },
                         empty = {
+                            val copy = HomeEmpty.friends(followingCount, reach)
+                            val onAction: (() -> Unit)? = when (copy.action) {
+                                EmptyAction.FindPeople -> ({ nav.tab(Routes.DISCOVER) })
+                                EmptyAction.Post -> ({ nav.compose() })
+                                null -> null
+                            }
                             EmptyState(
-                                title = "Quiet in here",
-                                body = "Add a few friends and their posts will arrive here, carried phone to phone.",
-                                action = "Find people",
-                                onAction = { nav.tab(Routes.DISCOVER) },
+                                title = copy.title,
+                                body = copy.body,
+                                action = copy.action?.label,
+                                onAction = onAction,
+                                modifier = Modifier.testTag("home-empty"),
                             )
                         },
                     )
