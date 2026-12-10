@@ -32,6 +32,12 @@ class MainActivity : ComponentActivity() {
         val container = (application as HopApp).container
         handleCall(intent)
         social.hop.jam.JamNotifications.handle(intent, container) // jam
+        social.hop.jam.JamPlayback.handle(intent, container)
+        // jam: the player is held back while this activity can't be seen, unless it plays in the background.
+        lifecycle.addObserver(object : androidx.lifecycle.DefaultLifecycleObserver {
+            override fun onStart(owner: androidx.lifecycle.LifecycleOwner) = social.hop.jam.JamPlayback.setVisible(true)
+            override fun onStop(owner: androidx.lifecycle.LifecycleOwner) = social.hop.jam.JamPlayback.setVisible(false)
+        })
         // An incoming call shows over the lock screen and wakes the display.
         lifecycleScope.launch {
             container.calls.state.map { it != null && !it.ended }.distinctUntilChanged().collect { inCall ->
@@ -88,6 +94,7 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         handleCall(intent)
         social.hop.jam.JamNotifications.handle(intent, (application as HopApp).container) // jam
+        social.hop.jam.JamPlayback.handle(intent, (application as HopApp).container)
         routeFrom(intent)?.let { deepLink = it }
     }
 

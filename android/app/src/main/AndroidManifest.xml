@@ -20,6 +20,8 @@
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
+    <!-- jam: a Jam keeps playing in the background (not in the Play build: src/playRelease). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
 
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
@@ -125,6 +127,13 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="A peer-to-peer voice or video call that is still connecting, before microphone access applies." />
         </service>
+
+        <!-- jam: keeps a Jam playing with the app hidden or the screen locked, with the media
+             notification and lock-screen controls. Removed from the Play build. -->
+        <service
+            android:name=".jam.JamPlaybackService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
 
         <receiver
             android:name=".update.InstallResultReceiver"

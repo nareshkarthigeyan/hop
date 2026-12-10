@@ -100,9 +100,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.zIndex
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -120,6 +117,7 @@ import social.hop.jam.JamLinks
 import social.hop.jam.JamManager
 import social.hop.jam.JamMode
 import social.hop.jam.JamPip
+import social.hop.jam.JamPlayback
 import social.hop.jam.JamProgress
 import social.hop.jam.JamResolveException
 import social.hop.jam.JamResolved
@@ -161,53 +159,20 @@ fun JamOverlay() {
     val pip by JamPip.active.collectAsStateWithLifecycle()
     val view = LocalView.current
     val inJam = jam != null
-    val player = remember(inJam, view) { if (inJam) JamPlayer(view) else null }
-    DisposableEffect(player) {
-        player?.attach()
-        JamSurface.player.value = player
-        onDispose {
-            if (JamSurface.player.value === player) JamSurface.player.value = null
-            player?.detach()
-        }
-    }
-    // Paused on this phone while the app can't be seen (home, another app, screen off): the
-    // embedded YouTube player may only play where it can be seen. Picture-in-picture keeps the
-    // activity started, so it plays on there.
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(player, lifecycle) {
-        val p = player ?: return@DisposableEffect onDispose {}
-        val observer = LifecycleEventObserver { _, e ->
-            when (e) {
-                Lifecycle.Event.ON_STOP -> p.suspend()
-                Lifecycle.Event.ON_START -> {
-                    p.resume()
-                    p.sync(m.jam.value, System.currentTimeMillis(), m::command) { container.toast(it) }
-                }
-                else -> Unit
-            }
-        }
-        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) p.suspend()
-        lifecycle.addObserver(observer)
-        onDispose { lifecycle.removeObserver(observer) }
+    // The player outlives this screen and the activity (JamPlayback owns it): it is only laid
+    // into this activity's window while the activity is here.
+    val player = JamPlayback.player.collectAsStateWithLifecycle().value
+    DisposableEffect(player, view) {
+        val p = player
+        p?.attachTo(view)
+        onDispose { p?.detachFrom(view) }
     }
     LaunchedEffect(expanded) { if (!expanded) m.zen.value = false }
     // Zen is full screen: the system bars step aside until it ends.
     ZenSystemBars(inJam && expanded && zen && !pip)
     LaunchedEffect(m) { m.messages.collect { container.toast(it) } }
-    // Keep the player on the shared timeline: on every change, and twice a second.
-    LaunchedEffect(player) {
-        val p = player ?: return@LaunchedEffect
-        while (true) {
-            p.sync(m.jam.value, System.currentTimeMillis(), m::command) { container.toast(it) }
-            delay(500)
-        }
-    }
-    LaunchedEffect(player, jam?.rev, jam?.current, jam?.playing) {
-        player?.sync(m.jam.value, System.currentTimeMillis(), m::command) { container.toast(it) }
-    }
-    LaunchedEffect(player?.state?.ready) {
-        player?.sync(m.jam.value, System.currentTimeMillis(), m::command) { container.toast(it) }
-    }
+    // On screen: in step with the room at once when the player is ready (JamPlayback also does it twice a second).
+    LaunchedEffect(player?.state?.ready) { JamPlayback.sync() }
 
     Box(Modifier.fillMaxSize()) {
         JamRingBanner(Modifier.align(Alignment.TopCenter).statusBarsPadding())
@@ -285,11 +250,6 @@ private fun JamLeaveSheet(m: JamManager, j: Jam, onDismiss: () -> Unit) {
     }
 }
 
-/** The player of the Jam I'm in, for the mini-player (the overlay owns it). */
-internal object JamSurface {
-    val player = mutableStateOf<JamPlayer?>(null)
-}
-
 /**
  * The docked mini-player above the bottom bar: the live picture (or the mark), what's playing,
  * play/pause, close. Off the tabs it sits above the keyboard ([aboveKeyboard]), slimmer while
@@ -304,7 +264,7 @@ fun JamMiniBar(aboveKeyboard: Boolean = false, showVideo: Boolean = true) {
     val jam by m.jam.collectAsStateWithLifecycle()
     val expanded by m.expanded.collectAsStateWithLifecycle()
     val pip by JamPip.active.collectAsStateWithLifecycle()
-    val player by JamSurface.player
+    val player by JamPlayback.player.collectAsStateWithLifecycle()
     val compact = aboveKeyboard && WindowInsets.isImeVisible
     AnimatedVisibility(jam != null && !expanded, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
         val last = remember { mutableStateOf(jam) }

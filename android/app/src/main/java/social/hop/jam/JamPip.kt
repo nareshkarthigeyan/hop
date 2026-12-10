@@ -17,9 +17,11 @@ import social.hop.data.model.Jam
  * (auto-enter); older versions enter from `onUserLeaveHint`. A call's picture-in-picture
  * ([social.hop.call.CallPip]) comes first: MainActivity decides which one owns the window.
  *
- * This is the only way a Jam plays outside the app. YouTube's embedded player may not play
- * while it can't be seen, so with the window closed (or the screen off) the player pauses on
- * this phone ([social.hop.ui.jam.JamPlayer.suspend]); the room plays on.
+ * In the Play build (or with "Keep playing in the background" off) this is the only way a Jam
+ * plays outside the app: YouTube's embedded player may not play while it can't be seen, so with
+ * the window closed (or the screen off) the player pauses on this phone
+ * ([social.hop.ui.jam.JamPlayer.suspend]); the room plays on. Elsewhere it plays on when the
+ * window closes too, like a music app ([JamPlayback], [JamPlaybackService]).
  */
 object JamPip {
     /** True while the app is a picture-in-picture window for the Jam. */

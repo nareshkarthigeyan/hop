@@ -35,6 +35,9 @@ enum class SettingsGate {
 
     /** Running on the demo network. */
     DemoOn,
+
+    /** jam: builds where a Jam may play in the background (not Play: [social.hop.Edition.jamBackgroundPlay]). */
+    JamBackground,
 }
 
 /**
@@ -94,6 +97,7 @@ object SettingsIndex {
         SettingsEntry("pubs", "Pubs", SettingsSection.Network, listOf("server", "relay", "invite", "add pub", "always on")),
         SettingsEntry("auto-pubs", "Use community pubs automatically", SettingsSection.Network, listOf("pubs", "auto")),
         SettingsEntry("reach", "How reachable am I", SettingsSection.Network, listOf("network", "peers", "reach", "health")),
+        SettingsEntry("jam-background", "Keep playing in the background", SettingsSection.Network, listOf("jam", "music", "lock screen", "screen off", "youtube", "play", "notification"), gates = setOf(SettingsGate.JamBackground)),
         SettingsEntry("storage", "Storage", SettingsSection.Network, listOf("cache", "images", "space", "download", "wi-fi", "data")),
         // Rows on the top-level screen itself ([section] only groups them for search).
         SettingsEntry("bookmarks", "Bookmarks", SettingsSection.Privacy, listOf("saved", "posts"), route = social.hop.ui.Routes.BOOKMARKS),

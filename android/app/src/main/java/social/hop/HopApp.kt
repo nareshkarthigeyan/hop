@@ -32,6 +32,7 @@ class HopApp : Application(), Configuration.Provider {
         container = AppContainer(this, backend, prefs, isDemo = demo)
         container.notifier?.start()
         container.sync?.start()
+        social.hop.jam.JamPlayback.start(this, container) // jam: the player, outside any screen
     }
 
     override val workManagerConfiguration: Configuration

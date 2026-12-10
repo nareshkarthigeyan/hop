@@ -14,7 +14,10 @@ uploads anything: the upload and every Play Console form are done by hand.
   `update` return at once when the updater is off, so `Installer` and the
   GitHub release source are dropped; check `mapping.txt`).
 - `src/playRelease/AndroidManifest.xml` removes `REQUEST_INSTALL_PACKAGES` and
-  the updater's `InstallResultReceiver`, as F-Droid builds do.
+  the updater's `InstallResultReceiver`, as F-Droid builds do. It also removes
+  the Jam's background-play service (`JamPlaybackService`, type `mediaPlayback`)
+  and `FOREGROUND_SERVICE_MEDIA_PLAYBACK`: on Play a Jam doesn't play in the
+  background (see "Builds and editions").
 - It is built as an Android App Bundle (`.aab`) holding both ABIs; Play splits
   it per device.
 

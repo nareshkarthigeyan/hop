@@ -1,12 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Merged only into the Google Play build (playRelease): Play installs the updates, so the
-     in-app updater's permission and receiver are left out, as in F-Droid builds. -->
+     in-app updater's permission and receiver are left out, as in F-Droid builds. A Jam doesn't
+     play in the background there (social.hop.Edition.jamBackgroundPlay), so its media-playback
+     service and permission are left out too. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" tools:node="remove" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" tools:node="remove" />
 
     <application>
         <receiver android:name="social.hop.update.InstallResultReceiver" tools:node="remove" />
+        <service android:name="social.hop.jam.JamPlaybackService" tools:node="remove" />
     </application>
 </manifest>

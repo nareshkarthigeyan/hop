@@ -2,6 +2,7 @@ package social.hop.ui.jam
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.MutableContextWrapper
 import android.graphics.Color as AndroidColor
 import android.os.Handler
 import android.os.Looper
@@ -40,6 +41,26 @@ class JamPlayerState {
     var videoId by mutableStateOf("")
     /** (YouTube error code, video id), e.g. 101/150 when the owner doesn't allow embedding. */
     var error by mutableStateOf<Pair<Int, String>?>(null)
+    /** Called on the main thread after each report from the page (the media session follows it). */
+    var onReport: (() -> Unit)? = null
+}
+
+/**
+ * The player's web view. With [keepAlive] it tells the page it is visible whatever the window
+ * does, so the video goes on with the screen off or the activity gone (the page would
+ * otherwise be hidden, and its media suspended).
+ */
+class JamWebView(context: Context) : WebView(context) {
+    var keepAlive = false
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(if (keepAlive) View.VISIBLE else visibility)
+    }
+
+    /** After a move between windows: visible again for the page. */
+    fun forceVisible() {
+        super.onWindowVisibilityChanged(View.VISIBLE)
+    }
 }
 
 /**
@@ -55,23 +76,29 @@ enum class JamSlot { Mini, Screen, Zen, Pip }
  * parked invisible otherwise (the Jam screen's music mode: the sound goes on). It follows the
  * shared state ([sync]); nothing in the page can be touched.
  *
- * While the app is not visible (home, another app, screen off) it is [suspend]ed: paused here
- * only, never for the room. YouTube's embedded player may not play while nobody can see it, so
- * the way to keep watching outside the app is picture-in-picture ([JamSlot.Pip]).
+ * It outlives the activity: [social.hop.jam.JamPlayback] owns it, and each MainActivity lends it
+ * its content view while it exists ([attachTo], [detachFrom]). The web view is built on the
+ * application context, so the activity going away (swiped from Recents) doesn't take it along.
+ *
+ * Where background play is off (the Google Play build, or the setting), the player is
+ * [suspend]ed while the app is not visible: paused here only, never for the room. YouTube's
+ * embedded player may not play while nobody can see it, so there the way to keep watching
+ * outside the app is picture-in-picture ([JamSlot.Pip]). Elsewhere it plays on like a music
+ * app ([keepAlive]), with [social.hop.jam.JamPlaybackService] in the foreground.
  */
-class JamPlayer(private val anchor: View) {
+class JamPlayer(context: Context) {
     val state = JamPlayerState()
-    private val content: FrameLayout? = anchor.rootView.findViewById(android.R.id.content)
-    private var web: WebView? = null
+    private val base = MutableContextWrapper(context.applicationContext)
+    private var content: FrameLayout? = null
+    private var web: JamWebView? = null
     private var holder: FrameLayout? = null
     private var loaded: String? = null
     private var endedFor: Int? = null
     private var failedFor: Int? = null
 
-    fun attach() {
-        val frame = content ?: return
-        val w = create(anchor.context, state)
-        val h = object : FrameLayout(anchor.context) {
+    init {
+        val w = create(base, state)
+        val h = object : FrameLayout(base) {
             // The page never gets a touch.
             override fun onInterceptTouchEvent(ev: MotionEvent) = true
             @SuppressLint("ClickableViewAccessibility")
@@ -80,10 +107,51 @@ class JamPlayer(private val anchor: View) {
             addView(w, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         }
-        frame.addView(h, FrameLayout.LayoutParams(PARKED, PARKED))
+        h.layoutParams = FrameLayout.LayoutParams(PARKED, PARKED)
         web = w
         holder = h
+    }
+
+    /**
+     * Plays on while the app can't be seen (screen off, another app, no activity at all): the
+     * page is told it is still visible. Off where background play isn't allowed.
+     */
+    var keepAlive: Boolean
+        get() = web?.keepAlive == true
+        set(v) {
+            val w = web ?: return
+            if (w.keepAlive == v) return
+            w.keepAlive = v
+            if (v) {
+                w.onResume()
+                w.resumeTimers()
+                w.forceVisible()
+            }
+        }
+
+    /** Lays the player into [view]'s activity (its content view); it leaves the one it was in. */
+    fun attachTo(view: View) {
+        val frame = view.rootView.findViewById<FrameLayout>(android.R.id.content) ?: return
+        val h = holder ?: return
+        if (content === frame && h.parent === frame) return
+        (h.parent as? android.view.ViewGroup)?.removeView(h)
+        claims.clear()
+        base.baseContext = view.context
+        content = frame
+        frame.addView(h, FrameLayout.LayoutParams(PARKED, PARKED))
         park()
+        if (keepAlive) web?.forceVisible()
+    }
+
+    /** [view]'s activity is going away: the player leaves it, and plays on without a window. */
+    fun detachFrom(view: View) {
+        if (base.baseContext !== view.context) return
+        holder?.let { h -> (h.parent as? android.view.ViewGroup)?.removeView(h) }
+        claims.clear()
+        content = null
+        base.baseContext = view.context.applicationContext
+        park()
+        if (keepAlive) web?.forceVisible()
     }
 
     private var visibleArea = false
@@ -118,6 +186,9 @@ class JamPlayer(private val anchor: View) {
     fun resume() {
         suspended = false
     }
+
+    /** Pauses this phone's player now (the room is not told): a call, or the focus went elsewhere. */
+    fun pauseHere() = js("player.pauseVideo()")
 
     /** Lays the video over [c]. */
     private fun place(c: LayoutCoordinates) {
@@ -164,12 +235,15 @@ class JamPlayer(private val anchor: View) {
         visibleArea = false
     }
 
-    fun detach() {
-        holder?.let { content?.removeView(it) }
+    /** The Jam is over: the player goes for good. */
+    fun destroy() {
+        holder?.let { (it.parent as? android.view.ViewGroup)?.removeView(it) }
         web?.let(::release)
         holder = null
         web = null
+        content = null
         loaded = null
+        claims.clear()
     }
 
     private fun js(code: String) {
@@ -248,6 +322,7 @@ class JamPlayer(private val anchor: View) {
                         state.videoId = clean
                         state.error = null
                     }
+                    state.onReport?.invoke()
                 }
             }
 
@@ -258,7 +333,7 @@ class JamPlayer(private val anchor: View) {
         }
 
         @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
-        fun create(context: Context, state: JamPlayerState): WebView = WebView(context).apply {
+        fun create(context: Context, state: JamPlayerState): JamWebView = JamWebView(context).apply {
             setBackgroundColor(AndroidColor.BLACK)
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true

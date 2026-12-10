@@ -346,6 +346,18 @@ private fun NetworkSettings() {
             if (batteryOk) "Allowed. Android won't put Hop to sleep while it relays." else "Android may pause Hop to save battery. Allow it so friends' posts keep moving.",
         ) { if (batteryOk) SettingsStatus("Allowed") else PillButton("Allow", { requestBatteryExemption(context) }, small = true, style = ButtonStyle.Outline) }
 
+        if (social.hop.Edition.jamBackgroundPlay) {
+            SettingsHeader("Jam")
+            val container = LocalAppContainer.current
+            val jamScope = rememberCoroutineScope()
+            SettingsSwitchRow(
+                "Keep playing in the background",
+                "A Jam goes on with Hop in the background or the screen locked, with its controls in the notification and on the lock screen. Off: it pauses on this phone when Hop is hidden, unless it's in a picture-in-picture window.",
+                checked = settings.jamBackground,
+                tag = "jam-background",
+            ) { v -> jamScope.launch { container.prefs.setJamBackground(v) } }
+        }
+
         SettingsHeader("Pubs")
         SettingsFootnote("A pub is an always-on Hop peer anyone can run. It keeps your posts moving while your friends' phones sleep. Pubs see what your friends can see, nothing private.")
         if (state.pubs.isEmpty()) {
