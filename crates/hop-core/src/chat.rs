@@ -616,6 +616,17 @@ impl HopNode {
             .collect()
     }
 
+    /// True for a group I am out of (left, removed, or never a member as
+    /// far as this phone knows). Such a group never counts as unread: a
+    /// restore replays its history with every row unread, and there is
+    /// nothing to answer there anyway.
+    fn out_of_group(store: &hop_store::Store, key: &ChatKey) -> Result<bool, HopError> {
+        Ok(match key {
+            ChatKey::Group(g) => store.group_exit(g)?.is_some(),
+            ChatKey::Direct(_) => false,
+        })
+    }
+
     /// Unread messages from others among a chat's visible items.
     fn unread_in(&self, visible: &[&ResolvedItem]) -> u32 {
         visible
@@ -629,7 +640,11 @@ impl HopNode {
         let items = ctx.store.chat_timeline(key)?;
         let hidden = self.chat_hidden(ctx);
         let visible = self.visible_items(&hidden, &items);
-        let unread = self.unread_in(&visible);
+        let unread = if Self::out_of_group(ctx.store, key)? {
+            0
+        } else {
+            self.unread_in(&visible)
+        };
         let mut out = ChatPreview {
             chat: chat_id(key),
             last_text: None,
@@ -975,7 +990,10 @@ impl HopNode {
                     }
                 }
             }
-            if had_unread {
+            // Rows the timeline does not show (a message sealed to me after
+            // I left, say) are marked read too, so a chat never stays
+            // flagged once opened.
+            if had_unread || store.has_unread_rows(&key)? {
                 match &key {
                     ChatKey::Direct(p) => store.mark_dms_read(p)?,
                     ChatKey::Group(g) => store.mark_group_read(g)?,
@@ -1241,6 +1259,9 @@ impl HopNode {
             if let ChatKey::Direct(p) = &key
                 && blocked.contains(p)
             {
+                continue;
+            }
+            if Self::out_of_group(&store, &key)? {
                 continue;
             }
             let items = store.chat_timeline(&key)?;

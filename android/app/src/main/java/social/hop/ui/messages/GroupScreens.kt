@@ -167,7 +167,9 @@ fun GroupFace(group: Group, size: Dp, modifier: Modifier = Modifier) {
 internal fun GroupRow(group: Group, onClick: () -> Unit, onLongClick: (() -> Unit)? = null, trailing: @Composable () -> Unit = {}, muted: Boolean = false, preview: PreviewLine? = null) {
     val c = HopTheme.colors
     val now = LocalNow.current
-    val unread = group.unread > 0
+    // A group I'm out of (left or removed) never shows an unread count.
+    val count = if (group.iAmMember) group.unread else 0
+    val unread = count > 0
     Column(Modifier.fillMaxWidth().combinedClickable(remember { MutableInteractionSource() }, ripple(), onLongClick = onLongClick, onClick = onClick).testTag("group-row-${group.name}")) {
         Row(Modifier.padding(horizontal = Space.page, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             GroupFace(group, 48.dp)
@@ -183,7 +185,7 @@ internal fun GroupRow(group: Group, onClick: () -> Unit, onLongClick: (() -> Uni
             trailing()
             // chat: how many are unread; neutral when the group is muted.
             if (unread) Spacer(Modifier.width(Space.m))
-            social.hop.ui.components.CountBadge(group.unread, quiet = muted, tag = "unread-group-${group.name}")
+            social.hop.ui.components.CountBadge(count, quiet = muted, tag = "unread-group-${group.name}")
         }
         Hairline(Modifier.padding(start = Space.page + 48.dp + Space.m))
     }

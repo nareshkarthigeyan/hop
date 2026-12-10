@@ -780,6 +780,26 @@ impl Store {
         })
     }
 
+    /// Whether a conversation has any unread row from someone else, shown
+    /// in its timeline or not.
+    pub fn has_unread_rows(&self, key: &ChatKey) -> Result<bool> {
+        let me = &self.my_pk.0[..];
+        let k = key.bytes();
+        let sql = match key {
+            ChatKey::Direct(_) => {
+                "SELECT EXISTS(SELECT 1 FROM dms WHERE peer = ?1 AND read = 0 AND from_me = 0)
+                 OR EXISTS(SELECT 1 FROM chat_items WHERE convo = ?1 AND read = 0 AND author != ?2)"
+            }
+            ChatKey::Group(_) => {
+                "SELECT EXISTS(SELECT 1 FROM group_events WHERE group_id = ?1 AND read = 0 AND author != ?2)
+                 OR EXISTS(SELECT 1 FROM chat_items WHERE convo = ?1 AND read = 0 AND author != ?2)"
+            }
+        };
+        Ok(self
+            .conn
+            .query_row(sql, params![k, me], |r| r.get::<_, bool>(0))?)
+    }
+
     /// Conversations with an unread row from someone else (a superset of
     /// those with unread messages: group events and unsent messages count
     /// here, not in the resolved unread count).

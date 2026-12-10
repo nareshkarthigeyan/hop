@@ -266,7 +266,7 @@ interface HopBackend {
         val previews = chatPreviews()
         if (previews.isNotEmpty()) return previews.filter { it.chat !in exclude }.sumOf { it.unread }
         return conversations().filter { it.peer.feed !in exclude }.sumOf { it.unread } +
-            groups().filter { it.id !in exclude }.sumOf { it.unread }
+            groups().filter { it.id !in exclude && it.iAmMember }.sumOf { it.unread }
     }
 
     /** Message info for one of my messages; null when this core can't tell. */

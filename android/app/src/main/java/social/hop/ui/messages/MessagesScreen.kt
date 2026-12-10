@@ -82,7 +82,8 @@ sealed interface Inbox {
         override val ts get() = convo.lastTs
     }
     data class InGroup(val group: Group) : Inbox {
-        override val unread get() = group.unread
+        /** A group I'm out of (left or removed) never counts as unread. */
+        override val unread get() = if (group.iAmMember) group.unread else 0
         override val key get() = "group-" + group.id
         override val chat get() = group.id
         override val ts get() = group.lastTs ?: 0L

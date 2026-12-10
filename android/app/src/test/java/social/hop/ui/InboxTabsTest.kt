@@ -51,6 +51,16 @@ class InboxTabsTest {
     }
 
     @Test
+    fun aGroupILeftNeverCountsAsUnread() {
+        // A restore replays a left group's history as unread; neither the row nor the tab badges count it.
+        val left = group("left", 70, member = false, unread = 1, exit = social.hop.data.model.GroupExit.Left)
+        val s = state.copy(groups = state.groups + left, previews = mapOf("left" to social.hop.data.model.ChatPreview("left", "hi", 70, 3, null)))
+        val row = s.inbox.first { it.chat == "left" }
+        assertEquals(0, row.unread)
+        assertEquals(listOf(3, 2, 1), s.tabCounts)
+    }
+
+    @Test
     fun shownFollowsTheSelectedTabAndUnreadIsUnchanged() {
         val groups = state.copy(tab = InboxTab.Groups).shown
         assertEquals(listOf("g2", "g1"), groups.map { it.chat })
