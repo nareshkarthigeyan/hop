@@ -83,6 +83,7 @@ data class DiscoverState(
     val networkSize: Int = 0,
     val suggestions: List<Suggestion> = emptyList(),
     // profile (#97): around you.
+    val live: List<LiveCall> = emptyList(),
     val online: List<Profile> = emptyList(),
     val popular: List<PopularPost> = emptyList(),
     val photos: List<Post> = emptyList(),
@@ -98,7 +99,12 @@ data class DiscoverState(
 )
 
 @OptIn(FlowPreview::class)
-class DiscoverViewModel(container: AppContainer, initialQuery: String?) : PostListViewModel(container) {
+class DiscoverViewModel(
+    container: AppContainer,
+    initialQuery: String?,
+    /** profile (#97): group calls running that I'm not in. */
+    private val liveCalls: kotlinx.coroutines.flow.Flow<List<social.hop.call.OngoingGroupCall>> = container.calls.ongoingCalls,
+) : PostListViewModel(container) {
     private val _state = MutableStateFlow(DiscoverState(query = initialQuery.orEmpty()))
     val state = _state.asStateFlow()
     private val queries = MutableStateFlow(initialQuery.orEmpty())
@@ -116,6 +122,13 @@ class DiscoverViewModel(container: AppContainer, initialQuery: String?) : PostLi
 
     init {
         load()
+        // profile (#97): calls in my groups, named by their group.
+        viewModelScope.launch {
+            liveCalls.collect { calls ->
+                val names = if (calls.isEmpty()) emptyMap() else runCatching { backend.groups() }.getOrDefault(emptyList()).associate { it.id to it.name }
+                _state.update { s -> s.copy(live = calls.mapNotNull { c -> names[c.groupId]?.let { LiveCall(c, it) } }) }
+            }
+        }
         viewModelScope.launch {
             queries.debounce(220).distinctUntilChanged().collect { q -> search(q) }
         }
@@ -141,12 +154,13 @@ class DiscoverViewModel(container: AppContainer, initialQuery: String?) : PostLi
                 // profile (#97): around you. Each part on its own: one failing leaves the rest.
                 val now = container.clock()
                 val network = runCatching { backend.networkTimeline(120) }.getOrDefault(emptyList())
+                val friendsPosts = runCatching { backend.friendsTimeline(120) }.getOrDefault(emptyList())
                 val around = DiscoverState(
                     online = runCatching { backend.friendsOnline() }.getOrDefault(emptyList()),
-                    popular = runCatching { backend.popularWithFriends(5) }.getOrDefault(emptyList()),
-                    photos = AroundYou.networkPhotos(network),
+                    popular = runCatching { backend.popularWithFriends(3) }.getOrDefault(emptyList()),
+                    photos = AroundYou.networkPhotos(friendsPosts + network),
                     groups = runCatching { backend.publicGroups(8) }.getOrDefault(emptyList()),
-                    links = AroundYou.sharedLinks(runCatching { backend.friendsTimeline(120) }.getOrDefault(emptyList()), now),
+                    links = AroundYou.sharedLinks(friendsPosts, now),
                     now = now,
                 )
                 Triple(me, people, status?.let { (it.feeds - me.followingCount - 1).coerceAtLeast(0) } ?: people.size) to around
@@ -208,6 +222,7 @@ fun DiscoverScreen(initialQuery: String? = null, showBack: Boolean = false) {
     val nav = LocalNavigator.current
     val actions = rememberPostActions(vm)
     val c = HopTheme.colors
+    val joinCall = social.hop.ui.call.rememberGroupCallJoiner() // profile (#97)
 
     Column(Modifier.fillMaxSize().background(c.background)) {
         Column(Modifier.windowInsetsPadding(WindowInsets.statusBars)) {
@@ -227,9 +242,12 @@ fun DiscoverScreen(initialQuery: String? = null, showBack: Boolean = false) {
             else -> HopRefreshBox(refreshing = state.refreshing, onRefresh = { vm.load(refreshing = true) }) {
                 LazyColumn(Modifier.fillMaxSize().testTag("discover-list")) {
                     // profile (#97): around you. Only friends and friends of friends, and each item says why.
-                    if (state.online.isNotEmpty()) {
-                        item("online-title") { SectionTitle("Online now", AroundYou.onlineLine(state.online.size)) }
-                        item("online") { OnlineRow(state.online) { nav.profile(it.feed) } }
+                    if (state.live.isNotEmpty() || state.online.isNotEmpty()) {
+                        item("live-title") { SectionTitle("Live now", LiveNowCopy.subtitle(state.live.size, state.online.size)) }
+                        items(state.live, key = { "live-" + it.call.groupId }) { l ->
+                            LiveCallRow(l, onOpen = { nav.go(social.hop.ui.Routes.group(l.call.groupId)) }, onJoin = { joinCall(l.call) })
+                        }
+                        if (state.online.isNotEmpty()) item("online") { OnlineRow(state.online) { nav.profile(it.feed) } }
                     }
                     if (state.popular.isNotEmpty()) {
                         item("popular-title") { SectionTitle("Popular with your friends", "What they liked and reposted this week.") }
@@ -263,7 +281,7 @@ fun DiscoverScreen(initialQuery: String? = null, showBack: Boolean = false) {
                         )
                     }
                     if (state.photos.isNotEmpty()) {
-                        item("photos-title") { SectionTitle("Photos from your network", "Shared by friends and their friends.") }
+                        item("photos-title") { SectionTitle("Photos from your network", "Shared lately by friends and their friends.") }
                         val rows = state.photos.chunked(3)
                         items(rows.size, key = { "photos-$it" }) { r ->
                             social.hop.ui.profile.PhotoGridRow(rows[r], social.hop.data.PhotoGridStyle.DEFAULT, onOpen = { actions.open(it) })
@@ -289,7 +307,7 @@ fun DiscoverScreen(initialQuery: String? = null, showBack: Boolean = false) {
                         }
                     }
                     item("graph-title") {
-                        SectionTitle("Your graph", "Everyone within two hops of you. Tap to explore.") {
+                        SectionTitle("Your graph", "Everyone within two hops of you.") {
                             PillButton(
                                 "Full screen",
                                 onClick = { nav.go(GraphRoutes.PEOPLE_GRAPH) },
