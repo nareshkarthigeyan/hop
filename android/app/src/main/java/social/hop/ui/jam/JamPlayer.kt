@@ -371,6 +371,17 @@ class JamPlayer(context: Context) {
             if (id == t.videoId) return
         }
         if (state.videoId.isNotEmpty() && state.videoId != t.videoId) return // still switching
+        // The same track playing again (Play after the end, or picked again): its end counts again.
+        if (endedFor == t.id && j.playing && (t.durationMs <= 0 || expected < t.durationMs - 2_000)) endedFor = null
+        // A player that stalls at the very end never says so: the host ends the track once the
+        // room's timeline is well past its length.
+        if (j.amHost && j.playing && t.durationMs > 0 && endedFor != t.id &&
+            j.positionMs + (now - j.atMs) > t.durationMs + END_GRACE_MS
+        ) {
+            endedFor = t.id
+            send(JamCommand.Ended(t.id))
+            return
+        }
         when {
             state.state == 0 -> {
                 if (endedFor != t.id) {
@@ -390,6 +401,7 @@ class JamPlayer(context: Context) {
 
     private companion object {
         const val PARKED = 2
+        const val END_GRACE_MS = 5_000L
         val main = Handler(Looper.getMainLooper())
 
         /** Called from the page (on a web view thread): numbers and ids only. */

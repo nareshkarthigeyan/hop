@@ -468,7 +468,8 @@ impl Shared {
         match &r.role {
             Role::Host { .. } => {
                 let now = now_ms();
-                if r.state.apply(&cmd, self.me.0, now) {
+                let controls = r.control.can_control(&self.me.0, &r.host.0);
+                if r.state.apply_as(&cmd, self.me.0, now, controls) {
                     r.broadcast_change(&cmd, self.me, now);
                     self.jam_changed(r);
                 }
@@ -827,7 +828,8 @@ impl Shared {
                         }
                     } else {
                         let now = now_ms();
-                        if r.state.apply(&cmd, remote.0, now) {
+                        let controls = r.control.can_control(&remote.0, &r.host.0);
+                        if r.state.apply_as(&cmd, remote.0, now, controls) {
                             r.broadcast_change(&cmd, remote, now);
                             self.jam_changed(r);
                         }
@@ -1258,7 +1260,8 @@ impl Shared {
                 if rev <= r.state.rev || r.resyncing {
                     // Old news, or the whole state is on its way.
                 } else if rev == r.state.rev + 1
-                    && r.state.apply(&cmd, by, at_ms)
+                    && r.state
+                        .apply_as(&cmd, by, at_ms, r.control.can_control(&by, &r.host.0))
                     && r.state.rev == rev
                 {
                     self.jam_changed(r);

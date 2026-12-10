@@ -301,14 +301,16 @@ class JamManager(
 
     /** Sends [tracks] in Adds of at most [JamLimits.WINDOW], retrying while the Jam reconnects. */
     private suspend fun addTracks(tracks: List<JamTrackInput>, next: Boolean) {
-        // "Play next" puts each Add right after the current song: the last part goes first.
-        val parts = tracks.chunked(JamLimits.WINDOW).let { if (next) it.asReversed() else it }
+        // "Play next" puts each Add right after the current song: the last part goes first. With
+        // nothing to play on from, it's the same as adding at the end, and the first song starts.
+        val after = next && _jam.value?.idle != true
+        val parts = tracks.chunked(JamLimits.WINDOW).let { if (after) it.asReversed() else it }
         for (part in parts) {
             var tries = 0
             while (true) {
                 if (_jam.value == null) throw kotlinx.coroutines.CancellationException("left the Jam")
                 try {
-                    backend.jamCommand(JamCommand.Add(part, next))
+                    backend.jamCommand(JamCommand.Add(part, after))
                     break
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e

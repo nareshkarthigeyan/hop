@@ -47,6 +47,22 @@ data class Jam(
     val currentIndex: Int get() = queue.indexOfFirst { it.id == current }
     val currentTrack: JamTrack? get() = queue.firstOrNull { it.id == current }
 
+    /** Played to the end: stopped at the end of the last track (the core's `JamState::finished`). */
+    val finished: Boolean
+        get() = !playing && currentIndex >= 0 && currentIndex == queue.lastIndex &&
+            (currentTrack?.durationMs ?: 0) > 0 && positionMs >= (currentTrack?.durationMs ?: 0)
+
+    /** Nothing to play on from: an addition starts playing (for someone with control). */
+    val idle: Boolean get() = currentIndex < 0 || finished
+
+    /** Tracks already played, most recent first: before the current one, and it too once [finished]. */
+    val played: List<JamTrack>
+        get() = (if (finished) queue else queue.take(currentIndex.coerceAtLeast(0))).asReversed()
+
+    /** The current track (unless [finished]) and what comes after it. */
+    val upNext: List<JamTrack>
+        get() = if (finished) emptyList() else queue.drop(currentIndex.coerceAtLeast(0))
+
     /** May [member] control the player (what the member list shows)? */
     fun canControl(member: FeedId): Boolean = JamControl.canControl(control, controllers, member, host.feed)
 

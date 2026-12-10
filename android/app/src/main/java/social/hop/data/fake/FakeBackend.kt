@@ -2192,10 +2192,11 @@ class FakeBackend(
         io {
             val j = jam ?: throw HopException.Invalid("You're not in a Jam")
             val m = requireMe()
-            val ok = social.hop.data.model.JamControl.canControl(j.control, j.controllers, m, j.host) ||
+            val controls = social.hop.data.model.JamControl.canControl(j.control, j.controllers, m, j.host)
+            val ok = controls ||
                 social.hop.data.model.JamControl.allowedWithoutControl(command, j.queue.current) { id -> j.queue.tracks.any { it.id == id && it.addedBy == m } }
             if (!ok) throw HopException.Invalid("Only people with control can do that")
-            j.queue = j.queue.apply(command, m, clock())
+            j.queue = j.queue.apply(command, m, clock(), controls)
         }
         synchronized(lock) { emitJamLocked() }
     }

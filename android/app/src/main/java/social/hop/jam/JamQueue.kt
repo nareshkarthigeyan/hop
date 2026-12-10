@@ -8,8 +8,10 @@ import social.hop.data.model.JamLimits
  * (hop-proto `jam.rs`), in Kotlin, for demo mode and tests.
  *
  * Tracks are named by id, so a command means the same thing after a reorder. `Ended`
- * only counts while its track is current. Adding to an idle room starts it; Prev within
- * [PREV_RESTART_MS] of a track's start goes back a track, later it restarts the track.
+ * only counts while its track is current. Adding to an idle or finished room starts it, when
+ * whoever adds controls the player (anyone else just queues); Prev within [PREV_RESTART_MS] of
+ * a track's start goes back a track, later it restarts the track. The end of the last track
+ * leaves it current, stopped at its end: [finished].
  */
 data class JamQueue(
     val tracks: List<Track> = emptyList(),
@@ -37,11 +39,17 @@ data class JamQueue(
 
     private fun advance(now: Long): JamQueue {
         val next = tracks.getOrNull(currentIndex + 1)?.id
-        return if (next != null) start(next, true, now) else start(current, false, now)
+        return if (next != null) start(next, true, now)
+        else start(current, false, now).let { it.copy(positionMs = it.currentTrack?.durationMs ?: 0) }
     }
 
-    /** The state after [cmd] from [by] at [now]; the same object when nothing changes. */
-    fun apply(cmd: JamCommand, by: String, now: Long): JamQueue {
+    /** Played to the end: stopped at the end of the last track (of known length). */
+    val finished: Boolean
+        get() = !playing && currentIndex >= 0 && currentIndex == tracks.lastIndex &&
+            (currentTrack?.durationMs ?: 0) > 0 && positionMs >= (currentTrack?.durationMs ?: 0)
+
+    /** The state after [cmd] from [by] (who controls the player when [controls]) at [now]; the same object when nothing changes. */
+    fun apply(cmd: JamCommand, by: String, now: Long, controls: Boolean = true): JamQueue {
         val pos = positionAt(now)
         val next: JamQueue = when (cmd) {
             is JamCommand.Add -> {
@@ -52,7 +60,7 @@ data class JamQueue(
                 val added = valid.mapIndexed { i, t -> Track(nextId + i, t.videoId, t.title, t.artist, t.durationMs, by) }
                 val list = tracks.toMutableList().apply { addAll(at, added) }
                 val q = copy(tracks = list, nextId = nextId + added.size)
-                if (currentIndex < 0) q.start(added.first().id, true, now) else q
+                if (controls && (currentIndex < 0 || finished)) q.start(added.first().id, true, now) else q
             }
             is JamCommand.Remove -> {
                 val i = tracks.indexOfFirst { it.id == cmd.item }
@@ -75,6 +83,7 @@ data class JamQueue(
             }
             is JamCommand.Select -> if (tracks.any { it.id == cmd.item }) start(cmd.item, true, now) else this
             JamCommand.Play -> when {
+                finished -> start(current, true, now)
                 currentIndex < 0 -> start(tracks.firstOrNull()?.id, true, now)
                 !playing -> copy(playing = true, positionMs = pos, atMs = now)
                 else -> this
@@ -93,7 +102,13 @@ data class JamQueue(
                     else -> start(tracks[i - 1].id, true, now)
                 }
             }
-            is JamCommand.Ended -> if (current == cmd.item) advance(now) else this
+            is JamCommand.Ended -> when {
+                current != cmd.item || finished -> this
+                // The end of a last track of unknown length tells its length (see `finished`).
+                currentIndex == tracks.lastIndex && tracks[currentIndex].durationMs <= 0 && pos > 0 ->
+                    copy(tracks = tracks.toMutableList().also { it[currentIndex] = it[currentIndex].copy(durationMs = pos) }).advance(now)
+                else -> advance(now)
+            }
             JamCommand.Clear -> copy(tracks = tracks.filter { it.id == current })
         }
         // Same rule as the core: any change bumps the revision.

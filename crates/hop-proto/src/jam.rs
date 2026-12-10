@@ -276,15 +276,39 @@ impl JamState {
         match next {
             Some(id) => self.start(Some(id), true, now_ms),
             None => {
+                // The queue finished: stay on the last track, stopped at its end.
                 let cur = self.current;
                 self.start(cur, false, now_ms);
+                if let Some(t) = self.current_track() {
+                    self.position_ms = t.duration_ms as u64;
+                }
             }
         }
+    }
+
+    /// The queue played to its end: stopped at the end of the last track (a
+    /// track of unknown length can't tell, so it counts as paused).
+    pub fn finished(&self) -> bool {
+        !self.playing
+            && self
+                .current_index()
+                .is_some_and(|i| i + 1 == self.queue.len())
+            && self
+                .current_track()
+                .is_some_and(|t| t.duration_ms > 0 && self.position_ms >= t.duration_ms as u64)
     }
 
     /// Applies `cmd` from `by` at host time `now_ms`. Returns true (and bumps
     /// `rev`) if anything changed. Commands about unknown tracks change nothing.
     pub fn apply(&mut self, cmd: &Command, by: [u8; 32], now_ms: i64) -> bool {
+        self.apply_as(cmd, by, now_ms, true)
+    }
+
+    /// [`JamState::apply`], where `controls` says whether `by` controls the player
+    /// ([`Control::can_control`]): adding to an idle or finished queue starts playing
+    /// only for someone who does (anyone else just queues). Every phone in the room
+    /// knows the control setting, so all of them come to the same state.
+    pub fn apply_as(&mut self, cmd: &Command, by: [u8; 32], now_ms: i64, controls: bool) -> bool {
         let before = self.clone();
         let pos = self.position_at(now_ms);
         match cmd {
@@ -294,7 +318,7 @@ impl JamState {
                     (true, Some(i)) => i + 1,
                     _ => self.queue.len(),
                 };
-                let idle = self.current_index().is_none();
+                let idle = controls && (self.current_index().is_none() || self.finished());
                 let mut first = None;
                 let valid = tracks.iter().filter(|t| t.validate().is_ok()).take(room);
                 for (at, t) in (start_at..).zip(valid) {
@@ -344,7 +368,11 @@ impl JamState {
                 }
             }
             Command::Play => {
-                if self.current_index().is_none() {
+                if self.finished() {
+                    // Play again after the end: the last track from its start.
+                    let cur = self.current;
+                    self.start(cur, true, now_ms);
+                } else if self.current_index().is_none() {
                     let first = self.queue.first().map(|t| t.id);
                     self.start(first, true, now_ms);
                 } else if !self.playing {
@@ -387,7 +415,16 @@ impl JamState {
                 }
             }
             Command::Ended { item } => {
-                if self.current == Some(*item) {
+                if self.current == Some(*item) && !self.finished() {
+                    // The end of a track of unknown length tells its length: a finished
+                    // queue then shows as finished (stopped at the end).
+                    if let Some(i) = self.current_index()
+                        && i + 1 == self.queue.len()
+                        && self.queue[i].duration_ms == 0
+                        && pos > 0
+                    {
+                        self.queue[i].duration_ms = u32::try_from(pos).unwrap_or(u32::MAX);
+                    }
                     self.advance(now_ms);
                 }
             }
@@ -908,6 +945,49 @@ mod tests {
     }
 
     #[test]
+    fn adding_to_an_idle_or_finished_queue_plays_it_for_whoever_controls() {
+        let add_as = |s: &mut JamState, v: &str, next: bool, controls: bool, now: i64| {
+            s.apply_as(
+                &Command::Add {
+                    tracks: vec![nt(v)],
+                    next,
+                },
+                B,
+                now,
+                controls,
+            )
+        };
+        // Empty: someone without control only queues; with control it plays.
+        let mut s = JamState::default();
+        assert!(add_as(&mut s, "aaaaaaaaaaa", false, false, 0));
+        assert_eq!((s.current, s.playing), (None, false));
+        assert!(add_as(&mut s, "bbbbbbbbbbb", false, true, 10));
+        assert_eq!((s.current, s.playing), (Some(1), true));
+        // Played to the end: the next addition (or Play next) starts right away.
+        assert!(s.apply(&Command::Ended { item: 1 }, A, 200_010));
+        assert!(s.finished());
+        assert!(add_as(&mut s, "ccccccccccc", true, true, 300_000));
+        assert_eq!((s.current, s.playing), (Some(2), true));
+        assert_eq!(s.position_at(300_000), 0);
+        // Paused part-way through, adding only queues.
+        assert!(s.apply(&Command::Pause, A, 310_000));
+        assert!(add_as(&mut s, "ddddddddddd", false, true, 320_000));
+        assert_eq!((s.current, s.playing), (Some(2), false));
+        // A finished queue without control: queued after the end, nothing plays.
+        assert!(s.apply(&Command::Select { item: 3 }, A, 330_000));
+        assert!(s.apply(&Command::Ended { item: 3 }, A, 600_000));
+        assert!(add_as(&mut s, "eeeeeeeeeee", false, false, 610_000));
+        assert_eq!((s.current, s.playing), (Some(3), false));
+        // Play after the end plays the last track again.
+        let mut f = JamState::default();
+        add(&mut f, &["aaaaaaaaaaa"], 0);
+        assert!(f.apply(&Command::Ended { item: 0 }, A, 200_000));
+        assert!(f.apply(&Command::Play, A, 210_000));
+        assert_eq!((f.current, f.playing), (Some(0), true));
+        assert_eq!(f.position_at(210_000), 0);
+    }
+
+    #[test]
     fn next_prev_ended_and_select() {
         let mut s = JamState::default();
         add(&mut s, &["aaaaaaaaaaa", "bbbbbbbbbbb", "ccccccccccc"], 0);
@@ -924,12 +1004,31 @@ mod tests {
         assert!(s.apply(&Command::Prev, A, 40 + 10_000));
         assert_eq!(s.current, Some(1));
         assert_eq!(s.position_at(40 + 10_000), 0);
-        // The end of the last track stops at its start.
+        // The end of the last track stops at its end: the queue finished.
         s.apply(&Command::Select { item: 2 }, A, 50_000);
+        assert!(!s.finished());
         assert!(s.apply(&Command::Ended { item: 2 }, A, 60_000));
         assert_eq!(s.current, Some(2));
         assert!(!s.playing);
-        assert_eq!(s.position_at(70_000), 0);
+        assert!(s.finished());
+        assert_eq!(s.position_at(70_000), 200_000);
+        // A player parked at the end reports it again: nothing changes.
+        assert!(!s.apply(&Command::Ended { item: 2 }, B, 80_000));
+        // A track of unknown length learns it from its end, and the queue is finished.
+        let mut u = JamState::default();
+        let mut t = nt("aaaaaaaaaaa");
+        t.duration_ms = 0;
+        u.apply(
+            &Command::Add {
+                tracks: vec![t],
+                next: false,
+            },
+            A,
+            1_000,
+        );
+        assert!(u.apply(&Command::Ended { item: 0 }, A, 181_000));
+        assert_eq!(u.queue[0].duration_ms, 180_000);
+        assert!(u.finished());
         assert!(!s.apply(&Command::Select { item: 99 }, A, 1));
     }
 
