@@ -49,7 +49,27 @@ import social.hop.ui.theme.Space
 
 /** A clean album name, or null if [raw] isn't one: trimmed, one line, at most [Limits.ALBUM_NAME_MAX] characters. */
 fun cleanAlbumName(raw: String): String? =
-    raw.trim().takeIf { it.isNotEmpty() && it.length <= Limits.ALBUM_NAME_MAX && '\n' !in it }
+    raw.replace(UNNAMED_MARK.toString(), "").trim().takeIf { it.isNotEmpty() && it.length <= Limits.ALBUM_NAME_MAX && '\n' !in it }
+
+/**
+ * Album names are optional. An album is still identified by a name on the wire (a photo's label; empty means no
+ * album), so an album without one gets a numbered internal name: an invisible mark, then "Album 1", "Album 2"… Hop
+ * shows no name for it anywhere; an older app, which doesn't know the mark, shows "Album 1".
+ */
+private const val UNNAMED_MARK = '\u2063' // INVISIBLE SEPARATOR: kept by trimming, allowed in album labels
+private const val UNNAMED_PREFIX = "${UNNAMED_MARK}Album "
+
+/** Whether [name] is the internal name of an album without a name. */
+fun isUnnamedAlbum(name: String?): Boolean = name != null && name.startsWith(UNNAMED_PREFIX)
+
+/** The name to show for album [name]: null for none (no album, or an album without a name). */
+fun albumTitle(name: String?): String? = name?.takeUnless { isUnnamedAlbum(it) }
+
+/** The internal name for a new album without a name: the next number after those in [existing]. */
+fun nextUnnamedAlbum(existing: List<String>): String {
+    val used = existing.mapNotNull { n -> if (isUnnamedAlbum(n)) n.removePrefix(UNNAMED_PREFIX).toIntOrNull() else null }
+    return UNNAMED_PREFIX + ((used.maxOrNull() ?: 0) + 1)
+}
 
 /**
  * The page a horizontal drag of [dx] px lands on, from page [index] of [pages]: a drag left (negative) goes to the
@@ -99,8 +119,9 @@ fun AlbumPageHeader(pages: Int, index: Int, title: String?) {
         Modifier.fillMaxWidth().padding(horizontal = Space.page).padding(top = Space.m, bottom = Space.m).testTag("album-page-header"),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        if (title != null) {
-            Text(title, style = HopTheme.type.headline, color = c.text, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.testTag("album-title"))
+        val shown = albumTitle(title)
+        if (shown != null) {
+            Text(shown, style = HopTheme.type.headline, color = c.text, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.testTag("album-title"))
             Spacer(Modifier.height(Space.s))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -111,11 +132,12 @@ fun AlbumPageHeader(pages: Int, index: Int, title: String?) {
     }
 }
 
-/** Asks for an album name (new, or a rename). */
+/** Asks for an album name (new, or a rename). The name is optional: [onConfirm] gets null for none. */
 @Composable
-fun AlbumNameDialog(title: String, initial: String, confirm: String, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
+fun AlbumNameDialog(title: String, initial: String?, confirm: String, onDismiss: () -> Unit, onConfirm: (String?) -> Unit) {
     val c = HopTheme.colors
-    var name by remember { mutableStateOf(initial) }
+    // An album without a name starts with an empty field, never its internal "Album 1".
+    var name by remember { mutableStateOf(albumTitle(initial).orEmpty()) }
     val clean = cleanAlbumName(name)
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -124,7 +146,7 @@ fun AlbumNameDialog(title: String, initial: String, confirm: String, onDismiss: 
         text = {
             Column {
                 Box(Modifier.fillMaxWidth().background(c.raised, androidx.compose.foundation.shape.RoundedCornerShape(10.dp)).padding(12.dp)) {
-                    if (name.isEmpty()) Text("Photography, Art, Travel…", style = HopTheme.type.body, color = c.tertiary)
+
                     BasicTextField(
                         name, { name = it.replace("\n", "").take(Limits.ALBUM_NAME_MAX) },
                         singleLine = true,
@@ -135,14 +157,14 @@ fun AlbumNameDialog(title: String, initial: String, confirm: String, onDismiss: 
                     )
                 }
                 Text(
-                    "${name.length}/${Limits.ALBUM_NAME_MAX}. Everyone who opens your profile sees album names.",
+                    "${name.length}/${Limits.ALBUM_NAME_MAX}. A name is optional. Everyone who opens your profile sees it.",
                     style = HopTheme.type.caption, color = c.secondary, modifier = Modifier.padding(top = 8.dp),
                 )
             }
         },
         confirmButton = {
-            TextButton(onClick = { clean?.let(onConfirm) }, enabled = clean != null) {
-                Text(confirm, color = if (clean != null) c.text else c.tertiary, style = HopTheme.type.label, modifier = Modifier.testTag("album-name-ok"))
+            TextButton(onClick = { onConfirm(clean) }) {
+                Text(confirm, color = c.text, style = HopTheme.type.label, modifier = Modifier.testTag("album-name-ok"))
             }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = c.text, style = HopTheme.type.label) } },
@@ -155,7 +177,7 @@ fun AlbumPhotoChooser(name: String, photos: List<Post>?, onDismiss: () -> Unit, 
     val c = HopTheme.colors
     var chosen by remember { mutableStateOf(setOf<String>()) }
     HopSheet(onDismiss, tag = "album-chooser") {
-        Text("Add to “$name”", style = HopTheme.type.title, color = c.text)
+        Text(albumTitle(name)?.let { "Add to “$it”" } ?: "Add to the album", style = HopTheme.type.title, color = c.text)
         Spacer(Modifier.height(Space.m))
         when {
             photos == null -> Text("Loading your media…", style = HopTheme.type.callout, color = c.secondary)
@@ -206,7 +228,9 @@ fun AlbumPickerSheet(post: Post, albums: List<PhotoAlbum>, onDismiss: () -> Unit
         Text("Album", style = HopTheme.type.title, color = c.text)
         Spacer(Modifier.height(Space.s))
         albums.forEach { a ->
-            AlbumRow(a.name, if (post.album == a.name) "Here" else null, "pick-album-${a.name}") { onPick(a.name) }
+            // An album without a name is told apart by what it holds.
+            val label = albumTitle(a.name) ?: if (a.count == 1) "1 post" else "${a.count} posts"
+            AlbumRow(label, if (post.album == a.name) "Here" else null, "pick-album-${a.name}") { onPick(a.name) }
             Hairline()
         }
         if (albums.size < Limits.ALBUMS_MAX) {

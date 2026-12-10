@@ -10,7 +10,10 @@ import org.junit.Test
 import social.hop.data.fake.FakeBackend
 import social.hop.data.model.HopException
 import social.hop.data.model.ImageInput
+import social.hop.ui.profile.albumTitle
 import social.hop.ui.profile.cleanAlbumName
+import social.hop.ui.profile.isUnnamedAlbum
+import social.hop.ui.profile.nextUnnamedAlbum
 import social.hop.ui.profile.swipeTarget
 
 class PhotoAlbumTest {
@@ -27,6 +30,33 @@ class PhotoAlbumTest {
         assertNull(cleanAlbumName("x".repeat(31)))
         assertEquals("x".repeat(30), cleanAlbumName("x".repeat(30)))
         assertNull(cleanAlbumName("two\nlines"))
+    }
+
+    @Test
+    fun anAlbumWithoutANameIsNumberedInsideAndShowsNoName() = runTest(dispatcher) {
+        val first = nextUnnamedAlbum(listOf("Art"))
+        assertTrue(isUnnamedAlbum(first))
+        assertNull(albumTitle(first)) // never shown as "Album 1"
+        assertTrue(first.endsWith("Album 1")) // numbered inside (and what an older app shows)
+        val second = nextUnnamedAlbum(listOf("Art", first))
+        assertTrue(second.endsWith("Album 2"))
+        assertTrue(nextUnnamedAlbum(listOf(second)).endsWith("Album 3"))
+        // A named album, and one literally called "Album 1", keep their names.
+        assertEquals("Art", albumTitle("Art"))
+        assertEquals("Album 1", albumTitle("Album 1"))
+        assertFalse(isUnnamedAlbum("Album 1"))
+        // Typing the invisible mark doesn't make a name that hides itself.
+        assertEquals("Album 1", cleanAlbumName(first))
+        // It is a valid album label: trimmed, one line, short.
+        assertEquals(first, first.trim())
+        assertTrue(first.length <= social.hop.data.model.Limits.ALBUM_NAME_MAX)
+
+        val b = backend()
+        val me = b.me().feed
+        val one = b.postPhoto("one", listOf(image()))
+        b.setPhotoAlbum(one.id, first)
+        assertEquals(listOf(one.id), b.albumPhotos(me, first, 20, null).map { it.id })
+        assertTrue(b.photoAlbums(me).any { it.name == first })
     }
 
     @Test

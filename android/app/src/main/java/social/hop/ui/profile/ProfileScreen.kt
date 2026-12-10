@@ -309,7 +309,7 @@ class ProfileViewModel(container: AppContainer, private val feedArg: String?) : 
                 .onSuccess {
                     photos.retry()
                     refreshAlbums()
-                    container.toast(if (album == null) "Removed from the album" else "Added to $album")
+                    container.toast(albumTitle(album)?.let { "Added to $it" } ?: if (album == null) "Removed from the album" else "Added to the album")
                 }
                 .onFailure { e -> container.toast(e.friendly()) }
         }
@@ -338,9 +338,9 @@ class ProfileViewModel(container: AppContainer, private val feedArg: String?) : 
                         _archivedView.value = false
                         _album.value = name
                         photos.retry()
-                        container.toast("Album “$name” created")
+                        container.toast(albumTitle(name)?.let { "Album “$it” created" } ?: "Album created")
                     } else {
-                        container.toast("Media you add to “$name” will show as an album")
+                        container.toast(albumTitle(name)?.let { "Media you add to “$it” will show as an album" } ?: "An album shows once it has media in it")
                     }
                 }
                 .onFailure { e -> container.toast(e.friendly()) }
@@ -355,7 +355,7 @@ class ProfileViewModel(container: AppContainer, private val feedArg: String?) : 
                     if (_defaultAlbum.value == from) _defaultAlbum.value = to
                     refreshAlbums()
                     photos.retry()
-                    container.toast("Renamed to “$to”")
+                    container.toast(albumTitle(to)?.let { "Renamed to “$it”" } ?: "The album has no name now")
                 }
                 .onFailure { e -> container.toast(e.friendly()) }
         }
@@ -367,7 +367,13 @@ class ProfileViewModel(container: AppContainer, private val feedArg: String?) : 
             runCatching { backend.setDefaultAlbum(name) }
                 .onSuccess {
                     _defaultAlbum.value = name
-                    container.toast(if (name != null) "Others now see “$name” first" else "Others now see all your media first")
+                    container.toast(
+                        when {
+                            name == null -> "Others now see all your media first"
+                            albumTitle(name) == null -> "Others now see this album first"
+                            else -> "Others now see “$name” first"
+                        },
+                    )
                 }
                 .onFailure { e -> container.toast(e.friendly()) }
         }
@@ -807,7 +813,14 @@ fun ProfileScreen(feed: String?, sharedKey: String?, isTab: Boolean = false) {
             Spacer(Modifier.height(Space.m))
             // Albums hold posts shared as media; a text post with pictures can't go in one.
             if (!archivedView && post.isPhoto) {
-                ManageRow(if (post.album != null) "Album: ${post.album}" else "Add to album", "album-photo") { manage = null; pickAlbumFor = post }
+                ManageRow(
+                    when {
+                        post.album == null -> "Add to album"
+                        albumTitle(post.album) == null -> "Change album"
+                        else -> "Album: ${post.album}"
+                    },
+                    "album-photo",
+                ) { manage = null; pickAlbumFor = post }
                 Hairline()
             }
             ManageRow(if (archivedView) "Put back on profile" else "Archive", "archive-photo") {
@@ -820,7 +833,11 @@ fun ProfileScreen(feed: String?, sharedKey: String?, isTab: Boolean = false) {
         }
     }
     if (newAlbum) {
-        AlbumNameDialog("New album", "", "Next", onDismiss = { newAlbum = false }) { name -> newAlbum = false; chooseFor = name; vm.loadChoices() }
+        AlbumNameDialog("New album", null, "Next", onDismiss = { newAlbum = false }) { name ->
+            newAlbum = false
+            chooseFor = name ?: nextUnnamedAlbum(albums.map { it.name })
+            vm.loadChoices()
+        }
     }
     chooseFor?.let { name ->
         AlbumPhotoChooser(name, choices, onDismiss = { chooseFor = null; vm.clearChoices() }) { picked ->
@@ -833,19 +850,25 @@ fun ProfileScreen(feed: String?, sharedKey: String?, isTab: Boolean = false) {
         AlbumPickerSheet(post, albums, onDismiss = { pickAlbumFor = null }, onPick = { pickAlbumFor = null; vm.setAlbum(post, it) }, onNew = { pickAlbumFor = null; newAlbumFor = post })
     }
     newAlbumFor?.let { post ->
-        AlbumNameDialog("New album", "", "Add", onDismiss = { newAlbumFor = null }) { name -> newAlbumFor = null; vm.setAlbum(post, name) }
+        AlbumNameDialog("New album", null, "Add", onDismiss = { newAlbumFor = null }) { name ->
+            newAlbumFor = null
+            vm.setAlbum(post, name ?: nextUnnamedAlbum(albums.map { it.name }))
+        }
     }
     if (renameAlbum && album != null) {
-        AlbumNameDialog("Rename album", album.orEmpty(), "Rename", onDismiss = { renameAlbum = false }) { name ->
+        AlbumNameDialog("Rename album", album, "Rename", onDismiss = { renameAlbum = false }) { name ->
             renameAlbum = false
-            vm.renameAlbum(album.orEmpty(), name)
+            val from = album.orEmpty()
+            // Clearing the name gives the album a numbered internal one (unless it had none already).
+            val to = name ?: if (isUnnamedAlbum(from)) from else nextUnnamedAlbum(albums.map { it.name })
+            if (to != from) vm.renameAlbum(from, to)
         }
     }
     if (deleteAlbumConfirm && album != null) {
         AlertDialog(
             onDismissRequest = { deleteAlbumConfirm = false },
             containerColor = c.surface,
-            title = { Text("Delete “$album”?", style = HopTheme.type.title, color = c.text) },
+            title = { Text(albumTitle(album)?.let { "Delete “$it”?" } ?: "Delete this album?", style = HopTheme.type.title, color = c.text) },
             text = { Text("The album tab goes away. Its posts stay on your profile.", style = HopTheme.type.callout, color = c.secondary) },
             confirmButton = { TextButton(onClick = { deleteAlbumConfirm = false; vm.deleteAlbum(album.orEmpty()) }) { Text("Delete album", color = c.danger, style = HopTheme.type.label) } },
             dismissButton = { TextButton(onClick = { deleteAlbumConfirm = false }) { Text("Cancel", color = c.text, style = HopTheme.type.label) } },

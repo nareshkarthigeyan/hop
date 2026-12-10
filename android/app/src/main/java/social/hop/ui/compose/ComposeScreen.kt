@@ -214,7 +214,7 @@ class ComposeViewModel(
             // Album names to suggest in Media mode.
             if (me != null && _state.value.switchable) {
                 runCatching { container.backend.photoAlbums(me.feed) }
-                    .onSuccess { list -> _state.update { it.copy(albums = list.map { a -> a.name }) } }
+                    .onSuccess { list -> _state.update { it.copy(albums = list.map { a -> a.name }.filterNot { n -> social.hop.ui.profile.isUnnamedAlbum(n) }) } } // albums without a name have nothing to type
             }
         }
     }

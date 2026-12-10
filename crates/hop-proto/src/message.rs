@@ -1264,6 +1264,8 @@ mod tests {
             "",
             "é".repeat(MAX_ALBUM_CHARS).as_str(),
             "a b",
+            // The Android app's internal name for an album without a name: an invisible separator first.
+            "\u{2063}Album 12",
         ] {
             let c = album(good);
             let m = Message::create(&id, 1, None, 1, c.clone()).unwrap();
