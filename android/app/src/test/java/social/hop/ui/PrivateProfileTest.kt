@@ -57,8 +57,8 @@ class PrivateProfileTest {
     fun theLockedNoteSaysWhatWouldOpenIt() {
         val p = TestData.person("maya", name = "Maya Rao", hop = 2)
         assertEquals("Maya's media is for friends", PrivateProfile.lockedTitle(p))
-        assertEquals("Once Maya follows you back, it shows up here.", PrivateProfile.lockedBody(p.copy(iFollow = true)))
-        assertEquals("Follow back to become friends, and it shows up here.", PrivateProfile.lockedBody(p.copy(followsMe = true)))
+        assertEquals("Once Maya accepts your friend request, it shows up here.", PrivateProfile.lockedBody(p.copy(iFollow = true)))
+        assertEquals("Accept their friend request, and it shows up here.", PrivateProfile.lockedBody(p.copy(followsMe = true)))
         assertEquals("Once you're friends, it shows up here. Posts stay public.", PrivateProfile.lockedBody(p))
     }
 

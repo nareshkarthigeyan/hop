@@ -28,8 +28,8 @@ class CountdownsTest {
         val goa = Countdown("Goa trip", "✈️", at(24, 18), "ana")
         assertEquals("Goa trip in 13 days ✈️", Countdowns.headline(goa, now, zone))
         assertEquals("Goa trip is tomorrow ✈️", Countdowns.headline(goa, at(23, 9), zone))
-        assertEquals("Goa trip: Today! 🎉", Countdowns.headline(goa, at(24, 0, 1), zone))
-        assertEquals("Today!" to "🎉", Countdowns.big(goa, at(24, 20), zone)) // still today after the moment
+        assertEquals("Goa trip is today 🎉", Countdowns.headline(goa, at(24, 0, 1), zone))
+        assertEquals("Today" to "🎉", Countdowns.big(goa, at(24, 20), zone)) // still today after the moment
         assertTrue(Countdowns.live(goa, at(24, 23, 59), zone))
         assertFalse(Countdowns.live(goa, at(25, 0, 0), zone))
         assertEquals("13" to "days", Countdowns.big(goa, now, zone))

@@ -65,6 +65,7 @@ import social.hop.ui.common.LocalAppContainer
 import social.hop.ui.common.friendly
 import social.hop.ui.components.HopSheet
 import social.hop.ui.theme.HopTheme
+import social.hop.ui.theme.Motion
 import social.hop.ui.theme.Space
 import social.hop.util.Format
 import social.hop.ui.components.LocalNow
@@ -163,7 +164,7 @@ internal fun NudgeSticker(item: ChatItem, peerName: String?, war: Int, combo: Bo
             textAlign = TextAlign.Center,
         )
         if (combo) {
-            Text("High five! 🙌", style = HopTheme.type.caption.copy(fontWeight = FontWeight.SemiBold), color = c.accentText, modifier = Modifier.padding(top = 2.dp).testTag("nudge-combo"))
+            Text("High five 🙌", style = HopTheme.type.caption.copy(fontWeight = FontWeight.SemiBold), color = c.accentText, modifier = Modifier.padding(top = 2.dp).testTag("nudge-combo"))
         }
         if (war >= 2) WarChip(war, Modifier.padding(top = 4.dp))
     }
@@ -270,7 +271,7 @@ fun Modifier.nudgeShake(): Modifier {
 
 /**
  * The pop-up for an incoming nudge, on any screen: their avatar with the kind's emoji, "Aria
- * waved at you!", the war count, and a big "Nudge back" (the same kind). Goes after 8 s.
+ * waved at you", the war count, and a big "Nudge back" (the same kind). Goes after 8 s.
  */
 @Composable
 fun NudgePopupHost(modifier: Modifier = Modifier) {
@@ -279,6 +280,7 @@ fun NudgePopupHost(modifier: Modifier = Modifier) {
     val last = remember { mutableStateOf(incoming) }
     if (incoming != null) last.value = incoming
     val send = rememberNudgeSender()
+    val reduced = HopTheme.reducedMotion
     LaunchedEffect(incoming) {
         if (incoming != null) {
             delay(8_000)
@@ -288,8 +290,8 @@ fun NudgePopupHost(modifier: Modifier = Modifier) {
     AnimatedVisibility(
         visible = incoming != null,
         modifier = modifier,
-        enter = slideInVertically(spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow)) { -it } + fadeIn(),
-        exit = slideOutVertically(tween(220)) { -it } + fadeOut(tween(180)),
+        enter = if (reduced) fadeIn(tween(Motion.FAST)) else slideInVertically(spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow)) { -it } + fadeIn(),
+        exit = if (reduced) fadeOut(tween(Motion.FAST)) else slideOutVertically(tween(Motion.MEDIUM)) { -it } + fadeOut(tween(Motion.MEDIUM)),
     ) {
         val i = last.value ?: return@AnimatedVisibility
         val c = HopTheme.colors
@@ -320,7 +322,7 @@ fun NudgePopupHost(modifier: Modifier = Modifier) {
             Spacer(Modifier.height(Space.s))
             Text(i.kind.popupLine(i.name), style = HopTheme.type.headline, color = c.text, textAlign = TextAlign.Center)
             when {
-                i.combo -> Text("High five! 🙌", style = HopTheme.type.callout, color = c.accentText, modifier = Modifier.padding(top = 2.dp))
+                i.combo -> Text("High five 🙌", style = HopTheme.type.callout, color = c.accentText, modifier = Modifier.padding(top = 2.dp))
                 i.war >= 2 -> WarChip(i.war, Modifier.padding(top = 6.dp))
             }
             Spacer(Modifier.height(Space.m))

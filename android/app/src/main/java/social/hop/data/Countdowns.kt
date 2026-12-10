@@ -74,14 +74,14 @@ object Countdowns {
 
     /** "Goa trip in 12 days ✈️", "Goa trip is tomorrow ✈️", "Goa trip: Today! 🎉". */
     fun headline(c: Countdown, now: Long, zone: ZoneId = ZoneId.systemDefault()): String = when (val d = days(c.at, now, zone)) {
-        0L -> "${c.title}: Today! 🎉"
+        0L -> "${c.title} is today 🎉"
         1L -> "${c.title} is tomorrow ${c.emoji}"
         else -> if (d < 0) "${c.title} ${c.emoji}" else "${c.title} in $d days ${c.emoji}"
     }
 
     /** The big number on the card and its unit: "12" / "days", "Today!" / "". */
     fun big(c: Countdown, now: Long, zone: ZoneId = ZoneId.systemDefault()): Pair<String, String> = when (val d = days(c.at, now, zone)) {
-        0L -> "Today!" to "🎉"
+        0L -> "Today" to "🎉"
         1L -> "1" to "day"
         else -> if (d < 0) "Done" to "" else "$d" to "days"
     }

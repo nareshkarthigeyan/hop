@@ -38,8 +38,8 @@ object PrivateProfile {
     fun lockedTitle(p: Profile): String = "${p.name.substringBefore(' ')}'s media is for friends"
 
     fun lockedBody(p: Profile): String = when {
-        p.iFollow -> "Once ${p.name.substringBefore(' ')} follows you back, it shows up here."
-        p.followsMe -> "Follow back to become friends, and it shows up here."
+        p.iFollow -> "Once ${p.name.substringBefore(' ')} accepts your friend request, it shows up here."
+        p.followsMe -> "Accept their friend request, and it shows up here."
         else -> "Once you're friends, it shows up here. Posts stay public."
     }
 

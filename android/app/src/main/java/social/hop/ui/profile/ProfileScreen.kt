@@ -620,7 +620,7 @@ fun ProfileScreen(feed: String?, sharedKey: String?, isTab: Boolean = false) {
                                 p.isMe -> "Your photos show up here as a grid: what you share as media, and the pictures in your posts."
                                 else -> "$who shared any media that has reached your phone."
                             }
-                            POSTS_TAB -> if (p.isMe) "Your first post will travel to your followers the next time their phones meet yours." else "$who posted anything that has reached your phone."
+                            POSTS_TAB -> if (p.isMe) "Your first post reaches your friends the next time their phones meet yours." else "$who posted anything that has reached your phone."
                             2 -> "$who replied to anyone yet."
                             else -> "$who liked anything yet."
                         },
@@ -690,7 +690,7 @@ fun ProfileScreen(feed: String?, sharedKey: String?, isTab: Boolean = false) {
             title = { Text("Block ${p?.name}?", style = HopTheme.type.title, color = c.text) },
             text = {
                 Text(
-                    "You'll unfollow them, and you won't see their posts, replies or notifications. Their messages and calls won't reach you. This stays on your phone; they aren't told.",
+                    "They'll stop being your friend, and you won't see their posts, replies or notifications. Their messages and calls won't reach you. This stays on your phone; they aren't told.",
                     style = HopTheme.type.callout, color = c.secondary,
                 )
             },
