@@ -191,7 +191,14 @@ impl Writer {
                     .ok()
                     .and_then(|mut v| v.pop());
                 let group = store.my_group_msg_for(&self.peer.remote).ok().flatten();
-                dm.into_iter().chain(group).collect()
+                // groups (0.8): my request to join a group this peer is an
+                // admin of (through its invite link).
+                let since = hop_proto::now_ms()
+                    .saturating_sub(crate::dialer::JOIN_REACH_WINDOW.as_millis() as i64);
+                let joins = store
+                    .pending_join_hints_for(&self.peer.remote, since)
+                    .unwrap_or_default();
+                dm.into_iter().chain(group).chain(joins).collect()
             };
             // 0.6: introduce the peer to groups it was added to whose adder's
             // feed it does not replicate yet (the adder may be offline).

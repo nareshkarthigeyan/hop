@@ -125,6 +125,12 @@ class MainActivity : ComponentActivity() {
         if (intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SEND_MULTIPLE) {
             return social.hop.share.ShareRouting.handle(this, intent, container, lifecycleScope) { deepLink = it }
         }
+        // profile (#105): a profile link opens the profile (it offers Add friend when we aren't friends).
+        if (intent.action == Intent.ACTION_VIEW) {
+            social.hop.data.HandleLinks.parse(intent.dataString)?.let { return social.hop.ui.Routes.profile(it.feed) }
+            // profile (#68): a group link opens the join screen.
+            social.hop.data.GroupLinks.parse(intent.dataString)?.let { return social.hop.ui.Routes.joinGroup(it) }
+        }
         val invite = when {
             intent.action == Intent.ACTION_VIEW && intent.data?.scheme == "hop" -> intent.dataString
             // The web invite link (…github.io/hop/i/#hop1…) when Android offers Hop to open it.

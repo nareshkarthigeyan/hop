@@ -21,7 +21,7 @@ fn parse_hash(s: &str) -> Result<[u8; 32], HopError> {
     hop_store::blobs::from_hex(s.trim()).ok_or_else(|| HopError::invalid("not an image hash"))
 }
 
-fn parse_group(s: &str) -> Result<GroupId, HopError> {
+pub(crate) fn parse_group(s: &str) -> Result<GroupId, HopError> {
     let s = s.trim();
     if s.len() != 32 || !s.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(HopError::invalid("not a group id"));
@@ -34,7 +34,7 @@ fn parse_group(s: &str) -> Result<GroupId, HopError> {
     Ok(out)
 }
 
-fn parse_feed(s: &str) -> Result<PublicKey, HopError> {
+pub(crate) fn parse_feed(s: &str) -> Result<PublicKey, HopError> {
     PublicKey::parse(s).map_err(|_| HopError::invalid(format!("not a feed id: {s}")))
 }
 
@@ -114,6 +114,34 @@ impl HopNode {
         crate::chat::describe_event(ctx, &e.author, &e.body)
     }
 
+    /// Adds `new` (not members yet) to a group I may add to. 0.6: first the
+    /// group as I see it, for the new members only (they cannot open the
+    /// founding Create), then the 0.5 AddMembers for all. Also how a join
+    /// request through an invite link is approved (0.8).
+    pub(crate) fn add_to_group(
+        &self,
+        gid: GroupId,
+        s: &GroupState,
+        new: Vec<PublicKey>,
+    ) -> Result<(), HopError> {
+        if new.is_empty() {
+            return Ok(());
+        }
+        if s.members.len() + new.len() > MAX_GROUP_MEMBERS {
+            return Err(HopError::invalid("a group has at most 32 members"));
+        }
+        self.send_group(
+            gid,
+            s.epoch,
+            GroupBody::Welcome(Box::new(s.snapshot())),
+            &new,
+        )?;
+        let mut to = s.members.clone();
+        to.extend(new.iter().copied());
+        self.send_group(gid, s.epoch, GroupBody::AddMembers(new), &to)?;
+        Ok(())
+    }
+
     /// Feeds I may add to a group: within my replication set, not blocked.
     fn check_members(&self, members: &[String]) -> Result<Vec<PublicKey>, HopError> {
         let store = self.store();
@@ -140,7 +168,7 @@ impl HopNode {
 
     /// Seals and publishes a group message for `recipients` (I am added),
     /// then hands it to members who do not replicate me.
-    fn send_group(
+    pub(crate) fn send_group(
         &self,
         gid: GroupId,
         epoch: u32,
@@ -325,7 +353,12 @@ impl HopNode {
     /// The full image if held locally (never touches the network).
     pub fn image(&self, hash: String) -> Option<Vec<u8>> {
         let h = parse_hash(&hash).ok()?;
-        self.blobs().get(&h)
+        let bytes = self.blobs().get(&h)?;
+        // profile: a private photo's image is stored encrypted (#76).
+        match self.store().image_key(&h).ok().flatten() {
+            Some(k) => hop_proto::chat::open_media(&bytes, &k, &h),
+            None => Some(bytes),
+        }
     }
 
     /// Downloads an image from whoever has it; `ImageReady` follows.
@@ -548,21 +581,7 @@ impl HopNode {
         if new.is_empty() {
             return Ok(());
         }
-        if s.members.len() + new.len() > MAX_GROUP_MEMBERS {
-            return Err(HopError::invalid("a group has at most 32 members"));
-        }
-        // 0.6: first the group as I see it, for the new members only (they
-        // cannot open the founding Create), then the 0.5 AddMembers for all.
-        self.send_group(
-            gid,
-            s.epoch,
-            GroupBody::Welcome(Box::new(s.snapshot())),
-            &new,
-        )?;
-        let mut to = s.members.clone();
-        to.extend(new.iter().copied());
-        self.send_group(gid, s.epoch, GroupBody::AddMembers(new), &to)?;
-        Ok(())
+        self.add_to_group(gid, &s, new)
     }
 
     /// Removes members. They get this message (so they know) but nothing after it.

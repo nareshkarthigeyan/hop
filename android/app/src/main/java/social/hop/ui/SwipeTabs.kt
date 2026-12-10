@@ -25,13 +25,12 @@ data class SwipePage(val route: String, val inner: Int = 0)
 
 /**
  * Swiping sideways walks one line through the app, left to right the way the tabs read:
- * Following, Network, Explore, Notifications (All, Mentions), then Messages (All, DMs, Groups), then Profile.
+ * Home, Explore, Notifications (All, Mentions), then Messages (All, DMs, Groups), then Profile.
  * A swipe to the left moves to the next stop, a swipe to the right to the one before.
  */
 object SwipeOrder {
     val pages: List<SwipePage> = listOf(
-        SwipePage(Routes.HOME, 0), // Following
-        SwipePage(Routes.HOME, 1), // Network
+        SwipePage(Routes.HOME, 0), // Friends (profile #97: Network moved into Discover)
         SwipePage(Routes.DISCOVER), // Explore
         SwipePage(Routes.NOTIFICATIONS, 0), // All
         SwipePage(Routes.NOTIFICATIONS, 1), // Mentions

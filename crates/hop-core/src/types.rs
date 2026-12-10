@@ -526,6 +526,13 @@ pub enum HopEvent {
         target: String,
         data: Vec<u8>,
     },
+    /// groups (0.8): someone asked to join a group I am an admin of through
+    /// its invite link and waits for approval (`group_join_requests`).
+    GroupJoinRequested {
+        group_id: String,
+        group_name: String,
+        from: ProfileView,
+    },
 }
 
 #[uniffi::export(callback_interface)]

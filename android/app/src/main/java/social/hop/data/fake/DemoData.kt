@@ -43,6 +43,24 @@ internal object DemoData {
         User("mira", "Mira Novak", "Bookbinder. Slow internet enthusiast."),
     )
 
+    /** profile: links on a few demo profiles (#106): url to title (empty shows the site's label). */
+    val links: Map<String?, List<Pair<String, String>>> = mapOf(
+        "maya" to listOf(
+            "https://letterboxd.com/mayao" to "",
+            "https://www.instagram.com/maya.plans" to "",
+            "https://mayaokafor.com" to "Portfolio",
+        ),
+        "theo" to listOf("https://github.com/theol" to "", "https://theo.substack.com" to "Bread notes"),
+        "priya" to listOf("https://dribbble.com/priyar" to "", "https://www.behance.net/priyar" to "", "mailto:priya@example.com" to ""),
+        "kenji" to listOf("https://www.instagram.com/kenji.fog" to "", "https://kenjisato.photo" to ""),
+    )
+
+    /** profile: demo birthdays, as days from today (friends only ever see each other's). */
+    val birthdayOffsets = listOf("priya" to 0, "theo" to 1, "maya" to 23, "ines" to 140)
+
+    /** profile: demo private profiles (#76). Fern is followed but not a friend, so her media shows locked. */
+    val privateProfiles = setOf("fern")
+
     /** Who I follow right after joining the demo network. */
     val myFollows = listOf("maya", "theo", "fern", "priya", "jonas", "ines")
 

@@ -107,6 +107,7 @@ pub(crate) fn apply(
         profile_changed: false,
         group: None,
         group_joined: false,
+        join_request: false,
         chat_media: Vec::new(),
         nudged: None,
         jam_invite: false,
@@ -407,6 +408,15 @@ pub(crate) fn index_content(
         Content::PubDirectory { .. } => {}
         // account: read by karma from `karma_firsts` (`karma::record`).
         Content::Joined { .. } => {}
+        // profile: extension variants 50 to 59.
+        Content::ProfileLinks { .. }
+        | Content::FriendKeys { .. }
+        | Content::Birthday { .. }
+        | Content::ProfilePrivacy { .. }
+        | Content::PrivatePhoto { .. }
+        | Content::PublicGroup { .. } => {
+            crate::profile_lane::index(tx, me, my_pk, msg, sort_ts, out)?
+        }
         // feed: 0.4 polls.
         Content::Poll { .. } | Content::PollVote { .. } => crate::polls::index(tx, msg)?,
         // feed: photo posts. Only the post's own author can mark it.

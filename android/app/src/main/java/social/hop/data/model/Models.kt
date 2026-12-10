@@ -410,6 +410,8 @@ sealed interface HopEvent {
     data class Typing(val chat: String, val fromFeed: FeedId) : HopEvent
     /** chat lane: [fromFeed] sent an app record (a move, a list edit, a nudge's kind) about [target] in [chat]. */
     data class ChatApp(val chat: String, val fromFeed: FeedId, val kind: Int, val target: String, val data: String) : HopEvent
+    /** profile (#68): [from] asked to join [groupId] (I'm an admin) through its link and waits for approval. */
+    data class GroupJoinRequested(val groupId: String, val groupName: String, val from: Profile) : HopEvent
 }
 
 /** Mirrors `HopError` from the core. */
@@ -440,7 +442,11 @@ object Limits {
     const val ALBUM_NAME_MAX = 30
     const val ALBUMS_MAX = 12
     const val IMAGE_LONG_EDGE = 1280
-    const val IMAGE_MAX_BYTES = 200 * 1024
+    /**
+     * 16 bytes under the core's 200 KiB image limit, so the same picture also fits an encrypted blob (a private
+     * profile's media, #76, is stored encrypted, and encryption adds a 16-byte tag).
+     */
+    const val IMAGE_MAX_BYTES = 200 * 1024 - 16
     const val PREVIEW_LONG_EDGE = 32
     const val PREVIEW_MAX_BYTES = 1200
     const val GROUP_MAX_MEMBERS = 32

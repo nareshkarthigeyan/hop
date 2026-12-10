@@ -40,15 +40,16 @@ internal fun Post.hasImagesOf(feed: String): Boolean =
     repostedBy == null && author.feed == feed && !deleted && images.isNotEmpty()
 
 /**
- * A post that belongs in [feed]'s Media tab (All and the album pages): only what they shared as media (the media
- * flow), never a text post with pictures attached (that stays under Posts), and never a photo shared quietly.
+ * A post that belongs in [feed]'s Media tab (All and the album pages): all of their media, as in 0.7 (#40, #117).
+ * What they shared with the media flow, photos shared quietly (quiet keeps them out of feeds, not off the profile),
+ * and the pictures of their text posts. Not reposts, not deleted posts.
  */
 internal fun Post.isMediaOf(feed: String): Boolean =
-    isPhotoOf(feed) && !isQuiet
+    hasImagesOf(feed)
 
 /**
- * What the Posts tab lists: everything that isn't in Media. Text posts (with or without pictures) and photos shared
- * quietly, which have no place in Media but still belong on the profile.
+ * What the Posts tab lists: everything but what was shared with the media flow. Text posts (with or without
+ * pictures, which show in Media too) and photos shared quietly.
  */
 internal fun Post.isProfilePost(): Boolean = !isPhoto || isQuiet
 

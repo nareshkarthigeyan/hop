@@ -250,6 +250,47 @@ pub enum Content {
         inviter: PublicKey,
         nonce: [u8; 16],
     },
+    // profile: extension variants 50 to 59 (see `crate::profile_ext`).
+    /// The author's link list (#106), shown on their profile: at most 10
+    /// links, web, mail or UPI only. The author's latest one (highest seq)
+    /// wins; an empty list clears it. Public, like the rest of the profile.
+    ProfileLinks {
+        links: Vec<crate::profile_ext::ProfileLink>,
+    },
+    /// The author's epoch keys for some of their friends (#101; see
+    /// `crate::friend_keys`): sealed so only the recipients and the author
+    /// can open it. Opaque to everyone else.
+    FriendKeys {
+        envelope: Vec<u8>,
+    },
+    /// The author's birthday, day and month only (#101), sealed under their
+    /// friend key `epoch` (`crate::friend_keys::seal_birthday`). The author's
+    /// latest one wins; a sealed `None` stops sharing it.
+    Birthday {
+        epoch: u32,
+        sealed: Vec<u8>,
+    },
+    /// Whether the author's profile is private (#76): their media posts are
+    /// then `PrivatePhoto`s only their friends can open. The author's latest
+    /// one wins; none means public. Public itself, so anyone can tell.
+    ProfilePrivacy {
+        private: bool,
+    },
+    /// A media post sealed to the author's friends (#76) under their friend
+    /// key `epoch` (`crate::friend_keys::seal_photo`); the images are
+    /// encrypted blobs whose keys are inside. Opaque to everyone else.
+    PrivatePhoto {
+        epoch: u32,
+        sealed: Vec<u8>,
+    },
+    /// A group the author (an admin) lists for people around them (#97): its
+    /// signed invite link (`crate::group_link`), so friends and friends of
+    /// friends can find it and ask to join. `None` takes it off the list.
+    /// The author's latest one per group wins.
+    PublicGroup {
+        group: crate::group::GroupId,
+        link: Option<Vec<u8>>,
+    },
 }
 
 /// Most pubs a `PubDirectory` lists.
@@ -393,6 +434,13 @@ pub enum ContentKind {
     ProfileAlbum = 19, // feed
     ProfileGrid = 20,  // feed
     Joined = 21,       // account
+    // profile: 50 to 59 (`crate::profile_ext`).
+    ProfileLinks = 50,
+    FriendKeys = 51,
+    Birthday = 52,
+    ProfilePrivacy = 53,
+    PrivatePhoto = 54,
+    PublicGroup = 55,
 }
 
 // feed: poll limits.
@@ -557,6 +605,12 @@ impl Content {
             Content::ProfileAlbum { .. } => ContentKind::ProfileAlbum,
             Content::ProfileGrid { .. } => ContentKind::ProfileGrid,
             Content::Joined { .. } => ContentKind::Joined,
+            Content::ProfileLinks { .. } => ContentKind::ProfileLinks,
+            Content::FriendKeys { .. } => ContentKind::FriendKeys,
+            Content::Birthday { .. } => ContentKind::Birthday,
+            Content::ProfilePrivacy { .. } => ContentKind::ProfilePrivacy,
+            Content::PrivatePhoto { .. } => ContentKind::PrivatePhoto,
+            Content::PublicGroup { .. } => ContentKind::PublicGroup,
         }
     }
 
@@ -639,6 +693,13 @@ impl Content {
             }
             Content::PhotoAlbum { album, .. } => validate_album(album),
             Content::ProfileAlbum { album } => validate_album(album),
+            Content::ProfileLinks { links } => crate::profile_ext::validate_links(links),
+            Content::FriendKeys { envelope } => crate::profile_ext::validate_sealed(envelope),
+            Content::Birthday { sealed, .. } => crate::profile_ext::validate_sealed(sealed),
+            Content::PrivatePhoto { sealed, .. } => crate::profile_ext::validate_sealed(sealed),
+            Content::PublicGroup { group, link } => {
+                crate::profile_ext::validate_public_group(group, link.as_deref())
+            }
             _ => Ok(()),
         }
     }
@@ -742,6 +803,42 @@ impl Content {
             Content::Joined { inviter, nonce } => WireContent::Dm {
                 envelope: ext_envelope(&Ext::Joined { inviter, nonce })?,
             },
+            Content::ProfileLinks { links } => WireContent::Dm {
+                envelope: crate::profile_ext::envelope(
+                    crate::profile_ext::EXT_PROFILE_LINKS,
+                    &crate::profile_ext::LinksBody { links },
+                )?,
+            },
+            Content::FriendKeys { envelope } => WireContent::Dm {
+                envelope: crate::profile_ext::envelope(
+                    crate::profile_ext::EXT_FRIEND_KEYS,
+                    &crate::profile_ext::FriendKeysBody { envelope },
+                )?,
+            },
+            Content::Birthday { epoch, sealed } => WireContent::Dm {
+                envelope: crate::profile_ext::envelope(
+                    crate::profile_ext::EXT_BIRTHDAY,
+                    &crate::profile_ext::BirthdayBody { epoch, sealed },
+                )?,
+            },
+            Content::ProfilePrivacy { private } => WireContent::Dm {
+                envelope: crate::profile_ext::envelope(
+                    crate::profile_ext::EXT_PROFILE_PRIVACY,
+                    &crate::profile_ext::PrivacyBody { private },
+                )?,
+            },
+            Content::PrivatePhoto { epoch, sealed } => WireContent::Dm {
+                envelope: crate::profile_ext::envelope(
+                    crate::profile_ext::EXT_PRIVATE_PHOTO,
+                    &crate::profile_ext::BirthdayBody { epoch, sealed },
+                )?,
+            },
+            Content::PublicGroup { group, link } => WireContent::Dm {
+                envelope: crate::profile_ext::envelope(
+                    crate::profile_ext::EXT_PUBLIC_GROUP,
+                    &crate::profile_ext::PublicGroupBody { group, link },
+                )?,
+            },
         })
     }
 
@@ -790,10 +887,57 @@ impl Content {
 
     /// Rich content from an extension envelope, only if it is well formed,
     /// within limits and canonical (re-encodes to the same bytes).
-    fn from_ext(envelope: &[u8]) -> Option<Content> {
+    pub(crate) fn from_ext(envelope: &[u8]) -> Option<Content> {
         let (&tag, body) = envelope.split_first()?;
         if tag != EXT_TAG {
             return None;
+        }
+        // profile: explicit indices 50 to 59.
+        if let Some((index, rest)) = crate::profile_ext::split(body) {
+            let c = match index {
+                crate::profile_ext::EXT_PROFILE_LINKS => {
+                    let b: crate::profile_ext::LinksBody = crate::profile_ext::body(rest)?;
+                    Content::ProfileLinks { links: b.links }
+                }
+                crate::profile_ext::EXT_FRIEND_KEYS => {
+                    let b: crate::profile_ext::FriendKeysBody = crate::profile_ext::body(rest)?;
+                    Content::FriendKeys {
+                        envelope: b.envelope,
+                    }
+                }
+                crate::profile_ext::EXT_BIRTHDAY => {
+                    let b: crate::profile_ext::BirthdayBody = crate::profile_ext::body(rest)?;
+                    Content::Birthday {
+                        epoch: b.epoch,
+                        sealed: b.sealed,
+                    }
+                }
+                crate::profile_ext::EXT_PROFILE_PRIVACY => {
+                    let b: crate::profile_ext::PrivacyBody = crate::profile_ext::body(rest)?;
+                    Content::ProfilePrivacy { private: b.private }
+                }
+                crate::profile_ext::EXT_PRIVATE_PHOTO => {
+                    // Same shape as a birthday: an epoch and a sealed body.
+                    let b: crate::profile_ext::BirthdayBody = crate::profile_ext::body(rest)?;
+                    Content::PrivatePhoto {
+                        epoch: b.epoch,
+                        sealed: b.sealed,
+                    }
+                }
+                crate::profile_ext::EXT_PUBLIC_GROUP => {
+                    let b: crate::profile_ext::PublicGroupBody = crate::profile_ext::body(rest)?;
+                    Content::PublicGroup {
+                        group: b.group,
+                        link: b.link,
+                    }
+                }
+                _ => return None,
+            };
+            c.validate().ok()?;
+            return match c.to_wire() {
+                Ok(WireContent::Dm { envelope: e }) if e == envelope => Some(c),
+                _ => None,
+            };
         }
         let (ext, rest): (Ext, &[u8]) = postcard::take_from_bytes(body).ok()?;
         if !rest.is_empty() {

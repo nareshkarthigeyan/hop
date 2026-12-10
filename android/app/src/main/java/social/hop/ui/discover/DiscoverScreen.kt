@@ -82,6 +82,13 @@ data class DiscoverState(
     val me: Profile? = null,
     val networkSize: Int = 0,
     val suggestions: List<Suggestion> = emptyList(),
+    // profile (#97): around you.
+    val online: List<Profile> = emptyList(),
+    val popular: List<PopularPost> = emptyList(),
+    val photos: List<Post> = emptyList(),
+    val groups: List<social.hop.data.PublicGroup> = emptyList(),
+    val links: List<SharedLink> = emptyList(),
+    val now: Long = 0,
     val loading: Boolean = true,
     val refreshing: Boolean = false,
     val error: String? = null,
@@ -100,7 +107,10 @@ class DiscoverViewModel(container: AppContainer, initialQuery: String?) : PostLi
 
     override fun updateLocal(id: String, transform: (Post) -> Post) {
         _state.update { s ->
-            s.copy(results = s.results?.let { r -> r.copy(posts = r.posts.map { if (it.id == id) transform(it) else it }) })
+            s.copy(
+                results = s.results?.let { r -> r.copy(posts = r.posts.map { if (it.id == id) transform(it) else it }) },
+                popular = s.popular.map { if (it.post.id == id) it.copy(post = transform(it.post)) else it },
+            )
         }
     }
 
@@ -110,7 +120,9 @@ class DiscoverViewModel(container: AppContainer, initialQuery: String?) : PostLi
             queries.debounce(220).distinctUntilChanged().collect { q -> search(q) }
         }
         viewModelScope.launch {
-            backend.events.filter { it is HopEvent.TimelineChanged || it is HopEvent.ProfilesChanged }.collect { load(silent = true) }
+            backend.events.filter { it is HopEvent.TimelineChanged || it is HopEvent.ProfilesChanged || it is HopEvent.GroupsChanged || it is HopEvent.StatusChanged }
+                .debounce(400)
+                .collect { load(silent = true) }
         }
     }
 
@@ -126,10 +138,28 @@ class DiscoverViewModel(container: AppContainer, initialQuery: String?) : PostLi
                     Suggestion(p, via)
                 }
                 val status = runCatching { backend.status() }.getOrNull()
-                Triple(me, people, status?.let { (it.feeds - me.followingCount - 1).coerceAtLeast(0) } ?: people.size)
-            }.onSuccess { (me, people, network) ->
+                // profile (#97): around you. Each part on its own: one failing leaves the rest.
+                val now = container.clock()
+                val network = runCatching { backend.networkTimeline(120) }.getOrDefault(emptyList())
+                val around = DiscoverState(
+                    online = runCatching { backend.friendsOnline() }.getOrDefault(emptyList()),
+                    popular = runCatching { backend.popularWithFriends(5) }.getOrDefault(emptyList()),
+                    photos = AroundYou.networkPhotos(network),
+                    groups = runCatching { backend.publicGroups(8) }.getOrDefault(emptyList()),
+                    links = AroundYou.sharedLinks(runCatching { backend.friendsTimeline(120) }.getOrDefault(emptyList()), now),
+                    now = now,
+                )
+                Triple(me, people, status?.let { (it.feeds - me.followingCount - 1).coerceAtLeast(0) } ?: people.size) to around
+            }.onSuccess { (base, around) ->
+                val (me, people, network) = base
                 if (refreshing) kotlinx.coroutines.delay((650 - (System.currentTimeMillis() - t0)).coerceAtLeast(0))
-                _state.update { it.copy(me = me, suggestions = people, networkSize = network, loading = false, refreshing = false, error = null) }
+                _state.update {
+                    it.copy(
+                        me = me, suggestions = people, networkSize = network, loading = false, refreshing = false, error = null,
+                        online = around.online, popular = around.popular, photos = around.photos, groups = around.groups,
+                        links = around.links, now = around.now,
+                    )
+                }
             }.onFailure { e ->
                 _state.update { it.copy(loading = false, refreshing = false, error = if (silent) it.error else e.friendly()) }
             }
@@ -149,6 +179,16 @@ class DiscoverViewModel(container: AppContainer, initialQuery: String?) : PostLi
         runCatching { backend.search(q) }
             .onSuccess { r -> _state.update { if (it.query == q) it.copy(results = r, searching = false) else it } }
             .onFailure { e -> _state.update { it.copy(searching = false) }; container.toast(e.friendly()) }
+    }
+
+    /** profile (#97): join or ask to join a public group from Discover. */
+    fun joinGroup(g: social.hop.data.PublicGroup) = viewModelScope.launch {
+        runCatching { backend.joinGroupByLink(g.code) }
+            .onSuccess { st ->
+                _state.update { s -> s.copy(groups = s.groups.map { if (it.groupId == g.groupId) it.copy(state = st) else it }) }
+                container.toast(if (st == social.hop.data.GroupJoinState.Member) "You're in ${g.name}" else "Asked to join ${g.name}")
+            }
+            .onFailure { e -> container.toast(e.friendly()) }
     }
 
     fun follow(p: Profile) = viewModelScope.toggleFollow(container, p) { f ->
@@ -186,40 +226,22 @@ fun DiscoverScreen(initialQuery: String? = null, showBack: Boolean = false) {
             state.error != null -> ErrorState(state.error!!, onRetry = { vm.load() })
             else -> HopRefreshBox(refreshing = state.refreshing, onRefresh = { vm.load(refreshing = true) }) {
                 LazyColumn(Modifier.fillMaxSize().testTag("discover-list")) {
-                    state.me?.let { me ->
-                        item("reach") {
-                            Column(Modifier.padding(horizontal = Space.page, vertical = Space.l)) {
-                                Text("Your reach", style = HopTheme.type.title, color = c.text)
-                                Text(
-                                    "Hop carries posts two hops: to your friends, and on to their friends. Nothing goes further, and no server sees it.",
-                                    style = HopTheme.type.callout, color = c.secondary, modifier = Modifier.padding(top = 4.dp, bottom = Space.l),
-                                )
-                                Box(Modifier.fillMaxWidth().border(1.dp, c.hairline, RoundedCornerShape(16.dp)).padding(Space.l)) {
-                                    ReachDiagram(me.avatarSeed, me.followingCount, state.networkSize, diagramSize = 104.dp)
-                                }
+                    // profile (#97): around you. Only friends and friends of friends, and each item says why.
+                    if (state.online.isNotEmpty()) {
+                        item("online-title") { SectionTitle("Online now", AroundYou.onlineLine(state.online.size)) }
+                        item("online") { OnlineRow(state.online) { nav.profile(it.feed) } }
+                    }
+                    if (state.popular.isNotEmpty()) {
+                        item("popular-title") { SectionTitle("Popular with your friends", "What they liked and reposted this week.") }
+                        items(state.popular, key = { "pop-" + it.post.id }) { p ->
+                            Column(Modifier.animateItem()) {
+                                PopularLabel(p)
+                                PostRow(p.post, actions)
                             }
                         }
                     }
                     item("people-header") {
-                        Row(
-                            Modifier.padding(horizontal = Space.page).padding(top = Space.l, bottom = Space.xs),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text("People you may know", style = HopTheme.type.title, color = c.text)
-                                Text("Friends of your friends, most connected first.", style = HopTheme.type.callout, color = c.secondary, modifier = Modifier.padding(top = 2.dp))
-                            }
-                            Spacer(Modifier.width(Space.s))
-                            // graph: the same people as a map around you.
-                            PillButton(
-                                "Graph",
-                                onClick = { nav.go(GraphRoutes.PEOPLE_GRAPH) },
-                                style = ButtonStyle.Outline,
-                                small = true,
-                                leading = HopIcons.People,
-                                modifier = Modifier.testTag("open-people-graph"),
-                            )
-                        }
+                        SectionTitle("People you may know", "Friends of your friends, most connected first.")
                     }
                     if (state.suggestions.isEmpty()) {
                         item("none") {
@@ -231,7 +253,7 @@ fun DiscoverScreen(initialQuery: String? = null, showBack: Boolean = false) {
                             )
                         }
                     }
-                    items(state.suggestions, key = { it.person.feed }) { s ->
+                    items(state.suggestions.take(6), key = { it.person.feed }) { s ->
                         PersonRow(
                             s.person,
                             onClick = { nav.profile(s.person.feed) },
@@ -240,7 +262,46 @@ fun DiscoverScreen(initialQuery: String? = null, showBack: Boolean = false) {
                             modifier = Modifier.animateItem(),
                         )
                     }
-                    item("end") { Spacer(Modifier.height(32.dp)) }
+                    if (state.photos.isNotEmpty()) {
+                        item("photos-title") { SectionTitle("Photos from your network", "Shared by friends and their friends.") }
+                        val rows = state.photos.chunked(3)
+                        items(rows.size, key = { "photos-$it" }) { r ->
+                            social.hop.ui.profile.PhotoGridRow(rows[r], social.hop.data.PhotoGridStyle.DEFAULT, onOpen = { actions.open(it) })
+                        }
+                    }
+                    if (state.groups.isNotEmpty()) {
+                        item("groups-title") { SectionTitle("Public groups", "Groups people around you run and opened up.") }
+                        items(state.groups, key = { "grp-" + it.groupId }) { g ->
+                            PublicGroupRow(
+                                g,
+                                onOpen = {
+                                    if (g.state == social.hop.data.GroupJoinState.Member) nav.go(social.hop.ui.Routes.group(g.groupId))
+                                    else nav.go(social.hop.ui.Routes.joinGroup(g.code))
+                                },
+                                onJoin = { vm.joinGroup(g) },
+                            )
+                        }
+                    }
+                    if (state.links.isNotEmpty()) {
+                        item("links-title") { SectionTitle("What friends are sharing", "Links from their posts this week.") }
+                        items(state.links, key = { "link-" + it.post.id }) { l ->
+                            SharedLinkRow(l, state.now) { actions.open(l.post) }
+                        }
+                    }
+                    item("graph-title") {
+                        SectionTitle("Your graph", "Everyone within two hops of you. Tap to explore.") {
+                            PillButton(
+                                "Full screen",
+                                onClick = { nav.go(GraphRoutes.PEOPLE_GRAPH) },
+                                style = ButtonStyle.Outline,
+                                small = true,
+                                leading = HopIcons.People,
+                                modifier = Modifier.testTag("open-people-graph"),
+                            )
+                        }
+                    }
+                    item("graph") { social.hop.ui.discover.graph.InlinePeopleGraph(Modifier.fillMaxWidth().height(380.dp).testTag("discover-graph")) }
+                    item("end") { Spacer(Modifier.height(96.dp)) }
                 }
             }
         }

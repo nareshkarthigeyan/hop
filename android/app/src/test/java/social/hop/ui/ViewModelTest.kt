@@ -46,13 +46,12 @@ class ViewModelTest {
     fun tearDown() = Dispatchers.resetMain()
 
     @Test
-    fun homeLoadsBothTabsAndPaginates() = runTest(dispatcher) {
+    fun homeLoadsFriendsAndPaginates() = runTest(dispatcher) {
         val vm = HomeViewModel(container)
         advanceUntilIdle()
         val first = vm.following.state.value
         assertFalse(first.loading)
         assertEquals(20, first.items.size)
-        assertTrue(vm.network.state.value.items.isNotEmpty())
         vm.following.loadMore()
         advanceUntilIdle()
         val more = vm.following.state.value
@@ -231,9 +230,10 @@ class ViewModelTest {
         vm.startTab(1)
         advanceUntilIdle()
         assertFalse(vm.photos.state.value.loading)
-        // Media lists only what was shared as media, not quietly; everything else stays under Posts.
+        // Media lists all their media (#40): media-flow posts, quiet photos and posts with pictures; Posts has
+        // everything but the media-flow posts.
         assertTrue(vm.posts.state.value.items.none { it.isPhoto && !it.isQuiet })
-        assertTrue(vm.photos.state.value.items.all { it.isPhoto && !it.isQuiet && it.images.isNotEmpty() && it.author.feed == kenji })
+        assertTrue(vm.photos.state.value.items.all { it.images.isNotEmpty() && it.author.feed == kenji && it.repostedBy == null })
     }
 
     @Test
@@ -256,7 +256,9 @@ class ViewModelTest {
         advanceUntilIdle()
         // Opening my profile published the layout I chose before it was shared.
         assertEquals(social.hop.data.PhotoGridStyle.Large.code, backend.profileGrid(me))
-        mine.setGridStyle(social.hop.data.PhotoGridStyle.Square)
+        val edit = social.hop.ui.settings.EditProfileViewModel(container)
+        advanceUntilIdle()
+        edit.setGridStyle(social.hop.data.PhotoGridStyle.Square)
         advanceUntilIdle()
         assertEquals(social.hop.data.PhotoGridStyle.Square.code, backend.profileGrid(me))
         // Someone who never chose shows the default.
@@ -269,7 +271,9 @@ class ViewModelTest {
     fun myProfileOptionsArePublishedWithTheGridAndSurviveIt() = runTest(dispatcher) {
         val me = backend.me().feed
         container.prefs.setPhotoGrid(social.hop.data.PhotoGridStyle.Large)
-        val mine = ProfileViewModel(container, null)
+        ProfileViewModel(container, null)
+        advanceUntilIdle()
+        val mine = social.hop.ui.settings.EditProfileViewModel(container)
         advanceUntilIdle()
         mine.setMediaFirst(true)
         advanceUntilIdle()
@@ -287,7 +291,10 @@ class ViewModelTest {
         assertTrue(again.layout.value.mediaFirst)
         assertTrue(again.layout.value.hideActivity)
         // Turning one off leaves the other.
-        again.setHideActivity(false)
+        val edit = social.hop.ui.settings.EditProfileViewModel(container)
+        advanceUntilIdle()
+        assertTrue(edit.state.value.layout.hideActivity)
+        edit.setHideActivity(false)
         advanceUntilIdle()
         assertEquals(ProfileLayout(social.hop.data.PhotoGridStyle.Square, mediaFirst = true), ProfileLayout.fromCode(backend.profileGrid(me)))
     }

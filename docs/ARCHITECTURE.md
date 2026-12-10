@@ -529,6 +529,47 @@ still resolves one. Archiving is an `Archive` extension message, so it reaches
 other phones by replication and older versions simply keep showing the post.
 See PROTOCOL.md "Photo archive".
 
+### Profile (profile lane)
+
+```
+fn set_profile_links(links: Vec<ProfileLinkView { url, title }>)      // ≤ 10; https/http/mailto/upi; title ≤ 40; [] clears; publishes only on change
+fn profile_links(feed: String) -> Vec<ProfileLinkView>                // feed's latest list, in order
+fn set_birthday(date: Option<BirthdayView { day, month }>)            // sealed to my friends; None stops sharing; publishes only on change
+fn birthday(feed: String) -> Option<BirthdayView>                     // mine, or a current friend's who shares it
+fn friend_birthdays() -> Vec<FriendBirthdayView { feed, day, month }> // current friends', for reminders
+fn set_profile_private(private: bool)        // #76: photos shared from now on are sealed to my friends; publishes only on change
+fn profile_private(feed: String) -> bool     // anyone can tell; only friends open the photos
+fn sealed_photo_count(feed: String) -> u32   // their private photos here that I can't open
+```
+
+Groups by link and public groups (#68, #97; `group_links.rs`, `public_groups.rs`):
+
+```text
+fn create_group_invite_link(group_id, approval, expires_ms, max_uses) -> GroupInviteLinkView // admins; replaces the old link
+fn group_invite_link(group_id) -> Option<GroupInviteLinkView>
+fn revoke_group_invite_link(group_id)
+fn group_link_preview(code) -> GroupLinkPreview          // name, size, who shared it, my state; verifies the signature
+fn join_group_by_link(code) -> GroupJoinState            // Member (no approval, an admin's phone said yes) or Requested
+fn cancel_group_join(group_id) / pending_group_joins()
+fn group_join_requests(group_id) / approve_group_join(group_id, feed) / decline_group_join(group_id, feed)
+fn set_group_public(group_id, public) / group_public(group_id) -> bool   // admins; lists the open link (makes one, with approval, if none)
+fn public_groups(limit) -> Vec<PublicGroupView>          // listed by friends and friends of friends, newest first
+fn popular_with_friends(limit) -> Vec<PopularPostView>   // posts friends liked or reposted this week, most friends first
+fn friends_online() -> Vec<ProfileView>                  // friends connected to this phone now
+```
+
+Events: `GroupJoinRequested { group_id, group_name, from }` reaches admins.
+
+Friend keys (`profile_lane.rs`): `friend_epoch()` picks the epoch to seal
+with (rotating when a holder is no longer a friend); `sync_friend_keys_soon()`
+runs on start, after a restore, after `follow`, and when ingested follows,
+unfollows or blocks may have changed my friends. The app keeps the year and
+the reminder settings on the phone; reminders are local notifications.
+
+Records: PROTOCOL.md "Profile records". The app recognises sites from the
+address (GitHub, LinkedIn, …) with bundled icons, and opens links in its
+in-app browser (http upgraded to https).
+
 ### Karma
 
 ```

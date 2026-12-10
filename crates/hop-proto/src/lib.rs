@@ -5,13 +5,16 @@ pub mod blob;
 pub mod call;
 pub mod chat;
 pub mod dm;
+pub mod friend_keys; // profile
 pub mod group;
+pub mod group_link;
 pub mod invite;
 pub mod jam;
 pub mod keys;
 pub mod message;
 pub mod mnemonic;
 pub mod names;
+pub mod profile_ext; // profile
 pub mod wire;
 
 pub use invite::{Invite, InviteAddr};

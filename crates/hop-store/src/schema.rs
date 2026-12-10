@@ -377,4 +377,105 @@ CREATE TABLE deleted_chats (
 ) WITHOUT ROWID;
 "#,
     ),
+    // profile: migrations 50 to 59 (numbers kept apart from the rest so
+    // branches don't collide). `profile_links`: each author's latest link
+    // list (#106), postcard-encoded, `seq` of the message it came from.
+    (
+        50,
+        r#"
+CREATE TABLE profile_links (
+    feed  BLOB PRIMARY KEY,
+    seq   INTEGER NOT NULL,
+    links BLOB NOT NULL
+) WITHOUT ROWID;
+"#,
+    ),
+    // profile: friend keys and birthdays (#101). `friend_keys`: epoch keys
+    // granted to me (and my own); `friend_key_grants`: who holds each of my
+    // epochs; `birthdays`: each author's latest birthday record, opened
+    // (`day`, `month`) once its key is here.
+    (
+        51,
+        r#"
+CREATE TABLE friend_keys (
+    owner BLOB NOT NULL,
+    epoch INTEGER NOT NULL,
+    key   BLOB NOT NULL,
+    PRIMARY KEY (owner, epoch)
+) WITHOUT ROWID;
+CREATE TABLE friend_key_grants (
+    epoch     INTEGER NOT NULL,
+    recipient BLOB NOT NULL,
+    PRIMARY KEY (epoch, recipient)
+) WITHOUT ROWID;
+CREATE TABLE birthdays (
+    feed   BLOB PRIMARY KEY,
+    seq    INTEGER NOT NULL,
+    epoch  INTEGER NOT NULL,
+    sealed BLOB NOT NULL,
+    day    INTEGER,
+    month  INTEGER,
+    opened INTEGER NOT NULL DEFAULT 0
+) WITHOUT ROWID;
+"#,
+    ),
+    // profile: private profiles (#76). `profile_privacy`: each author's
+    // latest setting. `sealed_posts`: every private photo held, opened or
+    // still waiting for its friend key. An opened one is an ordinary photo
+    // post with `posts.private = 1`; its images' blob keys are in
+    // `post_images.key`.
+    (
+        52,
+        r#"
+CREATE TABLE profile_privacy (
+    feed    BLOB PRIMARY KEY,
+    seq     INTEGER NOT NULL,
+    private INTEGER NOT NULL
+) WITHOUT ROWID;
+CREATE TABLE sealed_posts (
+    id     BLOB PRIMARY KEY,
+    author BLOB NOT NULL,
+    epoch  INTEGER NOT NULL,
+    opened INTEGER NOT NULL
+) WITHOUT ROWID;
+CREATE INDEX sealed_posts_waiting ON sealed_posts (author, epoch) WHERE opened = 0;
+ALTER TABLE posts ADD COLUMN private INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE post_images ADD COLUMN key BLOB;
+"#,
+    ),
+    // profile: group invite links (#68). `pending_group_joins`: groups I asked to
+    // join through a link (the signed link and my request message), until I
+    // am in or give up. `declined_group_joins`: requests an admin declined on
+    // this phone (local, like declining a friend request).
+    (
+        53,
+        r#"
+CREATE TABLE pending_group_joins (
+    grp     BLOB PRIMARY KEY,
+    token   BLOB NOT NULL,
+    request BLOB NOT NULL,
+    at      INTEGER NOT NULL
+) WITHOUT ROWID;
+CREATE TABLE declined_group_joins (
+    grp     BLOB NOT NULL,
+    request BLOB NOT NULL,
+    PRIMARY KEY (grp, request)
+) WITHOUT ROWID;
+"#,
+    ),
+    // profile: public groups (#97). Each author's latest listing per group:
+    // the signed invite link, or NULL once they took it off the list.
+    (
+        54,
+        r#"
+CREATE TABLE public_groups (
+    feed BLOB NOT NULL,
+    grp  BLOB NOT NULL,
+    seq  INTEGER NOT NULL,
+    ts   INTEGER NOT NULL,
+    link BLOB,
+    PRIMARY KEY (feed, grp)
+) WITHOUT ROWID;
+"#,
+    ),
 ];

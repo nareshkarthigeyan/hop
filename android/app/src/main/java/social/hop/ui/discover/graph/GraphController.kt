@@ -35,6 +35,20 @@ class GraphController(val layout: ForceLayout) {
     var highlighted: Int = -1
         private set
 
+    /** #96: a route to light up (me → friends → someone) while nobody is selected. */
+    var route: GraphRoute = GraphRoute.NONE
+        private set
+
+    /** Which of [ForceLayout.graph]'s edges are on [route], by index. */
+    var routeEdges: BooleanArray = BooleanArray(0)
+        private set
+
+    fun showRoute(r: GraphRoute) {
+        route = r
+        routeEdges = BooleanArray(layout.graph.edges.size) { layout.graph.edges[it] in r.edges }
+        redraw()
+    }
+
     /** Whether the user has moved anything yet: the gesture hint goes once they have. */
     var touched by mutableStateOf(false)
         private set

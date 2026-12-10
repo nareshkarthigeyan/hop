@@ -8,10 +8,12 @@ pub mod account; // account: delete account
 pub mod blobs;
 mod chat;
 mod graph;
+mod group_links;
 mod groups;
 mod ingest;
 pub mod karma; // karma
 pub mod polls; // feed
+mod profile_lane; // profile
 mod schema;
 mod views;
 
@@ -26,9 +28,12 @@ use ingest::{apply, head_tx, index_content, record_fork};
 pub use blobs::BlobStore;
 pub use chat::{Ack, ChatEntry, ChatKey, EntryKind, Receipt, ResolvedItem, Tick, resolve, tick};
 pub use graph::Hops;
-pub use groups::{GroupEvent, GroupExit, GroupState};
+pub use group_links::PendingJoin;
+pub use groups::{ActiveLink, GroupEvent, GroupExit, GroupState, JoinRequest};
 pub use polls::{PollRow, PollVoteRow}; // feed
+pub use profile_lane::PublicGroupRow; // profile (#97)
 pub use rusqlite;
+pub use views::PopularRow; // profile (#97)
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
@@ -80,6 +85,9 @@ pub struct Ingested {
     pub group: Option<[u8; 16]>,
     /// That message made me a member of the group.
     pub group_joined: bool,
+    /// 0.8: it is a join request (through the group's invite link) for a
+    /// group I am an admin of, now waiting.
+    pub join_request: bool,
     /// chat: attachments of a new 0.4 chat message from someone else:
     /// (blake3 hash of the encrypted blob, size).
     pub chat_media: Vec<([u8; 32], u32)>,
@@ -215,7 +223,7 @@ pub(crate) fn col_opt_hash(r: &Row, i: usize) -> rusqlite::Result<Option<Hash>> 
     }
 }
 
-fn sql_err(msg: &str) -> StoreError {
+pub(crate) fn sql_err(msg: &str) -> StoreError {
     StoreError::Sql(rusqlite::Error::InvalidParameterName(msg.to_string()))
 }
 
@@ -307,7 +315,12 @@ impl Store {
         self.reindex_extensions_once("reindexed_ext_v8")?;
         self.reindex_extensions_once("reindexed_ext_v9")?;
         // account: joined by invite.
-        self.reindex_extensions_once("reindexed_ext_joined")
+        self.reindex_extensions_once("reindexed_ext_joined")?;
+        // profile: link lists.
+        self.reindex_extensions_once("reindexed_ext_profile_links")?;
+        self.reindex_extensions_once("reindexed_ext_birthdays")?;
+        self.reindex_extensions_once("reindexed_ext_private")?; // profile: #76
+        self.reindex_extensions_once("reindexed_ext_public_groups") // profile: #97
     }
 
     fn reindex_extensions_once(&mut self, key: &str) -> Result<()> {
@@ -345,6 +358,7 @@ impl Store {
                 profile_changed: false,
                 group: None,
                 group_joined: false,
+                join_request: false,
                 chat_media: Vec::new(),
                 nudged: None,
                 jam_invite: false,
@@ -421,6 +435,7 @@ impl Store {
                 profile_changed: false,
                 group: None,
                 group_joined: false,
+                join_request: false,
                 chat_media: Vec::new(),
                 nudged: None,
                 jam_invite: false,
@@ -650,6 +665,7 @@ impl Store {
         ] {
             tx.execute(sql, [f])?;
         }
+        profile_lane::prune(&tx, f)?; // profile
         tx.commit()?;
         Ok(())
     }

@@ -353,6 +353,79 @@ interface HopBackend {
     /** The media grid layout [feed] chose for others, or null if they haven't published one. */
     suspend fun profileGrid(feed: FeedId): Int? = null
 
+    /** profile: publishes my link list (#106); [social.hop.data.ProfileLinks] has the rules. Empty clears it. */
+    suspend fun setProfileLinks(links: List<social.hop.data.ProfileLink>): Unit =
+        throw social.hop.data.model.HopException.Invalid("Links aren't supported here")
+
+    /** profile: [feed]'s links, in their order. */
+    suspend fun profileLinks(feed: FeedId): List<social.hop.data.ProfileLink> = emptyList()
+
+    /** profile: shares my birthday with my friends (sealed to them), or stops sharing it (null). */
+    suspend fun setBirthday(date: social.hop.data.Birthday?): Unit = Unit
+
+    /** profile: [feed]'s birthday: mine, or a current friend's who shares it. */
+    suspend fun birthday(feed: FeedId): social.hop.data.Birthday? = null
+
+    /** profile: my current friends' birthdays. */
+    suspend fun friendBirthdays(): List<Pair<FeedId, social.hop.data.Birthday>> = emptyList()
+
+    /**
+     * profile: makes my profile private (#76): media I share from now on is sealed so only my friends can open it.
+     * Text posts stay public; going public again doesn't unseal anything.
+     */
+    suspend fun setProfilePrivate(private: Boolean): Unit =
+        throw social.hop.data.model.HopException.Invalid("Private profiles aren't available here")
+
+    /** profile: whether [feed]'s profile is private. */
+    suspend fun profilePrivate(feed: FeedId): Boolean = false
+
+    /** profile: [feed]'s private photos on this phone that I can't open (I'm not their friend, or not yet). */
+    suspend fun sealedPhotoCount(feed: FeedId): Int = 0
+
+    // ---- profile (#68, #97): group invite links and public groups ---------------------------
+
+    /** The group's current invite link; null if it has none or I'm not an admin. */
+    suspend fun groupInviteLink(groupId: String): GroupInviteLink? = null
+
+    /** Makes a new link (admins), replacing the current one. [expiresAt]: Unix ms, 0 = never; [maxUses]: 0 = no limit. */
+    suspend fun createGroupInviteLink(groupId: String, approval: Boolean, expiresAt: Long = 0, maxUses: Int = 0): GroupInviteLink =
+        throw social.hop.data.model.HopException.Invalid(GROUP_LINKS_UNAVAILABLE)
+
+    /** Turns the group's link off (admins). */
+    suspend fun revokeGroupInviteLink(groupId: String): Unit = throw social.hop.data.model.HopException.Invalid(GROUP_LINKS_UNAVAILABLE)
+
+    /** What a link says, for the join screen. Fails on anything that isn't a valid, signed group link. */
+    suspend fun groupLinkPreview(code: String): GroupLinkPreview = throw social.hop.data.model.HopException.Invalid(GROUP_LINKS_UNAVAILABLE)
+
+    /** Asks to join the group [code] is for: [GroupJoinState.Requested], or [GroupJoinState.Member] if I'm in. */
+    suspend fun joinGroupByLink(code: String): GroupJoinState = throw social.hop.data.model.HopException.Invalid(GROUP_LINKS_UNAVAILABLE)
+
+    /** Stops waiting to join. */
+    suspend fun cancelGroupJoin(groupId: String) {}
+
+    /** People waiting to join a group I'm an admin of, oldest first. */
+    suspend fun groupJoinRequests(groupId: String): List<GroupJoinRequest> = emptyList()
+
+    suspend fun approveGroupJoin(groupId: String, feed: FeedId): Unit = throw social.hop.data.model.HopException.Invalid(GROUP_LINKS_UNAVAILABLE)
+
+    /** Hides a request on this phone; nothing is sent. */
+    suspend fun declineGroupJoin(groupId: String, feed: FeedId) {}
+
+    /** Whether the group is public (listed in Discover for people around its admins). */
+    suspend fun groupPublic(groupId: String): Boolean = false
+
+    /** Makes the group public or private (admins). Public makes a link that asks for approval if there's none. */
+    suspend fun setGroupPublic(groupId: String, public: Boolean): Unit = throw social.hop.data.model.HopException.Invalid(GROUP_LINKS_UNAVAILABLE)
+
+    /** Public groups listed by friends and friends of friends, newest first. */
+    suspend fun publicGroups(limit: Int): List<PublicGroup> = emptyList()
+
+    /** profile (#97): posts friends liked or reposted this week, the most friends first. */
+    suspend fun popularWithFriends(limit: Int): List<social.hop.ui.discover.PopularPost> = emptyList()
+
+    /** profile (#97): friends whose phones are connected to mine right now. */
+    suspend fun friendsOnline(): List<social.hop.data.model.Profile> = emptyList()
+
     /** [feed]'s albums, the one with the newest photo first. */
     suspend fun photoAlbums(feed: FeedId): List<social.hop.data.model.PhotoAlbum> = emptyList()
 
@@ -537,5 +610,7 @@ interface HopBackend {
 
 /** Number of user-perceived characters, as counted against the 500 limit. */
 fun String.hopLength(): Int = codePointCount(0, length)
+
+private const val GROUP_LINKS_UNAVAILABLE = "Group links need a newer Hop."
 
 private fun needs06(): Nothing = throw social.hop.data.model.HopException.Invalid("This needs a newer Hop core.")

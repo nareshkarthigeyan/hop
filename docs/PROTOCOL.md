@@ -261,6 +261,10 @@ GroupBody  = 0 Text(String) | 1 Create { name, salt: [u8;16], members: Vec<feed>
            | 6 Promote(Vec<feed>) | 7 Demote(Vec<feed>) | 8 TransferOwnership(feed)
            | 9 SetDescription(String) | 10 SetPhoto(Option<ChatMedia>)
            | 11 SetSettings(GroupSettings) | 12 Welcome(GroupSnapshot)
+           // 13 ..= 49 are kept unused and never decode
+           // 0.8 group links and public groups (#68, #97)
+           | 50 InviteLink(token) | 51 RevokeInviteLink([u8;16])
+           | 52 JoinRequest(token) | 53 SetPublic(bool)
 GroupSettings = { members_can_add: bool, members_can_edit: bool, admins_only_send: bool }
 GroupSnapshot = { founder: feed, salt: [u8;16], name, members: Vec<feed>, owner: feed,
                   admins: Vec<feed>, description, photo: Option<ChatMedia>,
@@ -811,6 +815,145 @@ and ignore one whose nonce the inviter never published. It is used only by
 karma ("invited a friend": +15 for each such person who is also a friend, at
 most 3 a UTC day). Older versions keep it as opaque content; after an upgrade
 the store indexes the messages it kept (`reindexed_ext_joined`).
+
+## Profile records (extension variants 50 to 59)
+
+Profile content added by the profile work rides the extension envelope with
+**explicit indices** 50 to 59, kept apart from the positional `Ext` enum (so
+other additions can keep appending 12, 13, … without clashing):
+
+```
+envelope = EXT_TAG(0x02) ‖ varint(index) ‖ postcard(body)
+```
+
+That is byte for byte what postcard writes for an `Ext` variant at `index`.
+Versions that know `Ext` 0 to 11 cannot decode index 50 and up, so they keep
+the message as an opaque `Dm`: valid, stored, relayed, chain intact, shown
+nowhere. A record whose body breaks its limits is read as an opaque `Dm` too.
+`crates/hop-proto/tests/compat_profile.rs` pins this against a frozen copy of
+0.8's `Ext`, and `compat_v01.rs` checks 0.1 accepts every record with the same
+id.
+
+### Profile links (#106)
+
+```
+50 ProfileLinks { links: Vec<{ url: String, title: String }> }
+```
+
+- At most 10 links; no URL twice. `url` is 1 to 512 bytes with no spaces or
+  control characters, and its scheme (any case) is `https`, `http` (with a
+  host after `//`), `mailto` or `upi`. Anything else (`javascript:`, `data:`,
+  `file:`, `intent:`, …) makes the list invalid. `title` is at most 40
+  characters, one line, no surrounding spaces; empty means the app shows the
+  site's own label.
+- The author's **highest-seq** list wins (`profile_links.seq`); an empty list
+  clears it. Public like the rest of the profile. Apps bundle the site icons:
+  showing links fetches nothing, so nobody learns who looked at whom.
+- Older versions keep it as opaque content; after an upgrade the store indexes
+  the messages it kept (`reindexed_ext_profile_links`).
+
+### Friend keys and birthdays (#101)
+
+```
+51 FriendKeys { envelope: bytes }          // 1 ..= 12272 bytes
+52 Birthday   { epoch: u32, sealed: bytes } // 1 ..= 12272 bytes
+```
+
+**Friend keys** (`hop_proto::friend_keys`). An author keeps numbered epoch
+keys (32 random bytes each) and grants them to their friends (mutual follows,
+without blocked feeds and pubs). A grant is the group-chat envelope layout,
+version 1, with HKDF info `hop/friend-keys/1/wrap` (so it never opens as a
+group message, nor a group message as a grant); its body is
+`postcard(FriendKeyGrant { from, to: [pk], keys: [{ epoch, key }] })`, at
+most 31 recipients besides the author (always a recipient) and 1 to 128 keys.
+A reader opens a grant only if `from` is the feed it is in. The author's own
+grants tell it who holds each epoch, which survives a restore.
+
+- Before sealing a new record, the author starts a new epoch if anyone who
+  holds the current one is no longer a friend; the new key goes to current
+  friends only.
+- When friends change (and on start), each friend gets every epoch they
+  lack, so a new friend can read records sealed before.
+- A key once held can't be taken back.
+
+**Birthday.** `sealed = nonce[12] ‖ ChaCha20-Poly1305(epoch key, nonce,
+postcard(BirthdayPlain { date: Option<{ day: u8, month: u8 }> }), aad =
+"hop/birthday/1" ‖ author ‖ epoch_be)`. Only a real day of the year
+(29 February included) opens; the year is never sent. A sealed `None` stops
+sharing it. The author's **highest-seq** record wins; one whose key a phone
+lacks waits sealed and opens when a grant brings it (`birthdays.opened`).
+Apps show a birthday only for current friends.
+
+Older versions keep both as opaque content; after an upgrade the store
+indexes the messages it kept (`reindexed_ext_birthdays`).
+
+### Private profiles (#76)
+
+```
+53 ProfilePrivacy { private: bool }
+54 PrivatePhoto   { epoch: u32, sealed: bytes } // 1 ..= 12272 bytes
+```
+
+`ProfilePrivacy` is public: the author's **highest-seq** one wins, none means
+public. While it is private, the author's app shares media posts as
+`PrivatePhoto` instead of `Post` + `Photo`; text posts stay public.
+
+`sealed = nonce[12] ‖ ChaCha20-Poly1305(friend epoch key, nonce,
+postcard(PrivatePhotoPlain { text, images: [ChatMedia], quiet }), aad =
+"hop/private-photo/1" ‖ author ‖ epoch_be)`, under the same friend keys as
+birthdays. Each image is an encrypted blob exactly like a chat attachment
+(`ChatMedia`, kind image only, 1 to 4 of them, caption at most 500
+characters): its random key is only inside the sealed body, so pubs and
+friends of friends replicate the post and serve the blob, but open neither.
+Images are therefore at most 200 KiB − 16 bytes before encryption.
+
+A phone that holds the key indexes the photo as an ordinary photo post
+(`posts.private = 1`, the blob keys in `post_images.key`) and decrypts the
+image when the app reads it. One without the key keeps it in `sealed_posts`
+and opens it when a grant brings the key (a new friend gets older epochs, so
+they see earlier private photos); the author's `Delete`, `Archive` and
+`Album` messages for it are applied then. Going public again seals nothing
+new and unseals nothing. Older versions keep both as opaque content
+(`reindexed_ext_private` after an upgrade).
+
+### Group invite links (#68)
+
+```
+code      = "hopg1." ‖ base32_lower(token)        // shared as https://hop.nareshkarthigeyan.com/g#<code>
+token     = postcard(GroupLink) ‖ sig[64]
+sig       = ed25519_sign(admin, "hop/group-link/1" ‖ postcard(GroupLink))
+GroupLink = { group: [u8;16], id: [u8;16], admin: feed, admins: Vec<feed> (≤ 4, admin first),
+              name, members: u16, created_ms: i64, expires_ms: i64 (0 never),
+              max_uses: u32 (0 unlimited), approval: bool, relay_url: Option<String> }
+```
+
+A link grants nothing by itself. An admin posts `InviteLink(token)` in the
+group (it replaces the earlier link; `RevokeInviteLink(id)` turns it off).
+Someone who opens the link sends `JoinRequest(token)` in a group message
+sealed only for the admins the link names, and dials them directly. An
+admin's phone checks the token against the group's current link (same id,
+not revoked, not expired, uses left): with `approval` off it answers at once
+with the ordinary `Welcome` + `AddMembers`; with it on, an admin taps Let in.
+Links carry no IP addresses; `relay_url` is a dialing hint only.
+
+Group bodies are decoded canonically: an over-long varint or trailing bytes
+are refused, so one body has exactly one encoding.
+
+### Public groups (#97)
+
+```
+55 PublicGroup { group: [u8;16], link: Option<bytes> }  // a signed GroupLink token
+```
+
+Groups are private unless an admin sends `SetPublic(true)`. That admin's app
+then publishes `PublicGroup` with the group's current open link (and again
+whenever the link changes); `link: None` unlists it. The link must verify and
+be for `group`. Readers keep the newest listing per (author, group) and show
+a group when some listing still carries a valid, unexpired link and the lister
+is not blocked. Since listings are ordinary feed messages, they reach the
+lister's friends and friends of friends and nobody further. Older versions
+keep `PublicGroup` as opaque content (`reindexed_ext_public_groups`) and skip
+group messages with the new bodies, which they cannot decode.
 
 ## Photo archive
 

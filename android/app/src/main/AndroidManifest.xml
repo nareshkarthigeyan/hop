@@ -78,6 +78,18 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="https" android:host="nareshkarthigeyan.github.io" android:pathPrefix="/hop/i" />
             </intent-filter>
+            <!-- profile (#105): profile links (https://hop.nareshkarthigeyan.com/@maya.fx6j#<key>) and invites on
+                 Hop's own domain. Verified: the domain serves /.well-known/assetlinks.json naming this app. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:host="hop.nareshkarthigeyan.com" />
+                <data android:pathPrefix="/@" />
+                <data android:pathPrefix="/i" />
+                <data android:pathPrefix="/g" />
+            </intent-filter>
             <!-- growth: text, links and pictures shared to Hop: post them or send them in a chat.
                  An invite message shared from a chat app still opens the invite screen. -->
             <intent-filter android:label="@string/share_target">

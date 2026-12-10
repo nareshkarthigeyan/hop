@@ -11,6 +11,7 @@ use hop_proto::chat::ChatMedia;
 use hop_proto::group::{
     GroupBody, GroupId, GroupPlain, GroupSettings, GroupSnapshot, MAX_GROUP_MEMBERS,
 };
+use hop_proto::group_link::{GroupLink, LinkId};
 use hop_proto::{Message, MsgId, PublicKey};
 use rusqlite::{Connection, params};
 
@@ -56,6 +57,47 @@ pub struct GroupState {
     /// or a change by someone other than the founder): 0.5 apps see this
     /// group differently.
     pub uses_06: bool,
+    /// 0.8: the group's current invite link (the latest an admin shared,
+    /// unless revoked). Only phones that got the `InviteLink` event know it.
+    pub link: Option<ActiveLink>,
+    /// profile (#97): an admin made the group public (listed for people
+    /// around the admins). Private by default.
+    pub public: bool,
+    /// 0.8: join requests waiting for an admin, oldest first. Only the
+    /// admins a link names receive requests.
+    pub join_requests: Vec<JoinRequest>,
+}
+
+/// 0.8: a group's current invite link.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ActiveLink {
+    pub link: GroupLink,
+    /// The signed token (what the code encodes).
+    pub token: Vec<u8>,
+    /// When it was shared (the `InviteLink` event's time).
+    pub ts: i64,
+    /// People who joined through it: requesters later added by an admin.
+    pub uses: u32,
+}
+
+/// 0.8: someone asked to join through the group's link.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct JoinRequest {
+    pub from: PublicKey,
+    /// The `JoinRequest` message.
+    pub id: MsgId,
+    pub ts: i64,
+    pub link: LinkId,
+    /// The link asks an admin to approve (otherwise any admin's phone adds
+    /// the person by itself).
+    pub approval: bool,
+}
+
+impl ActiveLink {
+    /// The link still lets people in at `now_ms`.
+    pub fn open_at(&self, now_ms: i64) -> bool {
+        !self.link.expired_at(now_ms) && (self.link.max_uses == 0 || self.uses < self.link.max_uses)
+    }
 }
 
 impl GroupState {
@@ -259,6 +301,9 @@ fn from_create(gid: &GroupId, author: PublicKey, body: &GroupBody) -> Option<Gro
         members: m,
         epoch: 0,
         uses_06: false,
+        link: None,
+        join_requests: Vec::new(),
+        public: false,
     })
 }
 
@@ -282,6 +327,87 @@ fn from_welcome(gid: &GroupId, author: PublicKey, w: &GroupSnapshot) -> GroupSta
         members: w.members.clone(),
         epoch: w.epoch,
         uses_06,
+        link: None,
+        join_requests: Vec::new(),
+        public: false,
+    }
+}
+
+/// 0.8: applies an invite-link event (link, revocation, join request).
+/// These never change membership and are never "accepted" timeline
+/// events, so 0.7 phones (which cannot read them) agree on who is in.
+/// Returns false if `body` is not one.
+fn apply_link_event(gid: &GroupId, s: &mut GroupState, e: &GroupEvent) -> bool {
+    match &e.body {
+        GroupBody::InviteLink(token) => {
+            if s.is_admin(&e.author)
+                && let Ok(link) = GroupLink::verify(token)
+                && link.group == *gid
+                && link.admin == e.author
+            {
+                s.link = Some(ActiveLink {
+                    link,
+                    token: token.clone(),
+                    ts: e.ts,
+                    uses: 0,
+                });
+            }
+            true
+        }
+        GroupBody::SetPublic(p) => {
+            if s.is_admin(&e.author) {
+                s.public = *p;
+            }
+            true
+        }
+        GroupBody::RevokeInviteLink(id) => {
+            if s.is_admin(&e.author) && s.link.as_ref().is_some_and(|l| l.link.id == *id) {
+                s.link = None;
+            }
+            true
+        }
+        GroupBody::JoinRequest(token) => {
+            let ok = !s.is_member(&e.author)
+                && GroupLink::verify(token).is_ok_and(|l| {
+                    l.group == *gid
+                        && s.link
+                            .as_ref()
+                            .is_some_and(|cur| cur.link.id == l.id && cur.open_at(e.ts))
+                });
+            if ok && let Some(cur) = &s.link {
+                s.join_requests.retain(|r| r.from != e.author);
+                s.join_requests.push(JoinRequest {
+                    from: e.author,
+                    id: e.id,
+                    ts: e.ts,
+                    link: cur.link.id,
+                    approval: cur.link.approval,
+                });
+            }
+            true
+        }
+        _ => false,
+    }
+}
+
+/// 0.8: requests whose sender is now a member are done; each counts as a
+/// use of the current link if it came through it.
+fn settle_requests(s: &mut GroupState) {
+    let members = s.members.clone();
+    let current = s.link.as_ref().map(|l| l.link.id);
+    let mut used = 0u32;
+    s.join_requests.retain(|r| {
+        if members.contains(&r.from) {
+            if Some(r.link) == current {
+                used += 1;
+            }
+            false
+        } else {
+            true
+        }
+    });
+    if let Some(l) = s.link.as_mut() {
+        l.uses = l.uses.saturating_add(used);
     }
 }
 
@@ -351,10 +477,16 @@ pub(crate) fn replay_full(
             }
             continue;
         }
-        if let Some(s) = state.as_mut()
-            && s.apply(&e.author, &e.body)
-        {
-            accepted.push(i);
+        if let Some(s) = state.as_mut() {
+            if apply_link_event(gid, s, e) {
+                continue;
+            }
+            if s.apply(&e.author, &e.body) {
+                accepted.push(i);
+                if !s.join_requests.is_empty() {
+                    settle_requests(s);
+                }
+            }
         }
     }
     (state, accepted, accepted_chats)
@@ -435,7 +567,15 @@ pub(crate) fn record_event(
     if crate::chat::deleted_before(tx, &gid, sort_ts)? {
         return Ok(());
     }
-    let was_member = state_of(tx, &gid, &my_pk)?.is_some_and(|s| s.members.contains(&my_pk));
+    let before = state_of(tx, &gid, &my_pk)?;
+    // 0.8: a join request only matters to an admin of a group it holds. My
+    // own requests (I am not in the group yet) are kept as pending joins
+    // instead, so a group I only asked to join never shows up as a chat.
+    if matches!(plain.body, GroupBody::JoinRequest(_)) && (msg.author == my_pk || before.is_none())
+    {
+        return Ok(());
+    }
+    let was_member = before.is_some_and(|s| s.members.contains(&my_pk));
     let body = postcard::to_allocvec(&plain.body)
         .map_err(|e| crate::sql_err(&format!("group body: {e}")))?;
     tx.execute(
@@ -473,6 +613,18 @@ pub(crate) fn record_event(
     if !matches!(plain.body, GroupBody::Text(_)) {
         // Membership may have changed: the replication set follows members.
         out.graph_changed = true;
+    }
+    if let GroupBody::JoinRequest(_) = &plain.body
+        && is_member
+        && state
+            .as_ref()
+            .is_some_and(|s| s.is_admin(&my_pk) && s.join_requests.iter().any(|r| r.id == msg.id))
+    {
+        out.join_request = true;
+    }
+    if is_member && !was_member {
+        // 0.8: in, so no longer waiting to join.
+        tx.execute("DELETE FROM pending_group_joins WHERE grp = ?1", [&gid[..]])?;
     }
     if is_member && !was_member && msg.author != my_pk {
         out.group_joined = true;
@@ -1034,5 +1186,111 @@ mod tests {
         let s3 = replay(&gid, &back, &pk(3)).0.unwrap();
         assert_eq!(s3.name, "New name");
         assert!(s3.is_member(&pk(3)));
+    }
+
+    fn ev_by(author: PublicKey, ts: i64, body: GroupBody) -> GroupEvent {
+        GroupEvent {
+            author,
+            ..ev(0, ts, body)
+        }
+    }
+
+    #[test]
+    fn invite_links_and_join_requests() {
+        use hop_proto::Identity;
+        let admin = Identity::generate();
+        let a = admin.public();
+        let gid = [3u8; 16];
+        let token = |id: u8, max_uses: u32, expires_ms: i64, approval: bool| {
+            GroupLink {
+                group: gid,
+                id: [id; 16],
+                admin: a,
+                admins: vec![a],
+                name: "Allotment".into(),
+                members: 2,
+                created_ms: 0,
+                expires_ms,
+                max_uses,
+                approval,
+                relay_url: None,
+            }
+            .sign(&admin)
+            .unwrap()
+        };
+        let create = GroupBody::Create {
+            name: "Allotment".into(),
+            salt: [0; 16],
+            members: vec![pk(2)],
+        };
+        let t1 = token(1, 2, 0, true);
+        let mut events = vec![
+            ev_by(a, 100, create),
+            ev_by(a, 110, GroupBody::InviteLink(t1.clone())),
+            // A plain member cannot share a link (and it must be theirs anyway).
+            ev_by(pk(2), 111, GroupBody::InviteLink(t1.clone())),
+            ev_by(pk(7), 120, GroupBody::JoinRequest(t1.clone())),
+            ev_by(pk(8), 121, GroupBody::JoinRequest(t1.clone())),
+            // A member asking is ignored.
+            ev_by(pk(2), 122, GroupBody::JoinRequest(t1.clone())),
+        ];
+        let (s, acc) = replay(&gid, &events, &a);
+        let s = s.unwrap();
+        assert_eq!(acc, vec![0], "link events are never timeline events");
+        assert_eq!(s.epoch, 0);
+        assert!(!s.uses_06);
+        let link = s.link.clone().unwrap();
+        assert_eq!(link.link.id, [1; 16]);
+        assert_eq!(link.uses, 0);
+        let from: Vec<PublicKey> = s.join_requests.iter().map(|r| r.from).collect();
+        assert_eq!(from, vec![pk(7), pk(8)]);
+        assert!(s.join_requests[0].approval);
+        // Approving is an ordinary addition; it uses up the link.
+        events.push(ev_by(a, 130, GroupBody::AddMembers(vec![pk(7)])));
+        let s = replay(&gid, &events, &a).0.unwrap();
+        assert!(s.is_member(&pk(7)));
+        assert_eq!(s.join_requests.len(), 1);
+        assert_eq!(s.link.as_ref().unwrap().uses, 1);
+        events.push(ev_by(a, 131, GroupBody::AddMembers(vec![pk(8)])));
+        let s = replay(&gid, &events, &a).0.unwrap();
+        assert_eq!(s.link.as_ref().unwrap().uses, 2);
+        // Used up: a third request is not taken.
+        events.push(ev_by(pk(9), 140, GroupBody::JoinRequest(t1.clone())));
+        let s = replay(&gid, &events, &a).0.unwrap();
+        assert!(s.join_requests.is_empty());
+        // A new link replaces it; requests through the old one are refused.
+        let t2 = token(2, 0, 1000, false);
+        events.push(ev_by(a, 150, GroupBody::InviteLink(t2.clone())));
+        events.push(ev_by(pk(10), 151, GroupBody::JoinRequest(t1.clone())));
+        events.push(ev_by(pk(11), 152, GroupBody::JoinRequest(t2.clone())));
+        let s = replay(&gid, &events, &a).0.unwrap();
+        assert_eq!(s.join_requests.len(), 1);
+        assert_eq!(s.join_requests[0].from, pk(11));
+        assert!(!s.join_requests[0].approval);
+        // Expired (by the request's time): refused.
+        events.push(ev_by(pk(12), 1000, GroupBody::JoinRequest(t2.clone())));
+        // Revoked: no link, no new requests; waiting ones stay.
+        events.push(ev_by(a, 1100, GroupBody::RevokeInviteLink([2; 16])));
+        events.push(ev_by(pk(13), 1200, GroupBody::JoinRequest(t2.clone())));
+        let s = replay(&gid, &events, &a).0.unwrap();
+        assert!(s.link.is_none());
+        let from: Vec<PublicKey> = s.join_requests.iter().map(|r| r.from).collect();
+        assert_eq!(from, vec![pk(11)]);
+        // Membership is exactly what a phone without the link events sees.
+        let plain: Vec<GroupEvent> = events
+            .iter()
+            .filter(|e| {
+                !matches!(
+                    e.body,
+                    GroupBody::InviteLink(_)
+                        | GroupBody::RevokeInviteLink(_)
+                        | GroupBody::JoinRequest(_)
+                )
+            })
+            .cloned()
+            .collect();
+        let old = replay(&gid, &plain, &pk(2)).0.unwrap();
+        assert_eq!(old.members, s.members);
+        assert_eq!(old.epoch, s.epoch);
     }
 }

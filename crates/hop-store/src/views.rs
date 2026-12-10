@@ -201,7 +201,8 @@ impl Store {
             .query_row(
                 "SELECT d.album FROM default_albums d
                  WHERE d.feed = ?1 AND d.album <> '' AND EXISTS (
-                    SELECT 1 FROM posts p WHERE p.author = d.feed AND p.photo = 1
+                    SELECT 1 FROM posts p WHERE p.author = d.feed
+                    AND (p.photo = 1 OR EXISTS (SELECT 1 FROM post_images i WHERE i.post = p.id))
                     AND p.album = d.album AND p.deleted = 0 AND p.archived = 0)",
                 [&feed.0[..]],
                 |r| r.get::<_, String>(0),
@@ -228,7 +229,7 @@ impl Store {
     pub fn photo_albums(&self, feed: &PublicKey, limit: u32) -> Result<Vec<(String, u32)>> {
         let mut st = self.conn.prepare_cached(
             "SELECT album, COUNT(*) FROM posts
-             WHERE author = ?1 AND photo = 1 AND album <> '' AND deleted = 0 AND archived = 0
+             WHERE author = ?1 AND (photo = 1 OR EXISTS (SELECT 1 FROM post_images i WHERE i.post = posts.id)) AND album <> '' AND deleted = 0 AND archived = 0
              GROUP BY album ORDER BY MAX(sort_ts) DESC, album ASC LIMIT ?2",
         )?;
         let rows = st.query_map(params![&feed.0[..], lim(limit, 200)], |r| {
@@ -247,7 +248,7 @@ impl Store {
     ) -> Result<Vec<PostRow>> {
         let mut st = self.conn.prepare_cached(&format!(
             "SELECT {POST_COLS} FROM posts
-             WHERE author = ?1 AND photo = 1 AND album = ?2 AND deleted = 0 AND archived = 0
+             WHERE author = ?1 AND (photo = 1 OR EXISTS (SELECT 1 FROM post_images i WHERE i.post = posts.id)) AND album = ?2 AND deleted = 0 AND archived = 0
                AND sort_ts < ?3
              ORDER BY sort_ts DESC LIMIT ?4"
         ))?;
@@ -266,10 +267,21 @@ impl Store {
     /// My photos (live, not archived) in `album`, every one, for renaming or removing it.
     pub fn album_post_ids(&self, feed: &PublicKey, album: &str) -> Result<Vec<MsgId>> {
         let mut st = self.conn.prepare_cached(
-            "SELECT id FROM posts WHERE author = ?1 AND photo = 1 AND album = ?2 AND deleted = 0",
+            "SELECT id FROM posts WHERE author = ?1 AND (photo = 1 OR EXISTS (SELECT 1 FROM post_images i WHERE i.post = posts.id)) AND album = ?2 AND deleted = 0",
         )?;
         let rows = st.query_map(params![&feed.0[..], album], |r| col_hash(r, 0))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Whether post `id` carries media: shared as a photo, or a post with
+    /// pictures. Albums hold either (#40).
+    pub fn post_has_media(&self, id: &MsgId) -> Result<bool> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM posts WHERE id = ?1 AND photo = 1)
+                 OR EXISTS (SELECT 1 FROM post_images WHERE post = ?1)",
+            [&id.0[..]],
+            |r| r.get::<_, i64>(0),
+        )? != 0)
     }
 
     /// Whether the author marked post `id` as a photo.
@@ -346,6 +358,83 @@ impl Store {
             post_from_row,
         )?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// profile (#97): posts `friends` liked or reposted since `since` (ms),
+    /// with who did, the most friends first, then the newest. Not `me`'s own
+    /// posts, not replies, not deleted or archived ones.
+    pub fn popular_with(
+        &self,
+        me: &PublicKey,
+        friends: &[PublicKey],
+        since: i64,
+        limit: usize,
+    ) -> Result<Vec<PopularRow>> {
+        use std::collections::HashMap;
+        let mut by: HashMap<MsgId, (Vec<PublicKey>, Vec<PublicKey>, i64)> = HashMap::new();
+        let mut likes = self.conn.prepare_cached(
+            "SELECT target, ts FROM likes WHERE author = ?1 AND active = 1 AND ts >= ?2",
+        )?;
+        let mut reposts = self.conn.prepare_cached(
+            "SELECT target, sort_ts FROM reposts WHERE author = ?1 AND active = 1 AND sort_ts >= ?2",
+        )?;
+        for f in friends {
+            let rows = likes.query_map(params![&f.0[..], since], |r| {
+                Ok((col_hash(r, 0)?, r.get::<_, i64>(1)?))
+            })?;
+            for row in rows {
+                let (t, ts) = row?;
+                let e = by.entry(t).or_default();
+                if !e.0.contains(f) {
+                    e.0.push(*f);
+                }
+                e.2 = e.2.max(ts);
+            }
+            let rows = reposts.query_map(params![&f.0[..], since], |r| {
+                Ok((col_hash(r, 0)?, r.get::<_, i64>(1)?))
+            })?;
+            for row in rows {
+                let (t, ts) = row?;
+                let e = by.entry(t).or_default();
+                if !e.1.contains(f) {
+                    e.1.push(*f);
+                }
+                e.2 = e.2.max(ts);
+            }
+        }
+        let mut post = self.conn.prepare_cached(&format!(
+            "SELECT {POST_COLS} FROM posts WHERE id = ?1 AND deleted = 0 AND archived = 0
+               AND reply_to IS NULL AND author <> ?2"
+        ))?;
+        let mut out = Vec::new();
+        for (id, (liked, reposted, last)) in by {
+            if let Some(row) = post
+                .query_row(params![&id.0[..], &me.0[..]], post_from_row)
+                .optional()?
+            {
+                out.push((row, liked, reposted, last));
+            }
+        }
+        let friends_of = |l: &Vec<PublicKey>, r: &Vec<PublicKey>| {
+            let mut all = l.clone();
+            all.extend(r.iter().filter(|x| !l.contains(x)));
+            all.len()
+        };
+        out.sort_by(|a, b| {
+            friends_of(&b.1, &b.2)
+                .cmp(&friends_of(&a.1, &a.2))
+                .then(b.3.cmp(&a.3))
+                .then(a.0.id.0.cmp(&b.0.id.0))
+        });
+        out.truncate(limit);
+        Ok(out
+            .into_iter()
+            .map(|(post, liked_by, reposted_by, _)| PopularRow {
+                post,
+                liked_by,
+                reposted_by,
+            })
+            .collect())
     }
 
     /// Images attached to post `id`, in order.
@@ -489,7 +578,7 @@ impl Store {
         let posts_count =
             count("SELECT COUNT(*) FROM posts WHERE author = ?1 AND deleted = 0 AND archived = 0")?;
         let photos_count = count(
-            "SELECT COUNT(*) FROM posts WHERE author = ?1 AND deleted = 0 AND archived = 0 AND photo = 1",
+            "SELECT COUNT(*) FROM posts WHERE author = ?1 AND deleted = 0 AND archived = 0 AND (photo = 1 OR EXISTS (SELECT 1 FROM post_images i WHERE i.post = posts.id))",
         )?;
         let (display_name, bio, is_pub, avatar) = p.unwrap_or((None, None, 0, None));
         Ok(ProfileRow {
@@ -652,4 +741,12 @@ impl Store {
         let rows = st.query_map([&self.my_pk.0[..]], |r| col_pk(r, 0))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
+}
+
+/// profile (#97): a post friends liked or reposted, and which friends did.
+#[derive(Debug, Clone)]
+pub struct PopularRow {
+    pub post: PostRow,
+    pub liked_by: Vec<PublicKey>,
+    pub reposted_by: Vec<PublicKey>,
 }

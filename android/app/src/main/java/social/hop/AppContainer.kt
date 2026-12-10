@@ -134,6 +134,13 @@ class AppContainer(
         backend, scope, clock,
         context?.let { social.hop.jam.JamLogStore.FileStore(java.io.File(it.filesDir, "jam_logs.json")) } ?: social.hop.jam.JamLogStore.Memory(),
     ).also { it.start() }
+    /** profile: birthdays (#101): mine, friends' for the Home banner, and reminders. */
+    val birthdays = social.hop.data.BirthdayRepository(
+        backend,
+        context?.let { social.hop.data.PrefsBirthdayStore(it) } ?: social.hop.data.MemoryBirthdayStore(),
+        scope, clock,
+        notify = context?.let { c -> { list -> social.hop.service.BirthdayNotifications.show(c, list) } },
+    ).also { if (context != null) { it.start(); social.hop.service.BirthdayWorker.schedule(context) } }
     val sync: SyncController? = context?.let { SyncController(it, this) }
     val notifier: HopNotifier? = context?.let { HopNotifier(it, this) }
 

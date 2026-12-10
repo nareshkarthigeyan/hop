@@ -375,7 +375,7 @@ class V02:
         end = time.time() + 120
         while not tp.network_has(self.b, text):
             if time.time() > end:
-                raise TimeoutError("C's image post never reached B's Network tab")
+                raise TimeoutError("C's image post never reached B (searched in Discover)")
             time.sleep(4)
         t_post = time.time() - t0
         self.b.wait(tag="image-tap-to-load", timeout=60)
@@ -392,7 +392,7 @@ class V02:
         shot(self.b, "06b-b-image-loaded")
         tab(self.b, "home")
         self.b.tap(contains="Friends")
-        return f"C's post on B's Network {t_post:.1f}s; blurred preview + tap-to-load; full image {time.time() - t1:.1f}s after the tap"
+        return f"C's post on B (Discover search) {t_post:.1f}s; blurred preview + tap-to-load; full image {time.time() - t1:.1f}s after the tap"
 
     @step("3b image viewer opens and double-tap zooms")
     def viewer(self):

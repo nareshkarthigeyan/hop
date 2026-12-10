@@ -31,8 +31,12 @@ object InviteCodes {
      */
     fun webLink(code: String): String = "$WEB/i/#$code"
 
-    /** True for a link to the web invite page (the code itself is in the fragment). */
-    fun isWebLink(url: String?): Boolean = url != null && (url.startsWith("$WEB/i/") || url.startsWith("$WEB/i#"))
+    /** profile (#105): the invite page on Hop's own domain (the old one redirects there once the site moves). */
+    const val NEW_WEB = HandleLinks.SITE
+
+    /** True for a link to the web invite page, old or new (the code itself is in the fragment). */
+    fun isWebLink(url: String?): Boolean = url != null &&
+        listOf(WEB, NEW_WEB).any { url.startsWith("$it/i/") || url.startsWith("$it/i#") }
 
     /** The text sent through the share sheet. Pasting all of it into Hop works too. */
     fun shareMessage(code: String, name: String?): String = buildString {

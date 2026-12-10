@@ -381,6 +381,53 @@ class RustBackend(
     override suspend fun defaultAlbum(feed: FeedId): String? = call { RustFeed.defaultAlbum(this, feed) }
     override suspend fun setProfileGrid(style: Int) = call { RustFeed.setProfileGrid(this, style) }
     override suspend fun profileGrid(feed: FeedId): Int? = call { RustFeed.profileGrid(this, feed) }
+    // profile: links (#106).
+    override suspend fun setProfileLinks(links: List<social.hop.data.ProfileLink>) =
+        call { setProfileLinks(links.map { uniffi.hop.ProfileLinkView(it.url, it.title) }) }
+    override suspend fun profileLinks(feed: FeedId): List<social.hop.data.ProfileLink> =
+        call { profileLinks(feed).map { social.hop.data.ProfileLink(it.url, it.title) } }
+    // profile: birthdays (#101).
+    override suspend fun setBirthday(date: social.hop.data.Birthday?) =
+        call { setBirthday(date?.let { uniffi.hop.BirthdayView(it.day.toUByte(), it.month.toUByte()) }) }
+    override suspend fun birthday(feed: FeedId): social.hop.data.Birthday? =
+        call { birthday(feed)?.let { social.hop.data.Birthday.orNull(it.day.toInt(), it.month.toInt()) } }
+    override suspend fun friendBirthdays(): List<Pair<FeedId, social.hop.data.Birthday>> =
+        call { friendBirthdays().mapNotNull { b -> social.hop.data.Birthday.orNull(b.day.toInt(), b.month.toInt())?.let { b.feed to it } } }
+    // profile: private profiles (#76).
+    override suspend fun setProfilePrivate(private: Boolean) = call { setProfilePrivate(private) }
+
+    // profile (#68, #97): group invite links and public groups.
+    override suspend fun groupInviteLink(groupId: String) = call { groupInviteLink(groupId)?.toApp() }
+    override suspend fun createGroupInviteLink(groupId: String, approval: Boolean, expiresAt: Long, maxUses: Int) =
+        call { createGroupInviteLink(groupId, approval, expiresAt, maxUses.coerceAtLeast(0).toUInt()).toApp() }
+    override suspend fun revokeGroupInviteLink(groupId: String) = call { revokeGroupInviteLink(groupId) }
+    override suspend fun groupLinkPreview(code: String) = call {
+        groupLinkPreview(code).let {
+            social.hop.data.GroupLinkPreview(it.groupId, it.name, it.memberCount.toInt(), it.approval, it.admin.toApp(), it.expiresAt, it.expired, it.state.toApp())
+        }
+    }
+    override suspend fun joinGroupByLink(code: String) = call { joinGroupByLink(code).toApp() }
+    override suspend fun cancelGroupJoin(groupId: String) = call { cancelGroupJoin(groupId) }
+    override suspend fun groupJoinRequests(groupId: String) = call {
+        groupJoinRequests(groupId).map { social.hop.data.GroupJoinRequest(it.groupId, it.from.toApp(), it.ts) }
+    }
+    override suspend fun approveGroupJoin(groupId: String, feed: FeedId) = call { approveGroupJoin(groupId, feed) }
+    override suspend fun declineGroupJoin(groupId: String, feed: FeedId) = call { declineGroupJoin(groupId, feed) }
+    override suspend fun groupPublic(groupId: String) = call { groupPublic(groupId) }
+    override suspend fun setGroupPublic(groupId: String, public: Boolean) = call { setGroupPublic(groupId, public) }
+    override suspend fun popularWithFriends(limit: Int) = call {
+        popularWithFriends(limit.coerceAtLeast(0).toUInt()).map { p ->
+            social.hop.ui.discover.PopularPost(p.post.toApp(), p.likedBy.map { it.toApp() }, p.repostedBy.map { it.toApp() })
+        }
+    }
+    override suspend fun friendsOnline() = call { friendsOnline().map { it.toApp() } }
+    override suspend fun publicGroups(limit: Int) = call {
+        publicGroups(limit.coerceAtLeast(0).toUInt()).map {
+            social.hop.data.PublicGroup(it.groupId, it.name, it.memberCount.toInt(), it.approval, it.listedBy.toApp(), it.listedAt, it.state.toApp(), it.code)
+        }
+    }
+    override suspend fun profilePrivate(feed: FeedId): Boolean = call { profilePrivate(feed) }
+    override suspend fun sealedPhotoCount(feed: FeedId): Int = call { sealedPhotoCount(feed).toInt() }
     override suspend fun photoAlbums(feed: FeedId): List<social.hop.data.model.PhotoAlbum> = call { RustFeed.photoAlbums(this, feed) }
     override suspend fun albumPhotos(feed: FeedId, album: String, limit: Int, beforeTs: Long?): List<Post> =
         call { RustFeed.albumPhotos(this, feed, album, limit, beforeTs) }
@@ -491,4 +538,22 @@ internal fun CoreStatus.toApp() = NodeStatus(
     messages = messages.toLong(),
     nodeId = nodeId,
     relayUrl = relayUrl,
+)
+
+// profile (#68): group link conversions.
+private fun uniffi.hop.GroupJoinState.toApp() = when (this) {
+    uniffi.hop.GroupJoinState.NONE -> social.hop.data.GroupJoinState.None
+    uniffi.hop.GroupJoinState.REQUESTED -> social.hop.data.GroupJoinState.Requested
+    uniffi.hop.GroupJoinState.MEMBER -> social.hop.data.GroupJoinState.Member
+}
+
+private fun uniffi.hop.GroupInviteLinkView.toApp() = social.hop.data.GroupInviteLink(
+    code = code,
+    approval = approval,
+    expiresAt = expiresAt,
+    maxUses = maxUses.toInt(),
+    uses = uses.toInt(),
+    open = open,
+    createdBy = createdBy.toApp(),
+    createdAt = createdAt,
 )

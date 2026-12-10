@@ -86,7 +86,6 @@ import social.hop.ui.components.HopSheet
 import social.hop.ui.components.HopTabs
 import social.hop.ui.components.HopTopBar
 import social.hop.ui.components.PillButton
-import social.hop.ui.components.ReachDiagram
 import social.hop.ui.components.shared
 import social.hop.ui.theme.HopTheme
 import social.hop.ui.theme.Space
@@ -110,6 +109,12 @@ data class ProfileState(
     val lastNudge: Long? = null,
     /** 0.6: I declined their friend request (kept on this phone). */
     val declined: Boolean = false,
+    /** profile: their links (#106). */
+    val links: List<social.hop.data.ProfileLink> = emptyList(),
+    /** profile: their birthday (#101): mine, or a friend's who shares it. */
+    val birthday: social.hop.data.Birthday? = null,
+    /** profile: their profile is private (#76): media for friends only. */
+    val private: Boolean = false,
 )
 
 class ProfileViewModel(container: AppContainer, private val feedArg: String?) : PostListViewModel(container) {
@@ -122,10 +127,6 @@ class ProfileViewModel(container: AppContainer, private val feedArg: String?) : 
         val f = requireFeed()
         loadFiltered(l, b, { n, before -> backend.postsBy(f, n, before) }) { it.isProfilePost() }
     }
-
-    private val _archivedView = MutableStateFlow(false)
-    /** My own profile only: the grid shows the photos I archived instead of the rest. */
-    val archivedView = _archivedView.asStateFlow()
 
     private val _gridStyle = MutableStateFlow<PhotoGridStyle?>(null)
     /** Someone else's profile: the grid layout they chose (null until known, then their choice or the default). */
@@ -151,24 +152,16 @@ class ProfileViewModel(container: AppContainer, private val feedArg: String?) : 
     private var viewerPicked = false
     /** The default album this screen switched to by itself (so it can follow a change of default). */
     private var appliedDefault: String? = null
-    private val _choices = MutableStateFlow<List<Post>?>(null)
-    /** My photos to choose from when making an album (null until loaded). */
-    val choices = _choices.asStateFlow()
-
     /**
-     * Their media (shared with the media flow, not quietly), for the grid. The archive view (mine only) lists
-     * what I archived instead; the ordinary lists never include it.
+     * Their media (shared with the media flow, not quietly), for the grid. What I archived is never in it (it is
+     * under Edit profile → Archived media).
      */
     val photos = PostPager(viewModelScope) { l, b ->
         val f = requireFeed()
         // Read once per load: a selection changing mid-scan must not mix two sources in one page.
         val album = _album.value
-        if (_archivedView.value) {
-            loadArchivePage(f, l, b) { n, before -> backend.archivedPosts(n, before) }
-        } else {
-            loadMediaPage(f, l, b) { n, before ->
-                if (album != null) backend.albumPhotos(f, album, n, before) else backend.postsBy(f, n, before)
-            }
+        loadMediaPage(f, l, b) { n, before ->
+            if (album != null) backend.albumPhotos(f, album, n, before) else backend.postsBy(f, n, before)
         }
     }
     val replies = PostPager(viewModelScope) { l, b -> backend.repliesBy(requireFeed(), l, b) }
@@ -207,6 +200,10 @@ class ProfileViewModel(container: AppContainer, private val feedArg: String?) : 
                     friendsCount = runCatching { backend.friendsCount(f) }.getOrNull(),
                     lastNudge = if (p.isMe) null else runCatching { backend.lastNudgeSent(f) }.getOrNull(),
                     declined = f in container.friendPrefs.declined.value,
+                    // A failed read keeps the links already shown.
+                    links = runCatching { backend.profileLinks(f) }.getOrNull() ?: _state.value.links.takeIf { _state.value.profile?.feed == f }.orEmpty(),
+                    birthday = runCatching { backend.birthday(f) }.getOrNull(),
+                    private = runCatching { backend.profilePrivate(f) }.getOrDefault(false),
                 )
             }.onSuccess { s ->
                 // Albums and the grid layout first, so a visitor's grid opens on the owner's album and layout.
@@ -257,7 +254,7 @@ class ProfileViewModel(container: AppContainer, private val feedArg: String?) : 
             albums = if (list != null) known.map { it.name } else null,
             default = _defaultAlbum.value,
             applied = appliedDefault,
-            followDefault = visitor && !viewerPicked && !_archivedView.value,
+            followDefault = visitor && !viewerPicked,
         )
         if (visitor && !viewerPicked && next == _defaultAlbum.value) appliedDefault = next
         if (next != _album.value) {
@@ -296,8 +293,7 @@ class ProfileViewModel(container: AppContainer, private val feedArg: String?) : 
     /** The viewer picked a page (All or an album). */
     fun selectAlbum(name: String?) {
         viewerPicked = true
-        if (_album.value == name && !_archivedView.value) return
-        _archivedView.value = false
+        if (_album.value == name) return
         _album.value = name
         photos.retry()
     }
@@ -315,121 +311,6 @@ class ProfileViewModel(container: AppContainer, private val feedArg: String?) : 
         }
     }
 
-    /** Loads my photos for the album maker. */
-    fun loadChoices() {
-        val f = feed ?: return
-        _choices.value = null
-        viewModelScope.launch {
-            // Only media (shared with the media flow, not quietly) can go in albums: albums are pages of Media.
-            _choices.value = runCatching { loadMediaPage(f, 60, null) { n, before -> backend.postsBy(f, n, before) } }.getOrDefault(emptyList())
-        }
-    }
-
-    fun clearChoices() {
-        _choices.value = null
-    }
-
-    fun createAlbum(name: String, chosen: List<Post>) {
-        viewModelScope.launch {
-            runCatching { chosen.forEach { backend.setPhotoAlbum(it.id, name) } }
-                .onSuccess {
-                    refreshAlbums()
-                    if (chosen.isNotEmpty()) {
-                        _archivedView.value = false
-                        _album.value = name
-                        photos.retry()
-                        container.toast(albumTitle(name)?.let { "Album “$it” created" } ?: "Album created")
-                    } else {
-                        container.toast(albumTitle(name)?.let { "Media you add to “$it” will show as an album" } ?: "An album shows once it has media in it")
-                    }
-                }
-                .onFailure { e -> container.toast(e.friendly()) }
-        }
-    }
-
-    fun renameAlbum(from: String, to: String) {
-        viewModelScope.launch {
-            runCatching { backend.renamePhotoAlbum(from, to) }
-                .onSuccess {
-                    if (_album.value == from) _album.value = to
-                    if (_defaultAlbum.value == from) _defaultAlbum.value = to
-                    refreshAlbums()
-                    photos.retry()
-                    container.toast(albumTitle(to)?.let { "Renamed to “$it”" } ?: "The album has no name now")
-                }
-                .onFailure { e -> container.toast(e.friendly()) }
-        }
-    }
-
-    /** Makes [name] the album others see first on my profile, or all photos again when null. */
-    fun setDefaultAlbum(name: String?) {
-        viewModelScope.launch {
-            runCatching { backend.setDefaultAlbum(name) }
-                .onSuccess {
-                    _defaultAlbum.value = name
-                    container.toast(
-                        when {
-                            name == null -> "Others now see all your media first"
-                            albumTitle(name) == null -> "Others now see this album first"
-                            else -> "Others now see “$name” first"
-                        },
-                    )
-                }
-                .onFailure { e -> container.toast(e.friendly()) }
-        }
-    }
-
-    fun deleteAlbum(name: String) {
-        viewModelScope.launch {
-            runCatching { backend.deletePhotoAlbum(name) }
-                .onSuccess {
-                    if (_album.value == name) _album.value = null
-                    refreshAlbums()
-                    photos.retry()
-                    container.toast("Album deleted. Its posts are still on your profile.")
-                }
-                .onFailure { e -> container.toast(e.friendly()) }
-        }
-    }
-
-    /** My grid layout: kept on this phone and published, so others see my grid this way too. */
-    fun setGridStyle(style: PhotoGridStyle) {
-        viewModelScope.launch {
-            container.prefs.setPhotoGrid(style)
-            // The flags (tab order, hidden tabs) share the code: keep them.
-            val next = ProfileLayout.withGrid(published, style)
-            runCatching { backend.setProfileGrid(next) }
-                .onSuccess { published = next }
-                .onFailure { container.toast("Saved here. Others will see the new layout once Hop is running.") }
-        }
-    }
-
-    /** My profile: Media before Posts, for me and everyone who opens it. */
-    fun setMediaFirst(on: Boolean) = setLayoutFlag(ProfileLayout.MEDIA_FIRST, on) { it.copy(mediaFirst = on) }
-
-    /** My profile: hide the Likes and Replies tabs from others (I still see them). */
-    fun setHideActivity(on: Boolean) = setLayoutFlag(ProfileLayout.HIDE_ACTIVITY, on) { it.copy(hideActivity = on) }
-
-    private fun setLayoutFlag(flag: Int, on: Boolean, change: (ProfileLayout) -> ProfileLayout) {
-        val before = _layout.value
-        _layout.value = change(before)
-        viewModelScope.launch {
-            val next = ProfileLayout.withFlag(published, container.photoGrid.value, flag, on)
-            runCatching { backend.setProfileGrid(next) }
-                .onSuccess { published = next }
-                .onFailure { e ->
-                    _layout.value = before
-                    container.toast(e.friendly())
-                }
-        }
-    }
-
-    fun setArchivedView(on: Boolean) {
-        if (_archivedView.value == on) return
-        _archivedView.value = on
-        photos.retry()
-    }
-
     /** Hides one of my photos from my profile and from everyone's feeds that understand archiving. */
     fun archive(post: Post) {
         viewModelScope.launch {
@@ -437,18 +318,6 @@ class ProfileViewModel(container: AppContainer, private val feedArg: String?) : 
                 .onSuccess {
                     photos.remove(post.id)
                     container.toast("Archived. Updated Hop apps hide it as they sync; anyone who already has it may still see it.")
-                    load(silent = true)
-                }
-                .onFailure { e -> container.toast(e.friendly()) }
-        }
-    }
-
-    fun unarchive(post: Post) {
-        viewModelScope.launch {
-            runCatching { backend.unarchivePost(post.id) }
-                .onSuccess {
-                    photos.remove(post.id)
-                    container.toast("Back on your profile")
                     load(silent = true)
                 }
                 .onFailure { e -> container.toast(e.friendly()) }
@@ -526,7 +395,6 @@ fun ProfileScreen(feed: String?, sharedKey: String?, isTab: Boolean = false) {
     val visibleTabs = remember(layout, state.profile?.isMe) { layout.tabs(isOwner = state.profile?.isMe != false) }
     var pickedTab by rememberSaveable { mutableStateOf<Int?>(null) }
     val tab = ProfileTabs.shown(pickedTab, visibleTabs)
-    var profileOptions by remember { mutableStateOf(false) }
     val pager = vm.tabPager(tab)
     val pagedRaw by pager.state.collectAsStateWithLifecycle()
     // On a tab switch the collected state keeps the previous tab's list for a frame,
@@ -539,21 +407,14 @@ fun ProfileScreen(feed: String?, sharedKey: String?, isTab: Boolean = false) {
     var blockConfirm by remember { mutableStateOf(false) }
     val haptics = rememberHaptics()
     val startCall = social.hop.ui.call.rememberCallStarter()
-    val archivedView by vm.archivedView.collectAsStateWithLifecycle()
     val myGridStyle by social.hop.ui.common.LocalAppContainer.current.photoGrid.collectAsStateWithLifecycle()
     val ownerGridStyle by vm.ownerGridStyle.collectAsStateWithLifecycle()
     // My grid in my layout; anyone else's in the layout they chose.
     val gridStyle = if (state.profile?.isMe != false) myGridStyle else ownerGridStyle ?: PhotoGridStyle.DEFAULT
     val albums by vm.albums.collectAsStateWithLifecycle()
-    val defaultAlbum by vm.defaultAlbum.collectAsStateWithLifecycle()
     val album by vm.album.collectAsStateWithLifecycle()
-    val choices by vm.choices.collectAsStateWithLifecycle()
-    var newAlbum by remember { mutableStateOf(false) }          // asking for a name
-    var chooseFor by remember { mutableStateOf<String?>(null) } // name chosen: pick photos
     var pickAlbumFor by remember { mutableStateOf<Post?>(null) }
     var newAlbumFor by remember { mutableStateOf<Post?>(null) } // name a new album for this one photo
-    var renameAlbum by remember { mutableStateOf(false) }
-    var deleteAlbumConfirm by remember { mutableStateOf(false) }
     var manage by remember { mutableStateOf<Post?>(null) }
     var deleteConfirm by remember { mutableStateOf<Post?>(null) }
     // Whatever tab is showing (also after the screen is recreated) needs its list started.
@@ -588,7 +449,7 @@ fun ProfileScreen(feed: String?, sharedKey: String?, isTab: Boolean = false) {
     val feedFrom = feedAt
     if (feedFrom != null && state.profile != null) {
         ProfileMediaFeed(
-            title = if (archivedView) "Archived" else state.profile?.name,
+            title = state.profile?.name,
             state = mediaState,
             startKey = feedFrom,
             actions = actions,
@@ -606,7 +467,6 @@ fun ProfileScreen(feed: String?, sharedKey: String?, isTab: Boolean = false) {
             actions = {
                 if (p?.isMe == true) {
                     HopIconButton(HopIcons.PersonAdd, "Invite a friend", { nav.go(Routes.INVITE) }, modifier = Modifier.testTag("profile-invite"))
-                    HopIconButton(HopIcons.More, "Profile options", { profileOptions = true }, modifier = Modifier.testTag("profile-options"))
                     Box {
                         HopIconButton(HopIcons.Settings, "Settings", { nav.go(Routes.SETTINGS) }, modifier = Modifier.testTag("open-settings"))
                         social.hop.ui.update.UpdateDot(Modifier.align(Alignment.TopEnd).padding(top = 10.dp, end = 10.dp))
@@ -615,7 +475,19 @@ fun ProfileScreen(feed: String?, sharedKey: String?, isTab: Boolean = false) {
                     var menu by remember { mutableStateOf(false) }
                     Box {
                         HopIconButton(HopIcons.More, "More", { menu = true })
+                        val ctx = androidx.compose.ui.platform.LocalContext.current
+                        val appContainer = social.hop.ui.common.LocalAppContainer.current
                         HopMenu(menu, { menu = false }) {
+                            // profile (#105): their profile link.
+                            HopMenuItem("Share profile", HopIcons.Share) {
+                                menu = false
+                                social.hop.ui.common.shareText(ctx, social.hop.data.HandleLinks.shareMessage(p.name, p.handle, p.feed))
+                            }
+                            HopMenuItem("Copy profile link", HopIcons.Link) {
+                                menu = false
+                                social.hop.ui.common.copyText(ctx, social.hop.data.HandleLinks.link(p.handle, p.feed))
+                                appContainer.toast("Link copied")
+                            }
                             HopMenuItem(if (p.blocked) "Unblock" else "Block", HopIcons.Block, destructive = !p.blocked) {
                                 menu = false
                                 if (p.blocked) vm.toggleBlock() else blockConfirm = true
@@ -628,7 +500,7 @@ fun ProfileScreen(feed: String?, sharedKey: String?, isTab: Boolean = false) {
         // Media are pages: All first, then one per album. Swipe the grid sideways to move between them.
         val pageNames = remember(albums) { listOf<String?>(null) + albums.map { it.name } }
         val pageIndex = pageNames.indexOf(album).coerceAtLeast(0)
-        val swipePages = tab == MEDIA_TAB && !archivedView && albums.isNotEmpty()
+        val swipePages = tab == MEDIA_TAB && albums.isNotEmpty()
         val pages = androidx.compose.runtime.rememberUpdatedState(pageIndex to pageNames)
         // Sideways drags move between album pages. Past the first or last page the drag is left alone, so
         // the tab swipe (Messages before Profile) takes it, as the Home pager does past Network.
@@ -669,9 +541,10 @@ fun ProfileScreen(feed: String?, sharedKey: String?, isTab: Boolean = false) {
                 gridRow = { row ->
                     PhotoGridRow(
                         row, gridStyle,
-                        onOpen = { feedAt = it.rowKey },
+                        // Media-flow posts open in the media feed; a picture from a text post opens that post (#40).
+                        onOpen = { if (it.isPhoto) feedAt = it.rowKey else nav.thread(it.id) },
                         onManage = if (p.isMe) ({ post -> manage = post }) else null,
-                        onLike = if (archivedView) null else actions.like,
+                        onLike = actions.like,
                     )
                 },
                 header = {
@@ -689,6 +562,8 @@ fun ProfileScreen(feed: String?, sharedKey: String?, isTab: Boolean = false) {
                             onFriends = { nav.go(Routes.friends(p.feed)) },
                             onDecline = { haptics.select(); vm.declineRequest() },
                             onNudge = vm::nudge,
+                            links = if (p.blocked) emptyList() else state.links,
+                            birthday = state.birthday.takeIf { !p.blocked },
                         )
                     }
                     stickyHeader("tabs") {
@@ -707,112 +582,62 @@ fun ProfileScreen(feed: String?, sharedKey: String?, isTab: Boolean = false) {
                         // The album's name shows only on an album page; "All" has no title. Dots show how many pages there are.
                         item("album-page") { AlbumPageHeader(pages = pageNames.size, index = pageIndex, title = album) }
                     }
-                    // Media tools (layout, share, albums, archive) are for your own profile only.
+                    // Your own Media: one way to share more. Layout, albums and the archive are in Edit profile.
+                    // profile: private profiles (#76).
+                    if (tab == MEDIA_TAB && !p.isMe && PrivateProfile.locked(p, state.private) && paged.items.isNotEmpty()) {
+                        item("private-note") { PrivateNote(PrivateProfile.partNote(p)) }
+                    }
                     if (tab == MEDIA_TAB && p.isMe) {
                         item("photo-tools") {
                             Row(Modifier.fillMaxWidth().padding(horizontal = Space.page), verticalAlignment = Alignment.CenterVertically) {
-                                var menu by remember { mutableStateOf(false) }
-                                Box {
-                                    Row(
-                                        Modifier.clickable { haptics.select(); menu = true }.padding(vertical = 12.dp).testTag("grid-style"),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Text("Grid: ${gridStyle.title}", style = HopTheme.type.label, color = c.secondary)
-                                        Icon(HopIcons.Chevron, null, Modifier.padding(start = 4.dp).size(14.dp).rotate(90f), tint = c.secondary)
-                                    }
-                                    HopMenu(menu, { menu = false }) {
-                                        PhotoGridStyle.entries.forEach { s ->
-                                            HopMenuItem(s.title, if (s == gridStyle) HopIcons.Check else null) { menu = false; vm.setGridStyle(s) }
-                                        }
-                                    }
-                                }
-                                Spacer(Modifier.weight(1f))
-                                if (p.isMe && album != null && !archivedView) {
-                                    var albumMenu by remember { mutableStateOf(false) }
-                                    val isFirst = album == defaultAlbum
-                                    Box {
-                                        Row(
-                                            Modifier.clickable { haptics.select(); albumMenu = true }.padding(vertical = 12.dp, horizontal = 8.dp).testTag("album-menu"),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            Text("Album", style = HopTheme.type.label, color = c.secondary)
-                                            Icon(HopIcons.Chevron, null, Modifier.padding(start = 4.dp).size(14.dp).rotate(90f), tint = c.secondary)
-                                        }
-                                        HopMenu(albumMenu, { albumMenu = false }) {
-                                            HopMenuItem(if (isFirst) "Shown first to others" else "Show first to others", if (isFirst) HopIcons.Check else null) {
-                                                albumMenu = false
-                                                vm.setDefaultAlbum(if (isFirst) null else album)
-                                            }
-                                            HopMenuItem("Rename", null) { albumMenu = false; renameAlbum = true }
-                                            HopMenuItem("Delete album", null, destructive = true) { albumMenu = false; deleteAlbumConfirm = true }
-                                        }
-                                    }
-                                }
-                                if (p.isMe && !archivedView) {
-                                    Text(
-                                        "Share media", style = HopTheme.type.label, color = c.accent,
-                                        modifier = Modifier.clickable { haptics.select(); nav.go(Routes.NEW_PHOTO) }.padding(vertical = 12.dp, horizontal = 8.dp).testTag("new-photo"),
-                                    )
-                                }
-                                if (p.isMe && album == null && !archivedView && albums.size < social.hop.data.model.Limits.ALBUMS_MAX) {
-                                    Text(
-                                        "New album", style = HopTheme.type.label, color = c.secondary,
-                                        modifier = Modifier.clickable { haptics.select(); newAlbum = true }.padding(vertical = 12.dp, horizontal = 8.dp).testTag("album-new"),
-                                    )
-                                }
-                                if (p.isMe) {
-                                    Text(
-                                        if (archivedView) "Back to media" else "Archived",
-                                        style = HopTheme.type.label, color = c.secondary,
-                                        modifier = Modifier.clickable { haptics.select(); vm.setArchivedView(!archivedView) }
-                                            .padding(vertical = 12.dp).testTag("archived-toggle"),
-                                    )
-                                }
+                                if (state.private) PrivateNote(PrivateProfile.MINE_NOTE, Modifier.weight(1f), inset = 0.dp) else Spacer(Modifier.weight(1f))
+                                Text(
+                                    "Share media", style = HopTheme.type.label, color = c.accent,
+                                    modifier = Modifier.clickable { haptics.select(); nav.go(Routes.NEW_PHOTO) }.padding(vertical = 12.dp, horizontal = 8.dp).testTag("new-photo"),
+                                )
                             }
                         }
                     }
                 },
                 empty = {
                     val who = if (p.isMe) "You haven't" else "${p.name} hasn't"
-                    EmptyState(
+                    val mediaLocked = tab == MEDIA_TAB && PrivateProfile.locked(p, state.private)
+                    if (mediaLocked) {
+                        EmptyState(
+                            title = PrivateProfile.lockedTitle(p),
+                            body = PrivateProfile.lockedBody(p),
+                            modifier = Modifier.testTag("media-locked"),
+                        )
+                    } else EmptyState(
                         title = when (tab) {
-                            MEDIA_TAB -> if (archivedView) "Nothing archived" else "No media yet"
+                            MEDIA_TAB -> "No media yet"
                             POSTS_TAB -> "No posts yet"
                             2 -> "No replies yet"
                             else -> "No likes yet"
                         },
                         body = when (tab) {
                             MEDIA_TAB -> when {
-                                archivedView -> "Posts you archive wait here. Updated Hop apps hide them from your profile; older apps, and copies people already have, may still show them."
-                                p.isMe -> "What you share as media shows up here as a grid. Posts with pictures, and media shared quietly, stay under Posts."
+                                p.isMe -> "Your photos show up here as a grid: what you share as media, and the pictures in your posts."
                                 else -> "$who shared any media that has reached your phone."
                             }
                             POSTS_TAB -> if (p.isMe) "Your first post will travel to your followers the next time their phones meet yours." else "$who posted anything that has reached your phone."
                             2 -> "$who replied to anyone yet."
                             else -> "$who liked anything yet."
                         },
-                        action = if (tab == MEDIA_TAB && p.isMe && !archivedView) "Share media" else null,
-                        onAction = if (tab == MEDIA_TAB && p.isMe && !archivedView) ({ nav.go(Routes.NEW_PHOTO) }) else null,
+                        action = if (tab == MEDIA_TAB && p.isMe) "Share media" else null,
+                        onAction = if (tab == MEDIA_TAB && p.isMe) ({ nav.go(Routes.NEW_PHOTO) }) else null,
                     )
                 },
             ) }
         }
     }
 
-    if (profileOptions) {
-        ProfileOptionsSheet(
-            layout = layout,
-            onDismiss = { profileOptions = false },
-            onMediaFirst = { haptics.select(); vm.setMediaFirst(it) },
-            onHideActivity = { haptics.select(); vm.setHideActivity(it) },
-        )
-    }
     manage?.let { post ->
         HopSheet({ manage = null }, tag = "photo-manage") {
-            Text(if (archivedView) "Archived post" else "Your post", style = HopTheme.type.title, color = c.text)
+            Text("Your post", style = HopTheme.type.title, color = c.text)
             Spacer(Modifier.height(Space.m))
-            // Albums hold posts shared as media; a text post with pictures can't go in one.
-            if (!archivedView && post.isPhoto) {
+            // Albums hold any media: posts shared as media, quiet photos and posts with pictures (#40).
+            if (post.images.isNotEmpty()) {
                 ManageRow(
                     when {
                         post.album == null -> "Add to album"
@@ -823,27 +648,13 @@ fun ProfileScreen(feed: String?, sharedKey: String?, isTab: Boolean = false) {
                 ) { manage = null; pickAlbumFor = post }
                 Hairline()
             }
-            ManageRow(if (archivedView) "Put back on profile" else "Archive", "archive-photo") {
+            ManageRow("Archive", "archive-photo") {
                 manage = null
-                if (archivedView) vm.unarchive(post) else vm.archive(post)
+                vm.archive(post)
             }
             Hairline()
             ManageRow("Delete", "delete-photo", destructive = true) { manage = null; deleteConfirm = post }
             Spacer(Modifier.height(Space.l))
-        }
-    }
-    if (newAlbum) {
-        AlbumNameDialog("New album", null, "Next", onDismiss = { newAlbum = false }) { name ->
-            newAlbum = false
-            chooseFor = name ?: nextUnnamedAlbum(albums.map { it.name })
-            vm.loadChoices()
-        }
-    }
-    chooseFor?.let { name ->
-        AlbumPhotoChooser(name, choices, onDismiss = { chooseFor = null; vm.clearChoices() }) { picked ->
-            chooseFor = null
-            vm.clearChoices()
-            vm.createAlbum(name, picked)
         }
     }
     pickAlbumFor?.let { post ->
@@ -854,25 +665,6 @@ fun ProfileScreen(feed: String?, sharedKey: String?, isTab: Boolean = false) {
             newAlbumFor = null
             vm.setAlbum(post, name ?: nextUnnamedAlbum(albums.map { it.name }))
         }
-    }
-    if (renameAlbum && album != null) {
-        AlbumNameDialog("Rename album", album, "Rename", onDismiss = { renameAlbum = false }) { name ->
-            renameAlbum = false
-            val from = album.orEmpty()
-            // Clearing the name gives the album a numbered internal one (unless it had none already).
-            val to = name ?: if (isUnnamedAlbum(from)) from else nextUnnamedAlbum(albums.map { it.name })
-            if (to != from) vm.renameAlbum(from, to)
-        }
-    }
-    if (deleteAlbumConfirm && album != null) {
-        AlertDialog(
-            onDismissRequest = { deleteAlbumConfirm = false },
-            containerColor = c.surface,
-            title = { Text(albumTitle(album)?.let { "Delete “$it”?" } ?: "Delete this album?", style = HopTheme.type.title, color = c.text) },
-            text = { Text("The album tab goes away. Its posts stay on your profile.", style = HopTheme.type.callout, color = c.secondary) },
-            confirmButton = { TextButton(onClick = { deleteAlbumConfirm = false; vm.deleteAlbum(album.orEmpty()) }) { Text("Delete album", color = c.danger, style = HopTheme.type.label) } },
-            dismissButton = { TextButton(onClick = { deleteAlbumConfirm = false }) { Text("Cancel", color = c.text, style = HopTheme.type.label) } },
-        )
     }
     deleteConfirm?.let { post ->
         AlertDialog(
@@ -926,12 +718,15 @@ private fun ProfileHeader(
     onFriends: () -> Unit,
     onDecline: () -> Unit,
     onNudge: () -> Unit,
+    links: List<social.hop.data.ProfileLink> = emptyList(),
+    birthday: social.hop.data.Birthday? = null,
 ) {
     val friendState = social.hop.data.FriendRules.state(p, if (friends.declined) setOf(p.feed) else emptySet())
     val c = HopTheme.colors
     val haptics = rememberHaptics()
     var reachSheet by remember { mutableStateOf(false) }
-    if (reachSheet && me != null) ReachSheet(p, me, networkSize, onDismiss = { reachSheet = false })
+    // #96: the graph, with the way to this person lit.
+    if (reachSheet && me != null) social.hop.ui.discover.graph.HopsGraphSheet(p, onDismiss = { reachSheet = false })
     Column(Modifier.fillMaxWidth()) {
     Column(Modifier.fillMaxWidth().padding(horizontal = Space.page).padding(top = 8.dp, bottom = Space.l)) {
         Row(verticalAlignment = Alignment.Top) {
@@ -986,6 +781,18 @@ private fun ProfileHeader(
         p.bio?.let {
             Spacer(Modifier.height(Space.m))
             Text(it, style = HopTheme.type.body, color = c.text)
+        }
+        if (birthday != null) {
+            val repo = social.hop.ui.common.LocalAppContainer.current.birthdays
+            Spacer(Modifier.height(Space.s))
+            BirthdayLine(birthday, today = social.hop.data.BirthdayRules.isOn(birthday, repo.now().toLocalDate()))
+        }
+        if (links.isNotEmpty()) {
+            val open = rememberLinkOpener()
+            var allLinks by remember { mutableStateOf(false) }
+            Spacer(Modifier.height(Space.m))
+            ProfileLinkChips(links, onOpen = open, onAll = { allLinks = true })
+            if (allLinks) ProfileLinksSheet(p.name, links, onOpen = open, onDismiss = { allLinks = false })
         }
         Spacer(Modifier.height(Space.m))
         val canNudge = friendState == social.hop.data.FriendState.Friends && !p.blocked
@@ -1047,33 +854,3 @@ private fun ManageRow(text: String, tag: String, destructive: Boolean = false, o
 }
 
 /** What the hops chip opens: the reach diagram with where this person sits, and why. */
-@Composable
-private fun ReachSheet(p: Profile, me: Profile, networkSize: Int, onDismiss: () -> Unit) {
-    val c = HopTheme.colors
-    val first = p.name.substringBefore(' ')
-    HopSheet(onDismiss, tag = "hops-sheet") {
-        Text(
-            when {
-                p.isMe -> "Your reach"
-                p.hop == 1 -> "1 hop away"
-                else -> "${p.hop} hops away"
-            },
-            style = HopTheme.type.title,
-            color = c.text,
-        )
-        Spacer(Modifier.height(Space.l))
-        ReachDiagram(
-            centerSeed = me.avatarSeed,
-            hop1 = me.followingCount,
-            hop2 = networkSize,
-            highlightHop = if (p.isMe) null else p.hop,
-            highlightSeed = if (p.isMe) null else p.avatarSeed,
-            diagramSize = 112.dp,
-            caption = when {
-                p.isMe -> "Your posts travel this far, phone to phone."
-                p.hop == 1 -> "$first's posts come straight from their phone to yours."
-                else -> "A friend's phone carries $first's posts to yours."
-            },
-        )
-    }
-}

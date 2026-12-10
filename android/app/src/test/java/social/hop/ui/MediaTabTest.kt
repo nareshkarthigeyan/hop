@@ -22,19 +22,20 @@ class MediaTabTest {
     private fun img(n: Int) = PostImage("h$n", 100, 100, ByteArray(0), true)
 
     @Test
-    fun mediaListsOnlyWhatWasSharedAsMedia() = runTest {
+    fun mediaListsAllMediaNewestFirst() = runTest {
+        // #40, #117: a text post with two pictures, a media-flow post and a quiet photo are all media.
         val all = listOf(
             TestData.post("photo", maya, 60).copy(images = listOf(img(1)), isPhoto = true),
             TestData.post("quiet", maya, 55).copy(images = listOf(img(5)), isPhoto = true, isQuiet = true),
             TestData.post("text", maya, 40),
-            TestData.post("pictured", maya, 30).copy(images = listOf(img(2))),
+            TestData.post("pictured", maya, 30).copy(images = listOf(img(2), img(6))),
             TestData.post("repost", kenji, 20).copy(images = listOf(img(3)), isPhoto = true, repostedBy = maya),
             TestData.post("gone", maya, 10).copy(images = listOf(img(4)), text = null, isPhoto = true),
         )
         val page = loadMediaPage(maya.feed, 20, null) { limit, before -> all.filter { before == null || it.cursorTs < before }.take(limit) }
-        // Not a text post with pictures attached, not a photo shared quietly.
-        assertEquals(listOf("photo"), page.map { it.id })
-        // Those two stay on the profile, under Posts.
+        // In time order, newest first; not a repost, not a deleted post, not a post without pictures.
+        assertEquals(listOf("photo", "quiet", "pictured"), page.map { it.id })
+        // Posts is unchanged: everything but what was shared with the media flow (pictured posts show in both).
         assertEquals(listOf("quiet", "text", "pictured"), all.filter { it.repostedBy == null && !it.deleted && it.isProfilePost() }.map { it.id })
     }
 

@@ -1,7 +1,7 @@
 package social.hop.ui.home
 
 import social.hop.ui.common.LocalAppContainer
-import social.hop.ui.tabSwipeAtEdges
+import social.hop.ui.tabSwipe
 import androidx.compose.foundation.background
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,8 +22,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
@@ -64,7 +62,6 @@ import social.hop.ui.components.EmptyState
 import social.hop.ui.components.HopIconButton
 import social.hop.ui.components.HopIcons
 import social.hop.ui.components.HopMark
-import social.hop.ui.components.HopTabs
 import social.hop.ui.components.HopTopBar
 import social.hop.ui.theme.HopTheme
 import social.hop.util.rememberHaptics
@@ -81,18 +78,13 @@ class HomeViewModel(container: AppContainer) : PostListViewModel(container) {
      * arrived after the first page (which then already used it).
      */
     private var followingFilter: social.hop.data.FeedFilter? = null
-    private var networkFilter: social.hop.data.FeedFilter? = null
     val following = PostPager(viewModelScope) { limit, before ->
         val f = filter.value
         followingFilter = f
         // 0.6: me, friends, and people I asked (their posts show while the request waits).
         social.hop.ui.common.loadFiltered(limit, before, { n, b -> backend.friendsTimeline(n, b) }, f::keep)
     }
-    val network = PostPager(viewModelScope) { limit, before ->
-        val f = filter.value
-        networkFilter = f
-        social.hop.ui.common.loadFiltered(limit, before, { n, b -> backend.networkTimeline(n, b) }, f::keep)
-    }
+    // profile (#97): Home is friends only. Friends of friends live in Discover, "around you".
 
     fun setFilter(f: social.hop.data.FeedFilter) {
         if (f == filter.value) return
@@ -106,7 +98,7 @@ class HomeViewModel(container: AppContainer) : PostListViewModel(container) {
     val followingCount = _following.asStateFlow()
     private val shownAt = container.clock()
 
-    override fun pagers() = listOf(following, network)
+    override fun pagers() = listOf(following)
 
     init {
         // Reload whenever the filter changes, including when the saved one arrives after the
@@ -114,16 +106,13 @@ class HomeViewModel(container: AppContainer) : PostListViewModel(container) {
         viewModelScope.launch {
             filter.collect { f ->
                 followingFilter?.let { if (it != f) following.retry() }
-                networkFilter?.let { if (it != f) network.retry() }
             }
         }
         following.start()
-        network.start()
         viewModelScope.launch { updateFollowing() }
         viewModelScope.launch {
             backend.events.filter { it is HopEvent.TimelineChanged || it is HopEvent.ProfilesChanged || it is HopEvent.ImageReady }.collect {
                 following.reloadSilently()
-                network.reloadSilently()
                 if (it !is HopEvent.ImageReady) updateFollowing()
             }
         }
@@ -176,34 +165,19 @@ fun HomeScreen() {
     val nav = LocalNavigator.current
     val haptics = rememberHaptics()
     val actions = rememberPostActions(vm)
-    val pager = rememberPagerState { 2 }
     val scope = rememberCoroutineScope()
     val following by vm.following.state.collectAsStateWithLifecycle()
-    val network by vm.network.state.collectAsStateWithLifecycle()
     val justPosted by vm.justPosted.collectAsStateWithLifecycle()
     val followingList = rememberLazyListState()
-    val networkList = rememberLazyListState()
     val reach by vm.reach.collectAsStateWithLifecycle()
     val followingCount by vm.followingCount.collectAsStateWithLifecycle()
     val starter = hopViewModel { StarterViewModel(it) }
-
-    // A swipe back from Explore arrives on Network, not Following.
-    val swipe = LocalAppContainer.current.tabSwipe
-    LaunchedEffect(Unit) {
-        swipe.homePage.collect { p ->
-            if (p != null) {
-                pager.scrollToPage(p.coerceIn(0, 1))
-                swipe.homePage.value = null
-            }
-        }
-    }
 
     // Your new post lands at the top: scroll there once it's in the list (a list
     // keeps its anchor item in view when rows are inserted above it).
     val postedInList = justPosted != null && following.items.any { it.id == justPosted }
     LaunchedEffect(justPosted, postedInList) {
         if (justPosted != null) {
-            pager.scrollToPage(0)
             followingList.animateScrollToItem(0)
         }
     }
@@ -216,19 +190,6 @@ fun HomeScreen() {
             titleContent = { HopMark(size = 26.dp) },
             actions = { FeedFilterMenu(vm) },
         )
-        HopTabs(
-            tabs = listOf("Friends", "Network"),
-            selected = pager.currentPage,
-            onSelect = {
-                haptics.select()
-                swipe.pick(Routes.HOME, it)
-                if (pager.currentPage == it) {
-                    scope.launch { (if (it == 0) followingList else networkList).animateScrollToItem(0) }
-                } else {
-                    scope.launch { pager.animateScrollToPage(it) }
-                }
-            },
-        )
         social.hop.ui.update.UpdateCard()
         social.hop.ui.update.WhatsNewDialog()
         // A phone can keep Hop alive for days: look for updates again when Home comes back.
@@ -240,12 +201,16 @@ fun HomeScreen() {
         AnimatedVisibility(visible = reach != null) {
             reach?.let { ReachBanner(it, onInvite = { nav.go(Routes.INVITE) }) }
         }
-        Box(Modifier.weight(1f).tabSwipeAtEdges { pager.currentPage }) {
-            HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { it }) { page ->
-                // Each page keeps its drawing to itself: the neighbouring page is composed beside it, and
-                // anything drawn past a page's edge (an animating image, a ripple) would show on the other.
+        social.hop.ui.profile.BirthdayBanner() // profile: birthdays today (#101)
+        // Home has one page now: a swipe or a tap that names a page has nothing to switch.
+        val swipe = LocalAppContainer.current.tabSwipe
+        LaunchedEffect(Unit) {
+            swipe.homePage.collect { p ->
+                if (p != null) swipe.homePage.value = null
+            }
+        }
+        Box(Modifier.weight(1f).tabSwipe(Routes.HOME)) {
                 Box(Modifier.fillMaxSize().clipToBounds()) {
-                if (page == 0) {
                     PostList(
                         state = following,
                         actions = actions,
@@ -282,30 +247,12 @@ fun HomeScreen() {
                             )
                         },
                     )
-                } else {
-                    PostList(
-                        state = network,
-                        actions = actions,
-                        onRefresh = vm.network::refresh,
-                        onLoadMore = vm.network::loadMore,
-                        onRetry = vm.network::retry,
-                        listState = networkList,
-                        testTag = "home-network",
-                        fold = true,
-                        empty = {
-                            EmptyState(
-                                title = "Your network is still small",
-                                body = "Network shows posts from friends of friends: people two hops away. It grows as your friends make friends.",
-                            )
-                        },
-                    )
                 }
-                }
-            }
             ComposeFab(
                 onClick = { haptics.tick(); nav.compose() },
                 modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp),
             )
+            social.hop.ui.profile.BirthdayConfetti() // profile: my birthday, once a year
         }
     }
 }

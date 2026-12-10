@@ -323,6 +323,8 @@ fun GroupInfoScreen(id: String) {
                     onOptions = if (memberHasOptions(g, p)) ({ sheetFor = p }) else null,
                 )
             }
+            // profile (#68, #97): the invite link and Discover, on their own page.
+            if (member) item("joining") { social.hop.ui.groups.GroupJoiningRow(id, g.isAdmin) }
             if (member && g.isAdmin) {
                 item("settings") {
                     Spacer(Modifier.height(Space.l))

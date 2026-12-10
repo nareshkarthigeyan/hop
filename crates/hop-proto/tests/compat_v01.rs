@@ -411,11 +411,72 @@ fn v04_archive_contents() -> Vec<Content> {
     ]
 }
 
-/// Every extension message 0.2 to 0.4 can publish.
+// profile: extension variants 50 to 59.
+/// The profile records: a link list, and clearing it.
+fn profile_contents() -> Vec<Content> {
+    use hop_proto::profile_ext::ProfileLink;
+    vec![
+        Content::ProfileLinks {
+            links: vec![
+                ProfileLink {
+                    url: "https://github.com/maya".into(),
+                    title: String::new(),
+                },
+                ProfileLink {
+                    url: "mailto:maya@example.com".into(),
+                    title: "Write to me".into(),
+                },
+            ],
+        },
+        Content::ProfileLinks { links: vec![] },
+        Content::FriendKeys {
+            envelope: vec![1; 300],
+        },
+        Content::Birthday {
+            epoch: 7,
+            sealed: vec![2; 40],
+        },
+        Content::ProfilePrivacy { private: true },
+        Content::PrivatePhoto {
+            epoch: 3,
+            sealed: vec![5; 700],
+        },
+        public_group(),
+        Content::PublicGroup {
+            group: [7; 16],
+            link: None,
+        },
+    ]
+}
+
+/// profile (#97): a group listed with its signed invite link.
+fn public_group() -> Content {
+    let admin = hop_proto::Identity::generate();
+    let link = hop_proto::group_link::GroupLink {
+        group: [7; 16],
+        id: [1; 16],
+        admin: admin.public(),
+        admins: vec![admin.public()],
+        name: "Sunday runs".into(),
+        members: 6,
+        created_ms: 1_700_000_000_000,
+        expires_ms: 0,
+        max_uses: 0,
+        approval: true,
+        relay_url: None,
+    };
+    Content::PublicGroup {
+        group: [7; 16],
+        link: Some(link.sign(&admin).unwrap()),
+    }
+}
+
+/// Every extension message 0.2 and later can publish.
 fn ext_contents() -> Vec<Content> {
     let mut all = v02_contents();
     all.extend(v04_poll_contents());
     all.extend(v04_archive_contents());
+    all.extend(profile_contents());
     all
 }
 

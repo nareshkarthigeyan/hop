@@ -60,6 +60,11 @@ object Routes {
     fun group(id: String) = "group/${Uri.encode(id)}"
     fun groupInfo(id: String) = "groupInfo/${Uri.encode(id)}"
     fun groupAdd(id: String) = "groupAdd/${Uri.encode(id)}"
+    // profile (#68): a group's invite link (admins), and joining by a link.
+    const val GROUP_INVITE = "groupInvite/{id}"
+    fun groupInvite(id: String) = "groupInvite/${Uri.encode(id)}"
+    const val JOIN_GROUP = "joinGroup?code={code}"
+    fun joinGroup(code: String) = "joinGroup?code=${Uri.encode(code)}"
 
     // chat: pick a chat to send a post to.
     /** chat: forward message {id} of chat {chat} to other chats. */
