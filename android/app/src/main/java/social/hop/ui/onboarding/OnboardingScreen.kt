@@ -65,7 +65,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
@@ -622,7 +621,7 @@ private fun Welcome(state: OnboardingState, onCreate: () -> Unit, onRestore: () 
                 Spacer(Modifier.height(Space.xl))
                 Text(
                     "Hop is a social network that runs on your friends' phones.",
-                    style = HopTheme.type.display.copy(fontSize = 28.sp, lineHeight = 34.sp),
+                    style = HopTheme.type.display,
                     color = c.text,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.semantics { heading() }.testTag("welcome-line"),
@@ -756,9 +755,9 @@ private fun ProfileStep(state: OnboardingState, vm: OnboardingViewModel) {
                     ) { Icon(HopIcons.Camera, null, Modifier.size(17.dp), tint = c.background) }
                 }
                 Spacer(Modifier.height(Space.m))
-                Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                    PillButton(if (hasPhoto) "Change photo" else "Choose photo", { pickers.pick(1) }, small = true, style = ButtonStyle.Outline, leading = HopIcons.Photo, modifier = Modifier.testTag("onboard-choose-photo"))
-                    PillButton("Take photo", pickers.takePhoto, small = true, style = ButtonStyle.Outline, leading = HopIcons.Camera, modifier = Modifier.testTag("onboard-take-photo"))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+                    PillButton(if (hasPhoto) "Change photo" else "Choose photo", { pickers.pick(1) }, small = true, style = ButtonStyle.Outline, leading = HopIcons.Photo, modifier = Modifier.weight(1f).testTag("onboard-choose-photo"))
+                    PillButton("Take photo", pickers.takePhoto, small = true, style = ButtonStyle.Outline, leading = HopIcons.Camera, modifier = Modifier.weight(1f).testTag("onboard-take-photo"))
                 }
                 if (state.encoding) {
                     Spacer(Modifier.height(Space.s))

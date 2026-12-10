@@ -38,10 +38,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.TextUnit
-import androidx.compose.ui.unit.TextUnitType
 import androidx.compose.ui.unit.dp
 import social.hop.ui.LocalNavigator
 import social.hop.ui.components.Hairline
@@ -81,8 +78,8 @@ fun SettingsHeader(title: String, first: Boolean = false) {
         Hairline()
     }
     Text(
-        title.uppercase(),
-        style = HopTheme.type.caption.copy(fontWeight = FontWeight.SemiBold, letterSpacing = TextUnit(0.06f, TextUnitType.Em)),
+        title,
+        style = HopTheme.type.section,
         color = HopTheme.colors.secondary,
         modifier = Modifier.padding(start = Space.page, end = Space.page, top = if (first) Space.l else Space.xl, bottom = Space.s),
     )

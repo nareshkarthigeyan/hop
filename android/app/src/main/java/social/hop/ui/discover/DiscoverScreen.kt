@@ -538,8 +538,8 @@ private fun SearchResultsList(
 private fun SectionLabel(text: String) {
     Text(
         text,
-        style = HopTheme.type.headline,
-        color = HopTheme.colors.text,
-        modifier = Modifier.padding(start = Space.page, end = Space.page, top = Space.l, bottom = Space.xs),
+        style = HopTheme.type.section,
+        color = HopTheme.colors.secondary,
+        modifier = Modifier.padding(start = Space.page, end = Space.page, top = Space.xl, bottom = Space.s),
     )
 }

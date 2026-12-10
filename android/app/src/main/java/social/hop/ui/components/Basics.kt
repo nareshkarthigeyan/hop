@@ -265,7 +265,8 @@ fun HopTopBar(
                 if (onBack != null) {
                     HopIconButton(HopIcons.Back, "Back", onBack)
                 } else {
-                    Spacer(Modifier.width(12.dp))
+                    // 4 + 8 + the title's 4: the title lines up with the 16 dp page gutter.
+                    Spacer(Modifier.width(Space.s))
                 }
                 Box(Modifier.weight(1f), contentAlignment = if (centered) Alignment.Center else Alignment.CenterStart) {
                     if (centered) {
@@ -275,11 +276,11 @@ fun HopTopBar(
                     } else if (title != null) {
                         Text(
                             title,
-                            style = HopTheme.type.headline.copy(fontSize = androidx.compose.ui.unit.TextUnit(17f, androidx.compose.ui.unit.TextUnitType.Sp)),
+                            style = HopTheme.type.barTitle,
                             color = c.text,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(start = if (onBack != null) 4.dp else 4.dp),
+                            modifier = Modifier.padding(start = 4.dp),
                         )
                     }
                 }
@@ -293,7 +294,7 @@ fun HopTopBar(
                     } else if (title != null) {
                         Text(
                             title,
-                            style = HopTheme.type.headline.copy(fontSize = androidx.compose.ui.unit.TextUnit(17f, androidx.compose.ui.unit.TextUnitType.Sp)),
+                            style = HopTheme.type.barTitle,
                             color = c.text,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
