@@ -564,6 +564,17 @@ impl HopNode {
         self.block_on(join).map(|_| ()).map_err(net_err)
     }
 
+    /// Rust-only (tests): the network to these feeds is "gone" for Jam frames
+    /// from now on; an empty list heals it.
+    #[doc(hidden)]
+    pub fn jam_test_cut(&self, feeds: Vec<String>) {
+        let peers = feeds
+            .iter()
+            .filter_map(|f| PublicKey::parse(f).ok())
+            .collect();
+        self.with_net(|n| n.jam_test_cut(peers));
+    }
+
     fn post_invite(&self, key: &ChatKey, invite: &JamInvite) -> Result<(), HopError> {
         self.send_chat_body(key, ChatBody::JamInvite(invite.clone()))?;
         Ok(())

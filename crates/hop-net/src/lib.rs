@@ -91,6 +91,9 @@ pub struct NetConfig {
     pub max_members: usize,
     /// jam: speak only `hop/jam/1`, like 0.6 (tests of mixed rooms).
     pub jam_v1_only: bool,
+    /// jam: speak `hop/jam/2` and `hop/jam/1` and never merge rooms, like 0.7.0
+    /// (tests of mixed rooms).
+    pub jam_v2_only: bool,
 }
 
 impl Default for NetConfig {
@@ -118,6 +121,7 @@ impl Default for NetConfig {
             open_joins: true,
             max_members: 100_000,
             jam_v1_only: false,
+            jam_v2_only: false,
         }
     }
 }
@@ -223,7 +227,10 @@ impl Net {
             // calls: group-call presence (0.4)
             hop_proto::call::PRESENCE_ALPN.to_vec(),
         ];
-        // jam: listen and watch together; hop/jam/2 (0.7) is preferred over hop/jam/1.
+        // jam: listen and watch together; newest first: hop/jam/3 (0.8), hop/jam/2 (0.7.0), hop/jam/1.
+        if !cfg.jam_v1_only && !cfg.jam_v2_only {
+            alpns.push(hop_proto::jam::ALPN_V3.to_vec());
+        }
         if !cfg.jam_v1_only {
             alpns.push(hop_proto::jam::ALPN_V2.to_vec());
         }
@@ -503,6 +510,14 @@ impl Net {
     /// The room's chat as this phone saw it, oldest first.
     pub fn jam_chat_log(&self) -> Vec<hop_proto::jam::ChatLine> {
         self.shared.jam_chat_log()
+    }
+
+    /// Tests: Jam frames to and from `peers` are dropped from now on (and
+    /// dials to them fail), as if the network between us were gone. An
+    /// empty list heals it.
+    #[doc(hidden)]
+    pub fn jam_test_cut(&self, peers: Vec<PublicKey>) {
+        self.shared.jam_test_cut(peers)
     }
 
     /// My current addresses, for invites.

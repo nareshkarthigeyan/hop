@@ -902,3 +902,220 @@ fn everyone_hears_who_did_what() {
     std::thread::sleep(std::time::Duration::from_millis(500));
     assert!(!actions(&a_log).iter().any(|x| x.1 == "ended"));
 }
+
+// ------------------------------------------------------------- splits (#87)
+
+/// A phone that speaks Jam like 0.7.0: `hop/jam/2` at most, and never merges rooms.
+fn v07_node(net: &mut Net) -> Arc<HopNode> {
+    let dir = net.dir();
+    let mut opts = net.opts(false);
+    opts.net.as_mut().unwrap().jam_v2_only = true;
+    let n = HopNode::open_with(&dir, NodeConfig::default(), opts).unwrap();
+    n.start().unwrap();
+    n.post("hello".into(), None, None).unwrap();
+    n
+}
+
+/// Long enough for a host to be given up on, a successor to be skipped and a
+/// split to be found again.
+const SPLIT: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// The network between `n` and `others` is gone (for Jam frames) until the next cut.
+fn cut(n: &HopNode, others: &[&Arc<HopNode>]) {
+    n.jam_test_cut(others.iter().map(|o| o.feed_id()).collect());
+}
+
+/// Everyone in `group` follows the same host, which hosts all of them (and
+/// only them), and they're in sync.
+fn one_room(group: &[&Arc<HopNode>]) -> bool {
+    let Some(first) = jam(group[0]) else {
+        return false;
+    };
+    let host = first.host.feed.clone();
+    group.iter().all(|n| {
+        jam(n).is_some_and(|v| {
+            v.connected
+                && v.host.feed == host
+                && v.am_host == (n.feed_id() == host)
+                && v.members.len() == group.len()
+        })
+    }) && group.windows(2).all(|w| in_sync(w[0], w[1]))
+}
+
+/// A group Jam hosted by the first of `n` phones, everyone else joined in order.
+fn group_jam(people: Vec<Arc<HopNode>>) -> String {
+    for (i, a) in people.iter().enumerate() {
+        for b in &people[i + 1..] {
+            friends(a, b);
+        }
+    }
+    let g = people[0]
+        .create_group(
+            "Room".into(),
+            people[1..].iter().map(|p| p.feed_id()).collect(),
+        )
+        .unwrap();
+    people[0].jam_start(g.id.clone(), "Room".into()).unwrap();
+    for (i, n) in people.iter().enumerate().skip(1) {
+        assert!(wait_until(T, || invite(n, &g.id).is_some()).is_some());
+        n.jam_join(g.id.clone(), invite(n, &g.id).unwrap().id)
+            .unwrap();
+        assert!(
+            wait_until(T, || jam(&people[0])
+                .is_some_and(|v| v.members.len() == i + 1))
+            .is_some()
+        );
+    }
+    g.id
+}
+
+#[test]
+fn the_host_drops_and_two_members_take_over_at_once() {
+    let mut net = Net::new();
+    let (h, a, b, c) = (
+        node(&mut net),
+        node(&mut net),
+        node(&mut net),
+        node(&mut net),
+    );
+    group_jam(vec![h.clone(), a.clone(), b.clone(), c.clone()]);
+    h.jam_command(JamCommand::Add {
+        tracks: vec![track("aaaaaaaaaaa", "One"), track("bbbbbbbbbbb", "Two")],
+        play_next: false,
+    })
+    .unwrap();
+    assert!(wait_until(T, || one_room(&[&h, &a, &b, &c])).is_some());
+
+    // H's phone dies. A is next, but B can't reach A: B takes over too.
+    cut(&h, &[&a, &b, &c]);
+    cut(&a, &[&h, &b]);
+    cut(&b, &[&h, &a]);
+    cut(&c, &[&h]);
+    assert!(
+        wait_until(SPLIT, || jam(&a).is_some_and(|v| v.am_host)
+            && jam(&b).is_some_and(|v| v.am_host))
+        .is_some(),
+        "two members host the same room"
+    );
+
+    // A and B can reach each other again: one room, nothing lost.
+    cut(&a, &[&h]);
+    cut(&b, &[&h]);
+    assert!(
+        wait_until(SPLIT, || one_room(&[&a, &b, &c])).is_some(),
+        "the two hosts merge: {:?}",
+        [&a, &b, &c].map(|n| jam(n).map(|v| (v.host.feed, v.members.len())))
+    );
+    assert_eq!(videos(&jam(&c).unwrap()), ["aaaaaaaaaaa", "bbbbbbbbbbb"]);
+}
+
+#[test]
+fn two_rooms_with_the_same_id_merge() {
+    let mut net = Net::new();
+    let (h, a, b, c) = (
+        node(&mut net),
+        node(&mut net),
+        node(&mut net),
+        node(&mut net),
+    );
+    for (x, y) in [(&h, &a), (&h, &b), (&h, &c), (&a, &b), (&a, &c), (&b, &c)] {
+        friends(x, y);
+    }
+    let g = h
+        .create_group("Room".into(), vec![a.feed_id(), b.feed_id(), c.feed_id()])
+        .unwrap();
+    h.jam_start(g.id.clone(), "Room".into()).unwrap();
+    for n in [&a, &b, &c] {
+        assert!(wait_until(T, || invite(n, &g.id).is_some()).is_some());
+    }
+    a.jam_join(g.id.clone(), invite(&a, &g.id).unwrap().id)
+        .unwrap();
+    assert!(wait_until(T, || one_room(&[&h, &a])).is_some());
+
+    // H and A lose each other: each hosts the room alone.
+    cut(&h, &[&a, &c]);
+    cut(&a, &[&h]);
+    cut(&c, &[&h]);
+    assert!(
+        wait_until(SPLIT, || jam(&a).is_some_and(|v| v.am_host)
+            && jam(&h).is_some_and(|v| v.am_host && v.members.len() == 1))
+        .is_some()
+    );
+    // B joins through H, C (who can't reach H) through A: two rooms with one id.
+    b.jam_join(g.id.clone(), invite(&b, &g.id).unwrap().id)
+        .unwrap();
+    c.jam_join(g.id.clone(), invite(&c, &g.id).unwrap().id)
+        .unwrap();
+    assert!(wait_until(T, || one_room(&[&h, &b]) && one_room(&[&a, &c])).is_some());
+    b.jam_command(JamCommand::Add {
+        tracks: vec![track("hhhhhhhhhhh", "Here")],
+        play_next: false,
+    })
+    .unwrap();
+    c.jam_command(JamCommand::Add {
+        tracks: vec![track("ttttttttttt", "There")],
+        play_next: false,
+    })
+    .unwrap();
+    assert!(
+        wait_until(T, || jam(&h).is_some_and(|v| v.queue.len() == 1)
+            && jam(&a).is_some_and(|v| v.queue.len() == 1))
+        .is_some()
+    );
+
+    // The network heals: one room of four with both songs.
+    for n in [&h, &a, &b, &c] {
+        cut(n, &[]);
+    }
+    assert!(
+        wait_until(SPLIT, || one_room(&[&h, &a, &b, &c])
+            && jam(&h).is_some_and(|v| v.queue.len() == 2))
+        .is_some(),
+        "the rooms merge: {:?}",
+        [&h, &a, &b, &c].map(|n| jam(n).map(|v| (v.host.feed, v.members.len(), v.queue.len())))
+    );
+    let mut songs = videos(&jam(&b).unwrap());
+    songs.sort();
+    assert_eq!(songs, ["hhhhhhhhhhh", "ttttttttttt"]);
+}
+
+#[test]
+fn a_0_8_host_moves_to_a_0_7_host_of_the_same_room() {
+    let mut net = Net::new();
+    let h = v07_node(&mut net);
+    let a = node(&mut net);
+    group_jam(vec![h.clone(), a.clone()]);
+    add_many(&h, 3);
+    assert!(wait_until(T, || one_room(&[&h, &a])).is_some());
+
+    // A loses H and takes over; H (0.7.0) never looks for other hosts.
+    cut(&h, &[&a]);
+    cut(&a, &[&h]);
+    assert!(
+        wait_until(SPLIT, || jam(&a).is_some_and(|v| v.am_host)
+            && jam(&h).is_some_and(|v| v.members.len() == 1))
+        .is_some()
+    );
+    cut(&h, &[]);
+    cut(&a, &[]);
+    assert!(
+        wait_until(SPLIT, || one_room(&[&h, &a])
+            && jam(&a).is_some_and(|v| v.host.feed == h.feed_id()))
+        .is_some(),
+        "A moves to the 0.7.0 host"
+    );
+
+    // A 0.7.0 host can't read Shuffle: it goes as moves, and A stays in the room.
+    let mut order = up_next(&jam(&a).unwrap());
+    order.reverse();
+    a.jam_command(JamCommand::Shuffle {
+        order: order.clone(),
+    })
+    .unwrap();
+    assert!(
+        wait_until(T, || one_room(&[&h, &a])
+            && jam(&h).is_some_and(|v| up_next(&v) == order))
+        .is_some(),
+        "a 0.7.0 host takes the shuffle as moves"
+    );
+}

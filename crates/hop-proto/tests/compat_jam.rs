@@ -416,7 +416,7 @@ fn long_queues_reach_0_6_phones_as_a_window() {
     assert_eq!(w.current, Some(2500));
     // The whole queue never goes in one State.
     assert!(Frame::State(s.clone()).encode().is_err());
-    // The long-queue frames and Clear are unreadable to 0.6: hop/jam/2 only.
+    // The long-queue frames and Clear are unreadable to 0.6 (and 0.7.0): hop/jam/3 only.
     for f in s.sync_frames().into_iter().take(2).chain([
         Frame::Resync,
         Frame::Applied {

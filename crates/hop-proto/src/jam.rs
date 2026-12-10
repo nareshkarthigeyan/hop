@@ -43,21 +43,32 @@
 //! leaves (`Leave`); everyone, a 0.6 phone included, then follows the usual
 //! hand-over to the first remaining member, and the old host rejoins.
 //!
-//! ## Long queues (0.7)
+//! ## Long queues and merging rooms: `hop/jam/3` (0.8)
 //!
-//! A 0.6 phone accepts at most [`MAX_QUEUE`] tracks in a [`JamState`], and every
-//! frame is at most [`MAX_FRAME`]. A 0.7 host keeps up to [`MAX_QUEUE_V2`]:
+//! 0.7.0 shipped `hop/jam/2` with [`Frame::Control`] as its only new frame, so
+//! everything after it travels only on links that negotiated [`ALPN_V3`]: a 0.8
+//! phone offers `hop/jam/3`, `hop/jam/2`, `hop/jam/1` in that order and serves
+//! all three, and gives a `hop/jam/2` link exactly the 0.7.0 frames.
 //!
-//! - `hop/jam/1` links get [`JamState::window`]: the same state with a slice of
+//! A 0.6 or 0.7 phone accepts at most [`MAX_QUEUE`] tracks in a [`JamState`], and every
+//! frame is at most [`MAX_FRAME`]. A 0.8 host keeps up to [`MAX_QUEUE_V2`]:
+//!
+//! - `hop/jam/1` and `hop/jam/2` links get [`JamState::window`]: the same state with a slice of
 //!   at most [`MAX_QUEUE`] tracks around the current one. A `Move` from such a
 //!   member names an index in that slice; the host shifts it by
 //!   [`JamState::window_start`].
-//! - `hop/jam/2` links get [`Frame::Applied`] after every change (the command,
+//! - `hop/jam/3` links get [`Frame::Applied`] after every change (the command,
 //!   which members replay with [`JamState::apply`]) instead of the whole state,
 //!   and the whole state only when they need it (joining, [`Frame::Resync`]):
 //!   a `State` when it fits, else [`Frame::Sync`] followed by [`Frame::Tracks`]
 //!   ([`JamState::sync_frames`], put back together by [`SyncAssembler`]).
-//! - [`Command::Clear`] travels only on `hop/jam/2` links.
+//! - [`Command::Clear`] and [`Command::Shuffle`] travel only on `hop/jam/3` links.
+//!
+//! Two hosts of the same room (a split: members that lost the host took over
+//! while others still had it) find each other with [`Frame::Probe`] and merge:
+//! the host with the lower key hands its members over to the higher one with
+//! `Presence` and `Leave`, the same frames as "make host", which every version
+//! follows. A 0.6 or 0.7 host never merges, so a 0.8 host meeting one moves to it.
 
 use serde::{Deserialize, Serialize};
 
@@ -65,8 +76,11 @@ use crate::ProtoError;
 use crate::message::bad_chars;
 
 pub const ALPN: &[u8] = b"hop/jam/1";
-/// `hop/jam/1` plus [`Frame::Control`] (0.7). Offered first; 0.6 phones only speak [`ALPN`].
+/// `hop/jam/1` plus [`Frame::Control`] (0.7.0); 0.6 phones only speak [`ALPN`].
 pub const ALPN_V2: &[u8] = b"hop/jam/2";
+/// `hop/jam/2` plus long queues, [`Command::Clear`], [`Command::Shuffle`] and
+/// [`Frame::Probe`] (0.8). Offered first.
+pub const ALPN_V3: &[u8] = b"hop/jam/3";
 /// Largest frame body (a Welcome with a full `hop/jam/1` queue and recent chat fits).
 pub const MAX_FRAME: usize = 256 * 1024;
 /// People in one room, the host included.
@@ -75,7 +89,7 @@ pub const MAX_MEMBERS: usize = 16;
 /// so the most a `State` or `Welcome` carries, and the most tracks in one `Add`
 /// or one [`Frame::Tracks`].
 pub const MAX_QUEUE: usize = 200;
-/// Tracks in a room's queue on a 0.7 host. Not unlimited: every member holds
+/// Tracks in a room's queue on a 0.8 host. Not unlimited: every member holds
 /// the whole queue in memory and the app shows it as one list, and a new
 /// member downloads it (25 frames at most). 5,000 songs is two weeks of music.
 pub const MAX_QUEUE_V2: usize = 5000;
@@ -212,14 +226,14 @@ pub enum Command {
     Ended {
         item: u32,
     },
-    /// `hop/jam/2` only (0.7): takes every track out of the queue except the
+    /// `hop/jam/3` only (0.8): takes every track out of the queue except the
     /// current one, which keeps playing.
     Clear,
-    /// `hop/jam/2` only (0.7): puts the tracks after the current one (all of
+    /// `hop/jam/3` only (0.8): puts the tracks after the current one (all of
     /// them with none current) in this order, by id: a shuffle, drawn by the
     /// sender. Ids that aren't there are skipped; tracks not named keep their
     /// order after the named ones. The current track keeps playing. A member of
-    /// a 0.6 host sends the same as `Move`s.
+    /// a 0.6 or 0.7 host sends the same as `Move`s.
     Shuffle {
         order: Vec<u32>,
     },
@@ -516,7 +530,7 @@ impl JamState {
         }
     }
 
-    /// The whole state for a `hop/jam/2` member: a `State` when the queue fits
+    /// The whole state for a `hop/jam/3` member: a `State` when the queue fits
     /// in one, else a [`Frame::Sync`] and [`Frame::Tracks`] of [`MAX_QUEUE`] each.
     pub fn sync_frames(&self) -> Vec<Frame> {
         if self.queue.len() <= MAX_QUEUE {
@@ -756,9 +770,9 @@ pub enum Frame {
         t_ms: i64,
         host_ms: i64,
     },
-    /// `hop/jam/2` only, from the host: who may control the player.
+    /// `hop/jam/2` and `hop/jam/3` only, from the host: who may control the player.
     Control(Control),
-    /// `hop/jam/2` only, from the host, after every change instead of `State`:
+    /// `hop/jam/3` only, from the host, after every change instead of `State`:
     /// it applied `cmd` from `by` at its time `at_ms`, and the state is now at
     /// `rev`. A member whose state is at `rev - 1` replays it
     /// ([`JamState::apply`]); any other member asks for [`Frame::Resync`].
@@ -768,16 +782,25 @@ pub enum Frame {
         at_ms: i64,
         rev: u64,
     },
-    /// `hop/jam/2` only, member → host: send me the whole state.
+    /// `hop/jam/3` only, member → host: send me the whole state.
     Resync,
-    /// `hop/jam/2` only, from the host: a whole state too long for a `State`.
+    /// `hop/jam/3` only, from the host: a whole state too long for a `State`.
     /// [`Frame::Tracks`] with the same `rev` follow, in order, until `total`
     /// tracks have come.
     Sync(SyncHead),
-    /// `hop/jam/2` only, from the host: the next tracks of a [`Frame::Sync`].
+    /// `hop/jam/3` only, from the host: the next tracks of a [`Frame::Sync`].
     Tracks {
         rev: u64,
         tracks: Vec<Track>,
+    },
+    /// `hop/jam/3` only, a first frame instead of `Join`: who hosts this room
+    /// as far as you know? Answered like a `Join` without joining: `Redirect`
+    /// to the host (yourself when hosting), or `Refused`. A host asks this of
+    /// everyone it has seen in the room and isn't linked to, to find a second
+    /// host of the same room.
+    Probe {
+        room: RoomId,
+        token: Token,
     },
 }
 
