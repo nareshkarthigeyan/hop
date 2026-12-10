@@ -901,6 +901,30 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_nudge_with(
     ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_file_accept(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_file_accept_path(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_file_cancel(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_file_decline(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_file_forget(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_file_offer(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_file_offer_path(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_file_pause(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_file_peek(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_file_reopen(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_file_resume(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_file_transfers(
+    ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_friend_requests(
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_friend_requests_sent(
@@ -1284,6 +1308,30 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_hop_core_fn_method_hopnode_nudge_with(`ptr`: Long,`feed`: RustBuffer.ByValue,`kind`: Byte,`data`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Long
+    external fun uniffi_hop_core_fn_method_hopnode_file_accept(`ptr`: Long,`chat`: RustBuffer.ByValue,`card`: RustBuffer.ByValue,`fd`: Int,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_hop_core_fn_method_hopnode_file_accept_path(`ptr`: Long,`chat`: RustBuffer.ByValue,`card`: RustBuffer.ByValue,`path`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_hop_core_fn_method_hopnode_file_cancel(`ptr`: Long,`id`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_hop_core_fn_method_hopnode_file_decline(`ptr`: Long,`chat`: RustBuffer.ByValue,`card`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_hop_core_fn_method_hopnode_file_forget(`ptr`: Long,`id`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_hop_core_fn_method_hopnode_file_offer(`ptr`: Long,`chat`: RustBuffer.ByValue,`fd`: Int,`name`: RustBuffer.ByValue,`mime`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_hop_core_fn_method_hopnode_file_offer_path(`ptr`: Long,`chat`: RustBuffer.ByValue,`path`: RustBuffer.ByValue,`name`: RustBuffer.ByValue,`mime`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_hop_core_fn_method_hopnode_file_pause(`ptr`: Long,`id`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_hop_core_fn_method_hopnode_file_peek(`ptr`: Long,`chat`: RustBuffer.ByValue,`card`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_hop_core_fn_method_hopnode_file_reopen(`ptr`: Long,`id`: RustBuffer.ByValue,`fd`: Int,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_hop_core_fn_method_hopnode_file_resume(`ptr`: Long,`id`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_hop_core_fn_method_hopnode_file_transfers(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_hop_core_fn_method_hopnode_friend_requests(`ptr`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_hop_core_fn_method_hopnode_friend_requests_sent(`ptr`: Long,uniffi_out_err: Pointer, 
@@ -1812,6 +1860,42 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_nudge_with() and 0xFFFF) != 32099) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_file_accept() and 0xFFFF) != 46440) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_file_accept_path() and 0xFFFF) != 40875) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_file_cancel() and 0xFFFF) != 24301) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_file_decline() and 0xFFFF) != 48912) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_file_forget() and 0xFFFF) != 9114) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_file_offer() and 0xFFFF) != 52862) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_file_offer_path() and 0xFFFF) != 16918) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_file_pause() and 0xFFFF) != 18842) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_file_peek() and 0xFFFF) != 59365) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_file_reopen() and 0xFFFF) != 10529) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_file_resume() and 0xFFFF) != 60716) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_file_transfers() and 0xFFFF) != 59464) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_friend_requests() and 0xFFFF) != 12421) {
@@ -2459,6 +2543,29 @@ public object FfiConverterUInt: FfiConverter<UInt, Int> {
 /**
  * @suppress
  */
+public object FfiConverterInt: FfiConverter<Int, Int> {
+    override fun lift(value: Int): Int {
+        return value
+    }
+
+    override fun read(buf: ByteBuffer): Int {
+        return buf.getInt()
+    }
+
+    override fun lower(value: Int): Int {
+        return value
+    }
+
+    override fun allocationSize(value: Int) = 4UL
+
+    override fun write(value: Int, buf: ByteBuffer) {
+        buf.putInt(value)
+    }
+}
+
+/**
+ * @suppress
+ */
 public object FfiConverterULong: FfiConverter<ULong, Long> {
     override fun lift(value: Long): ULong {
         return value.toULong()
@@ -3004,6 +3111,69 @@ public interface HopNodeInterface {
      * every [`WAR_REPLY_GAP_MS`] (nudge wars). Returns when it was sent.
      */
     fun `nudgeWith`(`feed`: kotlin.String, `kind`: kotlin.UByte, `data`: kotlin.ByteArray): kotlin.Long
+    
+    /**
+     * money lane: accepts the offer on `card` from `chat`, writing into `fd` (opened for
+     * reading and writing). Starts the download; progress comes as `FileTransfer` events.
+     */
+    fun `fileAccept`(`chat`: kotlin.String, `card`: kotlin.String, `fd`: kotlin.Int): FileTransferView
+    
+    /**
+     * money lane: accepts into the file at `path` (created if missing).
+     */
+    fun `fileAcceptPath`(`chat`: kotlin.String, `card`: kotlin.String, `path`: kotlin.String): FileTransferView
+    
+    /**
+     * money lane: cancels a transfer for both of us (the other phone hears it).
+     */
+    fun `fileCancel`(`id`: kotlin.String)
+    
+    fun `fileDecline`(`chat`: kotlin.String, `card`: kotlin.String)
+    
+    /**
+     * money lane: forgets a finished transfer (the received file stays where it was saved).
+     */
+    fun `fileForget`(`id`: kotlin.String)
+    
+    /**
+     * money lane (#94): offers a file to a friend (`chat` is their feed id). `fd` is an open
+     * file descriptor the app hands over (it's closed when the offer ends). Hashes the file,
+     * then posts the offer card in our private chat.
+     */
+    fun `fileOffer`(`chat`: kotlin.String, `fd`: kotlin.Int, `name`: kotlin.String, `mime`: kotlin.String): FileTransferView
+    
+    /**
+     * money lane: offers the file at `path` (desktop, tests).
+     */
+    fun `fileOfferPath`(`chat`: kotlin.String, `path`: kotlin.String, `name`: kotlin.String, `mime`: kotlin.String): FileTransferView
+    
+    /**
+     * money lane: pauses a transfer (mine or theirs). Nothing is lost.
+     */
+    fun `filePause`(`id`: kotlin.String)
+    
+    /**
+     * money lane: declines the offer on `card`.
+     * The first bytes of the file offered on `card` (up to 4 KiB), fetched from the sender and
+     * checked against the offer, so the app can tell what it really is before accepting.
+     */
+    fun `filePeek`(`chat`: kotlin.String, `card`: kotlin.String): kotlin.ByteArray
+    
+    /**
+     * money lane: hands a transfer its file again after a restart (the original for an
+     * offer, the destination for a download), and resumes it unless it was paused.
+     */
+    fun `fileReopen`(`id`: kotlin.String, `fd`: kotlin.Int): FileTransferView
+    
+    /**
+     * money lane: resumes a paused transfer.
+     */
+    fun `fileResume`(`id`: kotlin.String)
+    
+    /**
+     * money lane: every transfer on this phone, newest offers first.
+     */
+    fun `fileTransfers`(): List<FileTransferView>
     
     /**
      * People who follow me and whom I do not follow (friend requests to
@@ -4612,6 +4782,231 @@ open class HopNode: Disposable, AutoCloseable, HopNodeInterface
         FfiConverterString.lower(`feed`),
         FfiConverterUByte.lower(`kind`),
         FfiConverterByteArray.lower(`data`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * money lane: accepts the offer on `card` from `chat`, writing into `fd` (opened for
+     * reading and writing). Starts the download; progress comes as `FileTransfer` events.
+     */
+    @Throws(HopException::class)override fun `fileAccept`(`chat`: kotlin.String, `card`: kotlin.String, `fd`: kotlin.Int): FileTransferView {
+            return FfiConverterTypeFileTransferView.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_file_accept(
+        it,
+        
+        FfiConverterString.lower(`chat`),
+        FfiConverterString.lower(`card`),
+        FfiConverterInt.lower(`fd`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * money lane: accepts into the file at `path` (created if missing).
+     */
+    @Throws(HopException::class)override fun `fileAcceptPath`(`chat`: kotlin.String, `card`: kotlin.String, `path`: kotlin.String): FileTransferView {
+            return FfiConverterTypeFileTransferView.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_file_accept_path(
+        it,
+        
+        FfiConverterString.lower(`chat`),
+        FfiConverterString.lower(`card`),
+        FfiConverterString.lower(`path`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * money lane: cancels a transfer for both of us (the other phone hears it).
+     */
+    @Throws(HopException::class)override fun `fileCancel`(`id`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_file_cancel(
+        it,
+        
+        FfiConverterString.lower(`id`),_status)
+}
+    }
+    
+    
+
+    
+    @Throws(HopException::class)override fun `fileDecline`(`chat`: kotlin.String, `card`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_file_decline(
+        it,
+        
+        FfiConverterString.lower(`chat`),
+        FfiConverterString.lower(`card`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * money lane: forgets a finished transfer (the received file stays where it was saved).
+     */
+    @Throws(HopException::class)override fun `fileForget`(`id`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_file_forget(
+        it,
+        
+        FfiConverterString.lower(`id`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * money lane (#94): offers a file to a friend (`chat` is their feed id). `fd` is an open
+     * file descriptor the app hands over (it's closed when the offer ends). Hashes the file,
+     * then posts the offer card in our private chat.
+     */
+    @Throws(HopException::class)override fun `fileOffer`(`chat`: kotlin.String, `fd`: kotlin.Int, `name`: kotlin.String, `mime`: kotlin.String): FileTransferView {
+            return FfiConverterTypeFileTransferView.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_file_offer(
+        it,
+        
+        FfiConverterString.lower(`chat`),
+        FfiConverterInt.lower(`fd`),
+        FfiConverterString.lower(`name`),
+        FfiConverterString.lower(`mime`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * money lane: offers the file at `path` (desktop, tests).
+     */
+    @Throws(HopException::class)override fun `fileOfferPath`(`chat`: kotlin.String, `path`: kotlin.String, `name`: kotlin.String, `mime`: kotlin.String): FileTransferView {
+            return FfiConverterTypeFileTransferView.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_file_offer_path(
+        it,
+        
+        FfiConverterString.lower(`chat`),
+        FfiConverterString.lower(`path`),
+        FfiConverterString.lower(`name`),
+        FfiConverterString.lower(`mime`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * money lane: pauses a transfer (mine or theirs). Nothing is lost.
+     */
+    @Throws(HopException::class)override fun `filePause`(`id`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_file_pause(
+        it,
+        
+        FfiConverterString.lower(`id`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * money lane: declines the offer on `card`.
+     * The first bytes of the file offered on `card` (up to 4 KiB), fetched from the sender and
+     * checked against the offer, so the app can tell what it really is before accepting.
+     */
+    @Throws(HopException::class)override fun `filePeek`(`chat`: kotlin.String, `card`: kotlin.String): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_file_peek(
+        it,
+        
+        FfiConverterString.lower(`chat`),
+        FfiConverterString.lower(`card`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * money lane: hands a transfer its file again after a restart (the original for an
+     * offer, the destination for a download), and resumes it unless it was paused.
+     */
+    @Throws(HopException::class)override fun `fileReopen`(`id`: kotlin.String, `fd`: kotlin.Int): FileTransferView {
+            return FfiConverterTypeFileTransferView.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_file_reopen(
+        it,
+        
+        FfiConverterString.lower(`id`),
+        FfiConverterInt.lower(`fd`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * money lane: resumes a paused transfer.
+     */
+    @Throws(HopException::class)override fun `fileResume`(`id`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_file_resume(
+        it,
+        
+        FfiConverterString.lower(`id`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * money lane: every transfer on this phone, newest offers first.
+     */override fun `fileTransfers`(): List<FileTransferView> {
+            return FfiConverterSequenceTypeFileTransferView.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_file_transfers(
+        it,
+        _status)
 }
     }
     )
@@ -7949,6 +8344,124 @@ public object FfiConverterTypeDefaultPub: FfiConverterRustBuffer<DefaultPub> {
             FfiConverterString.write(value.`name`, buf)
             FfiConverterString.write(value.`invite`, buf)
             FfiConverterString.write(value.`feed`, buf)
+    }
+}
+
+
+
+/**
+ * A transfer as the app shows it.
+ */
+data class FileTransferView (
+    /**
+     * The offer id (hex).
+     */
+    var `id`: kotlin.String
+    , 
+    /**
+     * The other person's feed id (the private chat).
+     */
+    var `chat`: kotlin.String
+    , 
+    /**
+     * The offer card's message id.
+     */
+    var `card`: kotlin.String
+    , 
+    var `incoming`: kotlin.Boolean
+    , 
+    var `name`: kotlin.String
+    , 
+    var `size`: kotlin.ULong
+    , 
+    var `mime`: kotlin.String
+    , 
+    /**
+     * Bytes received (incoming) or served (outgoing, approximate).
+     */
+    var `done`: kotlin.ULong
+    , 
+    var `bytesPerSec`: kotlin.ULong
+    , 
+    /**
+     * "offered", "waiting" (connecting), "receiving", "sending", "paused", "done",
+     * "cancelled", "declined", "failed", "needs_file" (open the file again after a restart).
+     */
+    var `state`: kotlin.String
+    , 
+    /**
+     * Over a direct path (`Some(true)`), through a relay (`Some(false)`), or not connected.
+     */
+    var `direct`: kotlin.Boolean?
+    , 
+    var `error`: kotlin.String?
+    , 
+    /**
+     * Bytes that crossed the network for `done` (less when compressed).
+     */
+    var `wire`: kotlin.ULong
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFileTransferView: FfiConverterRustBuffer<FileTransferView> {
+    override fun read(buf: ByteBuffer): FileTransferView {
+        return FileTransferView(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalBoolean.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterULong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FileTransferView) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`chat`) +
+            FfiConverterString.allocationSize(value.`card`) +
+            FfiConverterBoolean.allocationSize(value.`incoming`) +
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterULong.allocationSize(value.`size`) +
+            FfiConverterString.allocationSize(value.`mime`) +
+            FfiConverterULong.allocationSize(value.`done`) +
+            FfiConverterULong.allocationSize(value.`bytesPerSec`) +
+            FfiConverterString.allocationSize(value.`state`) +
+            FfiConverterOptionalBoolean.allocationSize(value.`direct`) +
+            FfiConverterOptionalString.allocationSize(value.`error`) +
+            FfiConverterULong.allocationSize(value.`wire`)
+    )
+
+    override fun write(value: FileTransferView, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterString.write(value.`chat`, buf)
+            FfiConverterString.write(value.`card`, buf)
+            FfiConverterBoolean.write(value.`incoming`, buf)
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterULong.write(value.`size`, buf)
+            FfiConverterString.write(value.`mime`, buf)
+            FfiConverterULong.write(value.`done`, buf)
+            FfiConverterULong.write(value.`bytesPerSec`, buf)
+            FfiConverterString.write(value.`state`, buf)
+            FfiConverterOptionalBoolean.write(value.`direct`, buf)
+            FfiConverterOptionalString.write(value.`error`, buf)
+            FfiConverterULong.write(value.`wire`, buf)
     }
 }
 
@@ -11451,6 +11964,18 @@ sealed class HopEvent {
         companion object
     }
     
+    /**
+     * money lane (#94): a file transfer changed (progress, state); see `file_transfers`.
+     */
+    data class FileTransfer(
+        val `id`: kotlin.String) : HopEvent()
+        
+    {
+        
+
+        companion object
+    }
+    
 
     
 
@@ -11536,6 +12061,9 @@ public object FfiConverterTypeHopEvent : FfiConverterRustBuffer<HopEvent>{
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterTypeProfileView.read(buf),
+                )
+            19 -> HopEvent.FileTransfer(
+                FfiConverterString.read(buf),
                 )
             else -> throw RuntimeException("invalid enum value, something is very wrong!!")
         }
@@ -11687,6 +12215,13 @@ public object FfiConverterTypeHopEvent : FfiConverterRustBuffer<HopEvent>{
                 + FfiConverterTypeProfileView.allocationSize(value.`from`)
             )
         }
+        is HopEvent.FileTransfer -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`id`)
+            )
+        }
     }
 
     override fun write(value: HopEvent, buf: ByteBuffer) {
@@ -11798,6 +12333,11 @@ public object FfiConverterTypeHopEvent : FfiConverterRustBuffer<HopEvent>{
                 FfiConverterString.write(value.`groupId`, buf)
                 FfiConverterString.write(value.`groupName`, buf)
                 FfiConverterTypeProfileView.write(value.`from`, buf)
+                Unit
+            }
+            is HopEvent.FileTransfer -> {
+                buf.putInt(19)
+                FfiConverterString.write(value.`id`, buf)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
@@ -12641,6 +13181,38 @@ public object FfiConverterOptionalLong: FfiConverterRustBuffer<kotlin.Long?> {
         } else {
             buf.put(1)
             FfiConverterLong.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalBoolean: FfiConverterRustBuffer<kotlin.Boolean?> {
+    override fun read(buf: ByteBuffer): kotlin.Boolean? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterBoolean.read(buf)
+    }
+
+    override fun allocationSize(value: kotlin.Boolean?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterBoolean.allocationSize(value)
+        }
+    }
+
+    override fun write(value: kotlin.Boolean?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterBoolean.write(value, buf)
         }
     }
 }
@@ -13637,6 +14209,34 @@ public object FfiConverterSequenceTypeDefaultPub: FfiConverterRustBuffer<List<De
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeDefaultPub.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeFileTransferView: FfiConverterRustBuffer<List<FileTransferView>> {
+    override fun read(buf: ByteBuffer): List<FileTransferView> {
+        val len = buf.getInt()
+        return List<FileTransferView>(len) {
+            FfiConverterTypeFileTransferView.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<FileTransferView>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeFileTransferView.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<FileTransferView>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeFileTransferView.write(it, buf)
         }
     }
 }
