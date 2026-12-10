@@ -29,8 +29,9 @@ import social.hop.util.rememberHaptics
  * 42 min" and is disabled until the hour is up. A tap gives a small wiggle and a haptic tick;
  * with reduced motion there is only the haptic.
  */
+/** Milliseconds until [lastSent]'s cool-down ends, counting down while the screen is up. */
 @Composable
-fun NudgeButton(name: String, lastSent: Long?, onNudge: () -> Unit, modifier: Modifier = Modifier) {
+fun rememberNudgeWait(lastSent: Long?): Long {
     val clock = LocalAppContainer.current.clock
     var now by remember { mutableLongStateOf(clock()) }
     val wait = NudgeRules.waitMs(lastSent, now)
@@ -42,12 +43,17 @@ fun NudgeButton(name: String, lastSent: Long?, onNudge: () -> Unit, modifier: Mo
             delay(15_000)
         }
     }
+    return wait
+}
+
+@Composable
+fun NudgeButton(name: String, wait: Long, onNudge: () -> Unit, modifier: Modifier = Modifier) {
     val haptics = rememberHaptics()
     val reduced = HopTheme.reducedMotion
     val angle = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     var sending by remember { mutableStateOf(false) }
-    LaunchedEffect(lastSent) { sending = false }
+    LaunchedEffect(wait > 0) { sending = false }
     PillButton(
         text = NudgeRules.label(wait),
         onClick = {
@@ -82,7 +88,7 @@ fun NudgeButton(name: String, lastSent: Long?, onNudge: () -> Unit, modifier: Mo
         small = true,
         modifier = modifier
             .graphicsLayer { rotationZ = angle.value }
-            .semantics { contentDescription = if (wait <= 0) "Nudge $name" else NudgeRules.label(wait) }
+            .semantics { contentDescription = if (wait <= 0) "Nudge $name" else NudgeRules.waitText(wait).orEmpty() }
             .testTag("nudge-button"),
     )
 }

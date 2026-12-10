@@ -5,7 +5,6 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -39,9 +38,7 @@ import androidx.compose.ui.unit.sp
 import social.hop.data.model.FeedId
 import social.hop.data.model.Karma
 import social.hop.data.model.KarmaKind
-import social.hop.data.model.KarmaLine
 import social.hop.data.model.KarmaMath
-import social.hop.data.model.KarmaRules
 import social.hop.data.model.KarmaTier
 import social.hop.ui.common.LocalAppContainer
 import social.hop.ui.components.HopIcons
@@ -49,7 +46,7 @@ import social.hop.ui.components.HopSheet
 import social.hop.ui.theme.HopTheme
 import social.hop.ui.theme.Space
 
-/** What a karma pill opens: the number, tier, progress, where it came from, and the rules. */
+/** What a karma pill opens: the number, tier, progress, and where it came from. */
 @Composable
 fun KarmaSheet(feed: FeedId, isMe: Boolean, onDismiss: () -> Unit) {
     val container = LocalAppContainer.current
@@ -65,26 +62,16 @@ fun KarmaSheet(feed: FeedId, isMe: Boolean, onDismiss: () -> Unit) {
             if (k == null) {
                 Spacer(Modifier.height(160.dp))
             } else {
-                KarmaSummary(k, isMe)
+                KarmaSummary(k)
                 Spacer(Modifier.height(Space.xl))
                 Breakdown(k)
-                if (!isMe) {
-                    Spacer(Modifier.height(Space.m))
-                    Text(
-                        "Counted from what your phone holds, so it can be lower than on their own phone.",
-                        style = HopTheme.type.caption,
-                        color = HopTheme.colors.tertiary,
-                    )
-                }
-                Spacer(Modifier.height(Space.xl))
-                HowItWorks()
             }
         }
     }
 }
 
 @Composable
-private fun KarmaSummary(k: Karma, isMe: Boolean) {
+private fun KarmaSummary(k: Karma) {
     val c = HopTheme.colors
     val reduced = HopTheme.reducedMotion
     val style = tierStyle(k.tier)
@@ -141,14 +128,6 @@ private fun KarmaSummary(k: Karma, isMe: Boolean) {
             modifier = Modifier.testTag("karma-to-next"),
         )
     }
-    if (isMe && k.receivedTotal > 0) {
-        Spacer(Modifier.height(Space.s))
-        Text(
-            "${KarmaMath.exact(k.receivedTotal)} of it from others' likes, replies and reposts.",
-            style = HopTheme.type.caption,
-            color = c.tertiary,
-        )
-    }
 }
 
 @Composable
@@ -169,43 +148,20 @@ private fun ProgressBar(total: Long, tier: KarmaTier) {
 
 @Composable
 private fun Breakdown(k: Karma) {
-    val doing = k.breakdown.filter { !it.kind.received }
-    val received = k.breakdown.filter { it.kind.received }
+    val c = HopTheme.colors
     if (k.breakdown.isEmpty()) {
-        Text("Nothing yet. Post, reply or like something to start.", style = HopTheme.type.callout, color = HopTheme.colors.secondary)
+        Text("Post, reply or like something to start.", style = HopTheme.type.callout, color = c.secondary)
         return
     }
-    if (doing.isNotEmpty()) Section("From what you do", doing)
-    if (received.isNotEmpty()) {
-        if (doing.isNotEmpty()) Spacer(Modifier.height(Space.l))
-        Section("From others", received)
-    }
-}
-
-@Composable
-private fun Section(title: String, lines: List<KarmaLine>) {
-    val c = HopTheme.colors
-    Text(title.uppercase(), style = HopTheme.type.caption.copy(fontWeight = FontWeight.Medium, letterSpacing = 0.6.sp), color = c.tertiary)
-    Spacer(Modifier.height(Space.xs))
-    for (l in lines) {
+    for (l in k.breakdown.sortedByDescending { it.points }) {
         Row(
             Modifier.fillMaxWidth().padding(vertical = 7.dp).testTag("karma-line-${l.kind.name}"),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.size(28.dp).clip(CircleShape).background(c.raised), contentAlignment = Alignment.Center) {
-                Icon(icon(l.kind), null, Modifier.size(15.dp), tint = c.secondary)
-            }
+            Icon(icon(l.kind), null, Modifier.size(16.dp), tint = c.tertiary)
             Spacer(Modifier.width(Space.m))
             Text(l.kind.title, style = HopTheme.type.body, color = c.text, modifier = Modifier.weight(1f))
-            Text("×${KarmaMath.exact(l.count.toLong())}", style = HopTheme.type.numeric, color = c.tertiary)
-            Spacer(Modifier.width(Space.m))
-            Text(
-                "+${KarmaMath.exact(l.points)}",
-                style = HopTheme.type.numeric.copy(fontWeight = FontWeight.SemiBold),
-                color = c.text,
-                modifier = Modifier.width(56.dp),
-                textAlign = androidx.compose.ui.text.style.TextAlign.End,
-            )
+            Text("+${KarmaMath.exact(l.points)}", style = HopTheme.type.numeric, color = c.secondary)
         }
     }
 }
@@ -222,31 +178,4 @@ private fun icon(k: KarmaKind): ImageVector = when (k) {
     KarmaKind.Friend -> HopIcons.People
     KarmaKind.ProfilePhoto -> HopIcons.Camera
     KarmaKind.Name -> HopIcons.At
-}
-
-@Composable
-private fun HowItWorks() {
-    val c = HopTheme.colors
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.raised).padding(Space.l).testTag("karma-rules")) {
-        Text("How karma works", style = HopTheme.type.headline, color = c.text)
-        Spacer(Modifier.height(Space.s))
-        Text("For what you do", style = HopTheme.type.caption.copy(fontWeight = FontWeight.Medium), color = c.secondary)
-        for ((what, pts) in KarmaRules.doing) RuleRow(what, pts)
-        Spacer(Modifier.height(Space.s))
-        Text("From others", style = HopTheme.type.caption.copy(fontWeight = FontWeight.Medium), color = c.secondary)
-        for ((what, pts) in KarmaRules.received) RuleRow(what, pts)
-        Spacer(Modifier.height(Space.s))
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            for (n in KarmaRules.notes) Text(n, style = HopTheme.type.caption, color = c.secondary)
-        }
-    }
-}
-
-@Composable
-private fun RuleRow(what: String, pts: String) {
-    val c = HopTheme.colors
-    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
-        Text(what, style = HopTheme.type.callout, color = c.text, modifier = Modifier.weight(0.42f))
-        Text(pts, style = HopTheme.type.callout, color = c.secondary, modifier = Modifier.weight(0.58f))
-    }
 }

@@ -89,8 +89,10 @@ class NudgeRulesTest {
         assertEquals(0, NudgeRules.waitMs(1_000, 1_000 + hour))
         assertEquals("Nudge", NudgeRules.label(0))
         // 42 minutes and a bit rounds up.
-        assertEquals("Nudged · try again in 42 min", NudgeRules.label(41 * 60_000L + 1))
-        assertEquals("Nudged · try again in 1 min", NudgeRules.label(1))
+        assertEquals("Nudged", NudgeRules.label(41 * 60_000L + 1))
+        assertEquals("You can nudge again in 42 min", NudgeRules.waitText(41 * 60_000L + 1))
+        assertEquals(null, NudgeRules.waitText(0))
+        assertEquals("You can nudge again in 1 min", NudgeRules.waitText(1))
     }
 
     @Test

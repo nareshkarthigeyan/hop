@@ -85,7 +85,11 @@ object NudgeRules {
     /** Whole minutes, rounded up: "try again in 42 min". */
     fun waitMinutes(waitMs: Long): Long = (waitMs + 59_999) / 60_000
 
-    fun label(waitMs: Long): String = if (waitMs <= 0) "Nudge" else "Nudged · try again in ${waitMinutes(waitMs)} min"
+    /** The button stays short so it never pushes the rest of its row aside; the wait goes under it ([waitText]). */
+    fun label(waitMs: Long): String = if (waitMs <= 0) "Nudge" else "Nudged"
+
+    /** The line under the profile's friends row while a nudge is cooling down; null when it isn't. */
+    fun waitText(waitMs: Long): String? = if (waitMs <= 0) null else "You can nudge again in ${waitMinutes(waitMs)} min"
 
     /**
      * Whether a nudge sent at [ts] gets a notification. Not when the last one I was

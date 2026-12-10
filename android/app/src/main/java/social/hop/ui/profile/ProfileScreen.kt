@@ -882,12 +882,12 @@ private fun ProfileHeader(
             Text(it, style = HopTheme.type.body, color = c.text)
         }
         Spacer(Modifier.height(Space.m))
+        val canNudge = friendState == social.hop.data.FriendState.Friends && !p.blocked
+        val nudgeWait = if (canNudge) rememberNudgeWait(friends.lastNudge) else 0L
         Row(horizontalArrangement = Arrangement.spacedBy(Space.l), verticalAlignment = Alignment.CenterVertically) {
             // 0.6: friends (mutual follows) replace following and followers.
             friends.count?.let { n -> Count(n, if (n == 1) "friend" else "friends", onFriends) }
-            if (friendState == social.hop.data.FriendState.Friends && !p.blocked) {
-                NudgeButton(p.name, friends.lastNudge, onNudge)
-            }
+            if (canNudge) NudgeButton(p.name, nudgeWait, onNudge)
             if (me != null && !p.blocked && (p.isMe || p.hop != null)) {
                 HopBadge(
                     p.hop ?: 0,
@@ -898,6 +898,9 @@ private fun ProfileHeader(
             } else if (!p.isMe) {
                 HopBadge(p.hop)
             }
+        }
+        social.hop.data.NudgeRules.waitText(nudgeWait)?.let {
+            Text(it, style = HopTheme.type.caption, color = c.tertiary, modifier = Modifier.padding(top = Space.xs).testTag("nudge-wait"))
         }
         if (p.blocked) {
             Spacer(Modifier.height(Space.m))
