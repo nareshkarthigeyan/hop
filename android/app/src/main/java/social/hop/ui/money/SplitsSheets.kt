@@ -445,7 +445,7 @@ fun ExpenseDetails(chat: String, e: Expense, people: MoneyPeople, onEdit: () -> 
     HopSheet(onDismiss = onDismiss, tag = "expense-details") {
         Column(Modifier.heightIn(max = 640.dp).verticalScroll(rememberScrollState())) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                ReceiptBadge(40)
+                ReceiptBadge(40, currency = d.currency)
                 Spacer(Modifier.width(Space.m))
                 Column(Modifier.weight(1f)) {
                     Text(d.note.ifBlank { "Expense" }, style = HopTheme.type.headline, color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)

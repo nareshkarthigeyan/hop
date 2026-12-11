@@ -985,6 +985,12 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_jam_start(
     ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_friends_jams(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_jam_join_friend(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_jam_start_personal(
+    ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_karma(
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_karma_many(
@@ -1391,6 +1397,12 @@ internal object UniffiLib {
     external fun uniffi_hop_core_fn_method_hopnode_jam_set_control(`ptr`: Long,`mode`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Unit
     external fun uniffi_hop_core_fn_method_hopnode_jam_start(`ptr`: Long,`chat`: RustBuffer.ByValue,`title`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_hop_core_fn_method_hopnode_friends_jams(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_hop_core_fn_method_hopnode_jam_join_friend(`ptr`: Long,`hostFeed`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_hop_core_fn_method_hopnode_jam_start_personal(`ptr`: Long,`title`: RustBuffer.ByValue,`friendsCanJoin`: Byte,`showToFriends`: Byte,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_hop_core_fn_method_hopnode_karma(`ptr`: Long,`feed`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
@@ -1986,6 +1998,15 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_jam_start() and 0xFFFF) != 23128) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_friends_jams() and 0xFFFF) != 62761) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_jam_join_friend() and 0xFFFF) != 17456) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_jam_start_personal() and 0xFFFF) != 17457) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_karma() and 0xFFFF) != 28436) {
@@ -3342,6 +3363,24 @@ public interface HopNodeInterface {
      * Starts a Jam hosted on this phone and invites `chat` (a private chat or a group).
      */
     fun `jamStart`(`chat`: kotlin.String, `title`: kotlin.String): JamView
+    
+    /**
+     * My friends' personal Jams going on now, most recently active first.
+     */
+    fun `friendsJams`(): List<FriendJamView>
+    
+    /**
+     * Joins `host_feed`'s personal Jam (it must let friends join). Blocks
+     * while someone in it is found: up to ~30 s.
+     */
+    fun `jamJoinFriend`(`hostFeed`: kotlin.String): JamView
+    
+    /**
+     * Starts a personal Jam (#92): not tied to a chat. With `show_to_friends`
+     * my friends see it (sealed to them); with `friends_can_join` any of them
+     * can join, otherwise they only see it.
+     */
+    fun `jamStartPersonal`(`title`: kotlin.String, `friendsCanJoin`: kotlin.Boolean, `showToFriends`: kotlin.Boolean): JamView
     
     /**
      * Kotlin: `karma`. Someone's karma as computed from what this phone
@@ -5554,6 +5593,64 @@ open class HopNode: Disposable, AutoCloseable, HopNodeInterface
         
         FfiConverterString.lower(`chat`),
         FfiConverterString.lower(`title`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * My friends' personal Jams going on now, most recently active first.
+     */
+    @Throws(HopException::class)override fun `friendsJams`(): List<FriendJamView> {
+            return FfiConverterSequenceTypeFriendJamView.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_friends_jams(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Joins `host_feed`'s personal Jam (it must let friends join). Blocks
+     * while someone in it is found: up to ~30 s.
+     */
+    @Throws(HopException::class)override fun `jamJoinFriend`(`hostFeed`: kotlin.String): JamView {
+            return FfiConverterTypeJamView.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_jam_join_friend(
+        it,
+        
+        FfiConverterString.lower(`hostFeed`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Starts a personal Jam (#92): not tied to a chat. With `show_to_friends`
+     * my friends see it (sealed to them); with `friends_can_join` any of them
+     * can join, otherwise they only see it.
+     */
+    @Throws(HopException::class)override fun `jamStartPersonal`(`title`: kotlin.String, `friendsCanJoin`: kotlin.Boolean, `showToFriends`: kotlin.Boolean): JamView {
+            return FfiConverterTypeJamView.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_jam_start_personal(
+        it,
+        
+        FfiConverterString.lower(`title`),
+        FfiConverterBoolean.lower(`friendsCanJoin`),
+        FfiConverterBoolean.lower(`showToFriends`),_status)
 }
     }
     )
@@ -8514,6 +8611,105 @@ public object FfiConverterTypeFriendBirthdayView: FfiConverterRustBuffer<FriendB
 
 
 /**
+ * A friend's personal Jam, as my phone sees it.
+ */
+data class FriendJamView (
+    /**
+     * Hex room id.
+     */
+    var `room`: kotlin.String
+    , 
+    var `host`: ProfileView
+    , 
+    var `title`: kotlin.String
+    , 
+    /**
+     * What's playing (None before the first song).
+     */
+    var `track`: JamTrackView?
+    , 
+    var `playing`: kotlin.Boolean
+    , 
+    /**
+     * Who's in, the host first.
+     */
+    var `listeners`: List<ProfileView>
+    , 
+    /**
+     * The host lets friends join ("Friends can join").
+     */
+    var `canJoin`: kotlin.Boolean
+    , 
+    /**
+     * I'm in it.
+     */
+    var `joined`: kotlin.Boolean
+    , 
+    var `startedMs`: kotlin.Long
+    , 
+    /**
+     * When something last happened in it.
+     */
+    var `activeMs`: kotlin.Long
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFriendJamView: FfiConverterRustBuffer<FriendJamView> {
+    override fun read(buf: ByteBuffer): FriendJamView {
+        return FriendJamView(
+            FfiConverterString.read(buf),
+            FfiConverterTypeProfileView.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalTypeJamTrackView.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterSequenceTypeProfileView.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FriendJamView) = (
+            FfiConverterString.allocationSize(value.`room`) +
+            FfiConverterTypeProfileView.allocationSize(value.`host`) +
+            FfiConverterString.allocationSize(value.`title`) +
+            FfiConverterOptionalTypeJamTrackView.allocationSize(value.`track`) +
+            FfiConverterBoolean.allocationSize(value.`playing`) +
+            FfiConverterSequenceTypeProfileView.allocationSize(value.`listeners`) +
+            FfiConverterBoolean.allocationSize(value.`canJoin`) +
+            FfiConverterBoolean.allocationSize(value.`joined`) +
+            FfiConverterLong.allocationSize(value.`startedMs`) +
+            FfiConverterLong.allocationSize(value.`activeMs`)
+    )
+
+    override fun write(value: FriendJamView, buf: ByteBuffer) {
+            FfiConverterString.write(value.`room`, buf)
+            FfiConverterTypeProfileView.write(value.`host`, buf)
+            FfiConverterString.write(value.`title`, buf)
+            FfiConverterOptionalTypeJamTrackView.write(value.`track`, buf)
+            FfiConverterBoolean.write(value.`playing`, buf)
+            FfiConverterSequenceTypeProfileView.write(value.`listeners`, buf)
+            FfiConverterBoolean.write(value.`canJoin`, buf)
+            FfiConverterBoolean.write(value.`joined`, buf)
+            FfiConverterLong.write(value.`startedMs`, buf)
+            FfiConverterLong.write(value.`activeMs`, buf)
+    }
+}
+
+
+
+/**
  * The group's current invite link, as an admin sees it.
  */
 data class GroupInviteLinkView (
@@ -9589,6 +9785,11 @@ data class JamView (
     var `control`: JamControlMode
     , 
     /**
+     * A personal Jam (#92): not tied to a chat (`chat` is empty).
+     */
+    var `personal`: kotlin.Boolean
+    , 
+    /**
      * Feed ids the host chose (counts while `control` is `Chosen`).
      */
     var `controllers`: List<kotlin.String>
@@ -9627,6 +9828,7 @@ public object FfiConverterTypeJamView: FfiConverterRustBuffer<JamView> {
             FfiConverterULong.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterTypeJamControlMode.read(buf),
+            FfiConverterBoolean.read(buf),
             FfiConverterSequenceString.read(buf),
             FfiConverterBoolean.read(buf),
         )
@@ -9647,6 +9849,7 @@ public object FfiConverterTypeJamView: FfiConverterRustBuffer<JamView> {
             FfiConverterULong.allocationSize(value.`rev`) +
             FfiConverterBoolean.allocationSize(value.`connected`) +
             FfiConverterTypeJamControlMode.allocationSize(value.`control`) +
+            FfiConverterBoolean.allocationSize(value.`personal`) +
             FfiConverterSequenceString.allocationSize(value.`controllers`) +
             FfiConverterBoolean.allocationSize(value.`canControl`)
     )
@@ -9666,6 +9869,7 @@ public object FfiConverterTypeJamView: FfiConverterRustBuffer<JamView> {
             FfiConverterULong.write(value.`rev`, buf)
             FfiConverterBoolean.write(value.`connected`, buf)
             FfiConverterTypeJamControlMode.write(value.`control`, buf)
+            FfiConverterBoolean.write(value.`personal`, buf)
             FfiConverterSequenceString.write(value.`controllers`, buf)
             FfiConverterBoolean.write(value.`canControl`, buf)
     }
@@ -11903,6 +12107,13 @@ sealed class HopEvent {
     }
     
     /**
+     * jam (#92): a friend's personal Jam started, changed or ended: read
+     * `friends_jams` again.
+     */
+    object FriendsJamsChanged : HopEvent()
+    
+    
+    /**
      * jam: someone invited me to a Jam (ring like a call: "Aria started a Jam").
      */
     data class JamInvited(
@@ -12040,29 +12251,30 @@ public object FfiConverterTypeHopEvent : FfiConverterRustBuffer<HopEvent>{
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 )
-            15 -> HopEvent.JamInvited(
+            15 -> HopEvent.FriendsJamsChanged
+            16 -> HopEvent.JamInvited(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterTypeProfileView.read(buf),
                 FfiConverterString.read(buf),
                 )
-            16 -> HopEvent.Typing(
+            17 -> HopEvent.Typing(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 )
-            17 -> HopEvent.ChatApp(
+            18 -> HopEvent.ChatApp(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterUByte.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterByteArray.read(buf),
                 )
-            18 -> HopEvent.GroupJoinRequested(
+            19 -> HopEvent.GroupJoinRequested(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterTypeProfileView.read(buf),
                 )
-            19 -> HopEvent.FileTransfer(
+            20 -> HopEvent.FileTransfer(
                 FfiConverterString.read(buf),
                 )
             else -> throw RuntimeException("invalid enum value, something is very wrong!!")
@@ -12175,6 +12387,12 @@ public object FfiConverterTypeHopEvent : FfiConverterRustBuffer<HopEvent>{
                 + FfiConverterString.allocationSize(value.`room`)
                 + FfiConverterString.allocationSize(value.`chat`)
                 + FfiConverterString.allocationSize(value.`reason`)
+            )
+        }
+        is HopEvent.FriendsJamsChanged -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
             )
         }
         is HopEvent.JamInvited -> {
@@ -12305,8 +12523,12 @@ public object FfiConverterTypeHopEvent : FfiConverterRustBuffer<HopEvent>{
                 FfiConverterString.write(value.`reason`, buf)
                 Unit
             }
-            is HopEvent.JamInvited -> {
+            is HopEvent.FriendsJamsChanged -> {
                 buf.putInt(15)
+                Unit
+            }
+            is HopEvent.JamInvited -> {
+                buf.putInt(16)
                 FfiConverterString.write(value.`chat`, buf)
                 FfiConverterString.write(value.`messageId`, buf)
                 FfiConverterTypeProfileView.write(value.`from`, buf)
@@ -12314,13 +12536,13 @@ public object FfiConverterTypeHopEvent : FfiConverterRustBuffer<HopEvent>{
                 Unit
             }
             is HopEvent.Typing -> {
-                buf.putInt(16)
+                buf.putInt(17)
                 FfiConverterString.write(value.`chat`, buf)
                 FfiConverterString.write(value.`fromFeed`, buf)
                 Unit
             }
             is HopEvent.ChatApp -> {
-                buf.putInt(17)
+                buf.putInt(18)
                 FfiConverterString.write(value.`chat`, buf)
                 FfiConverterString.write(value.`fromFeed`, buf)
                 FfiConverterUByte.write(value.`kind`, buf)
@@ -12329,14 +12551,14 @@ public object FfiConverterTypeHopEvent : FfiConverterRustBuffer<HopEvent>{
                 Unit
             }
             is HopEvent.GroupJoinRequested -> {
-                buf.putInt(18)
+                buf.putInt(19)
                 FfiConverterString.write(value.`groupId`, buf)
                 FfiConverterString.write(value.`groupName`, buf)
                 FfiConverterTypeProfileView.write(value.`from`, buf)
                 Unit
             }
             is HopEvent.FileTransfer -> {
-                buf.putInt(19)
+                buf.putInt(20)
                 FfiConverterString.write(value.`id`, buf)
                 Unit
             }
@@ -13479,6 +13701,38 @@ public object FfiConverterOptionalTypeJamInviteView: FfiConverterRustBuffer<JamI
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeJamTrackView: FfiConverterRustBuffer<JamTrackView?> {
+    override fun read(buf: ByteBuffer): JamTrackView? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeJamTrackView.read(buf)
+    }
+
+    override fun allocationSize(value: JamTrackView?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeJamTrackView.allocationSize(value)
+        }
+    }
+
+    override fun write(value: JamTrackView?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeJamTrackView.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypeJamView: FfiConverterRustBuffer<JamView?> {
     override fun read(buf: ByteBuffer): JamView? {
         if (buf.get().toInt() == 0) {
@@ -14265,6 +14519,34 @@ public object FfiConverterSequenceTypeFriendBirthdayView: FfiConverterRustBuffer
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeFriendBirthdayView.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeFriendJamView: FfiConverterRustBuffer<List<FriendJamView>> {
+    override fun read(buf: ByteBuffer): List<FriendJamView> {
+        val len = buf.getInt()
+        return List<FriendJamView>(len) {
+            FfiConverterTypeFriendJamView.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<FriendJamView>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeFriendJamView.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<FriendJamView>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeFriendJamView.write(it, buf)
         }
     }
 }

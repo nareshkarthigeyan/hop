@@ -76,11 +76,18 @@ internal fun ViewOnceCardFor(chat: String, item: ChatItem, card: ViewOnce.Card, 
         value = when {
             item.fromMe -> if (openers.size >= total) ViewOnceLook.SentOpened else ViewOnceLook.Sent
             else -> when (container.viewOnce.vault.state(card.hash)) {
-                ViewOnceVault.State.Ready -> if (container.backend.viewOnceHeld(card.hash)) {
+                ViewOnceVault.State.Ready -> {
+                    val backend = container.backend
+                    if (!backend.viewOnceHeld(card.hash)) {
+                        value = ViewOnceLook.Waiting
+                        runCatching { backend.viewOnceFetch(card.hash, card.size, item.author.feed) }
+                        // The ciphertext arrives in the background; keep checking while the card is on
+                        // screen so it turns into "Tap to open" without leaving the chat.
+                        while (!runCatching { backend.viewOnceHeld(card.hash) }.getOrDefault(false)) {
+                            kotlinx.coroutines.delay(1_500)
+                        }
+                    }
                     ViewOnceLook.Ready
-                } else {
-                    runCatching { container.backend.viewOnceFetch(card.hash, card.size, item.author.feed) }
-                    ViewOnceLook.Waiting
                 }
                 ViewOnceVault.State.Waiting -> if (myFeed != null && myFeed in ViewOnce.openedBy(item.apps)) ViewOnceLook.Opened else ViewOnceLook.Waiting
                 else -> ViewOnceLook.Opened

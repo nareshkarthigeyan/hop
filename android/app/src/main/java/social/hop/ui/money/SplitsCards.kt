@@ -144,13 +144,13 @@ internal fun toneColor(t: MyPart.Tone): Color = when (t) {
 
 /** A round badge with the receipt glyph. */
 @Composable
-internal fun ReceiptBadge(size: Int = 34, done: Boolean = false) {
+internal fun ReceiptBadge(size: Int = 34, done: Boolean = false, currency: String = "INR") {
     val c = HopTheme.colors
     Box(Modifier.size(size.dp).clip(CircleShape).background(if (done) c.raised else c.accentSoft), contentAlignment = Alignment.Center) {
         if (done) {
             Icon(HopIcons.Check, null, Modifier.size((size * 0.5).dp), tint = c.text)
         } else {
-            Text("₹", style = HopTheme.type.label.copy(fontWeight = FontWeight.Bold), color = c.accentText)
+            Text(social.hop.data.Money.symbol(currency).trim(), style = HopTheme.type.label.copy(fontWeight = FontWeight.Bold), color = c.accentText, maxLines = 1)
         }
     }
 }
@@ -175,7 +175,7 @@ fun ExpenseCard(e: Expense, people: MoneyPeople, onOpen: () -> Unit) {
             .testTag("expense-card"),
     ) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            ReceiptBadge()
+            ReceiptBadge(currency = d.currency)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(
