@@ -2635,7 +2635,7 @@ class FakeBackend(
         return view
     }
 
-    override fun liveJams() = social.hop.jam.LiveJams.flow(this, clock)
+    override fun liveJams() = social.hop.jam.LiveJams.flow(this, clock, tick = false)
     override val personalJams: Boolean get() = true
 
     override suspend fun friendsJams(): List<social.hop.data.model.FriendJam> = io {

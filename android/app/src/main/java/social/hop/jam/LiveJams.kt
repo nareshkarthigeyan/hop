@@ -66,8 +66,12 @@ object LiveJams {
         return personal + groups
     }
 
-    /** Kept fresh: re-read on Jam, group and presence events, and every [REFRESH_MS]. */
-    fun flow(b: HopBackend, clock: () -> Long = System::currentTimeMillis): Flow<List<LiveJam>> = channelFlow {
+    /**
+     * Kept fresh: re-read on Jam, group and presence events, and every [REFRESH_MS] when [tick] is on.
+     * The fake backend turns the timer off: on a test clock a timer that never stops means the
+     * clock never goes idle.
+     */
+    fun flow(b: HopBackend, clock: () -> Long = System::currentTimeMillis, tick: Boolean = true): Flow<List<LiveJam>> = channelFlow {
         val poke = Channel<Unit>(Channel.CONFLATED)
         launch {
             b.events.collect { e ->
@@ -77,7 +81,7 @@ object LiveJams {
                 }
             }
         }
-        launch {
+        if (tick) launch {
             while (true) {
                 delay(REFRESH_MS)
                 poke.trySend(Unit)
