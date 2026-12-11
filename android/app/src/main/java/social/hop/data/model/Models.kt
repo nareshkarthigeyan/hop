@@ -416,6 +416,16 @@ sealed interface HopEvent {
     data class GroupJoinRequested(val groupId: String, val groupName: String, val from: Profile) : HopEvent
     /** money lane (#94): file transfer [id] changed (progress or state); see `fileTransfers`. */
     data class FileTransfer(val id: String) : HopEvent
+    /** multi-device (#126), main device: a new device asks to link; show [confirmCode]. */
+    data class DeviceLinkRequest(val device: String, val name: String, val kind: Int, val confirmCode: String) : HopEvent
+    /** multi-device (#126): my devices or their sessions changed. */
+    data object DevicesChanged : HopEvent
+    /** multi-device (#126), linked: pending requests changed. */
+    data object DeviceRequestsChanged : HopEvent
+    /** multi-device (#126): moving the main role. "restart": reopen the node (this is the main device now). */
+    data class HandoverState(val state: String) : HopEvent
+    /** multi-device (#126), linked: this device signed out and erased itself. */
+    data class Wiped(val reason: String) : HopEvent
 }
 
 /** Mirrors `HopError` from the core. */

@@ -50,6 +50,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
@@ -534,7 +535,16 @@ internal fun OnboardingContent(vm: OnboardingViewModel) {
                 modifier = Modifier.weight(1f),
             ) { step ->
                 when (step) {
-                    OnboardingStep.Welcome -> Welcome(state, onCreate = vm::getStarted, onRestore = vm::openRestore)
+                    OnboardingStep.Welcome -> {
+                        // multi-device (#126): "I already use Hop on another device".
+                        var linking by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+                        if (linking) {
+                            androidx.activity.compose.BackHandler { linking = false }
+                            LinkThisDeviceScreen(onBack = { linking = false })
+                        } else {
+                            Welcome(state, onCreate = vm::getStarted, onRestore = vm::openRestore, onLink = { linking = true })
+                        }
+                    }
                     OnboardingStep.Consent -> ConsentScreen(onAgree = vm::agree, onBack = { vm.back() })
                     OnboardingStep.Restore -> Restore(state, vm::onWords, vm::restore, onBack = { vm.back() })
                     OnboardingStep.Profile -> ProfileStep(state, vm)
@@ -608,7 +618,7 @@ internal fun StepTitle(title: String, body: String?, modifier: Modifier = Modifi
 }
 
 @Composable
-private fun Welcome(state: OnboardingState, onCreate: () -> Unit, onRestore: () -> Unit) {
+private fun Welcome(state: OnboardingState, onCreate: () -> Unit, onRestore: () -> Unit, onLink: () -> Unit = {}) {
     val c = HopTheme.colors
     Page(
         centered = true,
@@ -650,6 +660,7 @@ private fun Welcome(state: OnboardingState, onCreate: () -> Unit, onRestore: () 
             PillButton("Get started", onCreate, style = ButtonStyle.Accent, enabled = !state.busy, modifier = Modifier.fillMaxWidth().testTag("create-identity"))
             Spacer(Modifier.height(Space.s))
             PillButton("I have backup words", onRestore, style = ButtonStyle.Quiet, enabled = !state.busy, modifier = Modifier.fillMaxWidth().testTag("restore-identity"))
+            PillButton("I already use Hop on another device", onLink, style = ButtonStyle.Quiet, enabled = !state.busy, modifier = Modifier.fillMaxWidth().testTag("link-this-device-open"))
         },
     )
 }

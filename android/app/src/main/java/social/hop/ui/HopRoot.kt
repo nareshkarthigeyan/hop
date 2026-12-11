@@ -372,6 +372,7 @@ private fun NavGraphBuilder.graph() {
     }
     screen(social.hop.ui.settings.SettingsRoutes.CONTRIBUTORS) { social.hop.ui.settings.ContributorsScreen() } // settings
     screen(social.hop.ui.settings.SettingsRoutes.DELETE_ACCOUNT) { social.hop.ui.settings.DeleteAccountScreen() } // account
+    screen(social.hop.ui.settings.SettingsRoutes.DEVICES) { social.hop.ui.settings.DevicesScreen() } // multi-device (#126)
     if (social.hop.BuildConfig.DEBUG) { // mascot
         screen(social.hop.ui.settings.SettingsRoutes.MASCOT_GALLERY) { social.hop.ui.mascot.MascotGalleryScreen(onBack = LocalNavigator.current::back) }
     }

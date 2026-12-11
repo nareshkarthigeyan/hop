@@ -60,6 +60,8 @@ internal object RustV02 {
         is CoreEvent.ChatApp -> HopEvent.ChatApp(e.chat, e.fromFeed, e.kind.toInt(), e.target, RustChat.appData(e.kind.toInt(), e.data))
         is CoreEvent.GroupJoinRequested -> HopEvent.GroupJoinRequested(e.groupId, e.groupName, e.from.toApp()) // profile (#68)
         is CoreEvent.FileTransfer -> HopEvent.FileTransfer(e.id) // money lane (#94)
+        // multi-device (#126): mapped in RustDevices.
+        is CoreEvent.DeviceLinkRequest, is CoreEvent.DevicesChanged, is CoreEvent.DeviceRequestsChanged, is CoreEvent.HandoverState, is CoreEvent.Wiped -> null
     }
 
     private fun CoreCallState.toApp(): CallState = when (this) {

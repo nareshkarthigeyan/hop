@@ -30,7 +30,7 @@ import social.hop.data.model.Thread
  * Every call suspends and implementations run blocking work on Dispatchers.IO.
  * Failures are thrown as [social.hop.data.model.HopException].
  */
-interface HopBackend {
+interface HopBackend : DeviceBackend { // multi-device (#126): Devices.kt
 
     /** Node events: timeline, notifications, messages, status. Hot, never completes. */
     val events: Flow<HopEvent>

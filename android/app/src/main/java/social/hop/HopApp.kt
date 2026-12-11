@@ -33,6 +33,7 @@ class HopApp : Application(), Configuration.Provider {
         container.notifier?.start()
         container.sync?.start()
         social.hop.jam.JamPlayback.start(this, container) // jam: the player, outside any screen
+        social.hop.data.DeviceEvents.start(this, container) // multi-device (#126)
     }
 
     override val workManagerConfiguration: Configuration

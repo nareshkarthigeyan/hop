@@ -79,6 +79,7 @@ object SettingsIndex {
         SettingsEntry("links", "Profile links", SettingsSection.Account, listOf("link", "website", "github", "instagram", "social", "url", "profile"), route = social.hop.ui.profile.ProfileRoutes.LINKS),
         SettingsEntry("backup-words", "Show backup words", SettingsSection.Account, listOf("recovery", "phrase", "mnemonic", "24 words", "key", "backup", "seed", "restore")),
         SettingsEntry("handle", "Handle", SettingsSection.Account, listOf("username", "@")),
+        SettingsEntry("devices", "Devices", SettingsSection.Account, listOf("link", "computer", "desktop", "laptop", "tablet", "another phone", "sign out", "main device", "qr"), route = SettingsRoutes.DEVICES), // multi-device (#126)
         SettingsEntry("delete-account", "Delete account", SettingsSection.Account, listOf("remove", "erase", "close", "deactivate", "data deletion", "leave hop"), route = SettingsRoutes.DELETE_ACCOUNT),
         // Privacy & safety
         SettingsEntry("read-receipts", "Read receipts", SettingsSection.Privacy, listOf("seen", "ticks", "chat", "messages")),
@@ -168,6 +169,9 @@ object SettingsRoutes {
 
     /** Everyone in Credits, when there are more than fit on the About screen. */
     const val CONTRIBUTORS = "settingsContributors"
+
+    /** multi-device (#126): Account → Devices. */
+    const val DEVICES = "settingsDevices"
 
     /** account: Account → Delete account. */
     const val DELETE_ACCOUNT = "settingsDeleteAccount"

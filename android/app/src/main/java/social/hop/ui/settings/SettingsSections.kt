@@ -170,6 +170,10 @@ private fun AccountSettings() {
         }
         SettingsFootnote("Your node id and other technical details are in Advanced.", Modifier.padding(top = Space.m))
 
+        // multi-device (#126)
+        SettingsHeader("Devices")
+        SettingsNavRow("Devices", "Use Hop on a computer, tablet or another phone", tag = "settings-devices") { nav.go(SettingsRoutes.DEVICES) }
+
         // account: delete account.
         SettingsHeader("Delete account")
         SettingsDestructiveRow(

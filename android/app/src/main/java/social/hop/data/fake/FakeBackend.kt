@@ -59,7 +59,9 @@ class FakeBackend(
     activityDispatcher: CoroutineDispatcher = Dispatchers.Default,
     /** Media for the simulated call peer (synthetic video on the phone). Null: loop our own media back. */
     private val peerMedia: FakePeerMedia? = null,
-) : HopBackend {
+    /** multi-device (#126): the demo's devices (FakeDevices.kt). */
+    private val fakeDevices: FakeDevices = FakeDevices(clock),
+) : HopBackend, social.hop.data.DeviceBackend by fakeDevices {
 
     // ---- State ----------------------------------------------------------------
 
@@ -190,6 +192,10 @@ class FakeBackend(
     private val scope = CoroutineScope(SupervisorJob() + activityDispatcher)
     private val _events = MutableSharedFlow<HopEvent>(extraBufferCapacity = 64)
     override val events: Flow<HopEvent> = _events.asSharedFlow()
+
+    init {
+        fakeDevices.emit = { _events.tryEmit(it) }
+    }
 
     private val baseTs: Long = clock()
 
