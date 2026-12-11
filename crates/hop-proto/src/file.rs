@@ -48,10 +48,12 @@ pub const MAX_HEADER: usize = 96;
 /// File names are at most this many bytes.
 pub const MAX_NAME_BYTES: usize = 255;
 
-/// The chunk size for a file of `size` bytes: 1 MiB, or more for very large files so there are
-/// at most [`MAX_CHUNKS`].
+/// The chunk size for a file of `size` bytes: 256 KiB, or more for very large files so there
+/// are at most [`MAX_CHUNKS`]. Small enough that a receiver up to 0.9.1 (four chunks asked for
+/// at once, 60 s for each) still finishes on a path of about 20 KB/s; 0.9.1 senders offered
+/// 1 MiB, which needed about 70 KB/s.
 pub fn chunk_size_for(size: u64) -> u32 {
-    let mut c: u64 = 1024 * 1024;
+    let mut c: u64 = 256 * 1024;
     while size.div_ceil(c) > MAX_CHUNKS && c < MAX_CHUNK as u64 {
         c *= 2;
     }
@@ -242,8 +244,10 @@ mod tests {
 
     #[test]
     fn chunk_sizes_keep_manifests_small() {
-        assert_eq!(chunk_size_for(0), 1 << 20);
-        assert_eq!(chunk_size_for(5 << 30), 1 << 20);
+        assert_eq!(chunk_size_for(0), 256 << 10);
+        assert_eq!(chunk_size_for(5 << 30), 256 << 10);
+        assert_eq!(chunk_size_for(16 << 30), 256 << 10);
+        assert_eq!(chunk_size_for((16 << 30) + 1), 512 << 10);
         assert_eq!(chunk_size_for(64 << 30), 1 << 20);
         assert_eq!(chunk_size_for((64 << 30) + 1), 2 << 20);
         assert_eq!(chunk_size_for(MAX_FILE_SIZE), MAX_CHUNK);
