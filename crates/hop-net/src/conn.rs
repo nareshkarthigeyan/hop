@@ -124,6 +124,7 @@ impl Writer {
         let heads = self.shared.store().heads().unwrap_or_default();
         let mut batch: Vec<Vec<u8>> = Vec::new();
         let mut batch_bytes = 0usize;
+        let mut written: Vec<(PublicKey, u64)> = Vec::new();
         for (feed, peer_seq) in wants {
             let ours = heads.get(&feed).copied().unwrap_or(0);
             let mut next = peer_seq + 1;
@@ -148,9 +149,14 @@ impl Writer {
                 if let Some(w) = self.peer.wants().get_mut(&feed) {
                     *w = (*w).max(next - 1);
                 }
+                written.push((feed, next - 1));
             }
         }
-        self.flush(&mut batch, &mut batch_bytes).await
+        self.flush(&mut batch, &mut batch_bytes).await?;
+        for (feed, seq) in written {
+            self.peer.wrote(feed, seq);
+        }
+        Ok(())
     }
 
     async fn flush(&mut self, batch: &mut Vec<Vec<u8>>, bytes: &mut usize) -> Result<(), String> {
@@ -320,6 +326,9 @@ async fn reader(
                     return Err(format!("unsupported protocol version {version}"));
                 }
                 add(&shared.stats.bytes_recv, 8 + heads.len() as u64 * 36);
+                for (f, s) in &heads {
+                    peer.confirm(*f, *s);
+                }
                 *peer.wants() = heads.into_iter().collect();
                 peer.is_pub
                     .store(flags & HELLO_FLAG_PUB != 0, Ordering::Relaxed);
@@ -384,6 +393,8 @@ pub(crate) async fn run(
         conn: conn.clone(),
         since: Instant::now(),
         wants: Default::default(),
+        held: Default::default(),
+        unconfirmed: Default::default(),
         got_hello: false.into(),
         is_pub: false.into(),
         receipts: false.into(),

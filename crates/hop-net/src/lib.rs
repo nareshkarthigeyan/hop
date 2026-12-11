@@ -667,12 +667,13 @@ impl Net {
     }
 
     /// Connected peers whose last Hello listed `feed`, with the seq we
-    /// believe each holds (diagnostics: what makes the feed "covered").
+    /// know each holds (delivery ticks; diagnostics: what makes the feed "covered").
     pub fn peers_listing(&self, feed: &PublicKey) -> Vec<(PublicKey, u64)> {
         self.shared
             .peers()
             .iter()
-            .filter_map(|p| p.wants().get(feed).map(|s| (p.remote, *s)))
+            .filter(|p| p.wants().contains_key(feed))
+            .filter_map(|p| p.holds(feed).map(|s| (p.remote, s)))
             .collect()
     }
 

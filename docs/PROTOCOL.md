@@ -429,8 +429,11 @@ Pubs are never friends or requests.
 ### Delivery ticks and read receipts
 
 No log entry is written per received message. Ticks are inferred from
-replication: a peer's `Hello` heads (and what we pushed to it) say how far it
-holds my feed. The app samples this every 2 s for connected peers and keeps
+replication: a peer's `Hello` heads, what it sent us, and what we pushed to it
+say how far it holds my feed. A push counts only once the peer's QUIC stack has
+acknowledged a packet sent after it (0.9.1; before, a push to a dead link, a
+phone gone into airplane mode whose connection had not timed out yet, counted at
+once and showed *delivered*). The app samples this every 2 s for connected peers and keeps
 the highest value per peer (`feed_acks`). My message at seq `s` is *sent*
 when any peer holds `s`, *delivered* when the recipient (every current member,
 in a group) holds `s`. Approximations: a recipient that got the message
