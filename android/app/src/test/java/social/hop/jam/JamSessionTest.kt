@@ -133,4 +133,16 @@ class JamSessionTest {
         assertEquals("Nothing playing · 2 in", JamSession.line(jam(queue = emptyList())))
         assertEquals("Jam · Friday", JamSession.artist(jam(queue = listOf(song.copy(artist = "")))))
     }
+
+    @Test
+    fun aVideoThatCantPlayAnywhereIsEndedByAnyoneWhenNothingElseWould() {
+        // The host ends any track its player can't play.
+        assertTrue(JamSession.endsUnplayable(5, amHost = true, lengthKnown = true))
+        // A gone video of unknown length: anyone, or it plays on silently for ever with the host's app hidden.
+        assertTrue(JamSession.endsUnplayable(100, amHost = false, lengthKnown = false))
+        assertTrue(JamSession.endsUnplayable(150, amHost = false, lengthKnown = false))
+        // Of known length it ends on the room's timeline; an error that may be this phone's alone stays with the host.
+        assertFalse(JamSession.endsUnplayable(150, amHost = false, lengthKnown = true))
+        assertFalse(JamSession.endsUnplayable(5, amHost = false, lengthKnown = false))
+    }
 }

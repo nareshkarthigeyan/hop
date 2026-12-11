@@ -37,6 +37,17 @@ object JamSession {
      */
     fun hold(background: Boolean, visible: Boolean): Boolean = !background && !visible
 
+    /**
+     * Does this phone end a track its player can't play ([code], YouTube's error)? The host does.
+     * Anyone else only for a video that can't play anywhere (gone or private: 100; not allowed
+     * outside YouTube: 101, 150) whose length is unknown ([lengthKnown]): nothing else would ever
+     * end it while the host's player is held back (its app hidden), and the core lets the host say
+     * it first. A track of known length ends on the room's timeline; an error that may be this
+     * phone's alone (its network, its country) leaves it to the host.
+     */
+    fun endsUnplayable(code: Int, amHost: Boolean, lengthKnown: Boolean): Boolean =
+        amHost || !lengthKnown && code in setOf(100, 101, 150)
+
     /** A pause this code asked for shows in the player's report within this long. */
     const val OWN_PAUSE_GRACE_MS = 2_000L
 

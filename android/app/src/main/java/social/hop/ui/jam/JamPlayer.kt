@@ -30,6 +30,7 @@ import androidx.compose.ui.layout.positionInWindow
 import social.hop.data.model.Jam
 import social.hop.data.model.JamCommand
 import social.hop.jam.JamClock
+import social.hop.jam.JamSession
 
 /** What the page reports about the YouTube player. */
 @Stable
@@ -436,7 +437,7 @@ class JamPlayer(context: Context) {
     /**
      * Brings the player onto the shared timeline: the right video, playing or paused like the
      * room, and within [social.hop.data.model.JamLimits.DRIFT_MS] of where it should be.
-     * [send] reports the end of a track (and, for the host, a video that can't play here).
+     * [send] reports the end of a track, and of a video that can't play ([JamSession.endsUnplayable]).
      */
     fun sync(j: Jam?, now: Long, send: (JamCommand) -> Unit, onUnplayable: (String) -> Unit) {
         if (!state.ready) return
@@ -461,7 +462,7 @@ class JamPlayer(context: Context) {
             if (id == t.videoId && failedFor != t.id) {
                 failedFor = t.id
                 onUnplayable(if (code == 101 || code == 150) "“${t.title}” can't be played outside YouTube" else "Couldn't play “${t.title}”")
-                if (j.amHost) send(JamCommand.Ended(t.id))
+                if (JamSession.endsUnplayable(code, j.amHost, lengthKnown = t.durationMs > 0)) send(JamCommand.Ended(t.id))
             }
             if (id == t.videoId) return
         }
