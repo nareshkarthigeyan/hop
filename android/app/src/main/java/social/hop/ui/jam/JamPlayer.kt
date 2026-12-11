@@ -342,6 +342,7 @@ class JamPlayer(context: Context) {
             before = before,
             after = after,
             roomPlaying = roomPlaying,
+            asked = false,
             sinceOwnPauseMs = SystemClock.elapsedRealtime() - ownPauseAt,
         )
     }

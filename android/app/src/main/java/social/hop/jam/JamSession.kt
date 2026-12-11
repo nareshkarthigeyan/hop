@@ -59,7 +59,7 @@ object JamSession {
      * paused instead of forcing it back. It ends when the player plays again by itself ([after] 1),
      * or with [playHere][JamSession.Effect.PlayHere].
      */
-    fun heldByPlayer(held: Boolean, before: Int, after: Int, roomPlaying: Boolean, sinceOwnPauseMs: Long): Boolean = when {
+    fun heldByPlayer(held: Boolean, before: Int, after: Int, roomPlaying: Boolean, asked: Boolean, sinceOwnPauseMs: Long): Boolean = when {
         after == 1 -> false
         held -> true
         else -> roomPlaying && (before == 1 || before == 3) && after == 2 && sinceOwnPauseMs > OWN_PAUSE_GRACE_MS

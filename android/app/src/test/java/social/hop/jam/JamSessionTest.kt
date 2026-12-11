@@ -49,8 +49,8 @@ class JamSessionTest {
         assertFalse(JamSession.hold(background = false, visible = true))
     }
 
-    private fun held(held: Boolean = false, before: Int = 1, after: Int = 2, roomPlaying: Boolean = true, sinceOwnPauseMs: Long = 60_000) =
-        JamSession.heldByPlayer(held, before, after, roomPlaying, sinceOwnPauseMs)
+    private fun held(held: Boolean = false, before: Int = 1, after: Int = 2, roomPlaying: Boolean = true, asked: Boolean = false, sinceOwnPauseMs: Long = 60_000) =
+        JamSession.heldByPlayer(held, before, after, roomPlaying, asked, sinceOwnPauseMs)
 
     @Test
     fun thePlayerPausingItselfWhileTheRoomPlaysHoldsItBack() {
@@ -66,6 +66,15 @@ class JamSessionTest {
         assertFalse("still cued, never played", held(before = 5))
         assertFalse("the track ended", held(after = 0))
         assertFalse("still playing", held(after = 1))
+    }
+
+    @Test
+    fun aPauseHopAskedForNeverHoldsHoweverLateItIsReported() {
+        // A loaded phone reports its own pause seconds later, when the room may be playing again.
+        assertFalse("its own pause, reported late", held(asked = true))
+        assertFalse("from buffering too", held(before = 3, asked = true))
+        // YouTube pauses the old video (2, then -1) as it loads the next one.
+        assertFalse("the old song stopping for the next one", held(before = 1, after = 2, asked = true))
     }
 
     @Test
