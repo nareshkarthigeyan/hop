@@ -34,7 +34,7 @@
 ---
 
 Hop works like any microblog: you write short posts, share photos, reply, like,
-message friends, chat in groups, call each other and listen to music together.
+message friends, chat in groups, call each other and watch or listen together.
 What's different is that **there is no company in the middle**. Your account is a
 key on your phone, everything you post is signed with it, and it travels phone to
 phone through your friends.
@@ -198,17 +198,17 @@ Pubs never hold it.
 <table>
   <tr>
     <td width="33%"><img alt="The Jam player with up next and chat" src="brand/screenshots/v09/jam-split.png"></td>
-    <td width="33%"><img alt="The full player, with everyone's heads bobbing to the song" src="brand/screenshots/v09/jam-heads.png"></td>
+    <td width="33%"><img alt="The full player, with everyone's heads bobbing to what's playing" src="brand/screenshots/v09/jam-heads.png"></td>
     <td width="33%">
 
 Start a **Jam** from any DM or group and everyone gets an invite.
 
 - Paste **YouTube, YouTube Music, Spotify or Apple Music** links. Hop finds
-  every song on YouTube, on your phone.
+  each one on YouTube, on your phone.
 - **Play, pause, skip, reorder and remove** together. Every phone stays within
   a second and a half of the host.
 - The player sits on top, with up next and the **live chat** below. Swipe down
-  for the full player, where everyone listening bobs their head to the song's tempo.
+  for the full player, where everyone in the Jam bobs their head to the tempo.
 - Switch between video and audio, shuffle, set the volume, or keep a
   mini-player going while you use the rest of the app.
 - Nothing from the chat is kept unless you choose *Save chat* when you leave.
@@ -386,8 +386,8 @@ the design is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 - **Updates are verified** against `SHA256SUMS` and the signing certificate before
   they install.
 - **Jam's head-bob tempo** is looked up on Deezer's public API while you're in a
-  Jam: the phone sends only the playing song's title and artist (no account, no
-  ID), so Deezer sees the song and the phone's IP address.
+  Jam: the phone sends only the playing video's title and artist (no account, no
+  ID), so Deezer sees that title and the phone's IP address.
 - **Exchange rates** for splits in more than one currency come from
   frankfurter.app (the European Central Bank's daily rates). Hop sends only
   currency codes, and you can turn this off in Settings.

@@ -987,7 +987,7 @@ messages it kept (`reindexed_ext_v5`). `compat_v01.rs` covers both messages.
 
 ## Jam `hop/jam/1`
 
-Listening to music and watching YouTube together, with a chat. A Jam is
+Watching and listening to YouTube together, with a chat. A Jam is
 fleeting: only its invite (and, at the end, an "ended" marker) is written to a
 feed; the room, its queue, player state and chat live in memory on the phones
 in it.
@@ -1347,7 +1347,7 @@ ChatBody = … | 30..=49 App { target: MsgId, data: bytes ≤ 4096 }   // the va
   title, artist, seconds], ...], "src": YouTube playlist id or absent}`. `s` holds as many songs as
   fit in 4096 bytes, in order; `n` is the playlist's full size. A phone saving
   an incomplete card with `src` reads the whole playlist from YouTube itself. There are no records
-  on it. The message text is "Ana shared a playlist: Road trip · 24 songs" and a link that opens
+  on it. The message text is "Ana shared a playlist: Road trip · 24 videos" and a link that opens
   the songs on YouTube (`music.youtube.com/playlist?list=` or `watch_videos?video_ids=`), so older
   apps show something usable.
 - **Money lane kinds (60-79)**: a second block with exactly the same rules: 60-69 are cards,
