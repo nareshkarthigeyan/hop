@@ -131,6 +131,8 @@ data class JamQueue(
                 moded.apply(JamCommand.Shuffle(cmd.order), by, now, controls)
             }
             is JamCommand.SetKeepGoing -> copy(keepGoing = cmd.on)
+            // #130: the room's, not the queue's (FakeBackend keeps it with the room).
+            is JamCommand.SetPrivate -> this
         }
         // Same rule as the core: any change bumps the revision.
         val same = next.copy(rev = rev) == this

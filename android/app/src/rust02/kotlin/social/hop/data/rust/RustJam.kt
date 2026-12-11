@@ -122,5 +122,6 @@ internal object RustJam {
         is JamCommand.Shuffle -> CoreCommand.Shuffle(order.map { it.toUInt() })
         is JamCommand.SetShuffle -> CoreCommand.SetShuffle(on, order.map { it.toUInt() })
         is JamCommand.SetKeepGoing -> CoreCommand.SetKeepGoing(on)
+        is JamCommand.SetPrivate -> throw social.hop.data.model.HopException.Invalid("Private Jams need a newer version of Hop")
     }
 }
