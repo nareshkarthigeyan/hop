@@ -491,6 +491,27 @@ class JamManager(
             .onFailure { messages.tryEmit(it.friendly()) }
     }
 
+    /** #130: the Invite sheet's sends, and the Jam's link. */
+    val invites = JamInviter(backend, scope, jam) { messages.tryEmit(it) }
+
+    /**
+     * #130: joins through a Jam link and opens it. The core asks whoever shared it (adding them as
+     * a friend when we aren't), which can take up to about a minute. Throws what went wrong.
+     */
+    suspend fun joinLink(code: String) {
+        if (_busy.value != null) throw social.hop.data.model.HopException.Invalid("joining another Jam. Try again in a moment")
+        _busy.value = LINK
+        try {
+            val j = backend.jamJoinLink(code)
+            onChanged(j)
+            setLines(runCatching { backend.jamChatLog() }.getOrDefault(emptyList()))
+            expanded.value = true
+            refreshFriends()
+        } finally {
+            _busy.value = null
+        }
+    }
+
     fun command(c: JamCommand) {
         val now = _jam.value
         // The host would ignore it: say why instead (the controls are disabled, so this is rare).
@@ -826,6 +847,8 @@ class JamManager(
         const val PERSONAL = "jam:personal"
         /** [busy] while joining [host]'s personal Jam. */
         fun friendKey(host: String) = "jam:friend:$host"
+        /** [busy] while joining through a Jam link (#130). */
+        const val LINK = "jam:link"
         const val RING_MS = 30_000L
         /** Adds by one person this close together are one line ("added 37 songs"). */
         const val COALESCE_MS = 5_000L
