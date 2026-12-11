@@ -94,8 +94,9 @@ class Games:
         while time.time() < end:
             root = dev.dump()
             cards = [n for n in root.iter("node") if n.get("resource-id", "").endswith("game-card") and subtree_has(n, title)]
-            if cards:
-                return cards[-1]
+            going = [n for n in cards if subtree_has(n, "Your move") or subtree_has(n, "'s turn")]
+            if going or cards:
+                return (going or cards)[-1]
             time.sleep(2)
         dev.screenshot(f"timeout-card-{dev.name}", tp.SHOTS)
         raise TimeoutError(f"{dev.name}: no {title} card")
@@ -283,20 +284,30 @@ class Games:
     # ---- 4. stale ----------------------------------------------------------------------------
     @tp.step("A's game clock 4 days ahead: opening the game asks to continue or abandon")
     def stale(self):
+        self.open_chat(self.a)
+        self.open_chat(self.b)
         self.a.shell("setprop debug.hop.games_days_ahead 4")
         try:
-            self.open_card(self.a, "Tic-tac-toe")
+            # The prompt comes up before the game opens.
+            n = self.card(self.a, "Tic-tac-toe")
+            self.a.tap_xy(*self.a.center(n))
             self.a.wait(tag="game-stale", timeout=30)
             tp.shot(self.a, "g09-a-stale-prompt")
             self.a.tap(tag="game-stale-continue")
-            self.a.wait(tag="game-stale", gone=True, timeout=10)
+            self.a.wait(tag="game-screen", timeout=30)
+            tp.shot(self.a, "g09b-a-continued")
             self.a.tap(tag="game-close")
             # From the picker: the quiet game opens with the prompt; abandon it and start anew.
             self.start_game(self.a, "ttt")
             self.a.wait(tag="game-stale", timeout=30)
+            tp.shot(self.a, "g09c-a-stale-from-picker")
+            # The fake clock only moves "now": the new card is stamped with the real time, so
+            # it would look 4 days quiet too. Put time back in step (the prompt is up already).
+            self.a.shell("setprop debug.hop.games_days_ahead 0")
             self.a.tap(tag="game-stale-abandon")
             time.sleep(4)
             self.a.wait(tag="game-screen", timeout=60)
+            assert self.a.find(tag="game-stale") is None, "the new game asked too"
             tp.shot(self.a, "g10-a-new-game")
             self.a.tap(tag="game-close")
         finally:
