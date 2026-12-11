@@ -1,0 +1,184 @@
+# Hop for desktop (macOS, Windows, Linux)
+
+Status: **plan** (issue #127). Nothing below is built yet except the build spike described under
+"What is already proven".
+
+The desktop app is the Android app's Compose UI running on the JVM with Compose Multiplatform
+(JetBrains Compose for Desktop). Every screen, sheet and card is written once and ships on the
+phone and the computer together. The Rust core is the same `hop-core`, loaded through the same
+uniffi Kotlin bindings (`uniffi.hop`, JNA), built as a `cdylib` for each desktop system.
+
+This replaces the Tauri app of PR #18. Swaroop's work there is carried over where it applies (see
+"Credits and what comes from #18").
+
+## Module layout
+
+The Gradle build stays in `android/` (one wrapper, one version catalog):
+
+```
+android/
+  settings.gradle.kts        include(":app", ":shared", ":desktop")
+  shared/                    Kotlin Multiplatform library: androidLibrary + jvm("desktop")
+    src/commonMain/kotlin/   social.hop.ui.*, social.hop.data.*, jam/money/games logic, theme,
+                             mascot, uniffi bindings (uniffi/hop/hop.kt), RustBackend
+    src/commonMain/composeResources/   Inter fonts, sounds (ogg), hop mark (later step)
+    src/androidMain/kotlin/  Android actuals: image codec, pickers, WebView players, voice notes,
+                             DataStore files under Context.filesDir, haptics, clipboard, share sheet
+    src/desktopMain/kotlin/  Desktop actuals: Skia image codec, AWT FileDialog, javax.sound,
+                             KCEF/web player, tray notifications, data dir
+    src/commonTest, androidUnitTest, desktopTest
+  app/                       Android shell only: MainActivity, HopApp, AndroidManifest, services
+                             (HopService, notifications, workers), CallManager/AudioEngine/CameraX,
+                             JamPlaybackService, NowPlayingSource, update installer, share targets,
+                             WatchActivity/ViewOnceActivity, launcher res, BuildConfig flavours
+  desktop/                   Compose for Desktop app: main(), window + nav rail frame, tray,
+                             desktop node lifecycle, packaging (dmg / msi / deb) via the
+                             org.jetbrains.compose plugin
+```
+
+Versions: Compose Multiplatform **1.8.2** (it resolves to androidx Compose 1.8.x, which is what the
+app's BOM 2025.06.01 already uses, so `compileSdk` stays 35), JetBrains lifecycle 2.9.x (KMP
+`ViewModel`, `viewModelScope`, `collectAsStateWithLifecycle`), JetBrains navigation-compose 2.9.0
+(KMP), androidx DataStore 1.1.7 (already KMP), the `com.android.kotlin.multiplatform.library`
+plugin from AGP 9.5.3, Kotlin 2.5.0. Moving to newer Compose later means raising `compileSdk`
+first; that is a separate decision.
+
+### What is already proven (spike, not committed)
+
+On this branch's base (rel/0.9.1), with the current Gradle 9.9.3 / AGP 9.5.3 / Kotlin 2.5.0:
+
+- `:shared` with `android {}` + `jvm("desktop")` compiles; `commonMain` can use JDK classes,
+  `org.json` and JNA (all targets are JVM, so the shared source set sees the JDK), and the KMP
+  `ViewModel` / `collectAsStateWithLifecycle`.
+- `:app` depending on `:shared` still compiles; dependency resolution keeps androidx Compose 1.8.3
+  and material3 1.3.2 (unchanged).
+- `:desktop` (Kotlin/JVM + Compose for Desktop 1.8.2 + the `org.jetbrains.compose` Gradle plugin,
+  which configures cleanly on Gradle 9.9) calls the **real** core through the unchanged
+  `uniffi/hop/hop.kt` and a macOS `libhop_core.dylib` (`cargo build -p hop-core`), and renders a
+  composable **headless** to PNG with `ImageComposeScene` (no window). Headless rendering needs a
+  `LocalLifecycleOwner` and `kotlinx-coroutines-swing` (Main dispatcher); both go in the test
+  harness.
+
+## Android-only APIs and the plan for each
+
+Of the 329 Kotlin files in `social.hop`, 192 (about 37.8k lines) import nothing Android-specific
+and can move to `commonMain` as they are. 137 files (about 37.3k lines, including the Android-only
+services) touch an Android API. Below, by API: where it is used, the seam in `commonMain`, and the
+desktop side. "Phase 1" means needed for the first desktop screens; "phase 2" means Jam, games,
+money, files, calls.
+
+| Android API | Used in | Seam (commonMain) | Desktop |
+|---|---|---|---|
+| `Context` (71 imports; `AppContainer(context: Context?)`) | data stores, links, sounds, AccountWiper, Fx, Birthdays, DefaultPubs | `HopPlatform` interface passed to `AppContainer` instead of `Context?`: `dataDir`, `cacheDir`, `appInfo`, factories below. Android impl wraps `Context`. `AppContainer` already accepts `null` for tests, so the seam exists. | data under `~/Library/Application Support/Hop`, `%APPDATA%\Hop`, `$XDG_DATA_HOME/hop`; `HOP_DESKTOP_DATA` overrides (from #18) |
+| `BuildConfig` (19 uses, 8 files) | HopRoot, Settings, ContinueJam, ReleaseSource | `AppInfo(versionName, store, updater, demoAvailable, joinDefaultPubs)` in `HopPlatform`, filled from BuildConfig in `:app` | from the desktop build (`packageVersion`) |
+| `R.font`, `R.drawable.hop_mark/hop_wordmark`, `R.raw.*` | Type.kt, Basics.kt, HopSounds, CallSounds | Compose resources (`Res.font.inter_*`, `Res.readBytes("files/…")`); the two vector drawables become `ImageVector`s in Kotlin | same resources |
+| DataStore `preferencesDataStore(name)` (Prefs, Friends, ChatPrefs, SeenStore, Starter, FeedLocal) | settings, friends cache, seen replies | `PreferenceDataStoreFactory.createWithPath { dataDir/"datastore/<name>.preferences_pb" }`: the **same file** Android already uses, so no migration | same code, desktop data dir |
+| `SharedPreferences` (HopSounds, UpdateManager) | sound picks, update checks | stays in `:app` (Android-only features) or moves to DataStore later | sounds: DataStore |
+| `ViewModel`, `viewModelScope`, `collectAsStateWithLifecycle`, `LifecycleResumeEffect` (≈120 uses) | every screen | JetBrains lifecycle KMP artifacts: **no source change** | provided by the window; headless tests provide a `LifecycleOwner` |
+| Navigation (`Nav.kt`, `HopRoot`), `android.net.Uri` for deep links | routing | JetBrains navigation-compose KMP; a small `HopLink.parse(String)` instead of `Uri` | same; desktop frame swaps bottom bar for a nav rail |
+| `androidx.activity.compose.BackHandler` (15 files) | sheets, viewers, Jam | `androidx.compose.ui.backhandler.BackHandler` (CMP ui-backhandler; on Android it delegates to the activity): an import change only | Escape key |
+| `rememberLauncherForActivityResult` (photo picker, permissions, files, ringtones) | ImageSources, Onboarding, Settings, FilesUi, VoiceMic, Invite, calls | `expect` composables: `rememberImagePicker(max)`, `rememberFilePicker()`, `rememberPermission(Mic/Camera/Notifications)` returning results as bytes + mime / granted | AWT `FileDialog`/`JFileChooser`; permissions always granted (macOS prompts itself for the mic) |
+| `Bitmap`, `BitmapFactory`, `ImageDecoder`, `LruCache` (ImageStore, ImageCodec, Avatar, DoodleUi, AnimatedImage, crop screens) | every image | `ImageBitmap` everywhere in common; `expect fun decodeImage(bytes, maxSide)`, `encodeJpeg/Webp`, GIF frames; a common LRU map | Skia (`Image.makeFromEncoded`, `Codec` for GIF frames, `EncodedImageFormat`) |
+| Clipboard (`ClipboardManager`), open URL (`Intent.ACTION_VIEW`), share (`ACTION_SEND`, `FileProvider`), toasts | Wiring.kt, LinkCard, ProfileLinks, Splits (UPI), PostShare | `LocalClipboardManager` and `LocalUriHandler` are already common; `HopPlatform.share(text/file)`; UPI deep links hidden off Android | AWT `Desktop.browse`, clipboard; share = copy link |
+| Haptics (`View.performHapticFeedback`, `Vibrator`) | util/Haptics, Playful | `LocalHapticFeedback` (common) | no-op |
+| `FLAG_SECURE` (ScreenshotGuard, view once, words) | view once, backup words | `expect fun Modifier.secure()` / `SecureWindow` | no-op at first (macOS window sharing type later) |
+| `AudioTrack` synth (Playful sounds), `MediaPlayer` (HopSounds, ogg) | UI sounds | `HopSoundPlayer` interface | javax.sound (`SourceDataLine`); ogg via a small Java Vorbis decoder or WAV copies |
+| `MediaRecorder` AAC/MP4 + `MediaPlayer` (VoiceNotes) | voice notes | `VoiceNotes` interface (record/play/levels) | **phase 1: playback only**. AAC decode: Rust (`symphonia`, MPL-2.0) in hop-media, or JavaFX Media. Recording (phase 2): Ogg Opus, which Android already plays |
+| `WebView` + JS bridge (InlineYouTube, YouTubeWebView, JamPlayer, BrowserScreen) | YouTube in posts, Jam, in-app browser | `expect @Composable fun YouTubePlayer(state, …)` behind the existing player state; browser = `LocalUriHandler` on desktop | **phase 2**: KCEF (compose-webview-multiplatform; downloads Chromium once, ~100 MB) or JCEF. Phase 1: a card with "Open in browser" |
+| CameraX (in-app camera, QR scan), zxing-android-embedded | compose camera, invites | `HopPlatform.camera` optional (`null` on desktop hides the buttons); QR **generation** uses zxing-core, which is pure Java → common | hidden; invites are links |
+| Credentials (WordsVault) | backup words to password manager | `WordsVault` interface | copy words / "Save as file…" |
+| `ConnectivityManager` (NetworkMeter) | metered data rules | `NetworkMeter` interface | always unmetered |
+| `MediaCodec` H.264, `TextureView`, `Surface`, CameraX (calls) | video calls | stays in `:app`; call UI reads an interface | **phase 2**: voice via javax.sound PCM (the core takes `Vec<i16>`); video later (openh264 in Rust or JavaCV) |
+| Notifications, foreground `HopService`, `WorkManager`, alarms, `NotificationListenerService`, PiP, `Presentation` | service/, jam/ services, NowPlayingSource, reminders | stay in `:app`. Common code only emits events (`HopNotifier` interface) | Compose `Tray` + `TrayState.sendNotification`; the node keeps running while the window is closed (tray icon), which replaces the foreground service. Now-playing and PiP: not on desktop |
+| In-app updater (APK installer) | update/ | stays in `:app`; common `UpdateUi` reads `AppInfo.updater` | link to the releases page |
+| `org.json` (24 files) | games, money, lists, jam | unchanged: the `org.json:json` jar on the desktop classpath (Android has it built in) | jar |
+
+## uniffi on the JVM
+
+`hop.kt` is plain JNA (`Native.register`, JNA's `Cleaner`) and already runs on the JVM
+unchanged (proven in the spike). It moves to `shared/src/commonMain/kotlin/uniffi/hop/` and
+`scripts/build-android.sh` writes it there. `RustBackend` (today `app/src/rust` + `src/rust02`)
+moves to `commonMain`; only `HopAndroid.init` (the JNI `installContext` for DNS) stays in
+`androidMain`. The `rust01` / `rustStub` source-set switching in `app/build.gradle.kts` dates from
+0.1/0.2 bindings and goes away once the bindings live in `:shared` (they are checked in).
+
+Native library per system: `libhop_core.dylib` (universal, macOS), `hop_core.dll`,
+`libhop_core.so`, built by a new `scripts/build-desktop-core.sh` (and the CI matrix) and packaged
+into the app's resources under JNA's layout (`darwin-aarch64/`, `win32-x86-64/`, …), or next to
+the launcher with `jna.library.path`. The desktop node is opened with the same
+`NodeConfig` the phone uses.
+
+## Migration strategy (the Android app builds and its tests pass after every commit)
+
+Rules: file moves are **pure `git mv` commits** (no content change, same package names, so
+Kotlin needs no edits), separate from content edits. Content edits are small and land before the
+move of the file they touch, so git's rename detection pairs the moved file with its original at
+near 100% similarity, and its directory-rename detection carries files that other branches add to
+a moved directory into the new place.
+
+1. **Scaffolding** (content only): `:shared` (empty) and `:desktop` modules, catalog entries,
+   `:app` depends on `:shared`. CI builds `:desktop`. Green.
+2. **Move to `androidMain` first** (pure move): `git mv` `ui/`, `data/` (incl. fake, model, feed),
+   `links/`, `media/`, `jam/` (logic, not the services), `sound/`, `util/`, the uniffi bindings and
+   `RustBackend` from `app/src/main/java/social/hop/…` to `shared/src/androidMain/kotlin/social/hop/…`.
+   `androidMain` sees every Android API, so this compiles as it is apart from three cross-module
+   seams, fixed in the commit just before the move: `R.*` (fonts, two drawables, raw sounds:
+   resources move to `shared/src/androidMain/res`, and the ~18 files importing `social.hop.R`
+   change that one import), `BuildConfig` (8 files read `AppInfo` instead), and `internal`
+   declarations used from `:app`'s services and tests (314 `internal` declarations: tests that
+   exercise them move with the code to `shared/src/androidUnitTest` in a pure-move commit; the few
+   used by `:app` main become public). The Roborazzi screenshot tests stay in `:app` and keep
+   their baselines.
+3. **Seams, one feature area per commit** (content edits inside `androidMain`): `HopPlatform`
+   instead of `Context`, DataStore by path, `ImageBitmap` + codec, pickers, BackHandler import,
+   `Uri` parsing, fonts/drawables to Compose resources, sounds/voice/web players behind interfaces.
+   Each is Android-only behaviour-preserving; screenshots verify nothing moved.
+4. **`androidMain` → `commonMain`** (pure moves): each file whose Android imports are gone moves.
+   What stays in `androidMain` is the actuals.
+5. **Desktop actuals and the desktop app**: `desktopMain` implementations, `:desktop` `main()` with
+   the desktop frame (nav rail instead of bottom tabs; content column ≈600 dp like the phone;
+   Messages as two panes on wide windows), the desktop node lifecycle and Swaroop's sign-out.
+6. **Desktop screenshots**: `desktopTest` renders every screen headless with `ImageComposeScene`
+   and the `FakeBackend`, in light and dark, next to the Roborazzi Android shots.
+
+### The branches in flight
+
+- **feat/jam-library** (`jam/`, `ui/jam`, `ui/components`, tests): touches files that step 2 moves.
+  Git follows the renames; its *new* files in `jam/` and `ui/jam/` follow by directory-rename
+  detection. Best order: merge it before step 2, or rebase it after step 2 with
+  `git rebase -X find-renames` (default rename detection is usually enough).
+- **feat/themes** (`ui/theme` and colours in ~40 UI files): the widest. Steps 2 and 4 are pure
+  moves and merge cleanly with it; step 3's content edits touch imports and platform calls, not
+  colours, so conflicts are limited to import blocks. Preferably land themes before step 3.
+- **fix091/reconnect** (`crates/hop-net`, `hop-core`, `service/`, `media/NetworkMeter`, the
+  bindings `hop.kt`): `service/` stays in `:app` (no move). `hop.kt` moves in step 2: if reconnect
+  regenerates the bindings, regenerate them again after the merge (`scripts/build-android.sh`)
+  rather than merging the generated file by hand.
+
+Recommended sequence: land feat/jam-library and fix091/reconnect first if they are close, then
+steps 1–2 in one sitting (minutes of conflict window), then themes, then steps 3–6.
+
+## Desktop specifics
+
+- **Frame**: `NavigationRail` (Home, Discover, Messages, Notifications, Profile, Settings) on the
+  left; the phone's screens in a centred column; Messages list + chat side by side above ~900 dp;
+  keyboard: Enter sends, Shift+Enter new line, Esc = back.
+- **Account**: one account per computer for now. Until multi-device (#126) lands, the app keeps
+  #18's warning: the same account must not be online on a phone and a computer at once (the key
+  is also the network address). The account is opened through a `DeviceAccount` seam so pairing
+  can replace "create/restore" later.
+- **Background**: closing the window keeps Hop in the tray (messages and notifications keep
+  arriving); Quit stops the node.
+- **Packaging**: `org.jetbrains.compose` `nativeDistributions` builds `.dmg` (macOS), `.msi`
+  (Windows) and `.deb` (Linux) with a bundled runtime; a `desktop.yml` workflow on the three
+  runners builds the core for each and attaches the installers, like `pub-build.yml`.
+
+## Credits and what comes from #18
+
+PR #18 (Swaroop, `feat/desktop-windows`) built the first desktop app on Tauri and is kept on the
+`feat/desktop` branch. Carried over to this app, credited to him in the commits: the sign-out
+flow (removes only Hop's own files, account key last, finishes on the next start if a file is
+held) and its tests; `HOP_DESKTOP_DATA`; the installer CI workflow structure (three systems,
+`workflow_call` with a version, artifacts named `hop-desktop-<version>-<system>`); the macOS
+microphone usage description; the same-account warning; the core's optional `serde` feature is
+not needed here (Kotlin uses the uniffi records directly).
