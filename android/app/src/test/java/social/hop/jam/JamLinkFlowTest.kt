@@ -18,6 +18,7 @@ import social.hop.data.model.HopException
 import social.hop.data.model.JamCommand
 import social.hop.data.model.JamControlMode
 import social.hop.ui.common.friendly
+import social.hop.ui.jam.JamLinkState
 
 /** #130 in demo mode: joining by a Jam link (adding the sharer as a friend), sharing one, and private Jams. */
 class JamLinkFlowTest {
@@ -67,6 +68,17 @@ class JamLinkFlowTest {
         val code = b.simulateJamLink("maya")
         assertTrue(b.jamLinkPreview(code).friends)
         assertEquals(b.feedOf("maya"), b.jamJoinLink(code).host.feed)
+    }
+
+    @Test
+    fun openingALinkJoinsAFriendsJamAtOnceAndAsksFirstOtherwise() = runTest {
+        val b = backend()
+        val friend = b.jamLinkPreview(b.simulateJamLink("maya"))
+        val stranger = b.jamLinkPreview(b.simulateJamLink("rowan"))
+        assertEquals(JamLinkState.Joining(friend), JamLinkState.after(friend, inRoom = null))
+        assertEquals(JamLinkState.Ask(stranger), JamLinkState.after(stranger, inRoom = null))
+        assertEquals("in it already: it opens", JamLinkState.Done, JamLinkState.after(stranger, inRoom = stranger.room))
+        assertEquals(JamLinkState.Done, JamLinkState.after(stranger.copy(joined = true), inRoom = null))
     }
 
     @Test
