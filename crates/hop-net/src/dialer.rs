@@ -349,6 +349,39 @@ impl Shared {
         }
     }
 
+    /// reconnect (#124): follows the home relay connection. Losing or
+    /// regaining it changes whether the node is online (the app hears
+    /// `PeersChanged`). Regaining it means the network works again: back-offs
+    /// earned while it did not go, and everyone due is redialed at once,
+    /// whether or not the app reported a network change.
+    pub(crate) async fn relay_watch_loop(self: Arc<Self>) {
+        use iroh::Watcher as _;
+        let mut watcher = self.endpoint.home_relay_status();
+        let mut was = self.relay_connected();
+        loop {
+            let status = tokio::select! {
+                _ = self.cancel.cancelled() => return,
+                s = watcher.updated() => match s {
+                    Ok(s) => s,
+                    Err(_) => return,
+                },
+            };
+            let now = status.iter().any(|s| s.is_connected());
+            if now == was {
+                continue;
+            }
+            was = now;
+            if now {
+                tracing::info!("relay connected");
+                self.forget_dial_failures();
+                self.dial_notify.notify_one();
+            } else {
+                tracing::info!("relay lost");
+            }
+            self.emit(crate::NetEvent::PeersChanged);
+        }
+    }
+
     async fn dial(self: Arc<Self>, pk: PublicKey) {
         let res = self.dial_inner(pk).await;
         lock(&self.dialing).remove(&pk);

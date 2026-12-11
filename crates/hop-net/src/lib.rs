@@ -295,6 +295,7 @@ impl Net {
             tokio::spawn(shared.clone().accept_loop()),
             tokio::spawn(shared.clone().dialer_loop()),
             tokio::spawn(shared.clone().fetch_loop(fetch_rx)),
+            tokio::spawn(shared.clone().relay_watch_loop()), // reconnect (#124)
         ];
         Ok(Net { shared, tasks })
     }
