@@ -1,7 +1,9 @@
 # Hop for desktop (macOS, Windows, Linux)
 
-Status: **plan** (issue #127). Nothing below is built yet except the build spike described under
-"What is already proven".
+Status: **phase 1 done** (issue #127): the module split, the shared screens on the desktop with
+the real core, the desktop frame, headless screenshots. Phase 2 (Jam, calls, files, voice
+recording, money, notifications/tray, themes) is listed under "Phase 2". The plan below is kept
+as written; "Phase 1: what was built" says where the result differs.
 
 The desktop app is the Android app's Compose UI running on the JVM with Compose Multiplatform
 (JetBrains Compose for Desktop). Every screen, sheet and card is written once and ships on the
@@ -157,6 +159,53 @@ a moved directory into the new place.
 
 Recommended sequence: land feat/jam-library and fix091/reconnect first if they are close, then
 steps 1–2 in one sitting (minutes of conflict window), then themes, then steps 3–6.
+
+## Phase 1: what was built
+
+- **Modules**: `:shared` (KMP, `androidMain` / `commonMain` / `desktopMain`), `:app` (Android
+  shell), `:desktop`. Steps 3a–3c went as one pure-move commit (`androidMain` → `commonMain`,
+  272 files) followed by the seams and the edits, rather than per feature area: the moved files'
+  content edits are imports and platform calls only.
+- **Seams** (`expect`/`actual`): `PlatformContext` (Android `Context`; desktop `DesktopContext`
+  over a data folder), key-value settings and DataStore by path, `Bitmap`/`ImageCodec` (Skia on the
+  desktop), image pickers (AWT `FileDialog`), permissions, `CallManager` and call starters,
+  reminders, voice-note playback (`afplay`/`ffplay`), the backup-words vault, fonts and the Hop
+  mark from `res/` on the classpath, screenshot blocking, and small hooks in `platform/AppHooks.kt`.
+- **Running it**: `cargo build -p hop-core --release`, then from `android/`:
+  `./gradlew :desktop:run` (JNA loads `libhop_core` from `$CARGO_TARGET_DIR/release`, else
+  `../target/release`). `HOP_DESKTOP_DATA=/some/dir` keeps a second account apart.
+- **Frame**: `HopRoot(frame = RootFrame.Desktop)`: the tabs in a rail (badges, your avatar,
+  Settings at the bottom), screens in a centred 600 dp column (chats 760 dp), a chat beside the
+  chat list from 980 dp. New post stays the screens' own button, as on the phone.
+- **Account**: `DeviceAccount` (`Role.Main` today, `Role.Linked` reserved for #126: a desktop
+  account can be the main device, or a device linked to a phone's account). Settings → Account
+  → This computer shows the same-account warning and Sign out.
+- **Placeholders** ("on your phone" cards or toasts until phase 2): Jam, calls (buttons say
+  "Calls aren't on the computer yet"), file transfers (offer cards readable), voice recording
+  (playback works), pasting pictures into a chat, sound settings, the share screen, the in-app
+  browser (links open in the system browser). Games, money cards, lists, countdowns, view once,
+  polls, doodles are the shared code and work as on the phone.
+- **Tests** (`./gradlew :desktop:test`): data folder and sign-out, the mascot avatar
+  known-answer tests (the app's own test files, run on the desktop unchanged), the real core
+  through JNA (create, post, read back, restore from the 24 words), and
+  `-Phop.shotsRun=true -Phop.shots=<dir>` renders every phase-1 screen headless, light and dark,
+  on the demo backend plus a fresh account on the real core.
+
+## Phase 2
+
+1. **Calls**: a desktop `CallManager` on the same core call API, audio through `javax.sound`
+   (or a small native helper if latency needs it), camera through a JavaCV/webcam-capture
+   actual; the call screen is already shared.
+2. **Jam**: YouTube through KCEF, downloaded lazily on first Jam/YouTube use with a progress UI,
+   "Open in browser" as the fallback; audio-only Jams first (no KCEF needed).
+3. **Files**: the transfer manager on the desktop (`FileTransfers` actual), drag and drop into a
+   chat, save to Downloads.
+4. **Voice recording**: `javax.sound` capture to AAC/Opus matching the phone's format.
+5. **Notifications and tray**: tray icon, close-to-tray with the node running, system
+   notifications (AWT `TrayIcon` / `notify-send` / Windows toasts), Quit stops the node.
+6. **Themes**: merge feat/themes; the palettes are already shared code.
+7. **Keyboard**: Enter sends, Shift+Enter new line, Esc back, Cmd/Ctrl+K search.
+8. **Multi-device (#126)**: pairing fills `DeviceAccount.Role.Linked` and the auto-off timer.
 
 ## Desktop specifics
 

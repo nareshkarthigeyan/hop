@@ -282,7 +282,7 @@ private fun RootContent(container: AppContainer, nav: Navigator, deepLink: Strin
                 val reduced = HopTheme.reducedMotion
                 CompositionLocalProvider(LocalSharedScope provides this) {
                     // Desktop: screens keep the phone's width, centred in the window.
-                    val column = if (desktop && DesktopLayout.showsRail(route)) Modifier.fillMaxHeight().widthIn(max = desktopColumn(route)).fillMaxWidth() else Modifier.fillMaxSize()
+                    val column = if (desktop) Modifier.fillMaxHeight().widthIn(max = desktopColumn(route)).fillMaxWidth() else Modifier.fillMaxSize()
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                     NavHost(
                         navController = nav.controller,
