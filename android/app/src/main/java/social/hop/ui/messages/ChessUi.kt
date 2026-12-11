@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -286,7 +287,7 @@ private fun Captured(game: ChessGame, color: Int, name: String, toMove: Boolean)
 
 /** The chess screen's body: players, the board, and draw / resign / PGN. */
 @Composable
-internal fun ChessPlay(chat: String, item: ChatItem, g: GameView.Chess, me: FeedId?, names: Map<FeedId, String>, onRematch: () -> Unit) {
+internal fun ChessPlay(chat: String, item: ChatItem, g: GameView.Chess, me: FeedId?, names: Map<FeedId, String>, onRematch: () -> Unit, onResign: () -> Unit, boardMax: androidx.compose.ui.unit.Dp = androidx.compose.ui.unit.Dp.Unspecified) {
     val c = HopTheme.colors
     val container = LocalAppContainer.current
     val clipboard = LocalClipboardManager.current
@@ -307,10 +308,10 @@ internal fun ChessPlay(chat: String, item: ChatItem, g: GameView.Chess, me: Feed
             else -> names[f] ?: "Someone"
         }
     }
-    var confirmResign by remember { mutableStateOf(false) }
     var myName by remember { mutableStateOf("You") }
     LaunchedEffect(Unit) { myName = ChatApps.myName(container) }
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+    // #124: on a short screen the board (and the rows with it) narrows so the controls fit under it.
+    Column(Modifier.widthIn(max = boardMax).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         val top = if (flipped) 1 else -1
         Text(g.status(me, names, if (social.hop.data.model.ChatIds.isGroup(chat)) null else chat), style = HopTheme.type.title.copy(fontWeight = FontWeight.Bold), color = c.text, modifier = Modifier.padding(bottom = Space.s).testTag("game-turn"))
         Captured(game, top, nameOf(top), shown.side == top && !game.over)
@@ -338,7 +339,7 @@ internal fun ChessPlay(chat: String, item: ChatItem, g: GameView.Chess, me: Feed
         Spacer(Modifier.height(Space.m))
         val mine = myColor != 0 && game.colorOf(me) != 0
         if (!game.over && pending == null && (me == null || !game.canMove(me))) {
-            WaitingFor(chat, social.hop.data.GameType.CHESS, game.playerOf(game.position.side), me, names, Modifier.padding(bottom = Space.m))
+            WaitingFor(chat, item.id, social.hop.data.GameType.CHESS, game.playerOf(game.position.side), me, names, Modifier.padding(bottom = Space.m), compact = true)
         }
         when {
             game.over -> PlayfulButton("Rematch", onRematch, Modifier.testTag("game-rematch"), leading = "🔁")
@@ -359,7 +360,7 @@ internal fun ChessPlay(chat: String, item: ChatItem, g: GameView.Chess, me: Feed
                     small = true,
                     enabled = game.drawOffer == null && game.ucis.size >= 2,
                 )
-                PlayfulButton("Resign", { confirmResign = true }, Modifier.testTag("chess-resign"), tone = PlayfulTone.Soft, small = true)
+                PlayfulButton("Resign", onResign, Modifier.testTag("chess-resign"), tone = PlayfulTone.Soft, small = true)
             }
         }
         if (game.sans.isNotEmpty()) {
@@ -379,18 +380,6 @@ internal fun ChessPlay(chat: String, item: ChatItem, g: GameView.Chess, me: Feed
                     container.toast("PGN copied")
                 }.padding(6.dp).testTag("chess-pgn"),
             )
-        }
-    }
-    if (confirmResign) {
-        Dialog(onDismissRequest = { confirmResign = false }) {
-            Column(Modifier.background(c.surface, RoundedCornerShape(24.dp)).padding(Space.l), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("Resign this game?", style = HopTheme.type.headline, color = c.text)
-                Spacer(Modifier.height(Space.m))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    PlayfulButton("Keep playing", { confirmResign = false }, tone = PlayfulTone.Soft, small = true)
-                    PlayfulButton("Resign", { confirmResign = false; move(JSONObject().put("g", "chess").put("resign", true)) }, Modifier.testTag("chess-resign-yes"), tone = PlayfulTone.Danger, small = true)
-                }
-            }
         }
     }
 }

@@ -395,10 +395,15 @@ data class ChessGame(
     enum class Reason(val text: String) {
         MATE("checkmate"), STALEMATE("stalemate"), REPETITION("threefold repetition"), FIFTY("the 50-move rule"),
         MATERIAL("not enough pieces to mate"), RESIGN("resignation"), AGREED("agreement"), TIME("time"),
+        /** #124: the other person left while their seat was still open. */
+        LEFT("leaving"),
     }
 
     /** How it ended: the winner (null for a draw) and why. */
-    data class End(val winner: FeedId?, val winnerColor: Int, val reason: Reason)
+    data class End(val winner: FeedId?, val winnerColor: Int, val reason: Reason, val by: FeedId? = null) {
+        /** Ended by someone leaving with nobody to win it: a resignation before the other seat was taken, or [Reason.LEFT]. */
+        val abandoned: Boolean get() = reason == Reason.LEFT || (reason == Reason.RESIGN && winner == null)
+    }
 
     val over: Boolean get() = end != null
 
@@ -473,8 +478,12 @@ data class ChessGame(
                 if (g.over) break
                 val mine = g.colorOf(author)
                 when {
-                    m.optBoolean("resign") -> if (mine != 0) {
-                        g = g.copy(end = End(g.playerOf(-mine), -mine, Reason.RESIGN), drawOffer = null)
+                    m.optBoolean("resign") || (GameRecords.isLeave(m) && mine != 0) -> if (mine != 0) {
+                        g = g.copy(end = End(g.playerOf(-mine), -mine, Reason.RESIGN, by = author), drawOffer = null)
+                    }
+                    // #124: someone not seated leaves while a seat is open (a private chat's other person).
+                    GameRecords.isLeave(m) -> if ((g.white == null || g.black == null) && author != g.white && author != g.black) {
+                        g = g.copy(end = End(null, 0, Reason.LEFT, by = author), drawOffer = null)
                     }
                     m.optString("claim") == "time" -> if (mine != 0 && mine != g.position.side && g.flagged(ts)) {
                         g = g.copy(end = End(author, mine, Reason.TIME), drawOffer = null)

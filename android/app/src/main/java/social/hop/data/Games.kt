@@ -60,6 +60,25 @@ data class GameCard(
     }
 }
 
+/**
+ * #124: records on a game card that aren't moves. A ping ({"ping": true, "next": feed, or "*"
+ * for whoever wants to play}) nudges someone to play; a leave ({"leave": true}) takes the author
+ * out of the game. Older apps ignore both when they play the moves (a ping's "next" still gets
+ * them the usual "your move" alert).
+ */
+object GameRecords {
+    /** Anyone in the chat ("next" of an invite to play). */
+    const val ANYONE = "*"
+
+    fun ping(type: GameType, next: FeedId?): JSONObject = JSONObject().put("g", type.id).put("ping", true).put("next", next ?: ANYONE)
+
+    fun leave(type: GameType): JSONObject = JSONObject().put("g", type.id).put("leave", true)
+
+    fun isPing(m: JSONObject): Boolean = m.optBoolean("ping")
+
+    fun isLeave(m: JSONObject): Boolean = m.optBoolean("leave")
+}
+
 /** A chess game's moves with their times. */
 internal fun chessMoves(apps: List<ChatApp>): List<Triple<FeedId, JSONObject, Long>> =
     apps.filter { it.kind == ChatAppKind.GAME_MOVE }.mapNotNull { r -> runCatching { JSONObject(r.data) }.getOrNull()?.let { Triple(r.author, it, r.ts) } }
@@ -86,9 +105,11 @@ data class GridState(
     /** The winning cells. */
     val line: List<Int> = emptyList(),
     val last: Int = -1,
+    /** #124: the player who left, which ends the game with no winner. */
+    val leftBy: FeedId? = null,
 ) {
-    val draw: Boolean get() = winner == 0 && cells.none { it == 0 }
-    val over: Boolean get() = winner != 0 || draw
+    val draw: Boolean get() = leftBy == null && winner == 0 && cells.none { it == 0 }
+    val over: Boolean get() = winner != 0 || draw || leftBy != null
 
     /** Whose turn (1 or 2), 0 once over. */
     val turn: Int get() = if (over) 0 else if (moves % 2 == 0) 1 else 2
@@ -110,6 +131,12 @@ data class GridState(
         else -> players.getOrNull(1)?.let { it == feed } ?: (feed != players[0])
     }
 
+    /**
+     * Can [feed] leave: a player, or (while the second side is open) anyone but the starter,
+     * which in a private chat is the other person turning the game down.
+     */
+    fun canLeave(feed: FeedId): Boolean = !over && (sideOf(feed) != 0 || (players.size == 1 && feed != players[0]))
+
     /** The cell a move at [col] (Connect Four) or [cell] (tic-tac-toe) fills, or -1 if it can't. */
     fun target(at: Int): Int = when (type) {
         GameType.TTT -> if (at in cells.indices && cells[at] == 0) at else -1
@@ -130,6 +157,10 @@ data class GridState(
         fun play(type: GameType, creator: FeedId, moves: List<Pair<FeedId, JSONObject>>): GridState {
             var s = start(type, creator)
             for ((author, m) in moves) {
+                if (GameRecords.isLeave(m)) {
+                    if (s.canLeave(author)) s = s.copy(leftBy = author)
+                    continue
+                }
                 if (!m.has("at")) continue
                 val at = m.optInt("at", -1)
                 if (!s.canMove(author)) continue

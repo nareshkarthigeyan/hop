@@ -185,7 +185,43 @@ sealed interface ChatRow {
         override val ts get() = maxOf(invites.maxOfOrNull { it.ts } ?: 0L, logs.maxOfOrNull { it.endedAt } ?: 0L)
     }
 
+    /** #124: pings on one game, consecutive ones folded into one line that counts up. */
+    data class GamePings(val card: String, val type: social.hop.data.GameType, val pings: List<GameNotice>) : ChatRow {
+        override val key get() = "pings-" + pings.first().key
+        override val ts get() = pings.maxOf { it.ts }
+    }
+
+    /** #124: someone left (or resigned) a game. */
+    data class GameLeft(val leave: GameLeave) : ChatRow {
+        override val key get() = leave.key
+        override val ts get() = leave.ts
+    }
+
     companion object {
+        /**
+         * #124: consecutive [GamePings] (nothing else between them) folded into one line per game,
+         * each where its newest ping is.
+         */
+        fun foldPings(rows: List<ChatRow>): List<ChatRow> {
+            if (rows.none { it is GamePings }) return rows
+            val out = ArrayList<ChatRow>(rows.size)
+            val run = LinkedHashMap<String, GamePings>()
+            fun flush() {
+                out += run.values.sortedBy { it.ts }
+                run.clear()
+            }
+            for (r in rows) {
+                if (r is GamePings) {
+                    run[r.card] = run[r.card]?.let { it.copy(pings = it.pings + r.pings) } ?: r
+                } else {
+                    flush()
+                    out += r
+                }
+            }
+            flush()
+            return out
+        }
+
         /** [rows] with ended Jams' invites and saved Jam chats folded into [JamsEnded] lines. */
         fun foldEndedJams(rows: List<ChatRow>): List<ChatRow> {
             val out = ArrayList<ChatRow>(rows.size)
@@ -248,12 +284,22 @@ data class ChatThreadState(
     val lastSeenMineId: String? get() = lastSeenMine(items)
 
     val rows: List<ChatRow> get() {
+        // #124: game pings (records, or 0.9's texts) and leaves read as quiet lines.
+        val (pings, legacyPings) = GameNotices.pings(items)
+        val leaves = GameNotices.leaves(items)
         val messages = (items + pending.filter { p -> items.none { it.id == p.id } }).map { item ->
-            if (item.event != null || item.nudge) ChatRow.System(item) else ChatRow.Message(item, pending = item.id.startsWith("pending-"))
+            val legacy = legacyPings[item.id]
+            when {
+                legacy != null -> ChatRow.GamePings(legacy.card, legacy.type, listOf(legacy))
+                item.event != null || item.nudge -> ChatRow.System(item)
+                else -> ChatRow.Message(item, pending = item.id.startsWith("pending-"))
+            }
         }
-        if (calls.isEmpty() && jamLogs.isEmpty()) return ChatRow.foldEndedJams(messages)
-        // Stable sort: messages keep their order, calls and saved Jams slot in at their time.
-        return ChatRow.foldEndedJams((messages + calls.map { ChatRow.Call(it) } + jamLogs.map { ChatRow.Jam(it) }).sortedBy { it.ts })
+        val extra = calls.map { ChatRow.Call(it) } + jamLogs.map { ChatRow.Jam(it) } +
+            pings.map { ChatRow.GamePings(it.card, it.type, listOf(it)) } + leaves.map { ChatRow.GameLeft(it) }
+        if (extra.isEmpty()) return ChatRow.foldPings(ChatRow.foldEndedJams(messages))
+        // Stable sort: messages keep their order; calls, saved Jams and game lines slot in at their time.
+        return ChatRow.foldPings(ChatRow.foldEndedJams((messages + extra).sortedBy { it.ts }))
     }
 
     /** Ids of messages whose text contains [query], newest first. */
@@ -631,6 +677,10 @@ fun ChatThread(
     val gameAsk by GameOpen.pending.collectAsState()
     // chat lane (#103): lists and countdowns.
     val names = remember(state.items) { chatNames(state.items) }
+    // #124: game lines name people who may not have written here yet.
+    val noticeNames = remember(names, members, peerName) {
+        members.associate { it.feed to it.name } + (if (!vm.isGroup && peerName != null) mapOf(vm.chat to peerName) else emptyMap()) + names
+    }
     val admins = rememberChatAdmins(vm.chat)
     val myFeed = rememberMyFeed()
     var listFor by remember { mutableStateOf<String?>(null) }
@@ -737,6 +787,8 @@ fun ChatThread(
                             is ChatRow.Call -> social.hop.ui.call.CallLogRow(row.entry, callBack)
                             is ChatRow.Jam -> social.hop.ui.jam.JamLogRow(row.log)
                             is ChatRow.JamsEnded -> social.hop.ui.jam.JamsEndedRow(row.invites.size.coerceAtLeast(row.logs.size), row.ts, row.logs)
+                            is ChatRow.GamePings -> GameNoticeLine(pingText(row.pings, myFeed, noticeNames, if (vm.isGroup) null else vm.chat), row.type, "game-pings") { gameFor = row.card }
+                            is ChatRow.GameLeft -> GameNoticeLine(leaveText(row.leave, myFeed, noticeNames), row.leave.type, "game-left") { gameFor = row.leave.card }
                             is ChatRow.Message -> {
                                 val m = row.item
                                 fun same(o: ChatRow?) = o is ChatRow.Message && o.item.author.feed == m.author.feed && abs(o.ts - m.ts) <= 10 * 60_000

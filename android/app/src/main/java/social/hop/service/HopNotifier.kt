@@ -128,6 +128,11 @@ class HopNotifier(private val context: Context, private val container: AppContai
         if (social.hop.jam.JamNotifications.isInviteSummary(text)) return // jam: its own notification
         shownMessages[feed] = lastTs
         val title = convo?.peer?.name ?: container.backend.profile(feed).name
+        // #124: a 0.9 friend's "Your move 🎮" folds into one counting alert, not a line each.
+        if (cardLine(text) == social.hop.ui.messages.GameNotices.LEGACY_PING) {
+            GameNotifications.showPing(context, feed, null, title, null, lastTs, anyone = false)
+            return
+        }
         MessageNotifications.showIncoming(context, ChatThread(group = false, target = feed, title = title), cardLine(text), lastTs)
     }
 
@@ -140,10 +145,21 @@ class HopNotifier(private val context: Context, private val container: AppContai
         if (!container.session.opened || container.chatPrefs.isMuted(e.chat)) return
         val m = runCatching { org.json.JSONObject(e.data) }.getOrNull() ?: return
         val me = container.backend.me().feed
-        if (m.optString("next") != me) return
+        // #124: someone left; whatever this game's alert said is stale now.
+        if (social.hop.data.GameRecords.isLeave(m) || m.optBoolean("resign")) {
+            GameNotifications.cancel(context, e.target)
+            return
+        }
+        val ping = social.hop.data.GameRecords.isPing(m)
+        val anyone = ping && m.optString("next") == social.hop.data.GameRecords.ANYONE && e.fromFeed != me
+        if (m.optString("next") != me && !anyone) return
         val game = social.hop.data.GameType.of(m.optString("g"))?.title ?: return
         val name = runCatching { container.backend.profile(e.fromFeed).name }.getOrDefault("Someone")
-        GameNotifications.show(context, e.chat, e.target, name, game, container.clock())
+        if (ping) {
+            GameNotifications.showPing(context, e.chat, e.target, name, game, container.clock(), anyone)
+        } else {
+            GameNotifications.show(context, e.chat, e.target, name, game, container.clock())
+        }
     }
 
     /** chat lane: a card's text reads as its first line (the rest is for older apps). */
@@ -199,6 +215,11 @@ class HopNotifier(private val context: Context, private val container: AppContai
         if (!group.iAmMember || group.unread == 0 || shownGroups[groupId] == ts) return
         if (social.hop.jam.JamNotifications.isInviteSummary(text)) return // jam: its own notification
         shownGroups[groupId] = ts
+        if (cardLine(text) == social.hop.ui.messages.GameNotices.LEGACY_PING) { // #124
+            val who = runCatching { container.backend.chatPreviews().firstOrNull { it.chat == groupId }?.lastAuthor }.getOrNull() ?: group.name
+            GameNotifications.showPing(context, groupId, null, who, group.name, ts, anyone = false)
+            return
+        }
         MessageNotifications.showIncoming(context, ChatThread(group = true, target = groupId, title = group.name), cardLine(text), ts)
     }
 
