@@ -15,7 +15,8 @@ import social.hop.ui.theme.HopPalette
  */
 class MascotColorsTest {
 
-    private fun cases() = HopPalette.entries.flatMap { p -> listOf(false, true).map { dark -> "${p.name} ${if (dark) "dark" else "light"}" to p.colors(dark) } }
+    /** Every version of every palette (fixed-mode palettes have one). */
+    private fun cases() = HopPalette.entries.flatMap { p -> p.versions.map { c -> "${p.name} ${if (c.isDark) "dark" else "light"}" to c } }
 
     @Test
     fun everyPaletteAndModeMeetsTheContrastRules() {
@@ -50,7 +51,8 @@ class MascotColorsTest {
     /** Avatars keep their own colours; their tiles must still stand off every dark page (no border needed). */
     @Test
     fun avatarTilesStandOffEveryDarkPage() {
-        val darkPages = HopPalette.entries.map { it.dark.background } + HopPalette.entries.map { it.dark.surface }
+        val dark = HopPalette.entries.flatMap { it.versions }.filter { it.isDark }
+        val darkPages = dark.map { it.background } + dark.map { it.surface }
         for (pair in MascotAvatarSpec.PAIRS) {
             for (page in darkPages) {
                 val c = contrast(pair.background, page.toArgb().toLong() and 0xFFFFFFFFL)

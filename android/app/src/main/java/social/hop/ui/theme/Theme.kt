@@ -18,6 +18,15 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.runtime.SideEffect
@@ -26,7 +35,11 @@ import android.app.Activity
 import android.content.ContextWrapper
 import androidx.compose.ui.unit.dp
 
-val LocalHopColors = staticCompositionLocalOf { LightColors }
+/**
+ * Dynamic, not static: a theme switch crossfades every colour over a few frames, and only
+ * the composables that read a colour should recompose for each one.
+ */
+val LocalHopColors = compositionLocalOf { LightColors }
 val LocalHopType = staticCompositionLocalOf { HopTypography }
 
 /** True when the user turned animations off (Settings > Accessibility > Remove animations). */
@@ -39,6 +52,14 @@ object HopTheme {
         @Composable @ReadOnlyComposable get() = LocalHopType.current
     val reducedMotion: Boolean
         @Composable @ReadOnlyComposable get() = LocalReducedMotion.current
+
+    /**
+     * [style] for handles and timestamps: monospace in themes that ask for it (Terminal),
+     * otherwise unchanged. Nothing else in the app changes face.
+     */
+    @Composable @ReadOnlyComposable
+    fun meta(style: TextStyle): TextStyle =
+        if (LocalHopColors.current.monoMeta) style.copy(fontFamily = FontFamily.Monospace, fontFeatureSettings = null, letterSpacing = androidx.compose.ui.unit.TextUnit.Unspecified) else style
 }
 
 /** The 8pt grid. */
@@ -82,15 +103,17 @@ fun HopTheme(
     palette: HopPalette = HopPalette.Hop,
     content: @Composable () -> Unit,
 ) {
-    val colors = palette.colors(darkTheme)
-    SystemBarIcons(darkTheme, colors.background)
     val context = LocalContext.current
     val reduced = reducedMotion ?: remember(context) {
         runCatching {
             Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
         }.getOrDefault(false)
     }
-    val material = if (darkTheme) {
+    // Fixed-mode palettes (Blaze is dark only, Game Boy light only) win over the mode.
+    val colors = crossfaded(palette.colors(darkTheme), reduced)
+    val dark = colors.isDark
+    SystemBarIcons(dark, colors.background)
+    val material = if (dark) {
         darkColorScheme(
             primary = colors.accent, onPrimary = colors.onAccent,
             background = colors.background, onBackground = colors.text,
@@ -125,6 +148,32 @@ fun HopTheme(
 }
 
 /**
+ * [target], reached by a short crossfade of every colour when it changes (a theme or mode
+ * switch); at once under reduced motion. The animation always ends, so nothing here runs
+ * forever on a test clock.
+ */
+@Composable
+private fun crossfaded(target: HopColors, reduced: Boolean): HopColors {
+    var from by remember { mutableStateOf(target) }
+    var to by remember { mutableStateOf(target) }
+    val progress = remember { Animatable(1f) }
+    LaunchedEffect(target, reduced) {
+        if (target == to) return@LaunchedEffect
+        from = lerpColors(from, to, progress.value)
+        to = target
+        if (reduced) {
+            progress.snapTo(1f)
+        } else {
+            progress.snapTo(0f)
+            progress.animateTo(1f, tween(Motion.SLOW))
+        }
+    }
+    // Before the effect runs (the first frame of a change) keep showing what was there.
+    val t = progress.value
+    return if (t >= 1f) to else lerpColors(from, to, t)
+}
+
+/**
  * Status and navigation bar icons follow the app's light or dark choice, not
  * the system's (the bars themselves are transparent, edge to edge). So does the
  * window background: the theme's comes from the system's night mode, so with
@@ -148,4 +197,26 @@ private fun SystemBarIcons(dark: Boolean, background: androidx.compose.ui.graphi
             window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(argb))
         }
     }
+}
+
+/** Every colour of [a] blended toward [b] by [t]; flags (dark, monospace) and lists come from [b]. */
+internal fun lerpColors(a: HopColors, b: HopColors, t: Float): HopColors {
+    if (t >= 1f || a == b) return b
+    if (t <= 0f) return a
+    fun l(x: androidx.compose.ui.graphics.Color, y: androidx.compose.ui.graphics.Color) = androidx.compose.ui.graphics.lerp(x, y, t)
+    return b.copy(
+        background = l(a.background, b.background), surface = l(a.surface, b.surface), raised = l(a.raised, b.raised),
+        text = l(a.text, b.text), secondary = l(a.secondary, b.secondary), tertiary = l(a.tertiary, b.tertiary),
+        hairline = l(a.hairline, b.hairline), accent = l(a.accent, b.accent), onAccent = l(a.onAccent, b.onAccent),
+        accentText = l(a.accentText, b.accentText), accentSoft = l(a.accentSoft, b.accentSoft), danger = l(a.danger, b.danger),
+        avatarRim = l(a.avatarRim, b.avatarRim), scrim = l(a.scrim, b.scrim),
+        kind = KindColors(
+            reply = l(a.kind.reply, b.kind.reply), mention = l(a.kind.mention, b.kind.mention), quote = l(a.kind.quote, b.kind.quote),
+            like = l(a.kind.like, b.kind.like), repost = l(a.kind.repost, b.kind.repost), follow = l(a.kind.follow, b.kind.follow),
+        ),
+        bar = l(a.bar, b.bar), onBar = l(a.onBar, b.onBar), barAccent = l(a.barAccent, b.barAccent),
+        bubbleMine = l(a.bubbleMine, b.bubbleMine), onBubbleMine = l(a.onBubbleMine, b.onBubbleMine),
+        bubbleTheirs = l(a.bubbleTheirs, b.bubbleTheirs), onBubbleTheirs = l(a.onBubbleTheirs, b.onBubbleTheirs),
+        stage = l(a.stage, b.stage), onStage = l(a.onStage, b.onStage), mediaScrim = l(a.mediaScrim, b.mediaScrim),
+    )
 }
