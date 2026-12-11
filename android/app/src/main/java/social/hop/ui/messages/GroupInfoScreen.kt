@@ -422,9 +422,9 @@ private fun InlineEditor(initial: String, max: Int, singleLine: Boolean, tag: St
         }
         Row(Modifier.fillMaxWidth().padding(top = Space.s), verticalAlignment = Alignment.CenterVertically) {
             Text("${text.hopLength()}/$max", style = HopTheme.type.caption, color = c.tertiary, modifier = Modifier.weight(1f))
-            PillButton("Cancel", onCancel, small = true, style = ButtonStyle.Quiet)
+            PillButton("Cancel", onCancel, small = true, style = ButtonStyle.Quiet, modifier = Modifier.widthIn(min = 88.dp))
             Spacer(Modifier.width(Space.s))
-            PillButton("Save", { onSave(text) }, small = true, style = ButtonStyle.Ink, enabled = !singleLine || text.isNotBlank(), modifier = Modifier.testTag("$tag-save"))
+            PillButton("Save", { onSave(text) }, small = true, style = ButtonStyle.Ink, enabled = !singleLine || text.isNotBlank(), modifier = Modifier.widthIn(min = 88.dp).testTag("$tag-save"))
         }
     }
 }
@@ -560,8 +560,8 @@ internal fun DeleteChatSheet(name: String, onDismiss: () -> Unit, onDelete: () -
             modifier = Modifier.padding(top = Space.xs, bottom = Space.m),
         )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-            PillButton("Delete", onDelete, small = true, style = ButtonStyle.Ink, modifier = Modifier.testTag("delete-chat-confirm"))
-            PillButton("Cancel", onDismiss, small = true, style = ButtonStyle.Outline)
+            PillButton("Delete", onDelete, small = true, style = ButtonStyle.Ink, modifier = Modifier.weight(1f).testTag("delete-chat-confirm"))
+            PillButton("Cancel", onDismiss, small = true, style = ButtonStyle.Outline, modifier = Modifier.weight(1f))
         }
     }
 }
@@ -608,9 +608,9 @@ private fun LeaveSheet(g: Group, onDismiss: () -> Unit, onLeave: (heir: Profile?
                 { onLeave(if (owner) heir else null) },
                 small = true,
                 style = ButtonStyle.Ink,
-                modifier = Modifier.testTag("leave-confirm"),
+                modifier = Modifier.weight(1f).testTag("leave-confirm"),
             )
-            PillButton("Stay", onDismiss, small = true, style = ButtonStyle.Outline)
+            PillButton("Stay", onDismiss, small = true, style = ButtonStyle.Outline, modifier = Modifier.weight(1f))
         }
     }
 }

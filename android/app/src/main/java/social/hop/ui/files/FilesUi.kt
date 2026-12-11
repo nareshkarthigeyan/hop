@@ -688,9 +688,9 @@ private fun key(k: Any, content: @Composable () -> Unit) = androidx.compose.runt
 private fun SectionTitle(text: String) {
     Text(
         text,
-        style = HopTheme.type.label.copy(fontWeight = FontWeight.SemiBold),
+        style = HopTheme.type.section,
         color = HopTheme.colors.secondary,
-        modifier = Modifier.padding(start = Space.page, end = Space.page, top = Space.l, bottom = Space.xs).testTag("files-section"),
+        modifier = Modifier.padding(start = Space.page, end = Space.page, top = Space.xl, bottom = Space.s).testTag("files-section"),
     )
 }
 

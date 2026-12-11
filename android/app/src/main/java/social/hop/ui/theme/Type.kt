@@ -32,8 +32,12 @@ data class HopType(
     val display: TextStyle,
     /** Screen titles and profile names. */
     val title: TextStyle,
-    /** Names in rows and section headers. */
+    /** Names in rows. */
     val headline: TextStyle,
+    /** Section headers in lists and settings: sentence case, never all caps. */
+    val section: TextStyle,
+    /** Top bar titles. */
+    val barTitle: TextStyle,
     /** Post text. */
     val body: TextStyle,
     /** The focal post in a thread. */
@@ -52,6 +56,8 @@ val HopTypography = HopType(
     display = base.copy(fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.022).em),
     title = base.copy(fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.017).em),
     headline = base.copy(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.009).em),
+    section = base.copy(fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.006).em),
+    barTitle = base.copy(fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.012).em),
     body = base.copy(fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.Normal, letterSpacing = (-0.009).em),
     bodyLarge = base.copy(fontSize = 18.sp, lineHeight = 26.sp, fontWeight = FontWeight.Normal, letterSpacing = (-0.014).em),
     callout = base.copy(fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.Normal, letterSpacing = (-0.006).em),

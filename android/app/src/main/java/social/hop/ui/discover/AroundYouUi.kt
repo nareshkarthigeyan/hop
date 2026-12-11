@@ -71,6 +71,7 @@ import social.hop.ui.components.PillButton
 import social.hop.ui.mascot.Mascot
 import social.hop.ui.mascot.MascotPose
 import social.hop.ui.theme.HopTheme
+import social.hop.ui.theme.Motion
 import social.hop.ui.theme.Space
 import social.hop.util.rememberHaptics
 import java.security.MessageDigest
@@ -504,7 +505,7 @@ private fun PersonCard(s: Suggestion, onOpen: () -> Unit, onAdd: () -> Unit, onD
         Spacer(Modifier.height(Space.s))
         val state = FriendRules.state(p.iFollow, p.followsMe, false)
         val label = FriendRules.label(state)
-        AnimatedContent(label, transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) }, label = "add") { text ->
+        AnimatedContent(label, transitionSpec = { fadeIn(tween(Motion.FAST)) togetherWith fadeOut(tween(Motion.FAST)) }, label = "add") { text ->
             PillButton(
                 text,
                 {
@@ -671,9 +672,9 @@ internal fun LookingAround(onInvite: () -> Unit, onJoinGroup: () -> Unit) {
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(Space.xl))
-        Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-            PillButton("Invite a friend", onInvite, modifier = Modifier.testTag("around-invite"))
-            PillButton("Join a group", onJoinGroup, style = ButtonStyle.Outline, modifier = Modifier.testTag("around-join-group"))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+            PillButton("Invite a friend", onInvite, modifier = Modifier.weight(1f).testTag("around-invite"))
+            PillButton("Join a group", onJoinGroup, style = ButtonStyle.Outline, modifier = Modifier.weight(1f).testTag("around-join-group"))
         }
     }
 }

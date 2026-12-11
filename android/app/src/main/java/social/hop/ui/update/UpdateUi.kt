@@ -156,18 +156,18 @@ fun UpdateActions(state: UpdateState, onLater: (() -> Unit)?) {
                 color = c.secondary,
             )
             Spacer(Modifier.height(Space.s))
-            Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                PillButton("Open settings", { if (social.hop.Edition.updater) runCatching { context.startActivity(Installer.unknownSourcesIntent(context)) } }, small = true, style = ButtonStyle.Ink, modifier = Modifier.testTag("update-allow"))
-                PillButton("Not now", updates::permissionHandled, small = true, style = ButtonStyle.Outline)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+                PillButton("Open settings", { if (social.hop.Edition.updater) runCatching { context.startActivity(Installer.unknownSourcesIntent(context)) } }, small = true, style = ButtonStyle.Ink, modifier = Modifier.weight(1f).testTag("update-allow"))
+                PillButton("Not now", updates::permissionHandled, small = true, style = ButtonStyle.Outline, modifier = Modifier.weight(1f))
             }
         }
         UpdateState.Phase.Idle -> {
             state.error?.let {
                 Text(it, style = HopTheme.type.callout, color = c.secondary, modifier = Modifier.padding(bottom = Space.s).testTag("update-error"))
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                PillButton("Update", updates::update, small = true, style = ButtonStyle.Ink, modifier = Modifier.testTag("update-now"))
-                if (onLater != null) PillButton("Later", onLater, small = true, style = ButtonStyle.Outline, modifier = Modifier.testTag("update-later"))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+                PillButton("Update", updates::update, small = true, style = ButtonStyle.Ink, modifier = Modifier.weight(1f).testTag("update-now"))
+                if (onLater != null) PillButton("Later", onLater, small = true, style = ButtonStyle.Outline, modifier = Modifier.weight(1f).testTag("update-later"))
             }
         }
     }

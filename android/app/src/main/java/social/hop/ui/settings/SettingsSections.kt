@@ -132,8 +132,8 @@ private fun AccountSettings() {
         } else {
             var revealed by remember(words) { mutableStateOf(false) }
             WordGrid(words, revealed) { revealed = true }
-            Row(Modifier.padding(horizontal = Space.page, vertical = Space.m), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                PillButton("Hide", vm::hideWords, style = ButtonStyle.Ink, small = true)
+            Row(Modifier.fillMaxWidth().padding(horizontal = Space.page, vertical = Space.m), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+                PillButton("Hide", vm::hideWords, style = ButtonStyle.Ink, small = true, modifier = Modifier.weight(1f))
                 PillButton(
                     "Copy",
                     {
@@ -143,6 +143,7 @@ private fun AccountSettings() {
                     style = ButtonStyle.Outline,
                     small = true,
                     enabled = revealed,
+                    modifier = Modifier.weight(1f),
                 )
                 val activity = androidx.activity.compose.LocalActivity.current
                 if (social.hop.ui.backup.WordsVault.available && activity != null) {
@@ -162,6 +163,7 @@ private fun AccountSettings() {
                         style = ButtonStyle.Outline,
                         small = true,
                         enabled = revealed,
+                        modifier = Modifier.weight(1f),
                     )
                 }
             }

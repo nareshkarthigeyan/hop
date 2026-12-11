@@ -361,9 +361,9 @@ private fun BackupCard(onStart: () -> Unit, onDismiss: () -> Unit) {
             Spacer(Modifier.height(2.dp))
             Text("They're the only way back into your account if you lose this phone.", style = HopTheme.type.callout, color = c.secondary)
             Spacer(Modifier.height(Space.m))
-            Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                PillButton("Save now", onStart, style = ButtonStyle.Ink, small = true, modifier = Modifier.testTag("backup-card-start"))
-                PillButton("Not now", onDismiss, style = ButtonStyle.Quiet, small = true, modifier = Modifier.testTag("backup-card-dismiss"))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+                PillButton("Save now", onStart, style = ButtonStyle.Ink, small = true, modifier = Modifier.weight(1f).testTag("backup-card-start"))
+                PillButton("Not now", onDismiss, style = ButtonStyle.Quiet, small = true, modifier = Modifier.weight(1f).testTag("backup-card-dismiss"))
             }
         }
     }

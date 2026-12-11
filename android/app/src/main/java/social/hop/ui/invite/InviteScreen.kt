@@ -203,9 +203,9 @@ fun InviteScreen() {
                     modifier = Modifier.testTag("invite-code"),
                 )
                 Spacer(Modifier.height(Space.l))
-                Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                    PillButton("Copy", { copyText(context, InviteCodes.webLink(code), "Hop invite"); container.toast("Invite link copied. Send it to a friend.") }, style = ButtonStyle.Outline, leading = HopIcons.Copy, modifier = Modifier.testTag("invite-copy"))
-                    PillButton("Share", { shareText(context, InviteCodes.shareMessage(code, state.myName)) }, style = ButtonStyle.Ink, leading = HopIcons.Share, modifier = Modifier.testTag("invite-share"))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+                    PillButton("Copy", { copyText(context, InviteCodes.webLink(code), "Hop invite"); container.toast("Invite link copied. Send it to a friend.") }, style = ButtonStyle.Outline, leading = HopIcons.Copy, modifier = Modifier.weight(1f).testTag("invite-copy"))
+                    PillButton("Share", { shareText(context, InviteCodes.shareMessage(code, state.myName)) }, style = ButtonStyle.Ink, leading = HopIcons.Share, modifier = Modifier.weight(1f).testTag("invite-share"))
                 }
             }
             Spacer(Modifier.height(Space.xxl))

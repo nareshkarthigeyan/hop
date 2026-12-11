@@ -63,7 +63,7 @@ internal fun ChatPlusSheet(chat: String, isGroup: Boolean, available: Set<PlusAc
     HopSheet(onDismiss = onDismiss, tag = "chat-plus-sheet") {
         Text("Start something", style = HopTheme.type.headline, color = c.text, modifier = Modifier.padding(bottom = Space.m))
         if (tiles.isEmpty()) {
-            Text("Nudges are for friends. Follow each other to nudge.", style = HopTheme.type.body, color = c.secondary, modifier = Modifier.padding(bottom = Space.l))
+            Text("Nudges are for friends. Add each other as friends to nudge.", style = HopTheme.type.body, color = c.secondary, modifier = Modifier.padding(bottom = Space.l))
         }
         tiles.chunked(3).forEach { row ->
             Row(Modifier.fillMaxWidth().padding(bottom = Space.s), horizontalArrangement = Arrangement.spacedBy(Space.s)) {

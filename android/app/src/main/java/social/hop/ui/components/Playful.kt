@@ -303,8 +303,8 @@ fun Celebrate(
     moment: Moment,
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
-    title: String = when (moment) { Moment.Win -> "You won!"; Moment.Loss -> "GG!"; Moment.Draw -> "A draw!" },
-    subtitle: String? = when (moment) { Moment.Win -> "Nice one!"; Moment.Loss -> "So close! Rematch?"; Moment.Draw -> "Evenly matched" },
+    title: String = when (moment) { Moment.Win -> "You won"; Moment.Loss -> "GG"; Moment.Draw -> "A draw" },
+    subtitle: String? = when (moment) { Moment.Win -> "Nice one"; Moment.Loss -> "So close. Rematch?"; Moment.Draw -> "Evenly matched" },
     action: Pair<String, () -> Unit>? = null,
 ) {
     val c = HopTheme.colors

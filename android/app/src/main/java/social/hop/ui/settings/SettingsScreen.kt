@@ -260,7 +260,7 @@ fun SettingsScreen() {
                     SettingsGroupGap()
                     SettingsNavRow("Bookmarks", count(local.bookmarks.size, "post", "Posts you bookmark"), tag = "settings-bookmarks", icon = HopIcons.Bookmark) { nav.go(social.hop.ui.Routes.BOOKMARKS) }
                     SettingsNavRow("Drafts", count(local.drafts.size, "draft", "Posts you left unsent"), tag = "settings-drafts", icon = HopIcons.Pen) { nav.go(social.hop.ui.Routes.DRAFTS) }
-                    SettingsNavRow("Money", "Bills you split, and who owes whom. Only you see it.", tag = "settings-money", icon = HopIcons.Storage) { nav.go(social.hop.ui.Routes.MONEY) } // money lane (#95)
+                    SettingsNavRow("Money", "Bills you split, and who owes whom", tag = "settings-money", icon = HopIcons.Storage) { nav.go(social.hop.ui.Routes.MONEY) } // money lane (#95)
                 }
             }
             Text(

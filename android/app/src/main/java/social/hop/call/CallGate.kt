@@ -54,5 +54,5 @@ object CallGate {
     fun refusedStatus(peer: Profile): String = "${peer.name} takes calls from friends"
 
     /** The quiet notification on the callee's phone. */
-    fun triedToCall(caller: Profile): String = "${caller.name} tried to call you — add them as a friend to take calls"
+    fun triedToCall(caller: Profile): String = "${caller.name} tried to call you. Add them as a friend to take calls."
 }

@@ -161,9 +161,9 @@ fun SplitsContent(
                 modifier = Modifier.padding(top = 2.dp),
             )
             Spacer(Modifier.height(Space.m))
-            Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                PillButton("Add expense", onAdd, style = ButtonStyle.Accent, small = true, modifier = Modifier.testTag("splits-add"))
-                PillButton("Settle up", { onSettle(null, null, null, null) }, style = ButtonStyle.Outline, small = true, modifier = Modifier.testTag("splits-settle"))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+                PillButton("Add expense", onAdd, style = ButtonStyle.Accent, small = true, modifier = Modifier.weight(1f).testTag("splits-add"))
+                PillButton("Settle up", { onSettle(null, null, null, null) }, style = ButtonStyle.Outline, small = true, modifier = Modifier.weight(1f).testTag("splits-settle"))
             }
             if (convert.offered(ledger.currencies) || (convert.on && ledger.currencies.size > 1)) {
                 Spacer(Modifier.height(Space.m))
@@ -241,7 +241,7 @@ fun SplitsContent(
 @Composable
 internal fun SectionHeader(text: String) {
     Column(Modifier.fillMaxWidth().padding(top = Space.l)) {
-        Text(text, style = HopTheme.type.label.copy(fontWeight = FontWeight.SemiBold), color = HopTheme.colors.text, modifier = Modifier.padding(horizontal = Space.page, vertical = Space.s))
+        Text(text, style = HopTheme.type.section, color = HopTheme.colors.secondary, modifier = Modifier.padding(horizontal = Space.page, vertical = Space.s))
         Hairline()
     }
 }

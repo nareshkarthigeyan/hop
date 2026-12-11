@@ -129,7 +129,7 @@ internal fun RemindSheet(chat: String, item: ChatItem, onDismiss: () -> Unit) {
         )
         if (current != null) {
             Row(
-                Modifier.fillMaxWidth().padding(vertical = Space.s).background(c.raised, RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 12.dp),
+                Modifier.fillMaxWidth().padding(vertical = Space.s).background(c.raised, RoundedCornerShape(14.dp)).padding(horizontal = Space.l, vertical = Space.m),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(ChatIcons.Alarm, null, Modifier.size(18.dp), tint = c.accentText)

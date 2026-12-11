@@ -453,7 +453,7 @@ internal fun NewListSheet(chat: String, onDismiss: () -> Unit) {
 @Composable
 internal fun Field(value: String, onChange: (String) -> Unit, hint: String, single: Boolean, modifier: Modifier = Modifier) {
     val c = HopTheme.colors
-    Box(Modifier.fillMaxWidth().background(c.raised, RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 12.dp)) {
+    Box(Modifier.fillMaxWidth().background(c.raised, RoundedCornerShape(14.dp)).padding(horizontal = Space.l, vertical = Space.m)) {
         if (value.isEmpty()) Text(hint, style = HopTheme.type.body, color = c.tertiary)
         BasicTextField(
             value = value,

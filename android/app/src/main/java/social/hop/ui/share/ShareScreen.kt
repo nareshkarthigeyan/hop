@@ -357,7 +357,7 @@ private fun ChatPicker(state: ShareState, vm: ShareViewModel, modifier: Modifier
                 .padding(horizontal = Space.page, vertical = Space.s)
                 .fillMaxWidth()
                 .border(1.dp, c.hairline, RoundedCornerShape(14.dp))
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(horizontal = Space.l, vertical = Space.m),
         ) {
             if (state.message.isEmpty()) Text("Message", style = HopTheme.type.body, color = c.tertiary)
             BasicTextField(
@@ -404,9 +404,9 @@ private fun ChatPicker(state: ShareState, vm: ShareViewModel, modifier: Modifier
 private fun SectionLabel(text: String) {
     Text(
         text,
-        style = HopTheme.type.label,
+        style = HopTheme.type.section,
         color = HopTheme.colors.secondary,
-        modifier = Modifier.padding(start = Space.page, end = Space.page, top = Space.l, bottom = Space.xs),
+        modifier = Modifier.padding(start = Space.page, end = Space.page, top = Space.xl, bottom = Space.s),
     )
 }
 

@@ -238,7 +238,7 @@ fun BackupWordsScreen() {
                             if (state.revealed) {
                                 val scope = rememberCoroutineScope()
                                 val activity = androidx.activity.compose.LocalActivity.current
-                                Row(Modifier.padding(horizontal = Space.page, vertical = Space.s), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+                                Row(Modifier.fillMaxWidth().padding(horizontal = Space.page, vertical = Space.s), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
                                     if (WordsVault.available && activity != null) {
                                         PillButton(
                                             "Save to password manager",
@@ -254,7 +254,7 @@ fun BackupWordsScreen() {
                                             style = ButtonStyle.Outline,
                                             small = true,
                                             leading = HopIcons.Key,
-                                            modifier = Modifier.testTag("backup-save-manager"),
+                                            modifier = Modifier.weight(1f).testTag("backup-save-manager"),
                                         )
                                     }
                                     PillButton(
@@ -265,7 +265,7 @@ fun BackupWordsScreen() {
                                         },
                                         style = ButtonStyle.Outline,
                                         small = true,
-                                        modifier = Modifier.testTag("backup-copy"),
+                                        modifier = Modifier.weight(1f).testTag("backup-copy"),
                                     )
                                 }
                             }

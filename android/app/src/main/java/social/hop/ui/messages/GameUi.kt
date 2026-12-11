@@ -141,7 +141,7 @@ internal fun GameView.status(me: FeedId?, names: Map<FeedId, String>, dm: FeedId
     fun name(f: FeedId?) = f?.let { names[it] } ?: "someone"
     return when (this) {
         is GameView.Grid -> when {
-            s.winner != 0 -> if (s.player(s.winner) == me) "You won! 🎉" else "${name(s.player(s.winner)).replaceFirstChar { it.uppercase() }} won"
+            s.winner != 0 -> if (s.player(s.winner) == me) "You won 🎉" else "${name(s.player(s.winner)).replaceFirstChar { it.uppercase() }} won"
             s.draw -> "It's a draw"
             me != null && s.canMove(me) -> "Your move!"
             s.turn == 2 && s.player(2) == null -> if (dm != null && dm != me) "${name(dm).replaceFirstChar { it.uppercase() }}'s move" else "Who's up for a game?"
@@ -575,7 +575,7 @@ private fun QuizBoard(chat: String, item: ChatItem, g: GameView.Quiz, me: FeedId
         } else {
             val score = mine?.score(g.round) ?: 0
             Text("$score/${Trivia.ROUND}", style = HopTheme.type.display.copy(fontWeight = FontWeight.Bold), color = c.text)
-            Text(if (score == Trivia.ROUND) "Perfect round! 🧠" else "Round done", style = HopTheme.type.callout, color = c.secondary)
+            Text(if (score == Trivia.ROUND) "Perfect round 🧠" else "Round done", style = HopTheme.type.callout, color = c.secondary)
         }
         if (g.players.isNotEmpty()) {
             Spacer(Modifier.height(Space.l))
@@ -723,7 +723,7 @@ internal fun GameView.moment(me: FeedId?): Pair<Moment, String?>? {
                 else -> Moment.Loss to null
             }
         }
-        is GameView.Words -> players[me]?.takeIf { it.done }?.let { p -> if (p.solved) Moment.Win to "Got it in ${p.guesses.size}!" else Moment.Loss to "So close!" }
+        is GameView.Words -> players[me]?.takeIf { it.done }?.let { p -> if (p.solved) Moment.Win to "Got it in ${p.guesses.size}" else Moment.Loss to "So close" }
         is GameView.Quiz -> players[me]?.takeIf { it.done }?.let { p ->
             val n = p.score(round)
             if (n >= 3) Moment.Win to "$n/${Trivia.ROUND}!" else Moment.Draw to "$n/${Trivia.ROUND}"
@@ -781,13 +781,13 @@ internal fun WaitingFor(chat: String, type: GameType, waitingOn: FeedId?, me: Fe
         Spacer(Modifier.height(Space.m))
         PlayfulButton(
             when {
-                sent -> "Sent!"
+                sent -> "Sent"
                 name == null -> "Invite to play"
                 else -> "Ping ${name.replaceFirstChar { it.uppercase() }}"
             },
             {
                 sent = true
-                val text = if (name == null) "Who's up for ${type.title.lowercase()}? Tap the game above to play 🎮" else "Your move! 🎮"
+                val text = if (name == null) "Who's up for ${type.title.lowercase()}? Tap the game above to play 🎮" else "Your move 🎮"
                 scope.launch {
                     runCatching { container.backend.chatSend(chat, ChatSend(text)) }
                         .onSuccess { ChatApps.touched(chat) }

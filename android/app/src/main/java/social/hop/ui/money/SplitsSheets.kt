@@ -126,7 +126,7 @@ fun MoneySheets(chat: String, items: List<ChatItem>) {
 fun SettledCelebration(name: String, onDone: () -> Unit) {
     Dialog(onDismissRequest = onDone, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize()) {
-            Celebrate(Moment.Win, onDone = onDone, title = "Settled up!", subtitle = "You and $name are even")
+            Celebrate(Moment.Win, onDone = onDone, title = "Settled up", subtitle = "You and $name are even")
         }
     }
 }
@@ -380,7 +380,7 @@ private fun AmountField(
 
 @Composable
 internal fun SectionLabel(text: String) {
-    Text(text, style = HopTheme.type.label.copy(fontWeight = FontWeight.SemiBold), color = HopTheme.colors.secondary, modifier = Modifier.padding(bottom = Space.s))
+    Text(text, style = HopTheme.type.section, color = HopTheme.colors.secondary, modifier = Modifier.padding(bottom = Space.s))
 }
 
 @Composable
@@ -400,7 +400,7 @@ internal fun Chip(text: String, selected: Boolean, tag: String? = null, onClick:
 @Composable
 internal fun MoneyTextField(value: String, onValue: (String) -> Unit, hint: String, tag: String, keyboard: KeyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done)) {
     val c = HopTheme.colors
-    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.raised).padding(horizontal = 14.dp, vertical = 12.dp)) {
+    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.raised).padding(horizontal = Space.l, vertical = Space.m)) {
         if (value.isEmpty()) Text(hint, style = HopTheme.type.body, color = c.tertiary)
         BasicTextField(
             value = value,
@@ -830,7 +830,7 @@ private fun RateBox(
     val debtSym = Money.symbol(currency).trim()
     val paySym = Money.symbol(payCurrency).trim()
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.raised).padding(horizontal = 14.dp, vertical = 12.dp).testTag("settle-rate"),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.raised).padding(horizontal = Space.l, vertical = Space.m).testTag("settle-rate"),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Rate", style = HopTheme.type.label.copy(fontWeight = FontWeight.SemiBold), color = c.text)

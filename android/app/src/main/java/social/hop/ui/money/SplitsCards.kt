@@ -218,7 +218,7 @@ fun PaymentCard(p: Payment, people: MoneyPeople, onOpen: () -> Unit) {
             .background(c.surface)
             .border(1.dp, c.hairline, RoundedCornerShape(20.dp))
             .clickable(onClick = onOpen)
-            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .padding(horizontal = social.hop.ui.theme.Space.l, vertical = social.hop.ui.theme.Space.m)
             .testTag("payment-card"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),

@@ -209,9 +209,9 @@ fun NotificationsScreen() {
 private fun SectionHeader(title: String, modifier: Modifier = Modifier) {
     Text(
         title,
-        style = HopTheme.type.label.copy(fontWeight = FontWeight.SemiBold),
+        style = HopTheme.type.section,
         color = HopTheme.colors.secondary,
-        modifier = modifier.fillMaxWidth().padding(start = Space.page, end = Space.page, top = 20.dp, bottom = 8.dp).testTag("section-$title"),
+        modifier = modifier.fillMaxWidth().padding(start = Space.page, end = Space.page, top = Space.xl, bottom = Space.s).testTag("section-$title"),
     )
 }
 
@@ -406,7 +406,7 @@ private fun NotificationQuietRow(n: NotificationGroup, onClick: () -> Unit) {
                     append(" ${NotificationLogic.verb(n.kind)}")
                     withStyle(SpanStyle(color = c.tertiary)) { append(" · ${Format.relative(n.ts, now)}") }
                 },
-                style = HopTheme.type.caption.copy(fontSize = androidx.compose.ui.unit.TextUnit(13f, androidx.compose.ui.unit.TextUnitType.Sp)),
+                style = HopTheme.type.callout,
                 color = c.secondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

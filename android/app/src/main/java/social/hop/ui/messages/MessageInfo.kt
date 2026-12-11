@@ -95,7 +95,7 @@ private fun Section(title: String, people: List<ChatReceipt>, tag: String, empty
     Hairline(Modifier.padding(vertical = 8.dp))
     Text(
         if (people.isEmpty()) title else "$title · ${people.size}",
-        style = HopTheme.type.caption.copy(fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum"),
+        style = HopTheme.type.section.copy(fontFeatureSettings = "tnum"),
         color = c.secondary,
         modifier = Modifier.padding(bottom = 4.dp).testTag(tag),
     )

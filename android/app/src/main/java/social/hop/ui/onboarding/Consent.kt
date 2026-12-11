@@ -212,9 +212,9 @@ private fun ConsentPoint(p: Consent.Point, checked: Boolean, onChange: (Boolean)
 @Composable
 private fun ConsentLinks() {
     val context = LocalContext.current
-    Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-        PillButton("Privacy Policy", { social.hop.ui.settings.openLink(context, Consent.PRIVACY_URL) }, small = true, style = ButtonStyle.Outline, modifier = Modifier.testTag("consent-privacy"))
-        PillButton("Terms", { social.hop.ui.settings.openLink(context, Consent.TERMS_URL) }, small = true, style = ButtonStyle.Outline, modifier = Modifier.testTag("consent-terms"))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+        PillButton("Privacy Policy", { social.hop.ui.settings.openLink(context, Consent.PRIVACY_URL) }, small = true, style = ButtonStyle.Outline, modifier = Modifier.weight(1f).testTag("consent-privacy"))
+        PillButton("Terms", { social.hop.ui.settings.openLink(context, Consent.TERMS_URL) }, small = true, style = ButtonStyle.Outline, modifier = Modifier.weight(1f).testTag("consent-terms"))
     }
 }
 

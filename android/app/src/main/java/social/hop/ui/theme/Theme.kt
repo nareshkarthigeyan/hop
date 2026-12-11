@@ -58,6 +58,13 @@ object Space {
 }
 
 object Motion {
+    /** Small fades and state changes (ms). */
+    const val FAST = 150
+    /** Things appearing or leaving: sheets of content, banners, overlays (ms). */
+    const val MEDIUM = 220
+    /** Screen-sized movement: navigation slides (ms). */
+    const val SLOW = 320
+
     /** Crisp, barely bouncy: most UI movement. */
     fun <T> crisp(): AnimationSpec<T> = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)
     /** Playful: likes and small confirmations. */

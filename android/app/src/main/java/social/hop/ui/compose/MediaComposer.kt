@@ -156,9 +156,9 @@ internal fun MediaComposer(
                     modifier = Modifier.padding(top = 6.dp, bottom = Space.l),
                     textAlign = TextAlign.Center,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                    PillButton("Choose photos", { pickers.pick(state.roomForMedia) }, style = ButtonStyle.Ink, leading = HopIcons.Photo, modifier = Modifier.testTag("pick-photos"))
-                    PillButton("Take photo", pickers.takePhoto, style = ButtonStyle.Outline, leading = HopIcons.Camera, modifier = Modifier.testTag("take-photo"))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+                    PillButton("Choose photos", { pickers.pick(state.roomForMedia) }, style = ButtonStyle.Ink, leading = HopIcons.Photo, modifier = Modifier.weight(1f).testTag("pick-photos"))
+                    PillButton("Take photo", pickers.takePhoto, style = ButtonStyle.Outline, leading = HopIcons.Camera, modifier = Modifier.weight(1f).testTag("take-photo"))
                 }
             }
         } else {

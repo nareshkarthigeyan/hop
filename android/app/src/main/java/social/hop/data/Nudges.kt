@@ -42,12 +42,12 @@ enum class NudgeKind(
 
     /** The pop-up's headline. */
     fun popupLine(name: String) = when (this) {
-        POKE -> "$name nudged you!"
-        WAVE -> "$name waved at you!"
+        POKE -> "$name nudged you"
+        WAVE -> "$name waved at you"
         HUG -> "$name sent you a hug"
-        HIGH_FIVE -> "$name wants a high five!"
-        FISH -> "$name slapped you with a fish!"
-        WAKE -> "Wake up! $name is calling"
+        HIGH_FIVE -> "$name wants a high five"
+        FISH -> "$name slapped you with a fish"
+        WAKE -> "Wake up, $name is calling"
     }
 
     fun encode(): String = JSONObject().put("k", id).toString()
