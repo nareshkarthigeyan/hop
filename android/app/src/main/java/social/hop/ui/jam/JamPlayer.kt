@@ -40,6 +40,14 @@ class JamPlayerState {
     var position by mutableFloatStateOf(0f)
     var duration by mutableFloatStateOf(0f)
     var videoId by mutableStateOf("")
+    /**
+     * The video that has shown a picture (played past its start); until the current one has,
+     * the player stays see-through and its slot shows the thumbnail (a joiner's video is black
+     * for a few seconds while YouTube loads).
+     */
+    var framed by mutableStateOf("")
+    /** The picture is up for [id]. */
+    fun showsPicture(id: String?): Boolean = id != null && id.isNotEmpty() && framed == id && videoId == id
     /** (YouTube error code, video id), e.g. 101/150 when the owner doesn't allow embedding. */
     var error by mutableStateOf<Pair<Int, String>?>(null)
     /**
@@ -47,6 +55,8 @@ class JamPlayerState {
      * it ([JamPlayer.observe] and the media session follow it).
      */
     var onReport: ((before: Int) -> Unit)? = null
+    /** After each report: the picture may have come or gone ([JamPlayer] fades it in). */
+    internal var onPicture: (() -> Unit)? = null
 }
 
 /**
@@ -69,9 +79,9 @@ class JamWebView(context: Context) : WebView(context) {
 
 /**
  * Where the player's picture may go, highest priority last: the mini-player's thumbnail, the
- * Jam screen's video area, Zen's big player, and the picture-in-picture window.
+ * Jam screen's video area, Zen's big player, full screen, and the picture-in-picture window.
  */
-enum class JamSlot { Mini, Screen, Zen, Pip }
+enum class JamSlot { Mini, Screen, Zen, Full, Pip }
 
 /**
  * The Jam's one YouTube player, for as long as I'm in the Jam. A web view's video shows no
@@ -103,14 +113,17 @@ class JamPlayer(context: Context) {
     init {
         val w = create(base, state)
         val h = object : FrameLayout(base) {
-            // The page never gets a touch.
-            override fun onInterceptTouchEvent(ev: MotionEvent) = true
-            @SuppressLint("ClickableViewAccessibility")
-            override fun onTouchEvent(event: MotionEvent) = visibleArea
+            // The page never gets a touch; the slot's controls ([overlay]) do, while it shows.
+            override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+                if (!visibleArea) return false
+                overlayView?.takeIf { it.parent === this && shownOverlay.value != null }?.dispatchTouchEvent(ev)
+                return true
+            }
         }.apply {
             addView(w, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         }
+        w.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        state.onPicture = { if (visibleArea) reveal() }
         h.layoutParams = FrameLayout.LayoutParams(PARKED, PARKED)
         web = w
         holder = h
@@ -143,6 +156,7 @@ class JamPlayer(context: Context) {
         parking?.release()
         parking = null
         claims.clear()
+        dropOverlays()
         base.baseContext = view.context
         content?.removeOnLayoutChangeListener(relayout)
         content = frame
@@ -158,6 +172,7 @@ class JamPlayer(context: Context) {
         moving()
         holder?.let { h -> (h.parent as? android.view.ViewGroup)?.removeView(h) }
         claims.clear()
+        dropOverlays()
         content?.removeOnLayoutChangeListener(relayout)
         content = null
         base.baseContext = view.context.applicationContext
@@ -212,7 +227,67 @@ class JamPlayer(context: Context) {
 
     private fun arrange() {
         val top = JamSlot.entries.reversed().firstOrNull { s -> claims[s]?.isAttached == true }
+        showOverlay(top?.let { overlays[it] })
         if (top == null) park() else place(claims.getValue(top))
+    }
+
+    // ---- Controls over the picture ----
+
+    /**
+     * Compose controls drawn over the picture while [slot] shows it (the full-screen button, the
+     * full-screen controls). A web view's picture covers anything Compose draws under it, so they
+     * live in a view of their own above the web view, in the same holder: they move with it.
+     */
+    private class Overlay(val parent: androidx.compose.runtime.CompositionContext, val content: @androidx.compose.runtime.Composable () -> Unit)
+
+    private val overlays = java.util.EnumMap<JamSlot, Overlay>(JamSlot::class.java)
+    /** The view the shown slot's controls are composed in, and the composition it belongs to. */
+    private var overlayView: androidx.compose.ui.platform.ComposeView? = null
+    private var overlayViewParent: androidx.compose.runtime.CompositionContext? = null
+    private val shownOverlay = mutableStateOf<(@androidx.compose.runtime.Composable () -> Unit)?>(null)
+
+    /** [content] over the picture while [slot] shows it, composed as part of [parent]; null takes it away. */
+    fun overlay(slot: JamSlot, parent: androidx.compose.runtime.CompositionContext, content: (@androidx.compose.runtime.Composable () -> Unit)?) {
+        if (content == null) {
+            if (overlays.remove(slot) == null) return
+        } else {
+            overlays[slot] = Overlay(parent, content)
+        }
+        arrange()
+    }
+
+    private fun showOverlay(o: Overlay?) {
+        shownOverlay.value = o?.content
+        val h = holder ?: return
+        // Only inside an activity (its lifecycle runs the composition), never in the parking window.
+        if (o == null || h.parent !== this.content) return
+        // Each slot's controls belong to the composition that placed them: a view of its own
+        // for each (one composed under a slot that has gone would never update again).
+        if (overlayViewParent !== o.parent) removeOverlayView()
+        if (overlayView?.parent === h) return
+        val v = overlayView ?: androidx.compose.ui.platform.ComposeView(h.context).apply {
+            setParentCompositionContext(o.parent)
+            setContent { shownOverlay.value?.invoke() }
+        }.also {
+            overlayView = it
+            overlayViewParent = o.parent
+        }
+        h.addView(v, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+    }
+
+    private fun removeOverlayView() {
+        overlayView?.let { v ->
+            (v.parent as? android.view.ViewGroup)?.removeView(v)
+            v.disposeComposition()
+        }
+        overlayView = null
+        overlayViewParent = null
+    }
+
+    private fun dropOverlays() {
+        overlays.clear()
+        shownOverlay.value = null
+        removeOverlayView()
     }
 
     /** Not on screen: paused here (not for the room) until [resume]. */
@@ -302,7 +377,24 @@ class JamPlayer(context: Context) {
         )
         h.alpha = 1f
         visibleArea = true
+        reveal()
     }
+
+    /**
+     * The picture shows once the current video has played a frame; until then the web view is
+     * see-through, so the slot's thumbnail (drawn under it) shows instead of black. It fades in
+     * over the thumbnail: a crossfade.
+     */
+    private fun reveal() {
+        val w = web ?: return
+        val on = state.showsPicture(state.videoId)
+        if (on == revealed) return
+        revealed = on
+        w.animate().cancel()
+        if (on) w.animate().alpha(1f).setDuration(REVEAL_MS).start() else w.alpha = 0f
+    }
+
+    private var revealed: Boolean? = null
 
     /** No picture: a tiny, transparent player. */
     private fun park() {
@@ -318,6 +410,7 @@ class JamPlayer(context: Context) {
         h.translationY = 0f
         h.alpha = 0f
         visibleArea = false
+        shownOverlay.value = null
     }
 
     /** The Jam is over: the player goes for good. */
@@ -325,6 +418,8 @@ class JamPlayer(context: Context) {
         holder?.let { (it.parent as? android.view.ViewGroup)?.removeView(it) }
         parking?.release()
         parking = null
+        dropOverlays()
+        state.onPicture = null
         content?.removeOnLayoutChangeListener(relayout)
         web?.let(::release)
         holder = null
@@ -401,6 +496,7 @@ class JamPlayer(context: Context) {
 
     private companion object {
         const val PARKED = 2
+        const val REVEAL_MS = 260L
         const val END_GRACE_MS = 5_000L
         val main = Handler(Looper.getMainLooper())
 
@@ -423,6 +519,9 @@ class JamPlayer(context: Context) {
                         state.videoId = clean
                         state.error = null
                     }
+                    // Playing and past its start: there is a picture.
+                    if (s == 1 && pos > 0.05 && clean.isNotEmpty()) state.framed = clean
+                    state.onPicture?.invoke()
                     state.onReport?.invoke(before)
                 }
             }

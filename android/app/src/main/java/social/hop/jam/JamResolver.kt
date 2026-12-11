@@ -98,6 +98,16 @@ class JamResolver(
         }
     }
 
+    /**
+     * The top [count] videos YouTube finds for [query], in its order, for the person to pick
+     * from (the Add sheet's search). Empty when nothing is found; null when YouTube couldn't be
+     * reached.
+     */
+    suspend fun choices(query: String, count: Int = SEARCH_CHOICES): List<JamTrackInput>? = withContext(io) {
+        val page = fetch(JamLinks.searchUrl(query)) ?: return@withContext null
+        JamParsers.youtubeSearch(page).mapNotNull { it.toInput() }.take(count)
+    }
+
     private fun search(query: String): FoundTrack? = fetch(JamLinks.searchUrl(query))?.let(JamParsers::youtubeSearchFirst)
 
     /** A YouTube playlist, page after page, until its end or [limit]. */
@@ -201,6 +211,9 @@ class JamResolver(
         /** Matched tracks are added this many at a time. */
         const val BATCH = 12
         const val SPOTIFY_EMBED_MAX = 100
+
+        /** How many search results the Add sheet offers. */
+        const val SEARCH_CHOICES = 4
         const val SPOTIFY_NOTE = "Added the first 100 songs. Spotify only shares 100 without signing in."
         /** A playlist page holds ~100 videos: enough pages for a full queue, and a stop if YouTube loops. */
         const val MAX_PAGES = JamLimits.QUEUE_MAX / 50
