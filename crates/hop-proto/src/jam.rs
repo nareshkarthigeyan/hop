@@ -256,6 +256,16 @@ impl JamState {
         }
     }
 
+    /// The track playing, if the timeline at host time `now_ms` is more than
+    /// `grace_ms` past its end: a song no player said had ended (held back on
+    /// a hidden phone, or stalled at its very end).
+    pub fn overrun(&self, now_ms: i64, grace_ms: u64) -> Option<u32> {
+        let t = self.current_track().filter(|t| t.duration_ms > 0)?;
+        let elapsed = now_ms.saturating_sub(self.at_ms).max(0) as u64;
+        let pos = self.position_ms.saturating_add(elapsed);
+        (self.playing && pos > u64::from(t.duration_ms).saturating_add(grace_ms)).then_some(t.id)
+    }
+
     pub fn index_of(&self, item: u32) -> Option<usize> {
         self.queue.iter().position(|t| t.id == item)
     }
@@ -1008,6 +1018,21 @@ mod tests {
         assert!(!video_id_ok("dQw4w9WgXc"));
         assert!(!video_id_ok("dQw4w9WgXc!"));
         assert!(!video_id_ok("dQw4w9WgXcQQ"));
+    }
+
+    #[test]
+    fn a_song_overruns_only_while_it_plays_past_its_end_and_the_grace() {
+        let mut s = JamState::default();
+        add(&mut s, &["aaaaaaaaaaa", "bbbbbbbbbbb"], 1000);
+        // 200 s from 1000: past its end, but within the grace.
+        assert_eq!(s.overrun(1000 + 200_000 + 5_000, 5_000), None);
+        assert_eq!(s.overrun(1000 + 200_000 + 5_001, 5_000), Some(0));
+        // Paused, or of unknown length: never.
+        s.apply(&Command::Pause, A, 2000);
+        assert_eq!(s.overrun(1_000_000, 5_000), None);
+        s.apply(&Command::Play, A, 3000);
+        s.queue[0].duration_ms = 0;
+        assert_eq!(s.overrun(1_000_000, 5_000), None);
     }
 
     #[test]

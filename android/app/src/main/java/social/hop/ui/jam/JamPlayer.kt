@@ -469,7 +469,8 @@ class JamPlayer(context: Context) {
         // The same track playing again (Play after the end, or picked again): its end counts again.
         if (endedFor == t.id && j.playing && (t.durationMs <= 0 || expected < t.durationMs - 2_000)) endedFor = null
         // A player that stalls at the very end never says so: the host ends the track once the
-        // room's timeline is well past its length.
+        // room's timeline is well past its length. (In a 0.9 room the core does this as well,
+        // on screen or not; this is for a room with 0.8 phones.)
         if (j.amHost && j.playing && t.durationMs > 0 && endedFor != t.id &&
             j.positionMs + (now - j.atMs) > t.durationMs + END_GRACE_MS
         ) {

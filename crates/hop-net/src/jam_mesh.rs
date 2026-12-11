@@ -73,6 +73,9 @@ const RELAY_FLUSH: Duration = Duration::from_millis(1500);
 /// "This track ended": the host says so at once, anyone else after this (plus a
 /// little per place in the room), unless someone already did.
 const ENDED_DELAY: Duration = Duration::from_millis(1500);
+/// A song whose end no player reported ends this long after the room's
+/// timeline passed it: a player a few seconds behind the room still plays it out.
+const OVERRUN_GRACE_MS: u64 = 5_000;
 /// Joining again after being marked gone, at most this often.
 const REJOIN_GAP: Duration = Duration::from_secs(5);
 /// Chat lines kept (for the app's log and for joiners).
@@ -238,6 +241,25 @@ impl Mesh {
 
     fn host(&self) -> Key {
         self.log.view().host().unwrap_or(self.my)
+    }
+
+    /// `item` ended: the host says so at once; anyone else only if nobody
+    /// before them (the host first, then by when they joined) has, a moment
+    /// later. True if the room changed.
+    fn end(&mut self, item: u32) -> bool {
+        let v = self.log.view();
+        if v.state.current != Some(item) || v.state.finished() {
+            return false;
+        }
+        if self.host() == self.my {
+            return self.author(Action::Cmd(Command::Ended { item })).is_ok();
+        }
+        let rank = v.present().iter().position(|k| *k == self.my).unwrap_or(0) as u32;
+        let due = Instant::now() + ENDED_DELAY + Duration::from_millis(400) * rank;
+        if self.ended_due.is_none_or(|(i, _)| i != item) {
+            self.ended_due = Some((item, due));
+        }
+        false
     }
 
     fn snapshot(&self) -> JamSnapshot {
@@ -787,18 +809,10 @@ impl Shared {
             return Err("only people with control can do that".into());
         }
         if let Command::Ended { item } = cmd {
-            if v.state.current != Some(item) || v.state.finished() {
-                return Ok(());
+            if m.end(item) {
+                self.mesh_changed(m);
             }
-            if host != m.my {
-                // Let the host (or someone before me) say it; say it myself if nobody does.
-                let rank = v.present().iter().position(|k| *k == m.my).unwrap_or(0) as u32;
-                let due = Instant::now() + ENDED_DELAY + Duration::from_millis(400) * rank;
-                if m.ended_due.is_none_or(|(i, _)| i != item) {
-                    m.ended_due = Some((item, due));
-                }
-                return Ok(());
-            }
+            return Ok(());
         }
         for part in split_command(cmd) {
             let before = title_before(&part, &m.log.view().state);
@@ -1011,6 +1025,7 @@ impl Shared {
                 let ended = v.ended;
                 let current = v.state.current;
                 let finished = v.state.finished();
+                let overrun = v.state.overrun(m.room_now(), OVERRUN_GRACE_MS);
                 for x in &present {
                     m.seen_present.entry(*x).or_insert(now);
                 }
@@ -1075,6 +1090,13 @@ impl Shared {
                     m.last_rejoin = Some(now);
                     let proof = join_proof(m.log.join_key(), &my);
                     changed |= m.author(Action::Join { proof }).is_ok();
+                }
+                // A song no player said had ended ends on the room's timeline.
+                if let Some(item) = overrun
+                    && me_here
+                    && !ended
+                {
+                    changed |= m.end(item);
                 }
                 // A track end nobody else reported.
                 if let Some((item, due)) = m.ended_due
