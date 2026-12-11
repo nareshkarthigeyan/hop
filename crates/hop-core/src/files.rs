@@ -697,6 +697,22 @@ impl HopNode {
         &self.inner.files
     }
 
+    fn file_reopen_file(&self, id: String, f: File) -> Result<FileTransferView, HopError> {
+        let id = unhex32(&id).ok_or(HopError::NotFound)?;
+        let resume = {
+            let mut all = lock(&self.files().all);
+            let t = all.get_mut(&id).ok_or(HopError::NotFound)?;
+            t.file = Some(Arc::new(Mutex::new(f)));
+            let resume = t.incoming && t.interrupted;
+            t.interrupted = false;
+            resume
+        };
+        if resume {
+            self.file_start(id);
+        }
+        self.file_view(&id)
+    }
+
     fn file_peer(&self, chat: &str) -> Result<PublicKey, HopError> {
         let pk = crate::friends::parse_feed_id(chat)?;
         if !self.my_friends()?.contains(&pk) {
@@ -1299,20 +1315,22 @@ impl HopNode {
     /// money lane: hands a transfer its file again after a restart (the original for an
     /// offer, the destination for a download), and resumes it unless it was paused.
     pub fn file_reopen(&self, id: String, fd: i32) -> Result<FileTransferView, HopError> {
-        let f = file_from_fd(fd)?;
-        let id = unhex32(&id).ok_or(HopError::NotFound)?;
-        let resume = {
-            let mut all = lock(&self.files().all);
-            let t = all.get_mut(&id).ok_or(HopError::NotFound)?;
-            t.file = Some(Arc::new(Mutex::new(f)));
-            let resume = t.incoming && t.interrupted;
-            t.interrupted = false;
-            resume
-        };
-        if resume {
-            self.file_start(id);
-        }
-        self.file_view(&id)
+        self.file_reopen_file(id, file_from_fd(fd)?)
+    }
+
+    /// money lane: [Self::file_reopen] with the file at `path` (desktop): the original for an
+    /// offer (read), the destination for a download (read and write).
+    pub fn file_reopen_path(&self, id: String, path: String) -> Result<FileTransferView, HopError> {
+        let key = unhex32(&id).ok_or(HopError::NotFound)?;
+        let incoming = lock(&self.files().all)
+            .get(&key)
+            .ok_or(HopError::NotFound)?
+            .incoming;
+        let f = std::fs::OpenOptions::new()
+            .read(true)
+            .write(incoming)
+            .open(path)?;
+        self.file_reopen_file(id, f)
     }
 
     /// money lane: pauses a transfer (mine or theirs). Nothing is lost.
