@@ -10,7 +10,7 @@ import social.hop.data.rust.RustBackendFactory
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 
-class HopApp : Application(), Configuration.Provider {
+open class HopApp : Application(), Configuration.Provider {
 
     lateinit var container: AppContainer
         private set
@@ -18,10 +18,10 @@ class HopApp : Application(), Configuration.Provider {
     override fun onCreate() {
         super.onCreate()
         // Debug builds without the native core default to the demo network.
-        val prefs = DataStorePrefs(this, demoDefault = BuildConfig.DEMO_AVAILABLE && !RustBackendFactory.AVAILABLE)
+        val prefs = DataStorePrefs(this, demoDefault = HopBuild.demoAvailable && !RustBackendFactory.AVAILABLE)
         // Only builds with the demo network need the settings before the first frame,
         // to pick the backend: release builds skip this blocking read.
-        val settings = if (BuildConfig.DEMO_AVAILABLE) runBlocking { prefs.settings.first() } else null
+        val settings = if (HopBuild.demoAvailable) runBlocking { prefs.settings.first() } else null
         val demo = settings?.demoMode == true
         val backend: HopBackend = when {
             // The demo network lives in memory; after onboarding once it comes back joined.

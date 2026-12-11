@@ -180,7 +180,7 @@ class ContinueJam(
     }
 
     private fun log(m: String) {
-        if (social.hop.BuildConfig.DEBUG) runCatching { android.util.Log.d("HopContinue", m) }
+        if (social.hop.HopBuild.debug) runCatching { android.util.Log.d("HopContinue", m) }
     }
 
     fun dismiss() {
@@ -300,7 +300,7 @@ class ContinueJam(
                     override fun onStop(owner: androidx.lifecycle.LifecycleOwner) = c.background()
                 })
                 val src = c.source as? AndroidNowPlaying
-                if (social.hop.BuildConfig.DEBUG && src != null) DebugNowPlaying.register(context, src) { c.check() }
+                if (social.hop.HopBuild.debug && src != null) DebugNowPlaying.register(context, src) { c.check() }
             }
         }
 
@@ -310,7 +310,7 @@ class ContinueJam(
             return { q ->
                 withContext(Dispatchers.IO) {
                     val html = fetch(JamLinks.searchUrl(q))
-                    if (social.hop.BuildConfig.DEBUG) runCatching {
+                    if (social.hop.HopBuild.debug) runCatching {
                         android.util.Log.d("HopContinue", "page ${html?.length} initialData=${html?.indexOf("ytInitialData")} head=${html?.take(300)?.replace('\n', ' ')}")
                     }
                     html?.let(JamParsers::youtubeSearch)

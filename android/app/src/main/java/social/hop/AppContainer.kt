@@ -95,7 +95,7 @@ class AppContainer(
      * join default pubs not yet joined, then refresh the list if a day old.
      */
     fun syncDefaultPubs() {
-        if (isDemo || !BuildConfig.JOIN_DEFAULT_PUBS) return
+        if (isDemo || !HopBuild.joinDefaultPubs) return
         scope.launch {
             runCatching { defaultPubs.apply() }
             if (runCatching { defaultPubs.refreshIfDue() }.getOrDefault(false)) runCatching { defaultPubs.apply() }
@@ -125,11 +125,11 @@ class AppContainer(
     /** In-app updates from GitHub Releases (never checked in F-Droid builds: Edition.updater). */
     val updates: social.hop.update.UpdateManager = run {
         val store = updateStore ?: context?.let { social.hop.update.PrefsUpdateStore(it) } ?: social.hop.update.MemoryUpdateStore()
-        val feed = social.hop.BuildConfig.UPDATE_FEED_URL
+        val feed = HopBuild.updateFeedUrl
         val source = releaseSource
             ?: if (feed.isNotEmpty()) social.hop.update.UrlReleaseSource(feed)
             else social.hop.update.GitHubReleaseSource(social.hop.update.UpdateManager.REPO, store, clock)
-        social.hop.update.UpdateManager(context, source, store, scope, social.hop.BuildConfig.VERSION_NAME, clock).also {
+        social.hop.update.UpdateManager(context, source, store, scope, HopBuild.versionName, clock).also {
             if (social.hop.Edition.updater && (context != null || releaseSource != null)) it.checkIfDue()
         }
     }

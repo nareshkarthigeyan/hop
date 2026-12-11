@@ -48,7 +48,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import social.hop.BuildConfig
+import social.hop.HopBuild
 import social.hop.data.SyncMode
 import social.hop.service.SyncController
 import social.hop.ui.LocalNavigator
@@ -443,14 +443,14 @@ private fun AboutSettings() {
 
     SettingsPage("About & support", "settings-about") {
         SettingsHeader("Hop", first = true)
-        SettingsValueRow("Version", BuildConfig.VERSION_NAME)
+        SettingsValueRow("Version", HopBuild.versionName)
         if (vm.isDemo) SettingsValueRow("Mode", "Demo network")
         SettingsNavRow("How Hop works", "Signed posts, two hops, and being good to each other", tag = "settings-guidelines") { nav.go(Routes.GUIDELINES) }
         SettingsNavRow("Get support", "Report a problem or ask a question on GitHub", tag = "settings-support") { openLink(context, SUPPORT_URL) }
         SettingsNavRow("Privacy policy", "What Hop keeps, where, and how to delete it", tag = "settings-privacy-policy") { openLink(context, PRIVACY_URL) }
         SettingsNavRow("Website", "hop.nareshkarthigeyan.com", tag = "settings-website") { openLink(context, WEBSITE_URL) }
         SettingsNavRow("What you agreed to", "The five points you accepted before entering Hop", tag = "settings-consent") { nav.go(SettingsRoutes.CONSENT) }
-        if (BuildConfig.DEBUG) {
+        if (HopBuild.debug) {
             SettingsNavRow("Mascot gallery", "Debug builds: every pose and 40 avatars", tag = "settings-mascot-gallery") { nav.go(SettingsRoutes.MASCOT_GALLERY) }
         }
 
@@ -552,7 +552,7 @@ private fun AdvancedSettings() {
             SettingsFootnote("Your public id. Safe to share: tap to copy. It is not your backup words.")
         }
 
-        if (BuildConfig.DEMO_AVAILABLE) {
+        if (HopBuild.demoAvailable) {
             SettingsHeader("Developer")
             SettingsSwitchRow(
                 "Demo network",

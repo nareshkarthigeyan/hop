@@ -5,24 +5,24 @@ package social.hop
  * `BuildConfig` checks spread over the app. The GitHub release and F-Droid builds carry the
  * full feature set; the Google Play build (`playRelease`) a reduced one, to fit Play's policies.
  *
- * The values come from `BuildConfig` (set per build type in `app/build.gradle.kts`), read
- * through getters so R8 still folds them to constants and drops the code a build doesn't use.
+ * The values come from `BuildConfig` (set per build type in `app/build.gradle.kts`) through
+ * [HopBuild], which the app fills in at start-up, so this also works in shared code.
  * [forStore] gives the same flags for any store, for tests and docs (docs/PLAY_STORE.md,
  * "Builds and editions").
  */
 object Edition {
     /** Where this build is installed from: "github", "fdroid" or "play". */
-    val store: String get() = BuildConfig.STORE
+    val store: String get() = HopBuild.store
 
     /** The Google Play build. */
-    val isPlay: Boolean get() = BuildConfig.STORE == STORE_PLAY
+    val isPlay: Boolean get() = HopBuild.store == STORE_PLAY
 
     /**
      * In-app updates from GitHub Releases (download, verify, install). Only in the GitHub
      * build: F-Droid and Play install updates themselves, and Play forbids self-updating apps
      * (no `REQUEST_INSTALL_PACKAGES` there).
      */
-    val updater: Boolean get() = BuildConfig.UPDATER
+    val updater: Boolean get() = HopBuild.updater
 
     /**
      * A Jam keeps playing with the app in the background or the screen locked, like a music
@@ -32,10 +32,10 @@ object Edition {
      * Audio mode never opens picture-in-picture, so on Play leaving the app in audio mode
      * pauses the Jam on this phone; elsewhere it plays on behind the media notification.
      */
-    val jamBackgroundPlay: Boolean get() = BuildConfig.STORE != STORE_PLAY
+    val jamBackgroundPlay: Boolean get() = HopBuild.store != STORE_PLAY
 
     /** Who installs updates when [updater] is off, for Settings ("Updates come from …"). */
-    val updatesFrom: String? get() = forStore(BuildConfig.STORE).updatesFrom
+    val updatesFrom: String? get() = forStore(HopBuild.store).updatesFrom
 
     /** The flags of an edition; [forStore] of [store] matches the getters above. */
     data class Flags(

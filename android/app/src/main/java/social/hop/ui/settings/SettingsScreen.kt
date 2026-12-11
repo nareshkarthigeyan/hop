@@ -59,7 +59,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import social.hop.AppContainer
-import social.hop.BuildConfig
+import social.hop.HopBuild
 import social.hop.data.AppSettings
 import social.hop.data.SyncMode
 import social.hop.data.model.HopEvent
@@ -287,7 +287,7 @@ internal fun rememberSettingsGates(isDemo: Boolean): Set<SettingsGate> = remembe
     buildSet {
         if (Build.VERSION.SDK_INT >= 33) add(SettingsGate.Api33)
         if (Build.VERSION.SDK_INT >= 34) add(SettingsGate.Api34)
-        if (BuildConfig.DEMO_AVAILABLE) add(SettingsGate.DemoBuild)
+        if (HopBuild.demoAvailable) add(SettingsGate.DemoBuild)
         if (isDemo) add(SettingsGate.DemoOn)
         if (social.hop.Edition.jamBackgroundPlay) add(SettingsGate.JamBackground)
     }
