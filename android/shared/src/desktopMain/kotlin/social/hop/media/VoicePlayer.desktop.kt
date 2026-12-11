@@ -66,7 +66,7 @@ actual class VoicePlayer actual constructor(private val context: PlatformContext
 }
 
 /** Reads an MP4/M4A file's length from its `mvhd` box. */
-internal object Mp4 {
+object Mp4 {
     fun durationMs(b: ByteArray): Long? {
         val i = indexOf(b, "mvhd".toByteArray()) ?: return null
         val v = b.getOrNull(i + 4)?.toInt() ?: return null
