@@ -38,7 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
+import social.hop.platform.LocalPlatformContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -47,7 +47,6 @@ import kotlinx.coroutines.launch
 import social.hop.data.InviteCodes
 import social.hop.data.model.ChatSend
 import social.hop.data.model.Post
-import social.hop.share.PostShare
 import social.hop.ui.avatar.Avatar
 import social.hop.ui.common.LocalAppContainer
 import social.hop.ui.common.copyText
@@ -70,7 +69,7 @@ import social.hop.util.rememberHaptics
 @Composable
 fun PostShareSheet(post: Post, onDismiss: () -> Unit) {
     val container = LocalAppContainer.current
-    val context = LocalContext.current
+    val context = LocalPlatformContext.current
     val scope = rememberCoroutineScope()
     val haptics = rememberHaptics()
     val c = HopTheme.colors
@@ -119,7 +118,7 @@ fun PostShareSheet(post: Post, onDismiss: () -> Unit) {
         Spacer(Modifier.height(Space.l))
         ShareAction(HopIcons.Share, "Share to other apps", "With the pictures and a link to join you on Hop", "share-apps") {
             scope.launch {
-                runCatching { PostShare.toApps(context, container, post) }.onFailure { e -> container.toast(e.friendly()) }
+                runCatching { social.hop.platform.sharePost(context, container, post) }.onFailure { e -> container.toast(e.friendly()) }
                 onDismiss()
             }
         }

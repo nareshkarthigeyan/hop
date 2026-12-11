@@ -475,7 +475,7 @@ fun ProfileScreen(feed: String?, sharedKey: String?, isTab: Boolean = false) {
                     var menu by remember { mutableStateOf(false) }
                     Box {
                         HopIconButton(HopIcons.More, "More", { menu = true })
-                        val ctx = androidx.compose.ui.platform.LocalContext.current
+                        val ctx = social.hop.platform.LocalPlatformContext.current
                         val appContainer = social.hop.ui.common.LocalAppContainer.current
                         HopMenu(menu, { menu = false }) {
                             // profile (#105): their profile link.

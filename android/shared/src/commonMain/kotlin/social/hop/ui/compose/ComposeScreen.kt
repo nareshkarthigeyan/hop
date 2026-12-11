@@ -1,6 +1,10 @@
 package social.hop.ui.compose
 
-import android.graphics.Bitmap
+import social.hop.media.Bitmap
+import social.hop.media.asImageBitmap
+import social.hop.media.height
+import social.hop.media.recycle
+import social.hop.media.width
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -54,7 +58,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
@@ -79,7 +82,7 @@ import social.hop.data.model.Limits
 import social.hop.data.model.PollLimits
 import social.hop.data.feed.Draft
 import social.hop.data.feed.PollDraft
-import androidx.activity.compose.BackHandler
+import androidx.compose.ui.backhandler.BackHandler
 import social.hop.data.model.Post
 import social.hop.data.model.Profile
 import social.hop.data.model.QuotedPost
@@ -397,7 +400,7 @@ class ComposeViewModel(
             val a = Attachment(nextKey++, ImageCodec.scaleToFit(first, 360), null)
             _state.update { it.copy(images = it.images + a) }
             val input = withContext(Dispatchers.Default) {
-                runCatching { social.hop.media.AnimatedImage.prepare(bytes) ?: ImageCodec.postImage(first) }.getOrNull()
+                runCatching { social.hop.platform.prepareAnimated(bytes) ?: ImageCodec.postImage(first) }.getOrNull()
             }
             if (input != null) {
                 _state.update { s -> s.copy(images = s.images.map { if (it.key == a.key) it.copy(input = input) else it }) }

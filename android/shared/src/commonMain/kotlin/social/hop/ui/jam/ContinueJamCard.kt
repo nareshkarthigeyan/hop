@@ -355,7 +355,7 @@ private fun ContinueButton(text: String, onClick: () -> Unit, primary: Boolean =
 @Composable
 fun ContinueJamSetting() {
     val container = LocalAppContainer.current
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val context = social.hop.platform.LocalPlatformContext.current
     val settings by container.prefs.settings.collectAsStateWithLifecycle(social.hop.data.AppSettings())
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var access by remember { mutableStateOf(container.nowPlaying.hasAccess()) }
@@ -392,7 +392,7 @@ fun ContinueJamSetting() {
             ContinueButton("Turn on", {
                 explain = false
                 scope.launch { container.prefs.setJamContinue(true) }
-                social.hop.jam.AndroidNowPlaying.openAccessSettings(context)
+                social.hop.platform.openNowPlayingAccess(context)
             }, primary = true, tag = "continue-turn-on")
             Spacer(Modifier.height(8.dp))
             ContinueButton("Not now", { explain = false }, tag = "continue-explain-not-now")

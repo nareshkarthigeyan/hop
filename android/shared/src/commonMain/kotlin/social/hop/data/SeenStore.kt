@@ -1,11 +1,11 @@
 package social.hop.data
 
-import android.content.Context
+import social.hop.platform.PlatformContext
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
+import social.hop.platform.preferencesDataStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -36,9 +36,9 @@ class MemorySeenStore(initial: Set<String> = emptySet()) : SeenStore {
     override fun markSeen(ids: Collection<String>) = _seen.update { it + ids }
 }
 
-private val Context.seenStore: DataStore<Preferences> by preferencesDataStore(name = "hop_seen")
+private val PlatformContext.seenStore: DataStore<Preferences> get() = preferencesDataStore("hop_seen")
 
-class DataStoreSeenStore(private val context: Context, private val scope: CoroutineScope) : SeenStore {
+class DataStoreSeenStore(private val context: PlatformContext, private val scope: CoroutineScope) : SeenStore {
     private val key = stringPreferencesKey("seen_replies")
     private val order = ArrayDeque<String>()
     private val _seen = MutableStateFlow<Set<String>>(emptySet())

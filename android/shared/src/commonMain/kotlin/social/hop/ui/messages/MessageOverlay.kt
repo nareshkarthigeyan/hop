@@ -1,7 +1,5 @@
 package social.hop.ui.messages
 
-import android.os.Build
-import android.view.WindowManager
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -49,7 +47,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -58,7 +55,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.DialogWindowProvider
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import social.hop.data.model.ChatItem
@@ -128,7 +124,7 @@ internal fun MessageOverlay(
     }
     Dialog(
         onDismissRequest = { close() },
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+        properties = social.hop.platform.edgeToEdgeDialog(),
     ) {
         BlurBehind()
         val density = LocalDensity.current
@@ -254,19 +250,9 @@ internal fun MessageOverlay(
     }
 }
 
-/** Blurs what's behind the overlay on Android 12+ where the device allows it; the scrim does the rest. */
+/** Blurs what's behind the overlay where the platform allows it; the scrim does the rest. */
 @Composable
-private fun BlurBehind() {
-    val view = LocalView.current
-    LaunchedEffect(view) {
-        val window = (view.parent as? DialogWindowProvider)?.window ?: return@LaunchedEffect
-        window.setDimAmount(0f)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && window.windowManager.isCrossWindowBlurEnabled) {
-            window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-            window.attributes = window.attributes.apply { blurBehindRadius = (view.resources.displayMetrics.density * 16).toInt() }
-        }
-    }
-}
+internal expect fun BlurBehind()
 
 @Composable
 private fun QuickEmoji(emoji: String, index: Int, selected: Boolean, onClick: () -> Unit) {

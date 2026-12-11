@@ -2,7 +2,6 @@
 
 package social.hop.ui.components
 
-import android.os.Build
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -219,7 +218,7 @@ fun ImageTile(
                     .fillMaxSize()
                     .graphicsLayer { this.alpha = previewAlpha.value }
                     .then(
-                        if (Build.VERSION.SDK_INT >= 31) {
+                        if (social.hop.platform.canBlur) {
                             Modifier.graphicsLayer {
                                 renderEffect = BlurEffect(blur, blur, TileMode.Clamp)
                                 // Slight overscale hides the blur's soft edge.

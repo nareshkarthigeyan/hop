@@ -1,28 +1,20 @@
 package social.hop.ui.theme
 
 import androidx.compose.runtime.Immutable
-import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
-import social.hop.shared.R
 
-val Inter = FontFamily(
-    Font(R.font.inter_regular, FontWeight.Normal),
-    Font(R.font.inter_medium, FontWeight.Medium),
-    Font(R.font.inter_semibold, FontWeight.SemiBold),
-    Font(R.font.inter_bold, FontWeight.Bold),
-)
+val Inter: FontFamily = interFontFamily()
 
 private val base = TextStyle(
     fontFamily = Inter,
     // Inter's contextual alternates and the open digits read better on screens.
     fontFeatureSettings = "cv11, ss03",
-    platformStyle = PlatformTextStyle(includeFontPadding = false),
+    platformStyle = hopPlatformTextStyle,
     lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
 )
 

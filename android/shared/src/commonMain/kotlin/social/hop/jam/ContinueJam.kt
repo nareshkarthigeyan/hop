@@ -180,7 +180,7 @@ class ContinueJam(
     }
 
     private fun log(m: String) {
-        if (social.hop.HopBuild.debug) runCatching { android.util.Log.d("HopContinue", m) }
+        if (social.hop.HopBuild.debug) social.hop.platform.debugLog("HopContinue", m)
     }
 
     fun dismiss() {
@@ -288,31 +288,13 @@ class ContinueJam(
         const val JOIN_WAIT_MS = 45_000L
         const val SETTLE_MS = 5_000L
 
-        /**
-         * Follows the app to the front and back (a session ends after 30 minutes away). Debug
-         * builds also take a fake session over adb ([DebugNowPlaying]).
-         */
-        fun watch(context: android.content.Context?, c: ContinueJam) {
-            if (context == null) return
-            android.os.Handler(android.os.Looper.getMainLooper()).post {
-                androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.addObserver(object : androidx.lifecycle.DefaultLifecycleObserver {
-                    override fun onStart(owner: androidx.lifecycle.LifecycleOwner) = c.foreground()
-                    override fun onStop(owner: androidx.lifecycle.LifecycleOwner) = c.background()
-                })
-                val src = c.source as? AndroidNowPlaying
-                if (social.hop.HopBuild.debug && src != null) DebugNowPlaying.register(context, src) { c.check() }
-            }
-        }
-
         /** YouTube's search page through Hop's guarded fetcher (the Jam resolver's own). */
         fun defaultSearch(): suspend (String) -> List<FoundTrack>? {
             val fetch = JamResolver.defaultFetch(social.hop.links.SafeFetcher())
             return { q ->
                 withContext(Dispatchers.IO) {
                     val html = fetch(JamLinks.searchUrl(q))
-                    if (social.hop.HopBuild.debug) runCatching {
-                        android.util.Log.d("HopContinue", "page ${html?.length} initialData=${html?.indexOf("ytInitialData")} head=${html?.take(300)?.replace('\n', ' ')}")
-                    }
+                    if (social.hop.HopBuild.debug) social.hop.platform.debugLog("HopContinue", "page ${html?.length} initialData=${html?.indexOf("ytInitialData")} head=${html?.take(300)?.replace('\n', ' ')}")
                     html?.let(JamParsers::youtubeSearch)
                 }
             }

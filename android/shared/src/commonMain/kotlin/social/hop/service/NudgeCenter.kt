@@ -1,11 +1,7 @@
 package social.hop.service
 
-import android.app.NotificationManager
-import android.content.Context
-import android.os.Build
-import android.os.VibrationEffect
-import android.os.Vibrator
-import android.os.VibratorManager
+import social.hop.platform.PlatformContext
+import social.hop.platform.keyValues
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -35,7 +31,7 @@ import java.time.ZoneId
  * so the pop-up and the notification can say "Nudge war: 5 🔥" without reading (and marking
  * read) the chat.
  */
-class NudgeCenter(private val context: Context?, private val container: AppContainer) {
+class NudgeCenter(private val context: PlatformContext?, private val container: AppContainer) {
 
     /** An incoming nudge for the pop-up. */
     data class Incoming(val feed: FeedId, val name: String, val kind: NudgeKind, val ts: Long, val war: Int, val combo: Boolean)
@@ -43,7 +39,7 @@ class NudgeCenter(private val context: Context?, private val container: AppConta
     /** One shake of the screen: [tier] grows with the war. */
     data class Shake(val kind: NudgeKind, val tier: Int, val id: Long)
 
-    private val prefs = context?.getSharedPreferences("hop_nudges", Context.MODE_PRIVATE)
+    private val prefs = context?.keyValues("hop_nudges")
     private val log = HashMap<FeedId, MutableList<NudgeMark>>()
     /** Kinds that came in as records (feed → when, kind), for the nudge they follow. */
     private val kinds = MutableStateFlow<Map<FeedId, Pair<Long, NudgeKind>>>(emptyMap())
@@ -118,18 +114,9 @@ class NudgeCenter(private val context: Context?, private val container: AppConta
     fun buzz(kind: NudgeKind, tier: Int = 0) {
         val ctx = context ?: return
         if (quiet(ctx)) return
-        runCatching {
-            val v = if (Build.VERSION.SDK_INT >= 31) {
-                ctx.getSystemService(VibratorManager::class.java)?.defaultVibrator
-            } else {
-                @Suppress("DEPRECATION")
-                ctx.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-            } ?: return
-            if (!v.hasVibrator()) return
-            val pattern = kind.pattern + if (tier >= 2) longArrayOf(80, 60, 60, 60) else longArrayOf()
-            val amp = IntArray(pattern.size) { i -> if (i % 2 == 0) 0 else (kind.amplitude + tier * 20).coerceAtMost(255) }
-            v.vibrate(VibrationEffect.createWaveform(pattern, amp, -1))
-        }
+        val pattern = kind.pattern + if (tier >= 2) longArrayOf(80, 60, 60, 60) else longArrayOf()
+        val amp = IntArray(pattern.size) { i -> if (i % 2 == 0) 0 else (kind.amplitude + tier * 20).coerceAtMost(255) }
+        social.hop.platform.vibrate(ctx, pattern, amp)
     }
 
     private fun record(feed: FeedId, mark: NudgeMark): Int = synchronized(log) {
@@ -143,10 +130,6 @@ class NudgeCenter(private val context: Context?, private val container: AppConta
 
     companion object {
         /** Do Not Disturb (anything but "all"): no buzz, no sound. */
-        fun quiet(ctx: Context): Boolean = runCatching {
-            val nm = ctx.getSystemService(NotificationManager::class.java)
-            nm.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL &&
-                nm.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_UNKNOWN
-        }.getOrDefault(false)
+        fun quiet(ctx: PlatformContext): Boolean = social.hop.platform.doNotDisturb(ctx)
     }
 }

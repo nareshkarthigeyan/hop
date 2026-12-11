@@ -92,7 +92,7 @@ class GitHubReleaseSource(
     }
 
     companion object {
-        private fun primaryAbi(): String = runCatching { android.os.Build.SUPPORTED_ABIS?.firstOrNull() }.getOrNull().orEmpty()
+        private fun primaryAbi(): String = social.hop.platform.primaryAbi()
 
         /**
          * Picks the APK for this device and `SHA256SUMS` from the release's assets.

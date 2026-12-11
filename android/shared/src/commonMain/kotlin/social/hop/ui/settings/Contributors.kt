@@ -1,6 +1,8 @@
 package social.hop.ui.settings
 
-import android.content.Context
+import social.hop.platform.PlatformContext
+import social.hop.platform.readAsset
+import social.hop.platform.openAsset
 import org.json.JSONArray
 
 /** One person in Settings → About & support → Credits. */
@@ -31,8 +33,8 @@ object Contributors {
         }
     }
 
-    fun load(context: Context): List<Contributor> =
-        runCatching { context.assets.open(ASSET).bufferedReader().use { it.readText() } }
+    fun load(context: PlatformContext): List<Contributor> =
+        runCatching { context.readAsset(ASSET)!!.decodeToString() }
             .map(::parse)
             .getOrDefault(emptyList())
 
@@ -48,10 +50,10 @@ object Contributors {
     fun avatarAsset(login: String): String? = if (LOGIN.matches(login)) "$AVATAR_DIR/$login" else null
 
     /** [login]'s bundled picture, if the build has one. Never fetched at runtime. */
-    fun avatar(context: Context, login: String): ByteArray? {
+    fun avatar(context: PlatformContext, login: String): ByteArray? {
         val path = avatarAsset(login) ?: return null
         return runCatching {
-            context.assets.open(path).use { input ->
+            context.openAsset(path)!!.use { input ->
                 val bytes = input.readNBytesCompat(AVATAR_MAX_BYTES + 1)
                 bytes.takeIf { it.isNotEmpty() && it.size <= AVATAR_MAX_BYTES }
             }

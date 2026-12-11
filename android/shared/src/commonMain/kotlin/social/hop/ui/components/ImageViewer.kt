@@ -1,6 +1,6 @@
 package social.hop.ui.components
 
-import androidx.activity.compose.BackHandler
+import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -21,7 +21,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Icon
-import androidx.compose.ui.platform.LocalContext
+import social.hop.platform.LocalPlatformContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import social.hop.data.model.Post
@@ -87,7 +87,7 @@ fun ImageViewer(request: ViewerRequest, onDismiss: () -> Unit) {
     val threshold = with(density) { 120.dp.toPx() }
     val reduced = HopTheme.reducedMotion
     val container = LocalAppContainer.current
-    val context = LocalContext.current
+    val context = LocalPlatformContext.current
     val nav = LocalNavigator.current
     BackHandler(onBack = onDismiss)
     if (request.post?.isPhoto == true) social.hop.ui.common.ScreenshotProtected()
@@ -350,8 +350,8 @@ private fun ZoomableImage(image: PostImage, active: Boolean, onTap: () -> Unit, 
                         translationX = offset.x
                         this.translationY = offset.y + translationY
                         // Until the full image is here, the tiny preview is shown soft, never blocky.
-                        if (!isFull && android.os.Build.VERSION.SDK_INT >= 31) {
-                            renderEffect = android.graphics.RenderEffect.createBlurEffect(60f, 60f, android.graphics.Shader.TileMode.CLAMP).asComposeRenderEffect()
+                        if (!isFull && social.hop.platform.canBlur) {
+                            renderEffect = androidx.compose.ui.graphics.BlurEffect(60f, 60f, androidx.compose.ui.graphics.TileMode.Clamp)
                             clip = true
                         } else {
                             renderEffect = null

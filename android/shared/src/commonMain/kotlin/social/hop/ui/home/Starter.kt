@@ -1,12 +1,5 @@
 package social.hop.ui.home
 
-import android.app.Activity
-import android.content.Context
-import android.content.Intent
-import android.os.Build
-import android.provider.Settings
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -42,7 +35,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.LocalContext
+import social.hop.platform.LocalPlatformContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -203,7 +196,7 @@ class StarterViewModel(private val container: AppContainer) : ViewModel() {
 @Composable
 fun StarterArea(vm: StarterViewModel) {
     val ui by vm.state.collectAsStateWithLifecycle()
-    val context = LocalContext.current
+    val context = LocalPlatformContext.current
     val nav = LocalNavigator.current
     LifecycleResumeEffect(Unit) {
         vm.refresh()
@@ -224,8 +217,8 @@ fun StarterArea(vm: StarterViewModel) {
 private fun StarterCard(facts: StarterFacts, flags: StarterFlags, vm: StarterViewModel) {
     val c = HopTheme.colors
     val nav = LocalNavigator.current
-    val context = LocalContext.current
-    val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+    val context = LocalPlatformContext.current
+    val notifications = social.hop.platform.rememberPermissionRequest() { granted ->
         vm.setNotificationsOn(granted)
         if (!granted) openNotificationSettings(context)
     }
@@ -239,13 +232,13 @@ private fun StarterCard(facts: StarterFacts, flags: StarterFlags, vm: StarterVie
         StarterItem.Photo -> nav.go(Routes.EDIT_PROFILE)
         StarterItem.Backup -> nav.go(Routes.BACKUP_WORDS)
         StarterItem.Notifications -> {
-            val activity = context as? Activity
-            val rationale = Build.VERSION.SDK_INT >= NotificationAsk.RUNTIME_SDK && activity != null &&
-                activity.shouldShowRequestPermissionRationale(android.Manifest.permission.POST_NOTIFICATIONS)
-            val canAsk = activity != null && NotificationAsk.canShowDialog(Build.VERSION.SDK_INT, flags.notificationsPrompted, rationale)
+            val activity = social.hop.platform.isActivity(context)
+            val rationale = social.hop.platform.sdkInt >= NotificationAsk.RUNTIME_SDK && activity &&
+                social.hop.platform.shouldShowRationale(context, social.hop.platform.Permissions.POST_NOTIFICATIONS)
+            val canAsk = activity && NotificationAsk.canShowDialog(social.hop.platform.sdkInt, flags.notificationsPrompted, rationale)
             if (canAsk) {
                 vm.notificationsAsked()
-                notifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                notifications.launch(social.hop.platform.Permissions.POST_NOTIFICATIONS)
             } else {
                 // Asked before and turned down for good: only Settings can turn them on now.
                 openNotificationSettings(context)
@@ -369,12 +362,5 @@ private fun BackupCard(onStart: () -> Unit, onDismiss: () -> Unit) {
     }
 }
 
-private fun openNotificationSettings(context: Context) {
-    runCatching {
-        context.startActivity(
-            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-        )
-    }
-}
+internal expect fun openNotificationSettings(context: social.hop.platform.PlatformContext)
+

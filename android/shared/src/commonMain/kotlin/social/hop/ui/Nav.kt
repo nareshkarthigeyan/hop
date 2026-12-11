@@ -1,6 +1,7 @@
 package social.hop.ui
 
-import android.net.Uri
+import androidx.savedstate.read
+import social.hop.platform.Uri
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.navigation.NavHostController
 
@@ -140,3 +141,6 @@ object GrowthRoutes { // growth
     /** "How reachable am I", from Settings. */
     const val NETWORK = "network"
 }
+
+/** A navigation argument (string) of a back stack entry's [arguments][androidx.navigation.NavBackStackEntry.arguments]. */
+fun androidx.savedstate.SavedState?.str(key: String): String? = this?.read { getStringOrNull(key) }

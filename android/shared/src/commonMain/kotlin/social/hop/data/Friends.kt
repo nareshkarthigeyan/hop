@@ -1,11 +1,11 @@
 package social.hop.data
 
-import android.content.Context
+import social.hop.platform.PlatformContext
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringSetPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
+import social.hop.platform.preferencesDataStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -174,9 +174,9 @@ open class MemoryFriendPrefs : FriendPrefs {
     }
 }
 
-private val Context.friendPrefsStore: DataStore<Preferences> by preferencesDataStore(name = "hop_friends")
+private val PlatformContext.friendPrefsStore: DataStore<Preferences> get() = preferencesDataStore("hop_friends")
 
-class DataStoreFriendPrefs(private val context: Context, private val scope: CoroutineScope) : MemoryFriendPrefs() {
+class DataStoreFriendPrefs(private val context: PlatformContext, private val scope: CoroutineScope) : MemoryFriendPrefs() {
     private val declinedKey = stringSetPreferencesKey("declined")
     private val notifiedKey = stringSetPreferencesKey("nudge_notified")
 

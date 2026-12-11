@@ -1,8 +1,5 @@
 package social.hop.ui.call
 
-import android.content.pm.PackageManager
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -29,23 +26,19 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import social.hop.call.OngoingGroupCall
 import social.hop.ui.common.LocalAppContainer
 import social.hop.ui.components.ButtonStyle
@@ -134,30 +127,8 @@ private fun LiveDot() {
 
 /** Joins a running group call after asking for the microphone (and camera for a video call). */
 @Composable
-fun rememberGroupCallJoiner(): (OngoingGroupCall) -> Unit {
-    val container = LocalAppContainer.current
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var pending by remember { mutableStateOf<OngoingGroupCall?>(null) }
-    fun join(call: OngoingGroupCall, video: Boolean) {
-        scope.launch { container.calls.joinGroup(call.groupId, video).onFailure { e -> container.toast(e.message ?: "Couldn't join the call") } }
-    }
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
-        val call = pending ?: return@rememberLauncherForActivityResult
-        pending = null
-        val media = decideAfterPrompt(context, call.video, result)
-        if (!media.canCall) container.toast(media.note?.text ?: "Hop needs the microphone for calls.") else join(call, media.video)
-    }
-    return remember(launcher) {
-        { call: OngoingGroupCall ->
-            val needed = callPermissions(call.video).filter { ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED }
-            if (needed.isEmpty()) join(call, call.video) else {
-                pending = call
-                launcher.launch(needed.toTypedArray())
-            }
-        }
-    }
-}
+expect fun rememberGroupCallJoiner() : (OngoingGroupCall) -> Unit
+
 
 /** How often the banner asks the group's members whether the call is still running. */
 private const val POLL_MS = 20_000L

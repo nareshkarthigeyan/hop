@@ -27,7 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import social.hop.platform.LocalPlatformContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -126,7 +126,7 @@ private fun Notes(blocks: List<NoteBlock>, max: Int, modifier: Modifier) {
 @Composable
 fun UpdateActions(state: UpdateState, onLater: (() -> Unit)?) {
     val updates = LocalAppContainer.current.updates
-    val context = LocalContext.current
+    val context = LocalPlatformContext.current
     val c = HopTheme.colors
     LifecycleResumeEffect(state.phase) {
         // Back from "Install unknown apps": carry on if it was allowed.
@@ -157,7 +157,7 @@ fun UpdateActions(state: UpdateState, onLater: (() -> Unit)?) {
             )
             Spacer(Modifier.height(Space.s))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                PillButton("Open settings", { if (social.hop.Edition.updater) runCatching { context.startActivity(Installer.unknownSourcesIntent(context)) } }, small = true, style = ButtonStyle.Ink, modifier = Modifier.weight(1f).testTag("update-allow"))
+                PillButton("Open settings", { if (social.hop.Edition.updater) Installer.openInstallSettings(context) }, small = true, style = ButtonStyle.Ink, modifier = Modifier.weight(1f).testTag("update-allow"))
                 PillButton("Not now", updates::permissionHandled, small = true, style = ButtonStyle.Outline, modifier = Modifier.weight(1f))
             }
         }
@@ -226,13 +226,10 @@ fun UpdateSettings() {
 @Composable
 fun WhatsNewDialog() {
     val updates = LocalAppContainer.current.updates
-    val context = LocalContext.current
+    val context = LocalPlatformContext.current
     var notes by remember {
         mutableStateOf(
-            runCatching {
-                val info = context.packageManager.getPackageInfo(context.packageName, 0)
-                updates.whatsNew(upgraded = info.lastUpdateTime > info.firstInstallTime)
-            }.getOrNull(),
+            Installer.upgraded(context)?.let { updates.whatsNew(upgraded = it) },
         )
     }
     val n = notes ?: return

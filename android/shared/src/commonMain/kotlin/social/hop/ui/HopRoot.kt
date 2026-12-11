@@ -1,10 +1,6 @@
 package social.hop.ui
 
 import social.hop.ui.messages.nudgeShake
-import android.Manifest
-import android.os.Build
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
@@ -59,7 +55,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.testTagsAsResourceId
+import social.hop.ui.common.testTagsAsResourceId
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -344,10 +340,10 @@ private fun NavGraphBuilder.graph() {
     screen(Routes.MESSAGES) { MessagesScreen() }
     screen(Routes.ME) { ProfileScreen(feed = null, sharedKey = null, isTab = true) }
     screen(Routes.THREAD, listOf(navArgument("id") { type = NavType.StringType }, key)) {
-        social.hop.ui.thread.ThreadScreen(it.arguments!!.getString("id")!!, it.arguments?.getString("key"))
+        social.hop.ui.thread.ThreadScreen(it.arguments.str("id")!!, it.arguments.str("key"))
     }
     screen(Routes.PROFILE, listOf(navArgument("feed") { type = NavType.StringType }, key)) {
-        ProfileScreen(it.arguments!!.getString("feed"), it.arguments?.getString("key"))
+        ProfileScreen(it.arguments.str("feed"), it.arguments.str("key"))
     }
     screen(
         Routes.COMPOSE,
@@ -356,19 +352,19 @@ private fun NavGraphBuilder.graph() {
             navArgument("quote") { type = NavType.StringType; nullable = true; defaultValue = null },
             navArgument("draft") { type = NavType.StringType; nullable = true; defaultValue = null }, // feed
         ),
-    ) { ComposeScreen(it.arguments?.getString("replyTo"), it.arguments?.getString("quote"), it.arguments?.getString("draft")) }
+    ) { ComposeScreen(it.arguments.str("replyTo"), it.arguments.str("quote"), it.arguments.str("draft")) }
     screen(Routes.FOLLOWS, listOf(navArgument("feed") { type = NavType.StringType }, navArgument("which") { type = NavType.StringType })) {
-        FriendsScreen(it.arguments!!.getString("feed")!!, it.arguments!!.getString("which")!!)
+        FriendsScreen(it.arguments.str("feed")!!, it.arguments.str("which")!!)
     }
-    screen(Routes.CHAT, listOf(navArgument("feed") { type = NavType.StringType })) { ChatScreen(it.arguments!!.getString("feed")!!) }
+    screen(Routes.CHAT, listOf(navArgument("feed") { type = NavType.StringType })) { ChatScreen(it.arguments.str("feed")!!) }
     screen(Routes.SEARCH, listOf(navArgument("q") { type = NavType.StringType; nullable = true; defaultValue = null })) {
-        DiscoverScreen(initialQuery = it.arguments?.getString("q"), showBack = true)
+        DiscoverScreen(initialQuery = it.arguments.str("q"), showBack = true)
     }
     screen(Routes.INVITE) { InviteScreen() }
     screen(Routes.SETTINGS) { SettingsScreen() }
     // settings: one category of Settings, and everyone in Credits.
     screen(social.hop.ui.settings.SettingsRoutes.SECTION, listOf(navArgument("section") { type = NavType.StringType })) { // settings
-        social.hop.ui.settings.SettingsSectionScreen(it.arguments?.getString("section"))
+        social.hop.ui.settings.SettingsSectionScreen(it.arguments.str("section"))
     }
     screen(social.hop.ui.settings.SettingsRoutes.CONTRIBUTORS) { social.hop.ui.settings.ContributorsScreen() } // settings
     screen(social.hop.ui.settings.SettingsRoutes.DELETE_ACCOUNT) { social.hop.ui.settings.DeleteAccountScreen() } // account
@@ -388,17 +384,17 @@ private fun NavGraphBuilder.graph() {
     screen(Routes.STORAGE) { social.hop.ui.settings.StorageScreen() }
     screen(Routes.MONEY) { social.hop.ui.money.MoneyScreen() } // money lane (#95)
     screen(Routes.NEW_GROUP) { social.hop.ui.messages.NewGroupScreen() }
-    screen(Routes.GROUP, listOf(navArgument("id") { type = NavType.StringType })) { social.hop.ui.messages.GroupChatScreen(it.arguments!!.getString("id")!!) }
-    screen(Routes.GROUP_INFO, listOf(navArgument("id") { type = NavType.StringType })) { social.hop.ui.messages.GroupInfoScreen(it.arguments!!.getString("id")!!) }
-    screen(Routes.GROUP_ADD, listOf(navArgument("id") { type = NavType.StringType })) { social.hop.ui.messages.GroupAddScreen(it.arguments!!.getString("id")!!) }
+    screen(Routes.GROUP, listOf(navArgument("id") { type = NavType.StringType })) { social.hop.ui.messages.GroupChatScreen(it.arguments.str("id")!!) }
+    screen(Routes.GROUP_INFO, listOf(navArgument("id") { type = NavType.StringType })) { social.hop.ui.messages.GroupInfoScreen(it.arguments.str("id")!!) }
+    screen(Routes.GROUP_ADD, listOf(navArgument("id") { type = NavType.StringType })) { social.hop.ui.messages.GroupAddScreen(it.arguments.str("id")!!) }
     // profile (#68)
-    screen(Routes.GROUP_INVITE, listOf(navArgument("id") { type = NavType.StringType })) { social.hop.ui.groups.GroupInviteScreen(it.arguments!!.getString("id")!!) }
-    screen(Routes.JOIN_GROUP, listOf(navArgument("code") { type = NavType.StringType; defaultValue = "" })) { social.hop.ui.groups.JoinGroupScreen(it.arguments!!.getString("code").orEmpty()) }
+    screen(Routes.GROUP_INVITE, listOf(navArgument("id") { type = NavType.StringType })) { social.hop.ui.groups.GroupInviteScreen(it.arguments.str("id")!!) }
+    screen(Routes.JOIN_GROUP, listOf(navArgument("code") { type = NavType.StringType; defaultValue = "" })) { social.hop.ui.groups.JoinGroupScreen(it.arguments.str("code").orEmpty()) }
     // chat
-    screen(Routes.CHAT_INFO, listOf(navArgument("feed") { type = NavType.StringType })) { social.hop.ui.messages.info.ChatInfoScreen(it.arguments!!.getString("feed")!!) } // chat
-    screen(Routes.SHARE_TO_CHAT, listOf(navArgument("post") { type = NavType.StringType })) { social.hop.ui.messages.ShareToChatScreen(it.arguments!!.getString("post")!!) }
+    screen(Routes.CHAT_INFO, listOf(navArgument("feed") { type = NavType.StringType })) { social.hop.ui.messages.info.ChatInfoScreen(it.arguments.str("feed")!!) } // chat
+    screen(Routes.SHARE_TO_CHAT, listOf(navArgument("post") { type = NavType.StringType })) { social.hop.ui.messages.ShareToChatScreen(it.arguments.str("post")!!) }
     screen(Routes.FORWARD, listOf(navArgument("chat") { type = NavType.StringType }, navArgument("id") { type = NavType.StringType })) {
-        social.hop.ui.messages.ForwardScreen(it.arguments!!.getString("chat")!!, it.arguments!!.getString("id")!!)
+        social.hop.ui.messages.ForwardScreen(it.arguments.str("chat")!!, it.arguments.str("id")!!)
     }
 
     screen(GrowthRoutes.SHARE) { social.hop.ui.share.ShareScreen() } // growth
@@ -412,7 +408,7 @@ private fun NavGraphBuilder.graph() {
     screen(Routes.BLOCKED) { social.hop.ui.feed.BlockedScreen() }
     // links
     screen(Routes.BROWSER, listOf(navArgument("url") { type = NavType.StringType; nullable = true; defaultValue = null })) {
-        social.hop.ui.browser.BrowserScreen(it.arguments?.getString("url").orEmpty())
+        social.hop.ui.browser.BrowserScreen(it.arguments.str("url").orEmpty())
     }
 }
 
@@ -561,18 +557,17 @@ private fun BottomBar(route: String?, state: RootState, nav: Navigator) {
  */
 @Composable
 private fun NotificationPermissionOnce(active: Boolean) {
-    if (Build.VERSION.SDK_INT < social.hop.data.NotificationAsk.RUNTIME_SDK) return
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    if (social.hop.platform.sdkInt < social.hop.data.NotificationAsk.RUNTIME_SDK) return
+    val launcher = social.hop.platform.rememberPermissionRequest() { }
     val container = LocalAppContainer.current
     LaunchedEffect(active) {
         val context = container.context ?: return@LaunchedEffect
         if (!active) return@LaunchedEffect
-        val granted = androidx.core.content.ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
-            android.content.pm.PackageManager.PERMISSION_GRANTED
+        val granted = social.hop.platform.hasPermission(context, social.hop.platform.Permissions.POST_NOTIFICATIONS)
         val asked = runCatching { container.starter.current().notificationsAsked }.getOrDefault(true)
-        if (social.hop.data.NotificationAsk.shouldAutoAsk(Build.VERSION.SDK_INT, granted, asked)) {
+        if (social.hop.data.NotificationAsk.shouldAutoAsk(social.hop.platform.sdkInt, granted, asked)) {
             runCatching { container.starter.setNotificationsAsked(prompted = true) }
-            launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            launcher.launch(social.hop.platform.Permissions.POST_NOTIFICATIONS)
         }
     }
 }
@@ -619,8 +614,8 @@ private fun ConsentInterstitial(modifier: Modifier, onOnboarding: Boolean) {
     val s = settings ?: return
     if (onOnboarding || !social.hop.ui.onboarding.Consent.interstitial(s)) return
     val scope = androidx.compose.runtime.rememberCoroutineScope()
-    val activity = androidx.activity.compose.LocalActivity.current
-    androidx.activity.compose.BackHandler { activity?.finish() }
+    val activity = social.hop.platform.LocalPlatformActivity.current
+    androidx.compose.ui.backhandler.BackHandler { activity?.let { social.hop.platform.finishActivity(it) } }
     social.hop.ui.onboarding.ConsentScreen(
         onAgree = { scope.launch { container.prefs.setConsent(social.hop.ui.onboarding.Consent.VERSION, container.clock()) } },
         onBack = null,

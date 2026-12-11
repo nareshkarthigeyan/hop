@@ -6,20 +6,10 @@ import social.hop.ui.mascot.MascotHead
 import social.hop.ui.mascot.MascotMouth
 import social.hop.ui.mascot.drawMascotHead
 import social.hop.ui.mascot.MascotPose
-import android.Manifest
-import android.content.Context
-import android.content.Intent
-import android.content.pm.PackageManager
-import android.net.Uri
-import android.provider.Settings
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.core.content.ContextCompat
-import com.google.zxing.client.android.Intents
 import social.hop.util.rememberHaptics
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -55,7 +45,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalContext
+import social.hop.platform.LocalPlatformContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -68,8 +58,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
-import com.journeyapps.barcodescanner.ScanContract
-import com.journeyapps.barcodescanner.ScanOptions
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -146,7 +134,7 @@ fun InviteScreen() {
     val vm = hopViewModel { InviteViewModel(it) }
     val state by vm.state.collectAsStateWithLifecycle()
     val nav = LocalNavigator.current
-    val context = LocalContext.current
+    val context = LocalPlatformContext.current
     val container = social.hop.ui.common.LocalAppContainer.current
     val c = HopTheme.colors
 
@@ -237,7 +225,7 @@ fun AcceptInviteForm(
 ) {
     val c = HopTheme.colors
     val clipboard = LocalClipboardManager.current
-    val context = LocalContext.current
+    val context = LocalPlatformContext.current
     val haptics = rememberHaptics()
     // growth: camera permission is asked for here, so a refusal gets an explanation and a way out.
     var cameraDenied by remember { mutableStateOf(false) }
@@ -293,35 +281,8 @@ fun AcceptInviteForm(
  * [onScanned] gets the raw text; [onCameraDenied] reports whether the camera was refused.
  */
 @Composable
-fun rememberInviteScanner(onScanned: (String) -> Unit, onCameraDenied: (Boolean) -> Unit = {}): () -> Unit {
-    val context = LocalContext.current
-    val scanned by androidx.compose.runtime.rememberUpdatedState(onScanned)
-    val denied by androidx.compose.runtime.rememberUpdatedState(onCameraDenied)
-    val scan = rememberLauncherForActivityResult(ScanContract()) { result ->
-        if (result.contents == null && result.originalIntent?.hasExtra(Intents.Scan.MISSING_CAMERA_PERMISSION) == true) {
-            denied(true)
-        }
-        result.contents?.let { scanned(it) }
-    }
-    fun launchScan() = scan.launch(
-        ScanOptions()
-            .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-            .setPrompt("Point at a friend's Hop invite code")
-            .setBeepEnabled(false)
-            .setOrientationLocked(true),
-    )
-    val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        denied(!granted)
-        if (granted) launchScan()
-    }
-    return {
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-            launchScan()
-        } else {
-            cameraPermission.launch(Manifest.permission.CAMERA)
-        }
-    }
-}
+expect fun rememberInviteScanner(onScanned: (String) -> Unit, onCameraDenied: (Boolean) -> Unit = {}) : () -> Unit
+
 
 /** A QR code drawn with soft modules and rounded finder patterns, the Hop mark in the centre. */
 @Composable
@@ -402,11 +363,5 @@ internal fun CameraDeniedNote(onOpenSettings: () -> Unit) {
     }
 }
 
-internal fun openAppSettings(context: Context) {
-    runCatching {
-        context.startActivity(
-            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-        )
-    }
-}
+internal expect fun openAppSettings(context: social.hop.platform.PlatformContext)
+

@@ -1,8 +1,5 @@
 package social.hop.ui.money
 
-import android.content.ActivityNotFoundException
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -44,7 +41,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.platform.LocalContext
+import social.hop.platform.LocalPlatformContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -199,7 +196,7 @@ fun ExpenseEditor(chat: String, existing: Expense?, people: MoneyPeople, ledger:
 fun ExpenseEditorBody(chat: String, existing: Expense?, people: MoneyPeople, ledger: Ledger? = null, onDismiss: () -> Unit) {
     val c = HopTheme.colors
     val container = LocalAppContainer.current
-    val context = LocalContext.current
+    val context = LocalPlatformContext.current
     val scope = rememberCoroutineScope()
     val haptics = rememberHaptics()
     val upi by MoneyPrefs.get(context).upi.collectAsState()
@@ -550,14 +547,9 @@ fun PaymentDetails(chat: String, p: Payment, people: MoneyPeople, onDismiss: () 
 // ---- settle up ----
 
 /** A `upi://pay` link for paying [upi] [amount] (INR only). */
-fun upiUri(upi: String, name: String, amount: Long, note: String): Uri = Uri.Builder()
-    .scheme("upi").authority("pay")
-    .appendQueryParameter("pa", upi)
-    .appendQueryParameter("pn", name)
-    .appendQueryParameter("am", Money.plain(amount, "INR"))
-    .appendQueryParameter("cu", "INR")
-    .appendQueryParameter("tn", note)
-    .build()
+fun upiUri(upi: String, name: String, amount: Long, note: String): String =
+    "upi://pay?" + listOf("pa" to upi, "pn" to name, "am" to Money.plain(amount, "INR"), "cu" to "INR", "tn" to note)
+        .joinToString("&") { (k, v) -> social.hop.platform.Uri.encode(k) + "=" + social.hop.platform.Uri.encode(v) }
 
 /**
  * Settle up: pick a suggested payment (or set one up), then record it. When I'm paying, the
@@ -582,7 +574,7 @@ fun SettleUpBody(
 ) {
     val c = HopTheme.colors
     val container = LocalAppContainer.current
-    val context = LocalContext.current
+    val context = LocalPlatformContext.current
     val scope = rememberCoroutineScope()
     val haptics = rememberHaptics()
     val prefs = MoneyPrefs.get(context)
@@ -738,10 +730,9 @@ fun SettleUpBody(
                 PillButton("Pay ${Money.format(paid!!, payCurrency)} with UPI", {
                     val name = people.name(to!!)
                     val uri = upiUri(payeeUpi!!, name, paid, "Hop: settle up")
-                    try {
-                        context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+                    if (social.hop.platform.openUri(context, uri, browsable = false)) {
                         paidWithUpi = true
-                    } catch (_: ActivityNotFoundException) {
+                    } else {
                         container.toast("No UPI app on this phone")
                     }
                 }, style = if (paidWithUpi) ButtonStyle.Outline else ButtonStyle.Ink, modifier = Modifier.fillMaxWidth().testTag("settle-upi"))

@@ -1,6 +1,10 @@
 package social.hop.ui.compose
 
-import android.graphics.Bitmap
+import social.hop.media.Bitmap
+import social.hop.media.asImageBitmap
+import social.hop.media.height
+import social.hop.media.recycle
+import social.hop.media.width
 import social.hop.media.CropSpec
 
 /** What the composer is making: a post (text, pictures attached, a poll, a thread) or a media post (photos first). */

@@ -1,6 +1,6 @@
 package social.hop.data
 
-import android.content.Context
+import social.hop.platform.PlatformContext
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
@@ -8,7 +8,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
+import social.hop.platform.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.catch
@@ -40,7 +40,7 @@ data class StarterFlags(
     val backupCardDismissed: Boolean = false,
 )
 
-private val Context.starterStore: DataStore<Preferences> by preferencesDataStore(name = "hop_starter")
+private val PlatformContext.starterStore: DataStore<Preferences> get() = preferencesDataStore("hop_starter")
 
 /** [StarterFlags], in DataStore (or in memory when [store] is null: tests and previews). */
 class StarterPrefs(private val store: DataStore<Preferences>?) {
@@ -102,7 +102,7 @@ class StarterPrefs(private val store: DataStore<Preferences>?) {
     }
 
     companion object {
-        fun persistent(context: Context) = StarterPrefs(context.starterStore)
+        fun persistent(context: PlatformContext) = StarterPrefs(context.starterStore)
         fun inMemory() = StarterPrefs(null)
     }
 }

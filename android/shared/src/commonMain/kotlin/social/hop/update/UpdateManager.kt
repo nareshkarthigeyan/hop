@@ -1,7 +1,9 @@
 package social.hop.update
 
-import android.content.Context
-import android.content.SharedPreferences
+import social.hop.platform.PlatformContext
+import social.hop.platform.cacheDir
+import social.hop.platform.keyValues
+import social.hop.platform.KeyValues
 import java.io.File
 import java.security.MessageDigest
 import kotlinx.coroutines.CoroutineScope
@@ -50,8 +52,8 @@ class MemoryUpdateStore : UpdateStore {
     override var seenVersion: String? = null
 }
 
-class PrefsUpdateStore(context: Context) : UpdateStore {
-    private val p: SharedPreferences = context.getSharedPreferences("updates", Context.MODE_PRIVATE)
+class PrefsUpdateStore(context: PlatformContext) : UpdateStore {
+    private val p: KeyValues = context.keyValues("updates")
     override var etag: String? get() = p.getString("etag", null); set(v) = p.edit().putString("etag", v).apply()
     override var body: String? get() = p.getString("body", null); set(v) = p.edit().putString("body", v).apply()
     override var retryAfter: Long get() = p.getLong("retryAfter", 0); set(v) = p.edit().putLong("retryAfter", v).apply()
@@ -66,7 +68,7 @@ class PrefsUpdateStore(context: Context) : UpdateStore {
  * Hop runs no update server. [context] is null in unit tests.
  */
 class UpdateManager(
-    private val context: Context?,
+    private val context: PlatformContext?,
     private val source: ReleaseSource,
     private val store: UpdateStore,
     private val scope: CoroutineScope,

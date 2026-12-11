@@ -1,6 +1,6 @@
 package social.hop.data
 
-import android.content.Context
+import social.hop.platform.PlatformContext
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -9,7 +9,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
+import social.hop.platform.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -87,9 +87,9 @@ interface Prefs {
     suspend fun setJamContinue(on: Boolean)
 }
 
-private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "hop_settings")
+private val PlatformContext.dataStore: DataStore<Preferences> get() = preferencesDataStore("hop_settings")
 
-class DataStorePrefs(private val context: Context, private val demoDefault: Boolean) : Prefs {
+class DataStorePrefs(private val context: PlatformContext, private val demoDefault: Boolean) : Prefs {
     private object Keys {
         val syncMode = stringPreferencesKey("sync_mode")
         val pubs = stringSetPreferencesKey("pubs")

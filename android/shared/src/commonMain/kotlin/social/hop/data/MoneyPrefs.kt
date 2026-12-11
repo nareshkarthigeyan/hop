@@ -1,6 +1,7 @@
 package social.hop.data
 
-import android.content.Context
+import social.hop.platform.PlatformContext
+import social.hop.platform.keyValues
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -9,8 +10,8 @@ import kotlinx.coroutines.flow.asStateFlow
  * money lane (#95): this phone's own money settings. My UPI ID (shared only on my money cards in
  * chats, never on a profile) and, per chat, whether Splits suggests the fewest payments.
  */
-class MoneyPrefs private constructor(context: Context) {
-    private val prefs = context.applicationContext.getSharedPreferences("money", Context.MODE_PRIVATE)
+class MoneyPrefs private constructor(context: PlatformContext) {
+    private val prefs = context.keyValues("money")
     private val _upi = MutableStateFlow(prefs.getString(KEY_UPI, null)?.takeIf { Splits.isUpi(it) })
     val upi: StateFlow<String?> = _upi.asStateFlow()
     private val _noSimplify = MutableStateFlow(prefs.getStringSet(KEY_NO_SIMPLIFY, emptySet()).orEmpty().toSet())
@@ -37,7 +38,7 @@ class MoneyPrefs private constructor(context: Context) {
 
         @Volatile private var instance: MoneyPrefs? = null
 
-        fun get(context: Context): MoneyPrefs = instance ?: synchronized(this) {
+        fun get(context: PlatformContext): MoneyPrefs = instance ?: synchronized(this) {
             instance ?: MoneyPrefs(context).also { instance = it }
         }
     }

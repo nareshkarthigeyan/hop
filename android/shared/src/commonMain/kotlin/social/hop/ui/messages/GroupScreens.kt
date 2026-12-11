@@ -1,5 +1,6 @@
 package social.hop.ui.messages
 
+import social.hop.media.asImageBitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -48,7 +49,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
@@ -102,7 +102,7 @@ import social.hop.util.rememberHaptics
 // ---- Shared pieces -------------------------------------------------------------
 
 /** Decoded group photos by hash (the full image once it is on this phone). */
-private val groupPhotoCache = android.util.LruCache<String, ImageBitmap>(32)
+private val groupPhotoCache = social.hop.util.LruCache<String, ImageBitmap>(32)
 
 /**
  * A group's photo: the tiny inline preview at once, the full (encrypted) image once
@@ -351,7 +351,7 @@ fun NewGroupScreen() {
             nav.group(id)
         }
     }
-    androidx.activity.compose.BackHandler(enabled = state.naming, onBack = vm::backToPicking)
+    androidx.compose.ui.backhandler.BackHandler(enabled = state.naming, onBack = vm::backToPicking)
 
     Column(Modifier.fillMaxSize().background(c.background).imePadding().testTag("new-group-screen")) {
         if (!state.naming) {

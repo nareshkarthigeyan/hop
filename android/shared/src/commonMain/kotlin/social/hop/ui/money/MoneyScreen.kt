@@ -31,7 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
+import social.hop.platform.LocalPlatformContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -181,7 +181,7 @@ fun MoneyScreen() {
     val vm = hopViewModel { MoneyViewModel(it) }
     val state by vm.state.collectAsStateWithLifecycle()
     val nav = LocalNavigator.current
-    val context = LocalContext.current
+    val context = LocalPlatformContext.current
     val prefs = remember { MoneyPrefs.get(context) }
     val upi by prefs.upi.collectAsState()
     var editUpi by remember { mutableStateOf(false) }

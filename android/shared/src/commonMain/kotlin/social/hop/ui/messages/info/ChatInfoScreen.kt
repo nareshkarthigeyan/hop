@@ -1,5 +1,6 @@
 package social.hop.ui.messages.info
 
+import social.hop.ui.str
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -93,7 +94,7 @@ class ChatSharedViewModel(private val container: AppContainer, val chat: String)
 fun Navigator.openChatAt(chat: String, id: String) {
     ChatJump.request(chat, id)
     val prev = controller.previousBackStackEntry
-    val arg = prev?.arguments?.let { it.getString("feed") ?: it.getString("id") }
+    val arg = prev?.arguments.let { it.str("feed") ?: it.str("id") }
     val under = prev?.destination?.route.let { it == Routes.CHAT || it == Routes.GROUP } && arg == chat
     if (under) back() else go(if (ChatIds.isGroup(chat)) Routes.group(chat) else Routes.chat(chat))
 }

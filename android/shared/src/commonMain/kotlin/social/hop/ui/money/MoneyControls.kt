@@ -242,7 +242,7 @@ private fun CurrencyRow(code: String, selected: Boolean, onClick: () -> Unit) {
  */
 @Composable
 fun ExchangeRatesSetting() {
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val context = social.hop.platform.LocalPlatformContext.current
     val fx = remember { social.hop.data.FxRates.get(context) }
     val on by fx.on.collectAsState()
     social.hop.ui.settings.SettingsSwitchRow(

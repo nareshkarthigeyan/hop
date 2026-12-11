@@ -1,10 +1,5 @@
 package social.hop.ui.messages
 
-import android.Manifest
-import android.content.Intent
-import android.content.pm.PackageManager
-import android.os.Build
-import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -36,13 +31,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
+import social.hop.platform.LocalPlatformContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.Instant
 import java.time.LocalDate
@@ -66,7 +60,7 @@ import social.hop.util.rememberHaptics
 /** This phone's reminders, kept fresh. */
 @Composable
 internal fun rememberReminders(): Reminders {
-    val context = LocalContext.current
+    val context = LocalPlatformContext.current
     return remember { Reminders.get(context) }
 }
 
@@ -78,7 +72,7 @@ internal fun rememberReminders(): Reminders {
 @Composable
 internal fun RemindSheet(chat: String, item: ChatItem, onDismiss: () -> Unit) {
     val c = HopTheme.colors
-    val context = LocalContext.current
+    val context = LocalPlatformContext.current
     val container = LocalAppContainer.current
     val reminders = rememberReminders()
     val haptics = rememberHaptics()
@@ -104,8 +98,7 @@ internal fun RemindSheet(chat: String, item: ChatItem, onDismiss: () -> Unit) {
             ),
         )
         haptics.tick()
-        val noNotifications = Build.VERSION.SDK_INT >= 33 &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        val noNotifications = !social.hop.ui.settings.notificationsAllowed(context)
         container.toast(
             if (noNotifications) "Reminder set. Turn on notifications for Hop to get it"
             else "I'll remind you " + ReminderTimes.label(at, System.currentTimeMillis()).replaceFirstChar { it.lowercase() },
@@ -246,7 +239,7 @@ internal fun ReminderChip(at: Long, onClick: () -> Unit) {
 @Composable
 fun ChatReminders(chat: String, onShow: (messageId: String) -> Unit) {
     val c = HopTheme.colors
-    val context = LocalContext.current
+    val context = LocalPlatformContext.current
     val reminders = rememberReminders()
     val book by reminders.book.collectAsStateWithLifecycle()
     val now = LocalNow.current
@@ -270,7 +263,7 @@ fun ChatReminders(chat: String, onShow: (messageId: String) -> Unit) {
                 HopIconButton(HopIcons.Close, "Remove reminder", { reminders.cancel(r.id) }, tint = c.secondary, size = 18.dp, modifier = Modifier.testTag("info-reminder-remove"))
             }
         }
-        if (!reminders.exactAllowed() && Build.VERSION.SDK_INT >= 31) {
+        if (!reminders.exactAllowed() && social.hop.platform.sdkInt >= 31) {
             Text(
                 "Reminders may come a few minutes late. Allow exact timing",
                 style = HopTheme.type.caption,
@@ -278,9 +271,7 @@ fun ChatReminders(chat: String, onShow: (messageId: String) -> Unit) {
                 modifier = Modifier
                     .padding(horizontal = Space.page, vertical = 6.dp)
                     .clickable {
-                        runCatching {
-                            context.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, android.net.Uri.parse("package:" + context.packageName)))
-                        }
+                        social.hop.platform.openExactAlarmSettings(context)
                     }
                     .testTag("info-reminders-exact"),
             )

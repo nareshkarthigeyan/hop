@@ -1,8 +1,11 @@
 package social.hop.jam
 
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.util.LruCache
+import social.hop.media.Bitmap
+import social.hop.media.asImageBitmap
+import social.hop.media.height
+import social.hop.media.recycle
+import social.hop.media.width
+import social.hop.util.LruCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -28,7 +31,7 @@ object JamArt {
                 c.connectTimeout = 8_000
                 c.readTimeout = 8_000
                 try {
-                    c.inputStream.use { BitmapFactory.decodeStream(it) }
+                    c.inputStream.use { social.hop.media.ImageCodec.decodeBytes(it.readBytes(), Int.MAX_VALUE) }
                 } finally {
                     c.disconnect()
                 }

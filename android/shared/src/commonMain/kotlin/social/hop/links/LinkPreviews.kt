@@ -1,9 +1,10 @@
 package social.hop.links
 
-import android.content.Context
-import android.util.LruCache
+import social.hop.media.asImageBitmap
+import social.hop.platform.PlatformContext
+import social.hop.platform.cacheDir
+import social.hop.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -29,7 +30,7 @@ import java.security.MessageDigest
  * setting loads, nothing is fetched either).
  */
 class LinkPreviews(
-    context: Context?,
+    context: PlatformContext?,
     prefs: Prefs,
     private val scope: CoroutineScope,
     private val fetcher: SafeFetcher = SafeFetcher(),

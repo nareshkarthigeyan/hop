@@ -1,8 +1,7 @@
 package social.hop.ui.components
 
+import social.hop.platform.openUrl
 import androidx.compose.runtime.DisposableEffect
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -193,7 +192,7 @@ private fun FadeImage(bitmap: ImageBitmap, modifier: Modifier) {
 private fun YouTubeCard(kind: LinkKind.YouTubeVideo, modifier: Modifier) {
     val c = HopTheme.colors
     val container = LocalAppContainer.current
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val context = social.hop.platform.LocalPlatformContext.current
     val haptics = rememberHaptics()
     val meta by produceState<PageMeta?>(container.links.cachedMeta(kind.url), kind.url) { value = container.links.meta(kind) }
     val key = remember(kind.url) { "${kind.id}@${System.identityHashCode(Any())}" }
@@ -202,8 +201,7 @@ private fun YouTubeCard(kind: LinkKind.YouTubeVideo, modifier: Modifier) {
     // Scrolled away or closed: this card's player goes, and with it the claim to be the one playing.
     DisposableEffect(key) { onDispose { social.hop.ui.video.InlinePlayback.current.compareAndSet(key, null) } }
     val openInYouTube = {
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(kind.watch)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        runCatching { context.startActivity(intent) }
+        context.openUrl(kind.watch)
         Unit
     }
 
@@ -228,7 +226,7 @@ private fun YouTubeCard(kind: LinkKind.YouTubeVideo, modifier: Modifier) {
                     Modifier.fillMaxSize(),
                     onFullscreen = { at ->
                         social.hop.ui.video.InlinePlayback.current.value = null
-                        context.startActivity(social.hop.ui.video.WatchActivity.intent(context, kind.id, at))
+                        social.hop.platform.openFullscreenVideo(context, kind.id, at)
                     },
                     onOpenInYouTube = openInYouTube,
                 )

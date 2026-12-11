@@ -1,6 +1,7 @@
 package social.hop.data
 
-import android.content.Context
+import social.hop.platform.PlatformContext
+import social.hop.platform.keyValues
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
@@ -132,8 +133,8 @@ class MemoryBirthdayStore : BirthdayStore {
 }
 
 /** [BirthdayStore] in SharedPreferences (small, and readable by the reminder job without opening the node). */
-class PrefsBirthdayStore(context: Context) : BirthdayStore {
-    private val p = context.getSharedPreferences("birthdays", Context.MODE_PRIVATE)
+class PrefsBirthdayStore(context: PlatformContext) : BirthdayStore {
+    private val p = context.keyValues("birthdays")
 
     override var mine: MyBirthday?
         get() {

@@ -1,6 +1,7 @@
 package social.hop.data
 
-import android.content.Context
+import social.hop.platform.PlatformContext
+import social.hop.platform.keyValues
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -159,8 +160,8 @@ fun RateTable.total(amounts: Map<String, Long>, into: String): Converted {
  * The phone's cached rates and whether to fetch them. Only currency codes go out
  * ("from=INR"); nothing about the person or their money.
  */
-class FxRates private constructor(context: Context) {
-    private val prefs = context.applicationContext.getSharedPreferences("money_fx", Context.MODE_PRIVATE)
+class FxRates private constructor(context: PlatformContext) {
+    private val prefs = context.keyValues("money_fx")
     private val _on = MutableStateFlow(prefs.getBoolean(KEY_ON, true))
     private val _table = MutableStateFlow(RateTable.decode(prefs.getString(KEY_TABLE, null)))
     private val _home = MutableStateFlow(prefs.getString(KEY_HOME, null)?.takeIf { Money.isCurrency(it) } ?: Fx.localeCurrency() ?: Money.DEFAULT_CURRENCY)
@@ -232,7 +233,7 @@ class FxRates private constructor(context: Context) {
 
         @Volatile private var instance: FxRates? = null
 
-        fun get(context: Context): FxRates = instance ?: synchronized(this) {
+        fun get(context: PlatformContext): FxRates = instance ?: synchronized(this) {
             instance ?: FxRates(context).also { instance = it }
         }
     }

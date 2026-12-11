@@ -44,7 +44,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalContext
+import social.hop.platform.LocalPlatformContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -80,7 +80,7 @@ import social.hop.util.rememberHaptics
 @Composable
 internal fun FirstFriendStep(state: OnboardingState, vm: OnboardingViewModel) {
     val c = HopTheme.colors
-    val context = LocalContext.current
+    val context = LocalPlatformContext.current
     val clipboard = LocalClipboardManager.current
     val haptics = rememberHaptics()
     val reduced = HopTheme.reducedMotion
@@ -223,7 +223,7 @@ private fun OtherWays(onClick: () -> Unit) {
 @Composable
 private fun MyCode(state: OnboardingState, onShare: (String) -> Unit, onOther: () -> Unit) {
     val c = HopTheme.colors
-    val context = LocalContext.current
+    val context = LocalPlatformContext.current
     val container = LocalAppContainer.current
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(

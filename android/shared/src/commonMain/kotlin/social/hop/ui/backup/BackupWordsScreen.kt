@@ -2,7 +2,6 @@ package social.hop.ui.backup
 
 import social.hop.ui.mascot.MascotPose
 import social.hop.ui.mascot.Mascot
-import android.app.Activity
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -42,7 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.platform.LocalContext
+import social.hop.platform.LocalPlatformContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -186,21 +185,13 @@ fun BackupWordsScreen() {
     val state by vm.state.collectAsStateWithLifecycle()
     val nav = LocalNavigator.current
     val c = HopTheme.colors
-    val context = LocalContext.current
+    val context = LocalPlatformContext.current
     val haptics = rememberHaptics()
     val reduced = HopTheme.reducedMotion
 
     // The words never appear in screenshots or the recents thumbnail while they're loaded.
     val secret = state.words != null
-    DisposableEffect(secret) {
-        val window = (context as? Activity)?.window
-        if (secret && window != null) {
-            social.hop.ui.common.PhotoShield.acquire(window)
-            onDispose { social.hop.ui.common.PhotoShield.release(window) }
-        } else {
-            onDispose { }
-        }
-    }
+    social.hop.ui.common.KeepOffScreenshots(secret)
 
     Column(Modifier.fillMaxSize().background(c.background).imePadding().testTag("backup-screen")) {
         HopTopBar("Backup words", onBack = {
@@ -237,7 +228,7 @@ fun BackupWordsScreen() {
                             WordGrid(state.words.orEmpty(), state.revealed, onReveal = vm::reveal)
                             if (state.revealed) {
                                 val scope = rememberCoroutineScope()
-                                val activity = androidx.activity.compose.LocalActivity.current
+                                val activity = social.hop.platform.LocalPlatformActivity.current
                                 Row(Modifier.fillMaxWidth().padding(horizontal = Space.page, vertical = Space.s), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
                                     if (WordsVault.available && activity != null) {
                                         PillButton(
@@ -247,7 +238,7 @@ fun BackupWordsScreen() {
                                                     when (WordsVault.save(activity, state.handle, state.words.orEmpty())) {
                                                         WordsVault.Outcome.Saved -> { haptics.tick(); vm.savedToPasswordManager() }
                                                         WordsVault.Outcome.Cancelled -> Unit
-                                                        WordsVault.Outcome.Failed -> vm.toast("Couldn't reach a password manager. Copy them instead.")
+                                                        else -> vm.toast("Couldn't reach a password manager. Copy them instead.")
                                                     }
                                                 }
                                             },

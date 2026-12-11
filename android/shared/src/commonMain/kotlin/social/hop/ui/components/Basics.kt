@@ -46,13 +46,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import social.hop.shared.R
 import social.hop.ui.theme.HopTheme
 import social.hop.ui.theme.Space
 
@@ -74,7 +72,7 @@ fun VerticalHairline(modifier: Modifier = Modifier, color: Color = HopTheme.colo
 fun HopMark(modifier: Modifier = Modifier, size: Dp = 24.dp, ink: Color = HopTheme.colors.text, dot: Color = HopTheme.colors.accent) {
     Box(modifier.size(size)) {
         Image(
-            painter = painterResource(R.drawable.hop_mark),
+            painter = social.hop.ui.theme.hopMarkPainter(),
             contentDescription = "Hop",
             colorFilter = ColorFilter.tint(ink),
             modifier = Modifier.size(size),
@@ -90,7 +88,7 @@ fun HopMark(modifier: Modifier = Modifier, size: Dp = 24.dp, ink: Color = HopThe
 @Composable
 fun HopWordmark(modifier: Modifier = Modifier, height: Dp = 20.dp, ink: Color = HopTheme.colors.text) {
     Image(
-        painter = painterResource(R.drawable.hop_wordmark),
+        painter = social.hop.ui.theme.hopWordmarkPainter(),
         contentDescription = "Hop",
         colorFilter = ColorFilter.tint(ink),
         modifier = modifier.height(height),

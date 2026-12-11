@@ -1,8 +1,11 @@
 package social.hop.ui.messages
 
-import android.graphics.Bitmap
-import android.graphics.RectF
-import androidx.activity.compose.BackHandler
+import social.hop.media.Bitmap
+import social.hop.media.asImageBitmap
+import social.hop.media.height
+import social.hop.media.recycle
+import social.hop.media.width
+import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -157,7 +160,7 @@ class GroupInfoViewModel(private val container: AppContainer, private val id: St
         _state.update { it.copy(savingPhoto = true) }
         viewModelScope.launch {
             runCatching {
-                val img = withContext(Dispatchers.Default) { ImageCodec.groupPhoto(source, RectF(rect[0], rect[1], rect[2], rect[3])) }
+                val img = withContext(Dispatchers.Default) { ImageCodec.groupPhoto(source, androidx.compose.ui.geometry.Rect(rect[0], rect[1], rect[2], rect[3])) }
                 container.backend.groupSetPhoto(id, ChatMediaInput(ChatMediaKind.IMAGE, img.data, img.mime, img.width, img.height, preview = img.preview))
             }.onSuccess {
                 _state.update { it.copy(cropping = null, savingPhoto = false) }

@@ -1,10 +1,7 @@
 package social.hop.media
 
-import android.graphics.Bitmap
-import android.os.Build
-import android.util.LruCache
+import social.hop.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -85,20 +82,8 @@ class ImageStore(private val backend: HopBackend, private val scope: CoroutineSc
     fun preview(image: PostImage): ImageBitmap? {
         previews.get(image.hash)?.let { return it }
         val decoded = runCatching { ImageCodec.decodeBytes(image.preview, 64) }.getOrNull() ?: return null
-        val bmp = if (Build.VERSION.SDK_INT >= 31) decoded else softened(decoded)
+        val bmp = ImageCodec.softPreview(decoded)
         return bmp.asImageBitmap().also { previews.put(image.hash, it) }
-    }
-
-    private fun softened(src: Bitmap): Bitmap {
-        // Upscale a little first so the blur has room, then blur the pixels.
-        val w = (src.width * 2).coerceAtMost(96)
-        val h = (src.height * w / src.width.coerceAtLeast(1)).coerceAtLeast(1)
-        val scaled = Bitmap.createScaledBitmap(src, w, h, true).copy(Bitmap.Config.ARGB_8888, true)
-        val px = IntArray(w * h)
-        scaled.getPixels(px, 0, w, 0, 0, w, h)
-        StackBlur.blur(px, w, h, radius = 6)
-        scaled.setPixels(px, 0, w, 0, 0, w, h)
-        return scaled
     }
 
     fun cachedFull(hash: String): ImageBitmap? = full.get(hash)

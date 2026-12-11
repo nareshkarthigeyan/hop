@@ -1,6 +1,7 @@
 package social.hop.data
 
-import android.content.Context
+import social.hop.platform.PlatformContext
+import social.hop.platform.keyValues
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -10,8 +11,8 @@ import kotlinx.coroutines.sync.withLock
  * the invite screen shouldn't mint a new one each time. A code carries your
  * current addresses, so it's renewed after [MAX_AGE_MS].
  */
-class InviteCache(context: Context?, private val backend: HopBackend, private val clock: () -> Long) {
-    private val prefs = context?.getSharedPreferences("invite", Context.MODE_PRIVATE)
+class InviteCache(context: PlatformContext?, private val backend: HopBackend, private val clock: () -> Long) {
+    private val prefs = context?.keyValues("invite")
     private val mutex = Mutex()
 
     suspend fun code(): String = mutex.withLock {

@@ -1,6 +1,7 @@
 package social.hop.data
 
-import android.content.Context
+import social.hop.platform.PlatformContext
+import social.hop.platform.keyValues
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -33,8 +34,8 @@ class MemoryEmojiRecents(initial: List<String> = emptyList()) : EmojiRecents {
     }
 }
 
-class SharedPrefsEmojiRecents(context: Context) : EmojiRecents {
-    private val sp = context.getSharedPreferences("hop_emoji", Context.MODE_PRIVATE)
+class SharedPrefsEmojiRecents(context: PlatformContext) : EmojiRecents {
+    private val sp = context.keyValues("hop_emoji")
     private val _recent = MutableStateFlow(EmojiRecents.decode(sp.getString(KEY, null)))
     override val recent: StateFlow<List<String>> = _recent.asStateFlow()
 

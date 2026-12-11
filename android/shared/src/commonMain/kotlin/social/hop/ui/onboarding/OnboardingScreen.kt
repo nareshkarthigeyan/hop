@@ -1,13 +1,11 @@
 package social.hop.ui.onboarding
 
-import android.Manifest
-import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.RectF
-import android.os.Build
-import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import social.hop.media.Bitmap
+import social.hop.media.asImageBitmap
+import social.hop.media.height
+import social.hop.media.recycle
+import social.hop.media.width
+import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -55,7 +53,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
+import social.hop.platform.LocalPlatformContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -83,7 +81,6 @@ import social.hop.data.model.HopEvent
 import social.hop.data.model.Limits
 import social.hop.data.model.Profile
 import social.hop.media.ImageCodec
-import social.hop.service.SyncController
 import social.hop.ui.LocalNavigator
 import social.hop.ui.Routes
 import social.hop.ui.avatar.Avatar
@@ -127,9 +124,9 @@ interface PermissionProbe {
     }
 }
 
-class AndroidPermissionProbe(private val context: Context) : PermissionProbe {
-    override fun notificationsNeeded() = NotificationAsk.needed(Build.VERSION.SDK_INT, notificationsAllowed(context))
-    override fun batteryNeeded() = !SyncController.isIgnoringBatteryOptimizations(context)
+class AndroidPermissionProbe(private val context: social.hop.platform.PlatformContext) : PermissionProbe {
+    override fun notificationsNeeded() = NotificationAsk.needed(social.hop.platform.sdkInt, notificationsAllowed(context))
+    override fun batteryNeeded() = !social.hop.platform.ignoringBatteryOptimizations(context)
 }
 
 data class OnboardingState(
@@ -341,7 +338,7 @@ class OnboardingViewModel(
         val source = _state.value.cropping ?: return
         _state.update { it.copy(encoding = true) }
         viewModelScope.launch {
-            runCatching { withContext(Dispatchers.Default) { ImageCodec.avatar(source, RectF(rect[0], rect[1], rect[2], rect[3])).bytes } }
+            runCatching { withContext(Dispatchers.Default) { ImageCodec.avatar(source, androidx.compose.ui.geometry.Rect(rect[0], rect[1], rect[2], rect[3])).bytes } }
                 .onSuccess { bytes -> setPhoto(bytes) }
                 .onFailure { e ->
                     _state.update { it.copy(encoding = false) }
@@ -689,7 +686,7 @@ private fun Restore(state: OnboardingState, onWords: (String) -> Unit, onRestore
                 Text(state.error, style = HopTheme.type.callout, color = c.danger)
             }
             // Words saved in a password manager fill in with one tap.
-            val activity = androidx.activity.compose.LocalActivity.current
+            val activity = social.hop.platform.LocalPlatformActivity.current
             if (social.hop.ui.backup.WordsVault.available && activity != null) {
                 val scope = androidx.compose.runtime.rememberCoroutineScope()
                 Spacer(Modifier.height(Space.m))
@@ -807,7 +804,7 @@ private fun ProfileStep(state: OnboardingState, vm: OnboardingViewModel) {
 
 @Composable
 private fun NotificationsStep(vm: OnboardingViewModel) {
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { vm.advance() }
+    val launcher = social.hop.platform.rememberPermissionRequest() { vm.advance() }
     PermissionStep(
         tag = "perm-notifications",
         pose = MascotPose.Sleeping,
@@ -815,7 +812,7 @@ private fun NotificationsStep(vm: OnboardingViewModel) {
         reason = "Otherwise Hop stays quiet, even when friends message or call.",
         onAllow = {
             vm.notificationsAsked(prompted = true)
-            if (Build.VERSION.SDK_INT >= NotificationAsk.RUNTIME_SDK) launcher.launch(Manifest.permission.POST_NOTIFICATIONS) else vm.advance()
+            if (social.hop.platform.sdkInt >= NotificationAsk.RUNTIME_SDK) launcher.launch(social.hop.platform.Permissions.POST_NOTIFICATIONS) else vm.advance()
         },
         onNotNow = vm::skipPermission,
     )
@@ -823,7 +820,7 @@ private fun NotificationsStep(vm: OnboardingViewModel) {
 
 @Composable
 private fun BatteryStep(vm: OnboardingViewModel) {
-    val context = LocalContext.current
+    val context = LocalPlatformContext.current
     PermissionStep(
         tag = "perm-battery",
         pose = MascotPose.Headphones,

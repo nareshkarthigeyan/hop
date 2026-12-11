@@ -1,13 +1,12 @@
 package social.hop.ui.avatar
 
-import android.graphics.BitmapFactory
-import android.util.LruCache
+import social.hop.media.asImageBitmap
+import social.hop.util.LruCache
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import social.hop.data.model.Profile
@@ -104,7 +103,7 @@ private object AvatarBitmaps {
 private fun rememberAvatarBitmap(bytes: ByteArray): ImageBitmap? {
     val key = bytes.contentHashCode()
     return remember(key) {
-        AvatarBitmaps.cache.get(key) ?: runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }
+        AvatarBitmaps.cache.get(key) ?: runCatching { social.hop.media.ImageCodec.decodeBytes(bytes, Int.MAX_VALUE)?.asImageBitmap() }
             .getOrNull()?.also { AvatarBitmaps.cache.put(key, it) }
     }
 }

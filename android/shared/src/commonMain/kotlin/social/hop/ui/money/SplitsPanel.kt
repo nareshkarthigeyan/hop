@@ -25,7 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
+import social.hop.platform.LocalPlatformContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -67,7 +67,7 @@ internal fun myStanding(net: Long, currency: String): String = when {
 fun SplitsPanel(chat: String, items: List<ChatItem>) {
     val people = rememberMoneyPeople(chat, items)
     val ledger = remember(items) { Splits.ledger(items) }
-    val context = LocalContext.current
+    val context = LocalPlatformContext.current
     val prefs = remember { MoneyPrefs.get(context) }
     val noSimplify by prefs.noSimplify.collectAsState()
     val fx = remember { social.hop.data.FxRates.get(context) }

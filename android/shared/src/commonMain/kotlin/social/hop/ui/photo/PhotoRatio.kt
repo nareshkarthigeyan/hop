@@ -1,6 +1,10 @@
 package social.hop.ui.photo
 
-import android.graphics.Bitmap
+import social.hop.media.Bitmap
+import social.hop.media.asImageBitmap
+import social.hop.media.height
+import social.hop.media.recycle
+import social.hop.media.width
 
 /**
  * The shapes a media post can take, like Instagram's. [value] is width over height; null keeps each photo's own
@@ -33,6 +37,6 @@ object PhotoCrop {
     fun apply(src: Bitmap, ratio: Float?): Bitmap {
         if (ratio == null) return src
         val r = centerRect(src.width, src.height, ratio)
-        return Bitmap.createBitmap(src, r[0], r[1], r[2], r[3])
+        return social.hop.media.ImageCodec.crop(src, r)
     }
 }

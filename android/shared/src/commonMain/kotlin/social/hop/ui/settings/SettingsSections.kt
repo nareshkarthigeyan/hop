@@ -1,10 +1,5 @@
 package social.hop.ui.settings
 
-import android.Manifest
-import android.app.Activity
-import android.os.Build
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -35,7 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.platform.LocalContext
+import social.hop.platform.LocalPlatformContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -50,7 +45,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import social.hop.HopBuild
 import social.hop.data.SyncMode
-import social.hop.service.SyncController
 import social.hop.ui.LocalNavigator
 import social.hop.ui.Routes
 import social.hop.ui.avatar.Avatar
@@ -88,20 +82,12 @@ private fun AccountSettings() {
     val vm = hopViewModel { SettingsViewModel(it) }
     val state by vm.state.collectAsStateWithLifecycle()
     val nav = LocalNavigator.current
-    val context = LocalContext.current
+    val context = LocalPlatformContext.current
     val c = HopTheme.colors
 
     // Backup words never appear in screenshots or the recents thumbnail.
     val showingWords = state.words != null
-    DisposableEffect(showingWords) {
-        val window = (context as? Activity)?.window
-        if (showingWords && window != null) {
-            social.hop.ui.common.PhotoShield.acquire(window)
-            onDispose { social.hop.ui.common.PhotoShield.release(window) }
-        } else {
-            onDispose { }
-        }
-    }
+    social.hop.ui.common.KeepOffScreenshots(showingWords)
 
     SettingsPage("Account", "settings-account") {
         SettingsHeader("Profile", first = true)
@@ -145,7 +131,7 @@ private fun AccountSettings() {
                     enabled = revealed,
                     modifier = Modifier.weight(1f),
                 )
-                val activity = androidx.activity.compose.LocalActivity.current
+                val activity = social.hop.platform.LocalPlatformActivity.current
                 if (social.hop.ui.backup.WordsVault.available && activity != null) {
                     val scope = androidx.compose.runtime.rememberCoroutineScope()
                     PillButton(
@@ -156,7 +142,7 @@ private fun AccountSettings() {
                                 when (social.hop.ui.backup.WordsVault.save(activity, handle, words)) {
                                     social.hop.ui.backup.WordsVault.Outcome.Saved -> vm.toast("Saved to your password manager.")
                                     social.hop.ui.backup.WordsVault.Outcome.Cancelled -> Unit
-                                    social.hop.ui.backup.WordsVault.Outcome.Failed -> vm.toast("Couldn't reach a password manager. Copy them instead.")
+                                    else -> vm.toast("Couldn't reach a password manager. Copy them instead.")
                                 }
                             }
                         },
@@ -279,7 +265,7 @@ private fun PrivacySettings() {
 
 @Composable
 private fun NotificationSettings() {
-    val context = LocalContext.current
+    val context = LocalPlatformContext.current
     val container = LocalAppContainer.current
     val muted by container.chatPrefs.muted.collectAsStateWithLifecycle()
     var notifOk by remember { mutableStateOf(notificationsAllowed(context)) }
@@ -289,18 +275,18 @@ private fun NotificationSettings() {
         fullScreenOk = fullScreenCallsAllowed(context)
         onPauseOrDispose { }
     }
-    val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { notifOk = it }
+    val notifLauncher = social.hop.platform.rememberPermissionRequest() { notifOk = it }
 
     SettingsPage("Notifications", "settings-notifications") {
         SettingsHeader("On this phone", first = true)
-        if (Build.VERSION.SDK_INT >= 33) {
+        if (social.hop.platform.sdkInt >= 33) {
             SettingsActionRow("Notifications", "Messages, replies and mentions while Hop is closed.") {
-                if (notifOk) SettingsStatus("On") else PillButton("Turn on", { notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }, small = true, style = ButtonStyle.Outline)
+                if (notifOk) SettingsStatus("On") else PillButton("Turn on", { notifLauncher.launch(social.hop.platform.Permissions.POST_NOTIFICATIONS) }, small = true, style = ButtonStyle.Outline)
             }
         } else {
             SettingsFootnote("Hop notifies you of messages, replies and mentions while it's closed. Turn them off in Android's settings for Hop.")
         }
-        if (Build.VERSION.SDK_INT >= 34) {
+        if (social.hop.platform.sdkInt >= 34) {
             // calls: this row replaces ui/call CallSettings() here (the same "allow full-screen
             // calls" action under the same condition, which showed twice). New call settings from
             // ui/call go in this group.
@@ -330,11 +316,11 @@ private fun NetworkSettings() {
     val state by vm.state.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     val nav = LocalNavigator.current
-    val context = LocalContext.current
+    val context = LocalPlatformContext.current
     val c = HopTheme.colors
-    var batteryOk by remember { mutableStateOf(SyncController.isIgnoringBatteryOptimizations(context)) }
+    var batteryOk by remember { mutableStateOf(social.hop.platform.ignoringBatteryOptimizations(context)) }
     LifecycleResumeEffect(Unit) {
-        batteryOk = SyncController.isIgnoringBatteryOptimizations(context)
+        batteryOk = social.hop.platform.ignoringBatteryOptimizations(context)
         vm.refresh()
         onPauseOrDispose { }
     }
@@ -429,7 +415,7 @@ private fun AddPubField(onAdd: (String) -> Unit) {
 
 @Composable
 private fun rememberContributors(): List<Contributor>? {
-    val context = LocalContext.current
+    val context = LocalPlatformContext.current
     val list by produceState<List<Contributor>?>(null) { value = withContext(Dispatchers.IO) { Contributors.load(context) } }
     return list
 }
@@ -438,7 +424,7 @@ private fun rememberContributors(): List<Contributor>? {
 private fun AboutSettings() {
     val vm = hopViewModel { SettingsViewModel(it) }
     val nav = LocalNavigator.current
-    val context = LocalContext.current
+    val context = LocalPlatformContext.current
     val contributors = rememberContributors()
 
     SettingsPage("About & support", "settings-about") {
@@ -487,7 +473,7 @@ fun ContributorsScreen() {
 
 @Composable
 private fun ContributorRow(person: Contributor) {
-    val context = LocalContext.current
+    val context = LocalPlatformContext.current
     val c = HopTheme.colors
     Row(
         Modifier
@@ -515,7 +501,7 @@ private fun ContributorRow(person: Contributor) {
 
 @Composable
 private fun ContributeFooter() {
-    val context = LocalContext.current
+    val context = LocalPlatformContext.current
     SettingsNavRow("Want your name here?", "Contribute on GitHub", tag = "settings-contribute") { openLink(context, REPO_URL) }
 }
 
@@ -525,7 +511,7 @@ private fun ContributeFooter() {
 private fun AdvancedSettings() {
     val vm = hopViewModel { SettingsViewModel(it) }
     val state by vm.state.collectAsStateWithLifecycle()
-    val context = LocalContext.current
+    val context = LocalPlatformContext.current
     val c = HopTheme.colors
     LifecycleResumeEffect(Unit) {
         vm.refresh()

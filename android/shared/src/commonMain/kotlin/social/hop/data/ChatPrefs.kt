@@ -1,13 +1,13 @@
 package social.hop.data
 
-import android.content.Context
+import social.hop.platform.PlatformContext
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
+import social.hop.platform.preferencesDataStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -69,9 +69,9 @@ class MemoryChatPrefs : ChatPrefs {
     override fun setTyping(on: Boolean) { _typing.value = on }
 }
 
-private val Context.chatPrefsStore: DataStore<Preferences> by preferencesDataStore(name = "hop_chats")
+private val PlatformContext.chatPrefsStore: DataStore<Preferences> get() = preferencesDataStore("hop_chats")
 
-class DataStoreChatPrefs(private val context: Context, private val scope: CoroutineScope) : ChatPrefs {
+class DataStoreChatPrefs(private val context: PlatformContext, private val scope: CoroutineScope) : ChatPrefs {
     private val mutedKey = stringSetPreferencesKey("muted")
     private val pinnedKey = stringSetPreferencesKey("pinned")
     private val wallpapersKey = stringSetPreferencesKey("wallpapers")

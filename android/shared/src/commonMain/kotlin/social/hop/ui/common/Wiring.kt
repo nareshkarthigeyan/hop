@@ -1,12 +1,11 @@
 package social.hop.ui.common
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
-import android.content.Intent
+import social.hop.platform.PlatformContext
+import social.hop.platform.shareText as platformShareText
+import social.hop.platform.copyText as platformCopyText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.ui.platform.LocalContext
+import social.hop.platform.LocalPlatformContext
 import social.hop.data.model.Post
 import social.hop.ui.LocalNavigator
 import social.hop.ui.components.PostActions
@@ -15,7 +14,7 @@ import social.hop.ui.components.PostActions
 @Composable
 fun rememberPostActions(vm: PostListViewModel): PostActions {
     val nav = LocalNavigator.current
-    val context = LocalContext.current
+    val context = LocalPlatformContext.current
     val container = LocalAppContainer.current
     val keyScope = social.hop.ui.components.LocalSharedKeyScope.current
     return remember(vm, nav, keyScope) {
@@ -40,11 +39,6 @@ fun rememberPostActions(vm: PostListViewModel): PostActions {
     }
 }
 
-fun shareText(context: Context, text: String) {
-    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
-    context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-}
+fun shareText(context: PlatformContext, text: String) = context.platformShareText(text)
 
-fun copyText(context: Context, text: String, label: String = "Hop") {
-    context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText(label, text))
-}
+fun copyText(context: PlatformContext, text: String, label: String = "Hop") = context.platformCopyText(text, label)

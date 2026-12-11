@@ -1,8 +1,11 @@
 package social.hop.ui.settings
 
-import android.graphics.Bitmap
-import android.graphics.RectF
-import androidx.activity.compose.BackHandler
+import social.hop.media.Bitmap
+import social.hop.media.asImageBitmap
+import social.hop.media.height
+import social.hop.media.recycle
+import social.hop.media.width
+import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -44,7 +47,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.semantics.testTagsAsResourceId
+import social.hop.ui.common.testTagsAsResourceId
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -169,7 +172,7 @@ class EditProfileViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch {
             runCatching {
                 val encoded = withContext(Dispatchers.Default) {
-                    ImageCodec.avatar(source, RectF(rect[0], rect[1], rect[2], rect[3]))
+                    ImageCodec.avatar(source, androidx.compose.ui.geometry.Rect(rect[0], rect[1], rect[2], rect[3]))
                 }
                 backend.setAvatar(encoded.bytes)
                 backend.me()
@@ -336,7 +339,7 @@ fun EditProfileScreen() {
 
             SettingsHeader("Share")
             // profile (#105): my profile link.
-            val ctx = androidx.compose.ui.platform.LocalContext.current
+            val ctx = social.hop.platform.LocalPlatformContext.current
             SettingsNavRow("Your profile link", social.hop.data.HandleLinks.link(me.handle, me.feed).removePrefix("https://").substringBefore('#'), tag = "profile-link-row") {
                 social.hop.ui.common.copyText(ctx, social.hop.data.HandleLinks.link(me.handle, me.feed))
                 vm.toast("Link copied. Anyone with Hop can open your profile from it.")

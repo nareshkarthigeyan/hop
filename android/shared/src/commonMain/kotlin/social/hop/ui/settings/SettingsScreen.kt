@@ -1,13 +1,7 @@
 package social.hop.ui.settings
 
-import android.Manifest
-import android.annotation.SuppressLint
-import android.content.Context
-import android.content.Intent
-import android.content.pm.PackageManager
-import android.net.Uri
-import android.os.Build
-import android.provider.Settings
+import social.hop.platform.PlatformContext
+import social.hop.platform.openUrl
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -46,7 +40,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -105,7 +98,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch {
             val me = runCatching { container.backend.me() }.getOrNull()
             val status = runCatching { container.backend.status() }.getOrNull()
-            val bytes = container.context?.let { ctx -> dirSize(File(ctx.filesDir, "hop")) + dirSize(ctx.getDatabasePath("x").parentFile) } ?: 0L
+            val bytes = container.context?.let { ctx -> social.hop.platform.storageDirs(ctx).sumOf { dirSize(it) } } ?: 0L
             _state.update { it.copy(me = me, status = status, storageBytes = bytes) }
             refreshPubs()
         }
@@ -171,7 +164,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         (container.rawBackend as? social.hop.data.fake.FakeBackend)?.simulateIncomingCall("maya", video = true)
     }
 
-    fun setDemo(on: Boolean, context: Context) = viewModelScope.launch {
+    fun setDemo(on: Boolean, context: PlatformContext) = viewModelScope.launch {
         container.prefs.setDemoMode(on)
         container.prefs.setOnboardingDone(false)
         restartApp(context)
@@ -180,12 +173,8 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     private fun dirSize(f: File?): Long = f?.walkTopDown()?.filter { it.isFile }?.sumOf { it.length() } ?: 0L
 }
 
-fun restartApp(context: Context) {
-    val intent = context.packageManager.getLaunchIntentForPackage(context.packageName)!!
-        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-    context.startActivity(intent)
-    Runtime.getRuntime().exit(0)
-}
+expect fun restartApp(context: PlatformContext)
+
 
 /** The top-level Settings screen: who you are, a search box, and the categories. */
 @Composable
@@ -285,8 +274,8 @@ internal fun aboutUpdates(query: String): Boolean {
 @Composable
 internal fun rememberSettingsGates(isDemo: Boolean): Set<SettingsGate> = remember(isDemo) {
     buildSet {
-        if (Build.VERSION.SDK_INT >= 33) add(SettingsGate.Api33)
-        if (Build.VERSION.SDK_INT >= 34) add(SettingsGate.Api34)
+        if (social.hop.platform.sdkInt >= 33) add(SettingsGate.Api33)
+        if (social.hop.platform.sdkInt >= 34) add(SettingsGate.Api34)
         if (HopBuild.demoAvailable) add(SettingsGate.DemoBuild)
         if (isDemo) add(SettingsGate.DemoOn)
         if (social.hop.Edition.jamBackgroundPlay) add(SettingsGate.JamBackground)
@@ -350,26 +339,18 @@ internal const val WEBSITE_URL = "https://hop.nareshkarthigeyan.com"
 internal const val PRIVACY_URL = "https://hop.nareshkarthigeyan.com/privacy"
 internal const val LICENCE_URL = "https://github.com/nareshkarthigeyan/hop/blob/main/LICENSE"
 
-internal fun openLink(context: Context, url: String) {
-    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+internal fun openLink(context: PlatformContext, url: String) {
+    context.openUrl(url)
 }
 
-internal fun fullScreenCallsAllowed(context: Context): Boolean =
-    Build.VERSION.SDK_INT < 34 || context.getSystemService(android.app.NotificationManager::class.java)?.canUseFullScreenIntent() != false
+internal expect fun fullScreenCallsAllowed(context: PlatformContext) : Boolean
 
-internal fun openFullScreenIntentSettings(context: Context) {
-    if (Build.VERSION.SDK_INT < 34) return
-    runCatching { context.startActivity(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:${context.packageName}"))) }
-        .onFailure { runCatching { context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)) } }
-}
 
-internal fun notificationsAllowed(context: Context): Boolean =
-    Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+internal expect fun openFullScreenIntentSettings(context: PlatformContext)
 
-@SuppressLint("BatteryLife")
-internal fun requestBatteryExemption(context: Context) {
-    val direct = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}"))
-    runCatching { context.startActivity(direct) }.onFailure {
-        runCatching { context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
-    }
-}
+
+internal expect fun notificationsAllowed(context: PlatformContext) : Boolean
+
+
+internal expect fun requestBatteryExemption(context: PlatformContext)
+

@@ -28,7 +28,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import social.hop.platform.LocalPlatformContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -211,7 +211,7 @@ private fun ConsentPoint(p: Consent.Point, checked: Boolean, onChange: (Boolean)
 
 @Composable
 private fun ConsentLinks() {
-    val context = LocalContext.current
+    val context = LocalPlatformContext.current
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
         PillButton("Privacy Policy", { social.hop.ui.settings.openLink(context, Consent.PRIVACY_URL) }, small = true, style = ButtonStyle.Outline, modifier = Modifier.weight(1f).testTag("consent-privacy"))
         PillButton("Terms", { social.hop.ui.settings.openLink(context, Consent.TERMS_URL) }, small = true, style = ButtonStyle.Outline, modifier = Modifier.weight(1f).testTag("consent-terms"))

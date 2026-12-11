@@ -38,7 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
+import social.hop.platform.LocalPlatformContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -85,7 +85,7 @@ internal fun rememberChatAdmins(chat: String): Set<FeedId> {
 }
 
 /** Keeps each countdown's "Today! 🎉" alert (a local reminder at 9 am on the day) in step. */
-internal fun syncCountdownAlerts(context: android.content.Context, chat: String, all: List<Pair<String, Countdown>>, now: Long) {
+internal fun syncCountdownAlerts(context: social.hop.platform.PlatformContext, chat: String, all: List<Pair<String, Countdown>>, now: Long) {
     val reminders = Reminders.get(context)
     val book = reminders.book.value
     for ((id, c) in all) {
@@ -118,7 +118,7 @@ private fun canEdit(c: Countdown, me: FeedId?, admins: Set<FeedId>) = me != null
 @Composable
 internal fun CountdownBar(chat: String, items: List<ChatItem>, me: FeedId?) {
     val c = HopTheme.colors
-    val context = LocalContext.current
+    val context = LocalPlatformContext.current
     val now = LocalNow.current
     val admins = rememberChatAdmins(chat)
     val all = remember(items, admins) { chatCountdowns(items, admins) }

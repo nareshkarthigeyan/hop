@@ -1,9 +1,6 @@
 package social.hop.ui.profile
 
-import android.content.ActivityNotFoundException
-import android.content.Intent
-import android.net.Uri
-import androidx.activity.compose.BackHandler
+import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -54,7 +51,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
+import social.hop.platform.LocalPlatformContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -64,7 +61,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.semantics.testTagsAsResourceId
+import social.hop.ui.common.testTagsAsResourceId
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -188,16 +185,12 @@ fun SiteBadge(site: LinkSite, size: Dp = 32.dp, modifier: Modifier = Modifier) {
 @Composable
 fun rememberLinkOpener(): (ProfileLink) -> Unit {
     val nav = LocalNavigator.current
-    val context = LocalContext.current
+    val context = LocalPlatformContext.current
     val container = LocalAppContainer.current
     return remember(nav, context, container) {
         { link ->
             fun external(uri: String, none: String) {
-                try {
-                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(uri)).addCategory(Intent.CATEGORY_BROWSABLE))
-                } catch (_: ActivityNotFoundException) {
-                    container.toast(none)
-                }
+                if (!social.hop.platform.openUri(context, uri, browsable = true)) container.toast(none)
             }
             when (val t = ProfileLinks.target(link.url)) {
                 is LinkTarget.Browser -> nav.browser(t.url)

@@ -1,6 +1,7 @@
 package social.hop.data
 
-import android.content.Context
+import social.hop.platform.PlatformContext
+import social.hop.platform.keyValues
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -122,8 +123,8 @@ class MemoryDefaultPubsStore : DefaultPubsStore {
     override var removed: Set<FeedId> = emptySet()
 }
 
-class PrefsDefaultPubsStore(context: Context) : DefaultPubsStore {
-    private val sp = context.getSharedPreferences("hop_default_pubs", Context.MODE_PRIVATE)
+class PrefsDefaultPubsStore(context: PlatformContext) : DefaultPubsStore {
+    private val sp = context.keyValues("hop_default_pubs")
     override var json: String?
         get() = sp.getString("json", null)
         set(v) = sp.edit().putString("json", v).apply()

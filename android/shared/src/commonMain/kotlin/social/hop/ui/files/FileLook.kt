@@ -1,5 +1,12 @@
 package social.hop.ui.files
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.asImageBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import social.hop.ui.common.LocalAppContainer
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -30,12 +37,9 @@ import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,7 +50,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
@@ -60,13 +63,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import social.hop.data.FileKind
 import social.hop.data.FileTransfer
 import social.hop.data.FileTypes
-import social.hop.ui.common.LocalAppContainer
 import social.hop.ui.components.HopIcons
 import social.hop.ui.theme.HopTheme
 import kotlin.math.PI
@@ -275,17 +275,8 @@ private fun Modifier.clickableNoRipple(onClick: () -> Unit): Modifier =
 
 /** A thumbnail of an image or video on this phone (null for other files and in screenshots). */
 @Composable
-internal fun rememberThumb(t: FileTransfer?): ImageBitmap? {
-    val container = LocalAppContainer.current
-    val id = t?.id
-    val ready = t != null && (t.state == social.hop.data.FileState.Done || !t.incoming)
-    val v by produceState<ImageBitmap?>(null, id, ready) {
-        if (id == null || !ready) return@produceState
-        val files = runCatching { FileTransfers.of(container) }.getOrNull() ?: return@produceState
-        value = withContext(Dispatchers.IO) { files.thumbnail(id, t.mime)?.asImageBitmap() }
-    }
-    return v
-}
+internal expect fun rememberThumb(t: FileTransfer?) : ImageBitmap?
+
 
 /** Hop's two friends: passing a box back and forth, or one waving hello. Still under reduced motion. */
 @Composable

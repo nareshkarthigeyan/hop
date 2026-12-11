@@ -1,13 +1,13 @@
 package social.hop.data.feed
 
-import android.content.Context
+import social.hop.platform.PlatformContext
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
+import social.hop.platform.preferencesDataStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -137,8 +137,8 @@ class FeedLocalStore(
         const val MAX_MUTED_LENGTH = 80
 
         /** Backed by DataStore; reads the saved state once, synchronously, so the first frame has the right theme. */
-        fun persistent(context: Context, scope: CoroutineScope): FeedLocalStore {
-            val ds = context.applicationContext.feedDataStore
+        fun persistent(context: PlatformContext, scope: CoroutineScope): FeedLocalStore {
+            val ds = context.feedDataStore
             val initial = runCatching { runBlocking { FeedLocalCodec.decode(ds.data.first()) } }.getOrDefault(FeedLocalState())
             return FeedLocalStore(initial, scope) { s -> ds.edit { FeedLocalCodec.encode(it, s) } }
         }
@@ -155,7 +155,7 @@ object BlockList {
     fun refuses(feed: FeedId): Boolean = feed in blocked
 }
 
-private val Context.feedDataStore: DataStore<Preferences> by preferencesDataStore(name = "hop_feed")
+private val PlatformContext.feedDataStore: DataStore<Preferences> get() = preferencesDataStore("hop_feed")
 
 internal object FeedLocalCodec {
     private val themeMode = stringPreferencesKey("theme_mode")

@@ -1,6 +1,5 @@
 package social.hop
 
-import android.content.Context
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -20,15 +19,18 @@ import social.hop.media.ImageStore
 import social.hop.media.NetworkMeter
 import social.hop.data.model.NodeConfig
 import social.hop.data.model.Profile
-import social.hop.service.HopNotifier
-import social.hop.service.SyncController
+import social.hop.platform.PlatformContext
+import social.hop.platform.PlatformServices
+import social.hop.platform.filesDir
+import social.hop.platform.noBackupFilesDir
+import social.hop.platform.keyValues
 
 /**
  * Manual dependency injection: one container per process, created in [HopApp].
  * Tests build their own with a FakeBackend and MemoryPrefs.
  */
 class AppContainer(
-    val context: Context?,
+    val context: PlatformContext?,
     /** The real backend; the UI reads it through [backend] (feed: local moderation). */
     backend: HopBackend,
     val prefs: Prefs,
@@ -111,8 +113,6 @@ class AppContainer(
                 meter.metered.collect { m -> if (session.opened) runCatching { backend.setNetworkMetered(m) } }
             }
         }
-        // money lane (#94): finishes downloads and resumes transfers after a restart.
-        if (context != null) social.hop.ui.files.FileTransfers.of(this)
     }
 
     /** Pushes the image cache limit, auto-download choice and network cost to an open node. */
@@ -146,24 +146,24 @@ class AppContainer(
         m.showToFriends = { prefs.current().jamShowFriends }
         m.start()
         // Video or audio is this phone's choice, kept across Jams and restarts.
-        context?.getSharedPreferences("jam", android.content.Context.MODE_PRIVATE)?.let { p ->
+        context?.keyValues("jam")?.let { p ->
             p.getString("mode", null)?.let { s -> social.hop.jam.JamMode.entries.firstOrNull { it.name == s } }?.let { m.mode.value = it }
             scope.launch { m.mode.collect { p.edit().putString("mode", it.name).apply() } }
         }
     }
     /** jam (#116): Continue in Jam, what another app is playing, offered on Home. */
-    val nowPlaying: social.hop.jam.NowPlayingSource = context?.let { social.hop.jam.AndroidNowPlaying(it.applicationContext) } ?: social.hop.jam.NowPlayingSource.None
+    val nowPlaying: social.hop.jam.NowPlayingSource = social.hop.platform.nowPlayingSource(context)
     val continueJam = social.hop.jam.ContinueJam(jam, this.backend, nowPlaying, scope, clock, enabled = { prefs.current().jamContinue })
-        .also { social.hop.jam.ContinueJam.watch(context, it) }
+        .also { social.hop.jam.watchContinueJam(context, it) }
     /** profile: birthdays (#101): mine, friends' for the Home banner, and reminders. */
     val birthdays = social.hop.data.BirthdayRepository(
         backend,
         context?.let { social.hop.data.PrefsBirthdayStore(it) } ?: social.hop.data.MemoryBirthdayStore(),
         scope, clock,
-        notify = context?.let { c -> { list -> social.hop.service.BirthdayNotifications.show(c, list) } },
-    ).also { if (context != null) { it.start(); social.hop.service.BirthdayWorker.schedule(context) } }
-    val sync: SyncController? = context?.let { SyncController(it, this) }
-    val notifier: HopNotifier? = context?.let { HopNotifier(it, this) }
+        notify = context?.let { c -> { list -> social.hop.platform.showBirthdayNotifications(c, list) } },
+    ).also { if (context != null) { it.start(); social.hop.platform.scheduleBirthdayReminders(context) } }
+    /** Android: sync service and notifications (see PlatformServices); started by the app. */
+    val platform: PlatformServices by lazy { PlatformServices(context, this) }
 
     /** One-line confirmations and errors, shown by the root snackbar host. */
     val toasts = MutableSharedFlow<String>(extraBufferCapacity = 8)
@@ -220,7 +220,7 @@ class AppContainer(
     val viewOnce: social.hop.service.ViewOnceCenter by lazy {
         val dir = context?.let { social.hop.service.ViewOnceCenter.dir(it.noBackupFilesDir) }
             ?: kotlin.io.path.createTempDirectory("viewonce").toFile()
-        val wrap = if (context != null) social.hop.service.KeystoreKeyWrap() else social.hop.service.MemoryKeyWrap()
+        val wrap = social.hop.platform.viewOnceKeyWrap(context)
         social.hop.service.ViewOnceCenter(this, social.hop.data.ViewOnceVault(dir, wrap, clock))
     }
 

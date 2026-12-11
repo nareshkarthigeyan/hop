@@ -1,7 +1,7 @@
 package social.hop.ui.discover.graph
 
-import android.graphics.BitmapFactory
-import androidx.activity.compose.BackHandler
+import social.hop.media.asImageBitmap
+import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -51,7 +51,6 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -436,7 +435,7 @@ private fun GraphCanvas(data: GraphData, modifier: Modifier, onTap: (Int) -> Uni
     val looks = remember(graph) {
         graph.nodes.map { n ->
             val p = data.profiles[n.id]
-            val photo = p?.avatarImage?.let { bytes -> runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }.getOrNull() }
+            val photo = p?.avatarImage?.let { bytes -> runCatching { social.hop.media.ImageCodec.decodeBytes(bytes, Int.MAX_VALUE)?.asImageBitmap() }.getOrNull() }
             val name = if (n.ring == Ring.Me) "You" else p?.name.orEmpty()
             MascotAvatarSpec.from(p?.avatarSeed ?: ByteArray(0)).let { spec -> NodeLook(spec, spec.toHead(), photo, if (name.length > 18) name.take(17) + "…" else name) }
         }

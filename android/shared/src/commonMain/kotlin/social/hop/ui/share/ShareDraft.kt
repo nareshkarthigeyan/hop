@@ -1,7 +1,10 @@
 package social.hop.ui.share
 
-import android.graphics.Bitmap
-import androidx.core.net.toUri
+import social.hop.media.Bitmap
+import social.hop.media.asImageBitmap
+import social.hop.media.height
+import social.hop.media.recycle
+import social.hop.media.width
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.filterNotNull
@@ -26,7 +29,7 @@ object ShareDraft {
                 val context = container.context ?: return@collect
                 if (!draft.hasImages) return@collect
                 val decoded = withContext(Dispatchers.IO) {
-                    draft.images.mapNotNull { runCatching { ImageCodec.decode(context, it.toUri(), Limits.IMAGE_LONG_EDGE * 2) }.getOrNull() }
+                    draft.images.mapNotNull { ImageCodec.decodeUri(context, it, Limits.IMAGE_LONG_EDGE * 2) }
                 }
                 if (decoded.isEmpty()) container.toast("Couldn't open the shared pictures") else onImages(decoded)
             }

@@ -1,11 +1,6 @@
 package social.hop.ui.components
 
-import android.content.Context
-import android.media.AudioAttributes
-import android.media.AudioFormat
-import android.media.AudioManager
-import android.media.AudioTrack
-import android.provider.Settings
+import social.hop.platform.PlatformContext
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -47,7 +42,7 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
+import social.hop.platform.LocalPlatformContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -97,7 +92,7 @@ fun PlayfulButton(
 ) {
     val c = HopTheme.colors
     val haptics = rememberHaptics()
-    val context = LocalContext.current
+    val context = LocalPlatformContext.current
     val (face, ink) = when {
         !enabled -> c.raised to c.secondary
         tone == PlayfulTone.Accent -> PlayfulColors.accent(c.accent, c.isDark) to c.onAccent
@@ -166,10 +161,9 @@ fun PlayfulButton(
 object PlayfulColors {
     /** The accent, a touch more saturated for the playful surfaces. */
     fun accent(base: Color, dark: Boolean): Color {
-        val hsv = FloatArray(3)
-        android.graphics.Color.colorToHSV(base.toArgbCompat(), hsv)
+        val hsv = social.hop.platform.colorToHsv(base.toArgbCompat())
         hsv[1] = (hsv[1] * 1.08f).coerceAtMost(1f)
-        return Color(android.graphics.Color.HSVToColor(hsv))
+        return Color(social.hop.platform.hsvToColor(hsv))
     }
 
     /** The darker bottom edge under a face colour. */
@@ -182,7 +176,7 @@ object PlayfulColors {
         return listOf(c.accent, c.kind.like, c.kind.reply, c.kind.repost, c.kind.follow, c.kind.mention)
     }
 
-    private fun Color.toArgbCompat(): Int = android.graphics.Color.argb((alpha * 255).toInt(), (red * 255).toInt(), (green * 255).toInt(), (blue * 255).toInt())
+    private fun Color.toArgbCompat(): Int = ((alpha * 255).toInt() shl 24) or ((red * 255).toInt() shl 16) or ((green * 255).toInt() shl 8) or (blue * 255).toInt()
 }
 
 /**
@@ -309,7 +303,7 @@ fun Celebrate(
 ) {
     val c = HopTheme.colors
     val reduced = HopTheme.reducedMotion
-    val context = LocalContext.current
+    val context = LocalPlatformContext.current
     val haptics = rememberHaptics()
     val colors = PlayfulColors.confetti()
     val t = remember { Animatable(0f) }
@@ -444,30 +438,12 @@ object PlayfulSounds {
     private const val RATE = 22_050
     private val cache = HashMap<Sound, ShortArray>()
 
-    fun allowed(context: Context): Boolean {
-        val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
-        if (am.ringerMode != AudioManager.RINGER_MODE_NORMAL) return false
-        return runCatching { Settings.System.getInt(context.contentResolver, Settings.System.SOUND_EFFECTS_ENABLED, 1) == 1 }.getOrDefault(false)
-    }
+    fun allowed(context: PlatformContext): Boolean = social.hop.platform.soundEffectsAllowed(context)
 
-    fun play(context: Context, sound: Sound) {
+    fun play(context: PlatformContext, sound: Sound) {
         if (!allowed(context)) return
         val pcm = synchronized(cache) { cache.getOrPut(sound) { synth(sound) } }
-        runCatching {
-            val track = AudioTrack.Builder()
-                .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
-                .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(RATE).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
-                .setTransferMode(AudioTrack.MODE_STATIC)
-                .setBufferSizeInBytes(pcm.size * 2)
-                .build()
-            track.write(pcm, 0, pcm.size)
-            track.setNotificationMarkerPosition(pcm.size - 1)
-            track.setPlaybackPositionUpdateListener(object : AudioTrack.OnPlaybackPositionUpdateListener {
-                override fun onMarkerReached(t: AudioTrack) { runCatching { t.release() } }
-                override fun onPeriodicNotification(t: AudioTrack) {}
-            })
-            track.play()
-        }
+        social.hop.platform.playPcm(context, pcm, RATE)
     }
 
     /** The notes (Hz, ms) of each sound. */

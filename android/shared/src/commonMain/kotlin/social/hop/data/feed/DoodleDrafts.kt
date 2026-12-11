@@ -1,7 +1,12 @@
 package social.hop.data.feed
 
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
+import social.hop.media.Bitmap
+import social.hop.media.asImageBitmap
+import social.hop.media.height
+import social.hop.media.recycle
+import social.hop.media.width
+import social.hop.media.ImageCodec
+import social.hop.media.encodeForStorage
 import java.io.File
 
 /**
@@ -16,13 +21,13 @@ class DoodleDrafts(private val dir: File?) {
         val d = dir ?: return
         runCatching {
             d.mkdirs()
-            file(id)?.outputStream()?.use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            file(id)?.writeBytes(bitmap.encodeForStorage())
             val wanted = (keep + id).mapNotNull { file(it)?.name }.toSet()
             d.listFiles()?.filter { it.name !in wanted }?.forEach { it.delete() }
         }
     }
 
-    fun load(id: String): Bitmap? = file(id)?.takeIf { it.isFile }?.let { f -> runCatching { BitmapFactory.decodeFile(f.path) }.getOrNull() }
+    fun load(id: String): Bitmap? = file(id)?.takeIf { it.isFile }?.let { f -> runCatching { ImageCodec.decodeBytes(f.readBytes(), 4096) }.getOrNull() }
 
     fun delete(id: String) {
         runCatching { file(id)?.delete() }

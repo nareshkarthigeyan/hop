@@ -28,7 +28,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import social.hop.platform.LocalPlatformContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -212,7 +212,7 @@ fun GroupInviteScreen(id: String) {
     val s by vm.state.collectAsStateWithLifecycle()
     val nav = LocalNavigator.current
     val c = HopTheme.colors
-    val context = LocalContext.current
+    val context = LocalPlatformContext.current
     var confirmPublic by remember { mutableStateOf(false) }
     var confirmOff by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().background(c.background).testTag("group-invite-screen")) {

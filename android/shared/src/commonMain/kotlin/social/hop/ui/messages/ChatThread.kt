@@ -1,6 +1,10 @@
 package social.hop.ui.messages
 
-import android.graphics.Bitmap
+import social.hop.media.Bitmap
+import social.hop.media.asImageBitmap
+import social.hop.media.height
+import social.hop.media.recycle
+import social.hop.media.width
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -40,7 +44,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.content.consume
 import androidx.compose.foundation.content.contentReceiver
 import androidx.compose.foundation.content.hasMediaType
 import androidx.compose.foundation.text.input.clearText
@@ -60,7 +63,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.asAndroidBitmap
+import social.hop.media.asBitmap
+import social.hop.platform.applicationContext
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.layout.positionOnScreen
@@ -75,11 +79,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalContext
+import social.hop.platform.LocalPlatformContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -526,7 +529,7 @@ class ChatThreadViewModel(private val container: AppContainer, val chat: String)
         viewModelScope.launch {
             val input = withContext(Dispatchers.Default) {
                 runCatching {
-                    social.hop.media.AnimatedImage.prepare(bytes, ChatLimits.MEDIA_MAX_BYTES)?.let { ChatMediaInput(ChatMediaKind.IMAGE, it.data, it.mime, it.width, it.height, preview = it.preview) }
+                    social.hop.platform.prepareAnimated(bytes, ChatLimits.MEDIA_MAX_BYTES)?.let { ChatMediaInput(ChatMediaKind.IMAGE, it.data, it.mime, it.width, it.height, preview = it.preview) }
                         ?: ImageCodec.decodeBytes(bytes, 1600)?.let { still ->
                             val img = ImageCodec.postImage(still)
                             ChatMediaInput(ChatMediaKind.IMAGE, img.data, img.mime, img.width, img.height, preview = img.preview)
@@ -546,7 +549,7 @@ class ChatThreadViewModel(private val container: AppContainer, val chat: String)
 
     /** Pictures from the keyboard (GIFs, stickers) or pasted: bytes already read. Moving ones keep moving. */
     fun sendReceived(pictures: List<ByteArray>) {
-        val (moving, still) = pictures.partition { social.hop.media.AnimatedImage.isAnimated(it) }
+        val (moving, still) = pictures.partition { social.hop.platform.isAnimatedPicture(it) }
         moving.forEach(::sendAnimated)
         if (still.isEmpty()) return
         viewModelScope.launch {
@@ -698,7 +701,7 @@ fun ChatThread(
     val moneyPeople = social.hop.ui.money.rememberMoneyPeople(vm.chat, state.items)
     social.hop.ui.money.MoneySheets(vm.chat, state.items)
     // chat lane (#109): doodles (on a photo from the chat) and live canvases.
-    var doodleBg by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var doodleBg by remember { mutableStateOf<social.hop.media.Bitmap?>(null) }
     var doodling by remember { mutableStateOf(false) }
     var canvasFor by remember { mutableStateOf<String?>(null) }
     val drawScope = rememberCoroutineScope()
@@ -1273,7 +1276,7 @@ private fun ChatPhoto(media: ChatMedia, shape: RoundedCornerShape) {
     val decoded by produceState(cached, media.hash, bytes) {
         if (value == null && bytes != null) value = store.chatPhoto(media.hash, bytes)
     }
-    val bitmap = decoded?.asAndroidBitmap()
+    val bitmap = decoded?.asBitmap()
     val preview = remember(media.preview) { if (media.preview.isNotEmpty()) ImageCodec.decodeBytes(media.preview, 64) else null }
     val reduced = HopTheme.reducedMotion
     val reveal = remember(media.hash) { Animatable(if (cached != null) 1f else 0f) }
@@ -1328,7 +1331,7 @@ private fun ChatPhoto(media: ChatMedia, shape: RoundedCornerShape) {
 
 @Composable
 private fun VoiceNote(media: ChatMedia, ink: Color) {
-    val context = LocalContext.current
+    val context = LocalPlatformContext.current
     val player = remember { voicePlayer(context) }
     val playing by player.playing.collectAsState()
     val bytes = rememberChatMedia(media)
@@ -1376,7 +1379,7 @@ private fun VoiceNote(media: ChatMedia, ink: Color) {
 }
 
 private var sharedPlayer: VoicePlayer? = null
-private fun voicePlayer(context: android.content.Context): VoicePlayer =
+private fun voicePlayer(context: social.hop.platform.PlatformContext): VoicePlayer =
     sharedPlayer ?: VoicePlayer(context.applicationContext).also { sharedPlayer = it }
 
 @Composable
@@ -1448,7 +1451,7 @@ private fun SharedPostCard(post: SharedPost, ink: Color, onOpen: () -> Unit, onA
 @Composable
 private fun ChatComposer(vm: ChatThreadViewModel, state: ChatThreadState, enabled: Boolean, members: List<Profile>) {
     val c = HopTheme.colors
-    val context = LocalContext.current
+    val context = LocalPlatformContext.current
     val haptics = rememberHaptics()
     val container = LocalAppContainer.current
     val pickers = rememberImagePickers(maxEdge = 1600, onImages = vm::sendPhotos, onError = container::toast, onAnimated = vm::sendAnimated)
@@ -1656,47 +1659,18 @@ private fun ChatComposer(vm: ChatThreadViewModel, state: ChatThreadState, enable
     }
 }
 
-/** Biggest picture read from the keyboard or the clipboard (it is shrunk before sending). */
-private const val RECEIVED_MAX_BYTES = 25L * 1024 * 1024
-
 /**
  * Takes pictures the keyboard inserts (Gboard's GIFs and stickers, any keyboard's rich content)
  * or that are pasted, reads them while the keyboard's read grant lasts, and hands the bytes to
  * [onPictures]. Text and anything else goes on to the field as usual.
  */
-internal fun chatContentReceiver(
-    context: android.content.Context,
+internal expect fun chatContentReceiver(
+    context: social.hop.platform.PlatformContext,
     enabled: Boolean,
     onError: (String) -> Unit,
     onPictures: (List<ByteArray>) -> Unit,
-) = androidx.compose.foundation.content.ReceiveContentListener { content ->
-    if (!enabled || !content.hasMediaType(androidx.compose.foundation.content.MediaType.Image)) return@ReceiveContentListener content
-    val read = ArrayList<ByteArray>()
-    val rest = content.consume { item ->
-        val uri = item.uri ?: return@consume false
-        val type = context.contentResolver.getType(uri).orEmpty()
-        if (type.isNotEmpty() && !type.startsWith("image/")) return@consume false
-        val bytes = runCatching {
-            context.contentResolver.openInputStream(uri)?.use { input ->
-                val out = java.io.ByteArrayOutputStream()
-                val buf = ByteArray(64 * 1024)
-                var total = 0L
-                while (true) {
-                    val n = input.read(buf)
-                    if (n < 0) break
-                    total += n
-                    if (total > RECEIVED_MAX_BYTES) return@use null
-                    out.write(buf, 0, n)
-                }
-                out.toByteArray()
-            }
-        }.getOrNull()
-        if (bytes == null) onError("Couldn't read that picture") else read += bytes
-        true
-    }
-    if (read.isNotEmpty()) onPictures(read)
-    rest
-}
+): androidx.compose.foundation.content.ReceiveContentListener
+
 
 internal fun previewText(item: ChatItem): String = when {
     item.removed -> "Message removed"

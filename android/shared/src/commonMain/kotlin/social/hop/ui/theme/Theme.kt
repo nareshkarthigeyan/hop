@@ -1,7 +1,6 @@
 package social.hop.ui.theme
 
 import androidx.compose.ui.graphics.toArgb
-import android.provider.Settings
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.snap
@@ -18,12 +17,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
+import social.hop.platform.LocalPlatformContext
 import androidx.compose.runtime.SideEffect
-import androidx.core.view.WindowCompat
-import android.app.Activity
-import android.content.ContextWrapper
 import androidx.compose.ui.unit.dp
 
 val LocalHopColors = staticCompositionLocalOf { LightColors }
@@ -84,11 +79,9 @@ fun HopTheme(
 ) {
     val colors = palette.colors(darkTheme)
     SystemBarIcons(darkTheme, colors.background)
-    val context = LocalContext.current
+    val context = LocalPlatformContext.current
     val reduced = reducedMotion ?: remember(context) {
-        runCatching {
-            Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
-        }.getOrDefault(false)
+        social.hop.platform.animationsOff(context)
     }
     val material = if (darkTheme) {
         darkColorScheme(
@@ -133,19 +126,4 @@ fun HopTheme(
  * as a black band.
  */
 @Composable
-private fun SystemBarIcons(dark: Boolean, background: androidx.compose.ui.graphics.Color) {
-    val view = LocalView.current
-    if (view.isInEditMode) return
-    SideEffect {
-        val window = generateSequence(view.context) { (it as? ContextWrapper)?.baseContext }
-            .filterIsInstance<Activity>().firstOrNull()?.window ?: return@SideEffect
-        WindowCompat.getInsetsController(window, view).apply {
-            isAppearanceLightStatusBars = !dark
-            isAppearanceLightNavigationBars = !dark
-        }
-        val argb = background.toArgb()
-        if ((window.decorView.background as? android.graphics.drawable.ColorDrawable)?.color != argb) {
-            window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(argb))
-        }
-    }
-}
+internal expect fun SystemBarIcons(dark: Boolean, background: androidx.compose.ui.graphics.Color)

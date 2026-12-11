@@ -1,7 +1,6 @@
 package social.hop.ui.settings
 
-import android.app.Activity
-import androidx.activity.compose.BackHandler
+import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,7 +22,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.platform.LocalContext
+import social.hop.platform.LocalPlatformContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -39,7 +38,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import social.hop.AppContainer
 import social.hop.data.AccountWiper
-import social.hop.data.AppDataWiper
 import social.hop.data.HopBackend
 import social.hop.data.model.BackupWords
 import social.hop.ui.LocalNavigator
@@ -85,7 +83,7 @@ class DeleteAccountViewModel(
 ) : ViewModel() {
     constructor(container: AppContainer) : this(
         container.backend,
-        container.context?.let { AppDataWiper(it) } ?: AccountWiper { },
+        container.context?.let { social.hop.platform.appDataWiper(it) } ?: AccountWiper { },
     )
 
     private val _state = MutableStateFlow(DeleteAccountState())
@@ -157,22 +155,14 @@ fun DeleteAccountScreen() {
     val vm = hopViewModel { DeleteAccountViewModel(it) }
     val state by vm.state.collectAsStateWithLifecycle()
     val nav = LocalNavigator.current
-    val context = LocalContext.current
+    val context = LocalPlatformContext.current
     val c = HopTheme.colors
 
     BackHandler { if (!vm.back()) nav.back() }
 
     // The words never appear in screenshots or the recents thumbnail.
     val typingWords = state.step == DeleteStep.Words
-    DisposableEffect(typingWords) {
-        val window = (context as? Activity)?.window
-        if (typingWords && window != null) {
-            social.hop.ui.common.PhotoShield.acquire(window)
-            onDispose { social.hop.ui.common.PhotoShield.release(window) }
-        } else {
-            onDispose { }
-        }
-    }
+    social.hop.ui.common.KeepOffScreenshots(typingWords)
 
     SettingsPage("Delete account", "delete-account") {
         when (state.step) {
@@ -232,7 +222,7 @@ fun DeleteAccountScreen() {
                     textAlign = androidx.compose.ui.text.style.TextAlign.End,
                 )
                 state.error?.let { Error(it) }
-                val activity = androidx.activity.compose.LocalActivity.current
+                val activity = social.hop.platform.LocalPlatformActivity.current
                 if (social.hop.ui.backup.WordsVault.available && activity != null) {
                     val scope = rememberCoroutineScope()
                     PillButton(
