@@ -165,13 +165,31 @@ class ContinueJamTest {
     @Test
     fun theWords() {
         val o = ContinueOffer(song, results[1], ContinueOffer.Target.Start)
-        assertEquals("Continue with friends", ContinueCopy.lead(o))
-        assertEquals("Continue Get Lucky with friends", ContinueCopy.spoken(o))
+        assertEquals(Triple("Noticed you're playing ", "Get Lucky", ""), ContinueCopy.headline(o))
+        assertEquals("Keep it going on Hop with friends?", ContinueCopy.nudge(o))
+        assertEquals("Jam it", ContinueCopy.primary(o))
+        assertEquals("Noticed you're playing Get Lucky. Keep it going on Hop with friends?", ContinueCopy.spoken(o))
         assertEquals("From Spotify · plays from YouTube · 4:08", ContinueCopy.source(o))
         assertEquals("1:02:03", ContinueCopy.clock(3_723_000))
-        val all = listOf(
+
+        val maya = social.hop.ui.TestData.person("maya", "Maya Fern")
+        val live = social.hop.data.model.LiveJam("r", "Sunday", "", listOf(maya), maya, social.hop.data.model.LiveJamKind.Personal, "", null, maya.feed)
+        val join = o.copy(target = ContinueOffer.Target.Join(live))
+        assertEquals(Triple("", "Maya's", " Jam is on"), ContinueCopy.headline(join))
+        assertEquals("Add Get Lucky and join?", ContinueCopy.nudge(join))
+        assertEquals("Join", ContinueCopy.primary(join))
+        val mine = o.copy(target = ContinueOffer.Target.Mine(true))
+        assertEquals("Add it to your Jam?", ContinueCopy.nudge(mine))
+        assertEquals("Add", ContinueCopy.primary(mine))
+
+        // A long title is cut short inside a sentence.
+        val long = join.copy(playing = song.copy(title = "Bohemian Rhapsody - Remastered 2011 (Live at Wembley)"))
+        assertEquals("Add Bohemian Rhapsody and join?", ContinueCopy.nudge(long))
+        assertTrue(ContinueCopy.short("A".repeat(60)).length <= ContinueCopy.SHORT_MAX)
+
+        val all = listOf(o, join, mine).flatMap { listOf(ContinueCopy.nudge(it), ContinueCopy.primary(it), ContinueCopy.spoken(it), ContinueCopy.source(it)) } + listOf(
             ContinueCopy.START_WITH_SONG, ContinueCopy.START_EMPTY, ContinueCopy.JOIN_ADD, ContinueCopy.JOIN_PLAY,
-            ContinueCopy.JUST_JOIN, ContinueCopy.ADD, ContinueCopy.PLAY_NOW, ContinueCopy.lead(o), ContinueCopy.source(o),
+            ContinueCopy.JUST_JOIN, ContinueCopy.ADD, ContinueCopy.PLAY_NOW, ContinueCopy.NOT_NOW,
         )
         assertFalse(all.any { '!' in it })
     }

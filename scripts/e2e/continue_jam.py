@@ -86,6 +86,9 @@ def a_small(a):
 @tp.step("A: Start a Jam with this song")
 def a_start(a):
     card(a)
+    a.tap(tag="continue-more")
+    a.wait(tag="continue-start-song", timeout=10)
+    tp.shot(a, "continue-start-sheet")
     a.tap(tag="continue-start-song")
     a.wait(tag="jam-screen", timeout=60)
     tp.wait_text(a, "Get Lucky", timeout=60)
@@ -97,14 +100,14 @@ def a_start(a):
 @tp.step("B: the card offers A's Jam; Join and add to queue")
 def b_join(b):
     card(b)
-    b.wait(tag="continue-join-add", timeout=10)
+    b.wait(tag="continue-primary", timeout=10)
     tp.shot(b, "continue-join-light")
     b.shell("cmd uimode night yes")
     time.sleep(2)
     tp.shot(b, "continue-join-dark")
     b.shell("cmd uimode night no")
     time.sleep(2)
-    b.tap(tag="continue-join-add")
+    b.tap(tag="continue-primary")  # "Join": join and add to queue
     b.wait(tag="jam-screen", timeout=90)
     time.sleep(5)
     tp.shot(b, "continue-b-joined")
