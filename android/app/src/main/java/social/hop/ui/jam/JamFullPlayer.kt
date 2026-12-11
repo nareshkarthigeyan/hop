@@ -420,6 +420,20 @@ private fun TitleRow(m: JamManager, j: Jam, t: Float, onAdd: () -> Unit, menu: B
             )
         }
         Spacer(Modifier.width(8.dp))
+        // #125: save the song playing to my library.
+        if (track != null) {
+            val container = social.hop.ui.common.LocalAppContainer.current
+            val library by container.music.state.collectAsStateWithLifecycle()
+            val saved = track.videoId in library.savedIds
+            RoundButton(
+                if (saved) HopIcons.BookmarkFilled else HopIcons.Bookmark,
+                if (saved) "Remove from Saved" else "Save",
+                { if (container.music.toggleSave(social.hop.jam.Song.of(track))) container.toast("Saved") },
+                lerp(34.dp, 40.dp, t),
+                Modifier.testTag("jam-save-now"),
+            )
+            Spacer(Modifier.width(6.dp))
+        }
         // Short of room (a small phone, large text): the plus alone, so the title keeps its words.
         val roomDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp / LocalDensity.current.fontScale
         if (roomDp < 330) {

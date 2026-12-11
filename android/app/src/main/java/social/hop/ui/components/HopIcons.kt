@@ -134,5 +134,7 @@ object HopIcons {
     val FullscreenExit = icon("fullscreen.exit", "M9 4.5V9H4.5", "M19.5 9H15V4.5", "M15 19.5V15h4.5", "M4.5 15H9v4.5")
     /** profile: birthdays. */
     val Cake = icon("cake", "M5 20h14", "M6 20v-6.5A1.5 1.5 0 0 1 7.5 12h9a1.5 1.5 0 0 1 1.5 1.5V20", "M6 16c1.5 1 3 1 4 0s3-1 4 0 3 1 4 0", "M12 12V9", "M12 6.8c-.8-.8-.8-1.8 0-2.8.8 1 .8 2 0 2.8z")
+    /** jam (#125): a suggested song (Keep it going). */
+    val Spark = icon("spark", "M12 4.5c.7 4.8 2.7 6.8 7.5 7.5-4.8.7-6.8 2.7-7.5 7.5-.7-4.8-2.7-6.8-7.5-7.5 4.8-.7 6.8-2.7 7.5-7.5z", filled = true, stroke = 1.2f)
     val Shield = icon("shield", "M12 3.8 18.8 6.5v5c0 4.2-2.9 7.3-6.8 8.7-3.9-1.4-6.8-4.5-6.8-8.7v-5z")
 }
