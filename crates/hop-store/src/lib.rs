@@ -7,6 +7,7 @@
 pub mod account; // account: delete account
 pub mod blobs;
 mod chat;
+pub mod devices; // multi-device (#126)
 mod graph;
 mod group_links;
 mod groups;
@@ -27,6 +28,7 @@ use ingest::{apply, head_tx, index_content, record_fork};
 
 pub use blobs::BlobStore;
 pub use chat::{Ack, ChatEntry, ChatKey, EntryKind, Receipt, ResolvedItem, Tick, resolve, tick};
+pub use devices::{DeviceRow, InboxItem, RequestRow};
 pub use graph::Hops;
 pub use group_links::PendingJoin;
 pub use groups::{ActiveLink, GroupEvent, GroupExit, GroupState, JoinRequest};
@@ -45,6 +47,9 @@ pub enum StoreError {
     Rejected(Reject),
     #[error("not found")]
     NotFound,
+    /// multi-device (#126): only the main device signs the account feed.
+    #[error("only the main device can publish to the account feed")]
+    NotMain,
 }
 
 /// Why a well-formed, correctly signed message was not appended.
@@ -97,6 +102,10 @@ pub struct Ingested {
     pub jam_invite: bool,
     /// chat lane: new app records from someone else (in `dm_with` or `group`).
     pub chat_apps: Vec<hop_proto::chat::AppRecord>,
+    /// multi-device (#126): this account's device list changed.
+    pub devices_changed: Option<PublicKey>,
+    /// multi-device (#126): own-device sync items are waiting (`Store::sync_inbox`).
+    pub sync_items: bool,
 }
 
 /// Notification kinds (stored as integers).
@@ -229,9 +238,15 @@ pub(crate) fn sql_err(msg: &str) -> StoreError {
 
 pub struct Store {
     pub(crate) conn: Connection,
+    /// The key messages are opened with: the account key on a main device, the device key
+    /// on a linked one (multi-device, #126).
     me: Identity,
     pub(crate) my_pk: PublicKey,
     my_handle: String,
+    /// multi-device (#126): a linked installation never signs the account feed.
+    pub(crate) linked: bool,
+    /// multi-device (#126): this installation's own device feed.
+    pub(crate) device_feed: Option<PublicKey>,
     pub(crate) karma_cache: karma::SharedCache, // karma
 }
 
@@ -244,14 +259,30 @@ impl std::fmt::Debug for Store {
 impl Store {
     /// Opens (or creates) the database at `path` with WAL and runs migrations.
     pub fn open(path: &Path, me: Identity) -> Result<Store> {
-        Self::init(Connection::open(path)?, me)
+        let pk = me.public();
+        Self::init(Connection::open(path)?, me, pk, false)
     }
 
     pub fn open_in_memory(me: Identity) -> Result<Store> {
-        Self::init(Connection::open_in_memory()?, me)
+        let pk = me.public();
+        Self::init(Connection::open_in_memory()?, me, pk, false)
     }
 
-    fn init(conn: Connection, me: Identity) -> Result<Store> {
+    /// multi-device (#126): a linked installation of `account`, opening messages with its
+    /// `device` key and writing only its device feed.
+    pub fn open_linked(path: &Path, account: PublicKey, device: Identity) -> Result<Store> {
+        let mut s = Self::init(Connection::open(path)?, device.clone(), account, true)?;
+        s.device_feed = Some(device.public());
+        Ok(s)
+    }
+
+    pub fn open_in_memory_linked(account: PublicKey, device: Identity) -> Result<Store> {
+        let mut s = Self::init(Connection::open_in_memory()?, device.clone(), account, true)?;
+        s.device_feed = Some(device.public());
+        Ok(s)
+    }
+
+    fn init(conn: Connection, me: Identity, my_pk: PublicKey, linked: bool) -> Result<Store> {
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
         // journal_mode returns a row; in-memory databases report "memory".
         let _: String = conn.query_row("PRAGMA journal_mode = WAL", [], |r| r.get(0))?;
@@ -259,10 +290,12 @@ impl Store {
         conn.pragma_update(None, "foreign_keys", "OFF")?;
         conn.pragma_update(None, "temp_store", "MEMORY")?;
         let mut store = Store {
-            my_pk: me.public(),
-            my_handle: names::handle(&me.public()),
+            my_pk,
+            my_handle: names::handle(&my_pk),
             conn,
             me,
+            linked,
+            device_feed: None,
             karma_cache: Default::default(), // karma
         };
         store.migrate()?;
@@ -320,7 +353,8 @@ impl Store {
         self.reindex_extensions_once("reindexed_ext_profile_links")?;
         self.reindex_extensions_once("reindexed_ext_birthdays")?;
         self.reindex_extensions_once("reindexed_ext_private")?; // profile: #76
-        self.reindex_extensions_once("reindexed_ext_public_groups") // profile: #97
+        self.reindex_extensions_once("reindexed_ext_public_groups")?; // profile: #97
+        self.reindex_extensions_once("reindexed_ext_devices") // multi-device: #126
     }
 
     fn reindex_extensions_once(&mut self, key: &str) -> Result<()> {
@@ -345,25 +379,8 @@ impl Store {
             if msg.content.kind() == ContentKind::Dm {
                 continue;
             }
-            let mut out = Ingested {
-                author: msg.author,
-                seq: msg.seq,
-                id: msg.id,
-                kind: msg.content.kind(),
-                new: true,
-                graph_changed: false,
-                notified: false,
-                dm_with: None,
-                images: Vec::new(),
-                profile_changed: false,
-                group: None,
-                group_joined: false,
-                join_request: false,
-                chat_media: Vec::new(),
-                nudged: None,
-                jam_invite: false,
-                chat_apps: Vec::new(),
-            };
+            let mut out = ingest::blank(msg.author, msg.seq, msg.id, msg.content.kind());
+            out.new = true;
             index_content(
                 &tx,
                 &self.me,
@@ -422,25 +439,8 @@ impl Store {
             let Ok(msg) = Message::decode(&raw) else {
                 continue;
             };
-            let mut out = Ingested {
-                author: msg.author,
-                seq: msg.seq,
-                id: msg.id,
-                kind: msg.content.kind(),
-                new: true,
-                graph_changed: false,
-                notified: false,
-                dm_with: None,
-                images: Vec::new(),
-                profile_changed: false,
-                group: None,
-                group_joined: false,
-                join_request: false,
-                chat_media: Vec::new(),
-                nudged: None,
-                jam_invite: false,
-                chat_apps: Vec::new(),
-            };
+            let mut out = ingest::blank(msg.author, msg.seq, msg.id, msg.content.kind());
+            out.new = true;
             if ingest::index_chat(
                 &tx,
                 &self.me,
@@ -554,8 +554,26 @@ impl Store {
     }
 
     pub fn publish_at(&mut self, content: Content, ts: i64) -> Result<Message> {
+        if self.linked {
+            return Err(StoreError::NotMain);
+        }
+        let me = self.me.clone();
+        self.publish_in(&me, content, ts)
+    }
+
+    /// multi-device (#126): signs and appends to `signer`'s own feed (a device feed: the main
+    /// device's sync feed, or a linked device's feed). Never the account feed on a linked
+    /// installation.
+    pub fn publish_feed(&mut self, signer: &Identity, content: Content) -> Result<Message> {
+        if self.linked && signer.public() == self.my_pk {
+            return Err(StoreError::NotMain);
+        }
+        self.publish_in(signer, content, now_ms())
+    }
+
+    fn publish_in(&mut self, signer: &Identity, content: Content, ts: i64) -> Result<Message> {
         let tx = self.conn.transaction()?;
-        let head = head_tx(&tx, &self.my_pk)?;
+        let head = head_tx(&tx, &signer.public())?;
         if let Some((_, _, Some(f))) = head {
             return Err(StoreError::Rejected(Reject::Forked(f)));
         }
@@ -563,7 +581,7 @@ impl Store {
             Some((s, h, _)) => (s + 1, Some(h)),
             None => (1, None),
         };
-        let msg = Message::create(&self.me, seq, prev, ts, content)?;
+        let msg = Message::create(signer, seq, prev, ts, content)?;
         apply(&tx, &self.me, self.my_pk, &self.my_handle, &msg)?;
         tx.commit()?;
         Ok(msg)
@@ -706,4 +724,6 @@ impl Store {
 }
 
 #[cfg(test)]
-mod tests;
+mod devices_tests;
+#[cfg(test)]
+mod tests; // multi-device (#126)

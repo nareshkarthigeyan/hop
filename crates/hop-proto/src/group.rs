@@ -617,14 +617,28 @@ fn decode_canonical<T: Serialize + for<'de> Deserialize<'de>>(bytes: &[u8]) -> O
 /// Opens either version. Never panics.
 pub fn open_any(me: &Identity, author: &PublicKey, envelope: &[u8]) -> Option<OpenedGroup> {
     let (version, plain) = open_raw(me, envelope, &[VERSION, VERSION_CHAT], GROUP_WRAP_INFO)?;
+    open_plain(author, version, &plain)
+}
+
+/// The envelope version and inner plaintext, if `me` opens it (multi-device: the main device
+/// forwards these to linked devices that have no slot). Never panics.
+pub fn open_plaintext(me: &Identity, envelope: &[u8]) -> Option<(u8, Zeroizing<Vec<u8>>)> {
+    open_raw(me, envelope, &[VERSION, VERSION_CHAT], GROUP_WRAP_INFO)
+}
+
+/// Reads a plaintext under the usual rules (canonical, within limits, `from == author`).
+pub fn open_plain(author: &PublicKey, version: u8, plain: &[u8]) -> Option<OpenedGroup> {
     if version == VERSION {
-        let p: GroupPlain = decode_canonical(&plain)?;
+        let p: GroupPlain = decode_canonical(plain)?;
         if p.from != *author || p.validate().is_err() {
             return None;
         }
         return Some(OpenedGroup::V1(p));
     }
-    let p: GroupChatPlain = decode_canonical(&plain)?;
+    if version != VERSION_CHAT {
+        return None;
+    }
+    let p: GroupChatPlain = decode_canonical(plain)?;
     if p.from != *author || p.body.validate().is_err() {
         return None;
     }

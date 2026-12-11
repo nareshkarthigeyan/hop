@@ -478,4 +478,7 @@ CREATE TABLE public_groups (
 ) WITHOUT ROWID;
 "#,
     ),
+    // multi-device (#126): device lists, own-device sync, read marks, synced settings,
+    // requests and placeholders (`crate::devices`).
+    (55, crate::devices::SCHEMA),
 ];

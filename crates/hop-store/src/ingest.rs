@@ -26,6 +26,68 @@ pub(crate) fn head_tx(
         .optional()?)
 }
 
+/// An outcome with nothing happened yet.
+pub(crate) fn blank(
+    author: PublicKey,
+    seq: u64,
+    id: MsgId,
+    kind: hop_proto::ContentKind,
+) -> Ingested {
+    Ingested {
+        author,
+        seq,
+        id,
+        kind,
+        new: false,
+        graph_changed: false,
+        notified: false,
+        dm_with: None,
+        images: Vec::new(),
+        profile_changed: false,
+        group: None,
+        group_joined: false,
+        join_request: false,
+        chat_media: Vec::new(),
+        nudged: None,
+        jam_invite: false,
+        chat_apps: Vec::new(),
+        devices_changed: None,
+        sync_items: false,
+    }
+}
+
+/// A private or group message opened for my account: with my own key (account key, or a
+/// linked device's key on a slot sealed to it), or from the plaintext my main device
+/// forwarded (multi-device, #126).
+pub(crate) enum Private {
+    Dm(dm::Opened),
+    Group(group::OpenedGroup),
+}
+
+pub(crate) fn open_private(
+    tx: &Connection,
+    me: &Identity,
+    my_pk: PublicKey,
+    msg: &Message,
+) -> Result<Option<Private>> {
+    let author = msg.author;
+    Ok(match &msg.content {
+        Content::Dm { envelope } => match dm::open_any_as(me, &my_pk, &author, envelope) {
+            Some(o) => Some(Private::Dm(o)),
+            None => crate::devices::proxy_plain(tx, msg)?
+                .and_then(|(v, p)| dm::open_plain(&my_pk, &author, v, &p))
+                .map(Private::Dm),
+        },
+        Content::GroupMsg { envelope } => match group::open_any(me, &author, envelope) {
+            Some(o) => Some(Private::Group(o)),
+            None => crate::devices::proxy_plain(tx, msg)?
+                .and_then(|(v, p)| group::open_plain(&author, v, &p))
+                .map(Private::Group),
+        },
+        _ => None,
+    })
+}
+
 pub(crate) fn record_fork(conn: &Connection, msg: &Message) -> Result<()> {
     let existing = existing_id_at(conn, &msg.author.0, msg.seq)?;
     conn.execute(
@@ -94,25 +156,7 @@ pub(crate) fn apply(
 ) -> Result<Ingested> {
     let author = msg.author;
     let a = &author.0[..];
-    let mut out = Ingested {
-        author,
-        seq: msg.seq,
-        id: msg.id,
-        kind: msg.content.kind(),
-        new: false,
-        graph_changed: false,
-        notified: false,
-        dm_with: None,
-        images: Vec::new(),
-        profile_changed: false,
-        group: None,
-        group_joined: false,
-        join_request: false,
-        chat_media: Vec::new(),
-        nudged: None,
-        jam_invite: false,
-        chat_apps: Vec::new(),
-    };
+    let mut out = blank(author, msg.seq, msg.id, msg.content.kind());
     if msg.seq > i64::MAX as u64 {
         return Err(StoreError::Invalid(hop_proto::ProtoError::Invalid(
             "seq out of range".into(),
@@ -205,7 +249,6 @@ pub(crate) fn index_content(
     let author = msg.author;
     let a = &author.0[..];
     let seq = msg.seq as i64;
-    let now = now_ms();
     let from_other = author != my_pk;
     crate::karma::record(tx, msg)?; // karma: first follows, name, photo, invites
 
@@ -367,34 +410,8 @@ pub(crate) fn index_content(
             out.profile_changed = true;
             out.graph_changed = prev_pub.unwrap_or(0) != *is_pub as i64;
         }
-        Content::Dm { envelope } => {
-            if let Some(dm::Opened::Chat(_)) = dm::open_any(me, &author, envelope) {
-                index_chat(tx, me, my_pk, msg, sort_ts, out)?;
-            } else if let Some(opened) = dm::open(me, &author, envelope) {
-                let from_me = !from_other;
-                let peer = if from_me { opened.to } else { opened.from };
-                tx.execute(
-                    "INSERT OR IGNORE INTO dms (id, author, peer, from_me, text, ts, sort_ts, read)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-                    params![
-                        &msg.id.0[..],
-                        a,
-                        &peer.0[..],
-                        from_me as i64,
-                        opened.text,
-                        msg.ts,
-                        sort_ts,
-                        from_me as i64
-                    ],
-                )?;
-                out.dm_with = Some(peer);
-                if from_other {
-                    out.graph_changed |= tx.execute(
-                        "INSERT OR IGNORE INTO correspondents (feed, added) VALUES (?1, ?2)",
-                        params![a, now],
-                    )? > 0;
-                }
-            }
+        Content::Dm { .. } | Content::GroupMsg { .. } => {
+            index_private(tx, me, my_pk, msg, sort_ts, out)?;
         }
         Content::Invite { nonce } => {
             if !from_other {
@@ -420,10 +437,26 @@ pub(crate) fn index_content(
         // jam: read on demand by kind and author (`Store::messages_of_kind`).
         Content::JamRelay { .. } | Content::JamLive { .. } | Content::SongOfDay { .. } => {}
         // devices (#126): read on demand by kind and author, like jam records.
-        Content::Devices { .. }
-        | Content::DeviceSync { .. }
-        | Content::Handover { .. }
-        | Content::HandoverCancelled { .. } => {}
+        Content::Devices { list } => {
+            crate::devices::index_list(tx, msg, list, out)?;
+            if author == my_pk {
+                crate::devices::process_sync(tx, me, my_pk, my_device(tx, me, my_pk)?, out)?;
+            }
+        }
+        Content::DeviceSync { .. } => {
+            let mine: Option<PublicKey> = tx
+                .query_row(
+                    "SELECT account FROM device_keys WHERE device = ?1",
+                    [a],
+                    |r| col_pk(r, 0),
+                )
+                .optional()?;
+            if mine == Some(my_pk) {
+                crate::devices::process_sync(tx, me, my_pk, my_device(tx, me, my_pk)?, out)?;
+            }
+        }
+        // multi-device (#126): read on demand (`Store::messages_of_kind`).
+        Content::Handover { .. } | Content::HandoverCancelled { .. } => {}
         // feed: 0.4 polls.
         Content::Poll { .. } | Content::PollVote { .. } => crate::polls::index(tx, msg)?,
         // feed: photo posts. Only the post's own author can mark it.
@@ -469,15 +502,71 @@ pub(crate) fn index_content(
                 params![*archived as i64, seq, &post.0[..], a],
             )?;
         }
-        Content::GroupMsg { envelope } => match group::open_any(me, &author, envelope) {
-            Some(group::OpenedGroup::V1(plain)) => {
-                crate::groups::record_event(tx, my_pk, msg, sort_ts, &plain, out)?;
+    }
+    Ok(())
+}
+
+/// Own device feed: a linked store opens with its device key, which is its device feed. A
+/// main store's sync feed is set by the node (`Store::set_device_feed`); while unknown here,
+/// own records are opened and applied like any other, which is harmless.
+fn my_device(_tx: &Connection, me: &Identity, my_pk: PublicKey) -> Result<Option<PublicKey>> {
+    let k = me.public();
+    Ok((k != my_pk).then_some(k))
+}
+
+/// Indexes a private or group message readable by my account (multi-device: also when my
+/// main device forwarded its plaintext). Idempotent.
+pub(crate) fn index_private(
+    tx: &Connection,
+    me: &Identity,
+    my_pk: PublicKey,
+    msg: &Message,
+    sort_ts: i64,
+    out: &mut Ingested,
+) -> Result<()> {
+    let author = msg.author;
+    let a = &author.0[..];
+    let from_other = author != my_pk;
+    let now = now_ms();
+    match open_private(tx, me, my_pk, msg)? {
+        Some(Private::Dm(dm::Opened::Chat(_)))
+        | Some(Private::Group(group::OpenedGroup::Chat(_))) => {
+            index_chat(tx, me, my_pk, msg, sort_ts, out)?;
+        }
+        Some(Private::Dm(dm::Opened::Text(opened))) => {
+            let from_me = !from_other;
+            let peer = if from_me { opened.to } else { opened.from };
+            tx.execute(
+                "INSERT OR IGNORE INTO dms (id, author, peer, from_me, text, ts, sort_ts, read)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                params![
+                    &msg.id.0[..],
+                    a,
+                    &peer.0[..],
+                    from_me as i64,
+                    opened.text,
+                    msg.ts,
+                    sort_ts,
+                    from_me as i64
+                ],
+            )?;
+            out.dm_with = Some(peer);
+            if from_other {
+                out.graph_changed |= tx.execute(
+                    "INSERT OR IGNORE INTO correspondents (feed, added) VALUES (?1, ?2)",
+                    params![a, now],
+                )? > 0;
             }
-            Some(group::OpenedGroup::Chat(_)) => {
-                index_chat(tx, me, my_pk, msg, sort_ts, out)?;
-            }
-            None => {}
-        },
+            crate::devices::reapply_read_mark(tx, &hop_proto::devices::Convo::Dm(peer))?;
+        }
+        Some(Private::Group(group::OpenedGroup::V1(plain))) => {
+            crate::groups::record_event(tx, my_pk, msg, sort_ts, &plain, out)?;
+            crate::devices::reapply_read_mark(
+                tx,
+                &hop_proto::devices::Convo::Group(plain.group_id),
+            )?;
+        }
+        None => {}
     }
     Ok(())
 }
@@ -493,11 +582,8 @@ pub(crate) fn index_chat(
     out: &mut Ingested,
 ) -> Result<bool> {
     let author = msg.author;
-    match &msg.content {
-        Content::Dm { envelope } => {
-            let Some(c) = dm::open_chat(me, &author, envelope) else {
-                return Ok(false);
-            };
+    match open_private(tx, me, my_pk, msg)? {
+        Some(Private::Dm(dm::Opened::Chat(c))) => {
             let peer = if author == my_pk { c.to } else { c.from };
             crate::chat::record(
                 tx,
@@ -515,12 +601,10 @@ pub(crate) fn index_chat(
                     params![&author.0[..], now_ms()],
                 )? > 0;
             }
+            crate::devices::reapply_read_mark(tx, &hop_proto::devices::Convo::Dm(peer))?;
             Ok(true)
         }
-        Content::GroupMsg { envelope } => {
-            let Some(p) = group::open_chat(me, &author, envelope) else {
-                return Ok(false);
-            };
+        Some(Private::Group(group::OpenedGroup::Chat(p))) => {
             crate::chat::record(
                 tx,
                 my_pk,
@@ -531,6 +615,7 @@ pub(crate) fn index_chat(
                 out,
             )?;
             out.group = Some(p.group_id);
+            crate::devices::reapply_read_mark(tx, &hop_proto::devices::Convo::Group(p.group_id))?;
             Ok(true)
         }
         _ => Ok(false),
