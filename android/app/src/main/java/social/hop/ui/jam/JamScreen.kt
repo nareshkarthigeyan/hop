@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
@@ -117,6 +118,7 @@ import social.hop.data.model.JamControl
 import social.hop.data.model.JamControlMode
 import social.hop.data.model.JamLimits
 import social.hop.data.model.JamTrack
+import social.hop.data.model.JamTrackInput
 import social.hop.data.model.Profile
 import social.hop.jam.JamClock
 import social.hop.jam.JamImport
@@ -175,8 +177,14 @@ fun JamOverlay() {
         onDispose { p?.detachFrom(view) }
     }
     LaunchedEffect(expanded) { if (!expanded) m.zen.value = false }
-    // Zen is full screen: the system bars step aside until it ends.
-    ZenSystemBars(inJam && expanded && zen && !pip)
+    val fullscreen by m.fullscreen.collectAsStateWithLifecycle()
+    val mode by m.mode.collectAsStateWithLifecycle()
+    // Full screen is for a video that's there to watch: it ends with video mode, the song, the player.
+    val watchable = inJam && expanded && mode == JamMode.Video && jam?.currentTrack != null
+    JamFullscreenRotation(m, eligible = watchable, pip = pip)
+    val full = watchable && fullscreen
+    // Zen and full screen hide the system bars until they end.
+    ZenSystemBars(inJam && expanded && (zen || full) && !pip)
     LaunchedEffect(m) { m.messages.collect { container.toast(it) } }
     // On screen: in step with the room at once when the player is ready (JamPlayback also does it twice a second).
     LaunchedEffect(player?.state?.ready) { JamPlayback.sync() }
@@ -202,6 +210,8 @@ fun JamOverlay() {
             if (jam != null) last.value = jam
             last.value?.let { j ->
                 Box(Modifier.fillMaxSize().offset { IntOffset(0, motion.held.roundToInt()) }) { JamScreen(m, j, player, motion) }
+                // Over everything, the same player (it only moves, so playback never restarts).
+                if (full) JamFullscreenHost(m, j, player)
             }
         }
         // Picture-in-picture: the window shows the player and nothing else.
@@ -235,37 +245,61 @@ fun JamOverlay() {
     }
 }
 
-/** "Leave Jam?": a host can hand it over or end it for everyone. */
+/**
+ * Leaving from the player: a host with others listening is asked first (it goes on for them,
+ * or ends for everyone); anyone else just goes.
+ */
+internal fun askToLeave(m: JamManager, j: Jam) {
+    if (JamLeave.asks(j)) m.leaveAsk.value = true else m.leave(false)
+}
+
+/** When leaving needs a word first. */
+internal object JamLeave {
+    fun asks(j: Jam): Boolean = j.amHost && j.members.any { it.feed != j.host.feed }
+}
+
+/** "Leave the Jam?": a host can hand it over or end it for everyone. */
 @Composable
 private fun JamLeaveSheet(m: JamManager, j: Jam, onDismiss: () -> Unit) {
+    HopSheet(onDismiss, tag = "jam-leave") {
+        JamLeaveContent(
+            j,
+            onLeave = { onDismiss(); m.leave(false) },
+            onEndAll = { onDismiss(); m.leave(true) },
+            onStay = onDismiss,
+        )
+    }
+}
+
+/** The leave sheet's body (its own function so screenshots can draw it without a sheet window). */
+@Composable
+internal fun ColumnScope.JamLeaveContent(j: Jam, onLeave: () -> Unit, onEndAll: () -> Unit, onStay: () -> Unit) {
     val c = HopTheme.colors
     val next = j.members.firstOrNull { it.feed != j.host.feed }
-    HopSheet(onDismiss, tag = "jam-leave") {
-        Text("Leave Jam?", style = HopTheme.type.title, color = c.text)
-        Spacer(Modifier.height(6.dp))
-        Text(
-            when {
-                !j.amHost -> "The music keeps going for everyone else. You can join again from the chat."
-                next != null -> "${next.name} will host from here, or you can end it for everyone."
-                else -> "You're the only one here, so the Jam ends."
-            },
-            style = HopTheme.type.body,
-            color = c.secondary,
-        )
-        Spacer(Modifier.height(18.dp))
-        PillButton(
-            if (j.amHost && next == null) "End Jam" else "Leave",
-            { onDismiss(); m.leave(false) },
-            Modifier.fillMaxWidth().testTag("jam-leave-yes"),
-            style = ButtonStyle.Ink,
-        )
-        if (j.amHost && next != null) {
-            Spacer(Modifier.height(8.dp))
-            PillButton("End for everyone", { onDismiss(); m.leave(true) }, Modifier.fillMaxWidth().testTag("jam-end-all"), style = ButtonStyle.Outline)
-        }
+    Text("Leave the Jam?", style = HopTheme.type.title, color = c.text)
+    Spacer(Modifier.height(6.dp))
+    Text(
+        when {
+            !j.amHost -> "It keeps going for the others. You can join again from the chat."
+            next != null -> "It keeps going for the others. ${next.name} will host from here."
+            else -> "You're the only one here, so the Jam ends."
+        },
+        style = HopTheme.type.body,
+        color = c.secondary,
+    )
+    Spacer(Modifier.height(18.dp))
+    PillButton(
+        if (j.amHost && next == null) "End Jam" else "Leave",
+        onLeave,
+        Modifier.fillMaxWidth().testTag("jam-leave-yes"),
+        style = ButtonStyle.Ink,
+    )
+    if (j.amHost && next != null) {
         Spacer(Modifier.height(8.dp))
-        PillButton("Stay", onDismiss, Modifier.fillMaxWidth(), style = ButtonStyle.Quiet)
+        PillButton("End for everyone", onEndAll, Modifier.fillMaxWidth().testTag("jam-end-all"), style = ButtonStyle.Outline)
     }
+    Spacer(Modifier.height(8.dp))
+    PillButton("Stay", onStay, Modifier.fillMaxWidth().testTag("jam-leave-stay"), style = ButtonStyle.Quiet)
 }
 
 /**
@@ -337,7 +371,12 @@ fun JamMiniBar(aboveKeyboard: Boolean = false, showVideo: Boolean = true) {
                             .background(Color.Black)
                             .onGloballyPositioned { p.claim(JamSlot.Mini, it) }
                             .testTag("jam-mini-video"),
-                    )
+                    ) {
+                        // Under the picture until its first frame.
+                        j.currentTrack?.videoId?.let { rememberJamArt(it) }?.let { art ->
+                            androidx.compose.foundation.Image(art, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                        }
+                    }
                     DisposableEffect(p) { onDispose { p.release(JamSlot.Mini) } }
                 } else if (art != null) {
                     // Audio mode: the artwork; the player plays on unseen.
@@ -430,17 +469,66 @@ private fun JamScreen(m: JamManager, j: Jam, player: JamPlayer?, motion: JamPlay
 
 /**
  * Where the player's picture shows: a black box the player is laid over while [active]
- * (see [JamPlayer.claim]).
+ * (see [JamPlayer.claim]). Under it, [videoId]'s thumbnail, with a small loader while the room
+ * plays and the picture hasn't come yet (YouTube takes a few seconds to load; the player stays
+ * see-through until its first frame, then fades in over the thumbnail). [overlay]: controls over
+ * the picture, carried by the player above its web view ([JamPlayer.overlay]); drawn here
+ * when there is no player (before the first song, and in screenshots).
  */
 @Composable
-internal fun JamVideoArea(player: JamPlayer?, slot: JamSlot, active: Boolean, modifier: Modifier) {
-    Box(
+internal fun JamVideoArea(
+    player: JamPlayer?,
+    slot: JamSlot,
+    active: Boolean,
+    modifier: Modifier,
+    videoId: String? = null,
+    playing: Boolean = false,
+    overlay: (@Composable () -> Unit)? = null,
+    /** Where the loader sits (out of the way of [overlay]'s controls). */
+    loaderAt: Alignment = Alignment.Center,
+) {
+    BoxWithConstraints(
         modifier
             .background(Color.Black)
             .onGloballyPositioned { if (active) player?.claim(slot, it) },
-    )
+        contentAlignment = Alignment.Center,
+    ) {
+        if (videoId != null) {
+            // The thumbnail as the picture would be: 16:9, letterboxed in a wider or taller slot.
+            val w = min(maxWidth, maxHeight * (16f / 9f))
+            rememberJamArt(videoId)?.let { art ->
+                androidx.compose.foundation.Image(
+                    art,
+                    null,
+                    Modifier.size(w, w * (9f / 16f)).testTag("jam-video-thumb"),
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                )
+            }
+            if (playing && player?.state?.showsPicture(videoId) != true) {
+                Box(
+                    Modifier
+                        .align(loaderAt)
+                        .padding(if (loaderAt == Alignment.Center) 0.dp else 20.dp)
+                        .size(36.dp)
+                        .background(Color.Black.copy(alpha = 0.55f), CircleShape)
+                        .testTag("jam-video-loading"),
+                    contentAlignment = Alignment.Center,
+                ) { ThinSpinner(18.dp, Color.White) }
+            }
+        }
+        if (player == null && overlay != null) overlay()
+    }
     LaunchedEffect(player, active) { if (!active) player?.release(slot) }
     DisposableEffect(player, slot) { onDispose { player?.release(slot) } }
+    if (player != null) {
+        val parent = androidx.compose.runtime.rememberCompositionContext()
+        val latest = androidx.compose.runtime.rememberUpdatedState(overlay)
+        val has = overlay != null
+        DisposableEffect(player, slot, has) {
+            if (has) player.overlay(slot, parent) { latest.value?.invoke() }
+            onDispose { player.overlay(slot, parent, null) }
+        }
+    }
 }
 
 /**
@@ -471,7 +559,14 @@ private fun ZenScreen(m: JamManager, j: Jam, player: JamPlayer?, mode: JamMode, 
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                 if (mode == JamMode.Video && track != null) {
                     val w = min(boxW, (boxH - below) * (16f / 9f)).coerceAtLeast(160.dp)
-                    JamVideoArea(player, JamSlot.Zen, active, Modifier.width(w).aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp)).testTag("jam-zen-video"))
+                    JamVideoArea(
+                        player,
+                        JamSlot.Zen,
+                        active,
+                        Modifier.width(w).aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp)).testTag("jam-zen-video"),
+                        videoId = track.videoId,
+                        playing = j.playing,
+                    )
                 } else {
                     val side = min(boxW * 0.75f, boxH - below).coerceAtLeast(120.dp)
                     Box(
@@ -531,7 +626,7 @@ private fun ZenSystemBars(on: Boolean) {
     }
 }
 
-private tailrec fun android.content.Context.findActivity(): android.app.Activity? = when (this) {
+internal tailrec fun android.content.Context.findActivity(): android.app.Activity? = when (this) {
     is android.app.Activity -> this
     is android.content.ContextWrapper -> baseContext.findActivity()
     else -> null
@@ -591,7 +686,7 @@ private fun Transport(m: JamManager, j: Jam, player: JamPlayer?, now: Long, onDa
 }
 
 @Composable
-private fun SeekBar(positionMs: Long, durationMs: Long, enabled: Boolean, ink: Color, track: Color, onSeek: (Long) -> Unit) {
+internal fun SeekBar(positionMs: Long, durationMs: Long, enabled: Boolean, ink: Color, track: Color, onSeek: (Long) -> Unit) {
     var dragging by remember { mutableStateOf<Float?>(null) }
     val frac = dragging ?: if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
     BoxWithConstraints(Modifier.fillMaxWidth().height(28.dp).testTag("jam-seek")) {
@@ -1165,9 +1260,11 @@ internal fun NowPlayingBars(playing: Boolean, modifier: Modifier = Modifier) {
 
 // ---- Add ------------------------------------------------------------------------------------
 
+/** What the Add sheet's search found: [choices] null while it looks, or [failed] if YouTube couldn't be reached. */
+internal data class JamSearch(val query: String, val choices: List<JamTrackInput>? = null, val failed: Boolean = false)
+
 @Composable
 internal fun AddSheet(m: JamManager, canControl: Boolean, onDismiss: () -> Unit) {
-    val c = HopTheme.colors
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     val resolver = remember { JamResolver() }
@@ -1176,10 +1273,23 @@ internal fun AddSheet(m: JamManager, canControl: Boolean, onDismiss: () -> Unit)
     var working by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var result by remember { mutableStateOf<JamResolved?>(null) }
+    var search by remember { mutableStateOf<JamSearch?>(null) }
+    var searchJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     fun go(next: Boolean) {
         val source = JamLinks.parse(text)
         if (source == null) {
             error = "That link isn't one Jam can play"
+            return
+        }
+        // Words, not a link: show the top few videos to pick from (a pasted link still adds at once).
+        if (source is JamSource.Search) {
+            error = null
+            searchJob?.cancel()
+            search = JamSearch(source.query)
+            searchJob = scope.launch {
+                val found = runCatching { resolver.choices(source.query) }.getOrNull()
+                search = JamSearch(source.query, found.orEmpty(), failed = found == null)
+            }
             return
         }
         // Playlists and albums are added in the background, with progress in the queue.
@@ -1207,7 +1317,56 @@ internal fun AddSheet(m: JamManager, canControl: Boolean, onDismiss: () -> Unit)
         }
     }
     HopSheet(onDismiss, tag = "jam-add-sheet") {
-        Text("Add to the Jam", style = HopTheme.type.title, color = c.text)
+        AddSheetContent(
+            text = text,
+            onText = {
+                text = it.take(2_000)
+                error = null
+                // The results belong to the words they were found for.
+                if (search != null && it.trim() != search?.query) {
+                    searchJob?.cancel()
+                    search = null
+                }
+            },
+            canControl = canControl,
+            working = working,
+            progress = progress,
+            error = error,
+            result = result,
+            search = search,
+            onPaste = { clipboard.getText()?.text?.let { text = it.take(2_000) } },
+            onGo = ::go,
+            onPick = { track, next ->
+                m.command(JamCommand.Add(listOf(track), next))
+                onDismiss()
+            },
+            onDone = onDismiss,
+        )
+    }
+}
+
+/** The Add sheet's body (its own function so screenshots can draw it without a sheet window). */
+@Composable
+internal fun ColumnScope.AddSheetContent(
+    text: String,
+    onText: (String) -> Unit,
+    canControl: Boolean,
+    working: Boolean = false,
+    progress: JamProgress? = null,
+    error: String? = null,
+    result: JamResolved? = null,
+    search: JamSearch? = null,
+    onPaste: () -> Unit = {},
+    onGo: (next: Boolean) -> Unit = {},
+    onPick: (JamTrackInput, next: Boolean) -> Unit = { _, _ -> },
+    onDone: () -> Unit = {},
+) {
+    val c = HopTheme.colors
+    // Words rather than a link: the button searches, and the results are the choice.
+    val searching = text.isNotBlank() && JamLinks.parse(text) is JamSource.Search
+    Text("Add to the Jam", style = HopTheme.type.title, color = c.text)
+    // While there are results to pick from, they get the room.
+    if (search == null) {
         Spacer(Modifier.height(4.dp))
         Text(
             "YouTube, YouTube Music, Spotify, Apple Music, or search. Spotify and Apple Music songs are matched to YouTube.",
@@ -1215,68 +1374,169 @@ internal fun AddSheet(m: JamManager, canControl: Boolean, onDismiss: () -> Unit)
             color = c.secondary,
             modifier = Modifier.testTag("jam-add-description"),
         )
-        Spacer(Modifier.height(14.dp))
-        Row(
-            Modifier.fillMaxWidth().background(c.raised, RoundedCornerShape(14.dp)).padding(start = 14.dp, end = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(Modifier.weight(1f).padding(vertical = 12.dp)) {
-                if (text.isEmpty()) Text("Paste a link or search", style = HopTheme.type.body, color = c.tertiary)
-                BasicTextField(
-                    text,
-                    { text = it.take(2_000); error = null },
-                    Modifier.fillMaxWidth().testTag("jam-add-field"),
-                    textStyle = HopTheme.type.body.copy(color = c.text),
-                    cursorBrush = SolidColor(c.accent),
-                    singleLine = true,
-                    enabled = !working,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                    keyboardActions = KeyboardActions(onGo = { if (text.isNotBlank()) go(false) }),
-                )
-            }
-            if (text.isEmpty()) {
-                PillButton("Paste", { clipboard.getText()?.text?.let { text = it.take(2_000) } }, small = true, style = ButtonStyle.Quiet)
-            }
+    }
+    Spacer(Modifier.height(14.dp))
+    Row(
+        Modifier.fillMaxWidth().background(c.raised, RoundedCornerShape(14.dp)).padding(start = 14.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.weight(1f).padding(vertical = 12.dp)) {
+            if (text.isEmpty()) Text("Paste a link or search", style = HopTheme.type.body, color = c.tertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            BasicTextField(
+                text,
+                onText,
+                Modifier.fillMaxWidth().testTag("jam-add-field"),
+                textStyle = HopTheme.type.body.copy(color = c.text),
+                cursorBrush = SolidColor(c.accent),
+                singleLine = true,
+                enabled = !working,
+                keyboardOptions = KeyboardOptions(imeAction = if (searching) ImeAction.Search else ImeAction.Go),
+                keyboardActions = KeyboardActions(
+                    onGo = { if (text.isNotBlank()) onGo(false) },
+                    onSearch = { if (text.isNotBlank()) onGo(false) },
+                ),
+            )
         }
-        Spacer(Modifier.height(12.dp))
-        val p = progress
-        when {
-            working -> Row(verticalAlignment = Alignment.CenterVertically) {
-                ThinSpinner(16.dp, c.accent)
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    if (p != null && p.total > 1) "Matched ${p.matched} of ${p.total}" else "Looking it up…",
-                    style = HopTheme.type.caption,
-                    color = c.secondary,
-                    modifier = Modifier.testTag("jam-add-progress"),
-                )
-            }
-            error != null -> Text(error!!, style = HopTheme.type.caption, color = c.danger, modifier = Modifier.testTag("jam-add-error"))
+        if (text.isEmpty()) {
+            PillButton("Paste", onPaste, small = true, style = ButtonStyle.Quiet)
         }
-        result?.let { r ->
-            if (r.tracks.isNotEmpty()) {
-                Text("Added ${r.tracks.size} from “${r.title}”", style = HopTheme.type.label, color = c.text, modifier = Modifier.testTag("jam-add-result"))
-            }
-            if (r.unmatched.isNotEmpty()) {
-                Spacer(Modifier.height(6.dp))
-                Text("Not found on YouTube (${r.unmatched.size}):", style = HopTheme.type.caption, color = c.secondary)
-                LazyColumn(Modifier.fillMaxWidth().height((r.unmatched.size.coerceAtMost(5) * 22).dp)) {
-                    items(r.unmatched) { u ->
-                        Text("${u.title} · ${u.artist}", style = HopTheme.type.caption, color = c.tertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
+    }
+    Spacer(Modifier.height(12.dp))
+    val p = progress
+    when {
+        working -> Row(verticalAlignment = Alignment.CenterVertically) {
+            ThinSpinner(16.dp, c.accent)
+            Spacer(Modifier.width(8.dp))
+            Text(
+                if (p != null && p.total > 1) "Matched ${p.matched} of ${p.total}" else "Looking it up…",
+                style = HopTheme.type.caption,
+                color = c.secondary,
+                modifier = Modifier.testTag("jam-add-progress"),
+            )
+        }
+        error != null -> Text(error, style = HopTheme.type.caption, color = c.danger, modifier = Modifier.testTag("jam-add-error"))
+    }
+    if (search != null) SearchChoices(search, canControl, onPick)
+    result?.let { r ->
+        if (r.tracks.isNotEmpty()) {
+            Text("Added ${r.tracks.size} from “${r.title}”", style = HopTheme.type.label, color = c.text, modifier = Modifier.testTag("jam-add-result"))
+        }
+        if (r.unmatched.isNotEmpty()) {
+            Spacer(Modifier.height(6.dp))
+            Text("Not found on YouTube (${r.unmatched.size}):", style = HopTheme.type.caption, color = c.secondary)
+            LazyColumn(Modifier.fillMaxWidth().height((r.unmatched.size.coerceAtMost(5) * 22).dp)) {
+                items(r.unmatched) { u ->
+                    Text("${u.title} · ${u.artist}", style = HopTheme.type.caption, color = c.tertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
-        Spacer(Modifier.height(16.dp))
-        if (result != null) {
-            PillButton("Done", onDismiss, Modifier.fillMaxWidth(), style = ButtonStyle.Ink)
-        } else {
-            Row {
-                PillButton("Play next", { go(true) }, Modifier.weight(1f).testTag("jam-add-next"), style = ButtonStyle.Outline, enabled = canControl && !working && text.isNotBlank())
-                Spacer(Modifier.width(8.dp))
-                PillButton("Add to queue", { go(false) }, Modifier.weight(1f).testTag("jam-add-go"), style = ButtonStyle.Accent, enabled = !working && text.isNotBlank())
+    }
+    Spacer(Modifier.height(16.dp))
+    when {
+        result != null -> PillButton("Done", onDone, Modifier.fillMaxWidth(), style = ButtonStyle.Ink)
+        searching -> PillButton(
+            "Search",
+            { onGo(false) },
+            Modifier.fillMaxWidth().testTag("jam-add-search"),
+            style = if (search?.choices?.isNotEmpty() == true) ButtonStyle.Outline else ButtonStyle.Accent,
+            enabled = search == null || search.choices != null || search.failed,
+            leading = HopIcons.Search,
+        )
+        else -> Row {
+            PillButton("Play next", { onGo(true) }, Modifier.weight(1f).testTag("jam-add-next"), style = ButtonStyle.Outline, enabled = canControl && !working && text.isNotBlank())
+            Spacer(Modifier.width(8.dp))
+            PillButton("Add to queue", { onGo(false) }, Modifier.weight(1f).testTag("jam-add-go"), style = ButtonStyle.Accent, enabled = !working && text.isNotBlank())
+        }
+    }
+}
+
+/**
+ * The top few videos for the words typed: thumbnail, title, channel and length. A tap adds one
+ * to the queue; the small button plays it next (with control). Grey rows while it looks, and a
+ * line when nothing came back.
+ */
+@Composable
+private fun SearchChoices(search: JamSearch, canControl: Boolean, onPick: (JamTrackInput, next: Boolean) -> Unit) {
+    val c = HopTheme.colors
+    val found = search.choices
+    Column(Modifier.fillMaxWidth().testTag("jam-search-results")) {
+        when {
+            found == null -> repeat(3) { i ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp).testTag("jam-search-loading"), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(SEARCH_THUMB_W, SEARCH_THUMB_W * 9f / 16f).clip(RoundedCornerShape(8.dp)).background(c.raised))
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Box(Modifier.fillMaxWidth(if (i == 1) 0.6f else 0.8f).height(12.dp).clip(CircleShape).background(c.raised))
+                        Spacer(Modifier.height(8.dp))
+                        Box(Modifier.fillMaxWidth(0.4f).height(10.dp).clip(CircleShape).background(c.raised))
+                    }
+                }
+            }
+            search.failed -> Text(
+                "Couldn't reach YouTube. Check the connection and try again.",
+                style = HopTheme.type.caption,
+                color = c.danger,
+                modifier = Modifier.padding(vertical = 6.dp).testTag("jam-search-failed"),
+            )
+            found.isEmpty() -> Text(
+                "Nothing found for “${search.query}”. Try other words, or paste a link.",
+                style = HopTheme.type.caption,
+                color = c.secondary,
+                modifier = Modifier.padding(vertical = 6.dp).testTag("jam-search-empty"),
+            )
+            else -> {
+                Text("Pick one", style = HopTheme.type.caption, color = c.secondary, modifier = Modifier.padding(bottom = 2.dp))
+                for ((i, t) in found.withIndex()) SearchChoice(t, canControl, Modifier.testTag("jam-search-result-$i"), onPick)
             }
         }
+    }
+}
+
+private val SEARCH_THUMB_W = 88.dp
+
+@Composable
+private fun SearchChoice(t: JamTrackInput, canControl: Boolean, modifier: Modifier, onPick: (JamTrackInput, next: Boolean) -> Unit) {
+    val c = HopTheme.colors
+    Row(
+        modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClickLabel = "Add to the queue") { onPick(t, false) }
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(SEARCH_THUMB_W, SEARCH_THUMB_W * 9f / 16f).clip(RoundedCornerShape(8.dp)).background(c.raised)) {
+            rememberJamArt(t.videoId)?.let { art ->
+                androidx.compose.foundation.Image(art, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+            }
+            if (t.durationMs > 0) {
+                Text(
+                    jamClock(t.durationMs),
+                    style = HopTheme.type.caption.copy(fontSize = androidx.compose.ui.unit.TextUnit(11f, androidx.compose.ui.unit.TextUnitType.Sp)),
+                    color = Color.White,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(4.dp)
+                        .background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(4.dp))
+                        .padding(horizontal = 4.dp),
+                )
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(t.title, style = HopTheme.type.label, color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (t.artist.isNotBlank()) {
+                Text(t.artist, style = HopTheme.type.caption, color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        if (canControl) {
+            HopIconButton(HopIcons.SkipNext, "Play next", { onPick(t, true) }, size = 20.dp, tint = c.secondary)
+        }
+        Box(
+            Modifier.padding(start = 2.dp).size(32.dp).clip(CircleShape).background(c.raised),
+            contentAlignment = Alignment.Center,
+        ) { Icon(HopIcons.Plus, null, Modifier.size(18.dp), tint = c.text) }
     }
 }
 

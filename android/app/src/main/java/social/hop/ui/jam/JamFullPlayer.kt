@@ -272,18 +272,10 @@ internal fun JamFullPlayer(
                                         // Edge to edge: square corners, in the split, the full player and between.
                                         .size(w, w * (9f / 16f))
                                         .testTag("jam-video"),
+                                    videoId = track?.videoId,
+                                    playing = j.playing,
+                                    overlay = { FullscreenButton { m.fullscreen.value = true } },
                                 )
-                                // No player yet (it starts with the first song, and never in screenshots): the thumbnail.
-                                if (player == null) {
-                                    track?.let { rememberJamArt(it.videoId) }?.let { art ->
-                                        androidx.compose.foundation.Image(
-                                            art,
-                                            null,
-                                            Modifier.size(w, w * (9f / 16f)),
-                                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                                        )
-                                    }
-                                }
                             } else {
                                 JamCrowd(
                                     j.members,
@@ -369,23 +361,37 @@ private fun Header(m: JamManager, j: Jam, bpm: Int, onPeople: () -> Unit, modifi
                 style = HopTheme.type.caption,
                 color = if (j.connected) c.secondary else c.accentText,
                 maxLines = 1,
+                // The whole name, cut short only at the very end (a clipped line broke at the
+                // first space: "Hosted by Round").
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.testTag("jam-host-line"),
             )
         }
         // Video or audio, always in reach.
         // On narrow phones the pill keeps to its icons so the Jam's name stays readable.
-        JamModeSwitch(m, iconsOnly = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 400)
+        // On narrow phones (or with large text) the pill keeps to its icons so the Jam's name
+        // stays readable, and the faces give way to Leave (People is a tab below anyway).
+        val widthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+        val fontScale = LocalDensity.current.fontScale
+        val narrow = widthDp < 400 || widthDp / fontScale < 340
+        JamModeSwitch(m, iconsOnly = widthDp < 480 || fontScale > 1.15f)
         Spacer(Modifier.width(2.dp))
-        AvatarStack(
-            j.members,
-            24.dp,
-            max = 3,
-            modifier = Modifier
-                .clip(CircleShape)
-                .clickable(onClickLabel = "People listening") { onPeople() }
-                .padding(6.dp)
-                .testTag("jam-members"),
-        )
-        Spacer(Modifier.width(8.dp))
+        if (!narrow) {
+            AvatarStack(
+                j.members,
+                24.dp,
+                max = 3,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable(onClickLabel = "People listening") { onPeople() }
+                    .padding(6.dp)
+                    .testTag("jam-members"),
+            )
+        }
+        // Leaving, apart from minimizing (the chevron): asks first only when it would leave others.
+        HopIconButton(HopIcons.Leave, "Leave the Jam", { askToLeave(m, j) }, modifier = Modifier.testTag("jam-leave-button"))
+        Spacer(Modifier.width(4.dp))
     }
 }
 
@@ -414,7 +420,13 @@ private fun TitleRow(m: JamManager, j: Jam, t: Float, onAdd: () -> Unit, menu: B
             )
         }
         Spacer(Modifier.width(8.dp))
-        AddPill(onAdd, lerp(34.dp, 40.dp, t), Modifier.testTag("jam-add-open"))
+        // Short of room (a small phone, large text): the plus alone, so the title keeps its words.
+        val roomDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp / LocalDensity.current.fontScale
+        if (roomDp < 330) {
+            AddRound(onAdd, lerp(34.dp, 40.dp, t), Modifier.testTag("jam-add-open"))
+        } else {
+            AddPill(onAdd, lerp(34.dp, 40.dp, t), Modifier.testTag("jam-add-open"))
+        }
         Spacer(Modifier.width(6.dp))
         Box {
             RoundButton(HopIcons.More, "More", { onMenu(true) }, lerp(34.dp, 40.dp, t), Modifier.testTag("jam-more"))
@@ -423,7 +435,7 @@ private fun TitleRow(m: JamManager, j: Jam, t: Float, onAdd: () -> Unit, menu: B
                 if (j.canControl && j.upNext.any { it.id != j.current }) {
                     HopMenuItem("Clear up next", HopIcons.Trash, destructive = true) { onMenu(false); m.clearQueue() }
                 }
-                HopMenuItem("Leave the Jam", HopIcons.Leave, destructive = true) { onMenu(false); m.leaveAsk.value = true }
+                HopMenuItem("Leave the Jam", HopIcons.Leave, destructive = true) { onMenu(false); askToLeave(m, j) }
             }
         }
     }
@@ -446,6 +458,21 @@ private fun AddPill(onClick: () -> Unit, height: Dp, modifier: Modifier = Modifi
         Spacer(Modifier.width(6.dp))
         Text("Add songs", style = HopTheme.type.label, color = c.background, maxLines = 1)
     }
+}
+
+/** "Add songs" as a round plus, where the words don't fit. */
+@Composable
+private fun AddRound(onClick: () -> Unit, size: Dp, modifier: Modifier = Modifier) {
+    val c = HopTheme.colors
+    Box(
+        modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(c.text)
+            .clickable(onClickLabel = "Add songs to the queue", onClick = onClick)
+            .semantics { contentDescription = "Add songs" },
+        contentAlignment = Alignment.Center,
+    ) { Icon(HopIcons.Plus, null, Modifier.size(20.dp), tint = c.background) }
 }
 
 /** A round icon button in Hop's raised grey. */
@@ -703,6 +730,8 @@ private fun LowerArea(
             ) {
                 val removing by m.removing.collectAsStateWithLifecycle()
                 val upNext = j.upNext.count { it.id != j.current && it.id !in removing }
+                // A small phone with large text: the tabs keep their words and counts, not their icons.
+                val tabIcons = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp / LocalDensity.current.fontScale >= 330
                 for ((p, label, icon) in listOf(
                     Triple(JamSheet.Queue, if (upNext > 0) "Up next $upNext" else "Up next", HopIcons.Queue),
                     Triple(JamSheet.Chat, "Chat", HopIcons.Messages),
@@ -721,9 +750,19 @@ private fun LowerArea(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center,
                     ) {
-                        Icon(icon, null, Modifier.size(19.dp), tint = if (on) c.text else c.secondary)
-                        Spacer(Modifier.width(6.dp))
-                        Text(label, style = HopTheme.type.label, color = if (on) c.text else c.secondary, maxLines = 1)
+                        if (tabIcons) {
+                            Icon(icon, null, Modifier.size(19.dp), tint = if (on) c.text else c.secondary)
+                            Spacer(Modifier.width(6.dp))
+                        }
+                        Text(
+                            label,
+                            style = HopTheme.type.label,
+                            color = if (on) c.text else c.secondary,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
                         if (p == JamSheet.Chat && unread > 0) {
                             Spacer(Modifier.width(6.dp))
                             Box(
