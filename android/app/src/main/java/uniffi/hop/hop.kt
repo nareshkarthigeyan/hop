@@ -2012,10 +2012,10 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_hop_core_checksum_method_hopnode_jam_start() and 0xFFFF) != 23128) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_hop_core_checksum_method_hopnode_friends_jams() and 0xFFFF) != 62761) {
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_friends_jams() and 0xFFFF) != 61156) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_hop_core_checksum_method_hopnode_jam_join_friend() and 0xFFFF) != 17456) {
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_jam_join_friend() and 0xFFFF) != 64081) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_jam_start_personal() and 0xFFFF) != 17457) {
@@ -3386,13 +3386,16 @@ public interface HopNodeInterface {
     fun `jamStart`(`chat`: kotlin.String, `title`: kotlin.String): JamView
     
     /**
-     * My friends' personal Jams going on now, most recently active first.
+     * My friends' personal Jams going on now, and mine (its host is me:
+     * listed while it goes on, also after I left it), most recently active
+     * first.
      */
     fun `friendsJams`(): List<FriendJamView>
     
     /**
-     * Joins `host_feed`'s personal Jam (it must let friends join). Blocks
-     * while someone in it is found: up to ~30 s.
+     * Joins `host_feed`'s personal Jam (it must let friends join), or goes
+     * back into my own (`host_feed` is me) while others are still in it.
+     * Blocks while someone in it is found: up to ~30 s.
      */
     fun `jamJoinFriend`(`hostFeed`: kotlin.String): JamView
     
@@ -5642,7 +5645,9 @@ open class HopNode: Disposable, AutoCloseable, HopNodeInterface
 
     
     /**
-     * My friends' personal Jams going on now, most recently active first.
+     * My friends' personal Jams going on now, and mine (its host is me:
+     * listed while it goes on, also after I left it), most recently active
+     * first.
      */
     @Throws(HopException::class)override fun `friendsJams`(): List<FriendJamView> {
             return FfiConverterSequenceTypeFriendJamView.lift(
@@ -5659,8 +5664,9 @@ open class HopNode: Disposable, AutoCloseable, HopNodeInterface
 
     
     /**
-     * Joins `host_feed`'s personal Jam (it must let friends join). Blocks
-     * while someone in it is found: up to ~30 s.
+     * Joins `host_feed`'s personal Jam (it must let friends join), or goes
+     * back into my own (`host_feed` is me) while others are still in it.
+     * Blocks while someone in it is found: up to ~30 s.
      */
     @Throws(HopException::class)override fun `jamJoinFriend`(`hostFeed`: kotlin.String): JamView {
             return FfiConverterTypeJamView.lift(
