@@ -30,6 +30,12 @@ import social.hop.ui.jam.JamFullscreen
 import social.hop.ui.jam.JamLeaveContent
 import social.hop.ui.jam.JamSearch
 import social.hop.ui.jam.rememberJamPlayerMotion
+import social.hop.ui.jam.FullscreenButton
+import social.hop.ui.jam.JamSlot
+import social.hop.ui.jam.JamVideoArea
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.Modifier
 
 /**
  * The 0.9.1 Jam player fixes (#124): the full-screen button on the video (and the thumbnail
@@ -110,8 +116,22 @@ class JamPlayerFixShots : ScreenshotTest() {
         }
     }
 
-    // 1. The full-screen button on the video; the thumbnail and a loader until the first frame.
+    // 1. The full-screen button on the video (playing: no loader over it).
     @Test fun videoWithFullscreenButton() = shots("jam-fix-video-fullscreen-button") { Player(container(jam())) }
+
+    // 5. A joiner's player before its first frame: the thumbnail with a small loader.
+    @Test fun videoLoading() {
+        val c = container(jam())
+        val id = c.jam.jam.value!!.currentTrack!!.videoId
+        shots("jam-fix-video-loading") {
+            JamVideoArea(
+                null, JamSlot.Screen, active = false,
+                modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
+                videoId = id, playing = true, loading = true,
+                overlay = { FullscreenButton {} },
+            )
+        }
+    }
 
     @Config(qualifiers = SMALL_PHONE)
     @Test fun videoSmallLargeText() = shots("jam-fix-video-small-text13", Frame.Screen(360, 640)) { Large(1.3f) { Player(container(jam())) } }

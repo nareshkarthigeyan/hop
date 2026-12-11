@@ -487,6 +487,8 @@ internal fun JamVideoArea(
     overlay: (@Composable () -> Unit)? = null,
     /** Where the loader sits (out of the way of [overlay]'s controls). */
     loaderAt: Alignment = Alignment.Center,
+    /** Overrides [JamVideoLoader.shows] (screenshots, which have no player). */
+    loading: Boolean? = null,
 ) {
     BoxWithConstraints(
         modifier
@@ -505,7 +507,7 @@ internal fun JamVideoArea(
                     contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                 )
             }
-            if (playing && player?.state?.showsPicture(videoId) != true) {
+            if (loading ?: JamVideoLoader.shows(playing, player?.state, videoId)) {
                 Box(
                     Modifier
                         .align(loaderAt)
@@ -536,6 +538,16 @@ internal fun JamVideoArea(
             onDispose { player.overlay(slot, parent, null) }
         }
     }
+}
+
+/** The small loader on a video's thumbnail. */
+internal object JamVideoLoader {
+    /**
+     * While the room plays and a live player hasn't shown [videoId]'s first frame yet. Never
+     * once the picture is up, nor without a player (nothing is loading: screenshots, no song yet).
+     */
+    fun shows(playing: Boolean, state: JamPlayerState?, videoId: String?): Boolean =
+        playing && state != null && !videoId.isNullOrEmpty() && !state.showsPicture(videoId)
 }
 
 /**
