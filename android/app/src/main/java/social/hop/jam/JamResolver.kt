@@ -246,7 +246,7 @@ class JamResolver(
         }
 
         fun defaultPost(fetcher: SafeFetcher): (String, String) -> String? = { url, json ->
-            fetcher.post(url, json.toByteArray(Charsets.UTF_8), "application/json", PAGE_MAX_BYTES, "application/json")
+            fetcher.post(url, json.toByteArray(Charsets.UTF_8), "application/json", PAGE_MAX_BYTES, "application/json", deadlineMs = SafeFetcher.MAX_DEADLINE_MS)
                 ?.bytes?.toString(Charsets.UTF_8)
         }
 

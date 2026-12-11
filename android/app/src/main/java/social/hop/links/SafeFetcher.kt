@@ -40,11 +40,11 @@ class SafeFetcher(
      * POSTs [body] ([contentType]) to [url], under the same rules; a redirect is a failure.
      * For APIs a page itself calls (Jam reads long YouTube playlists this way).
      */
-    fun post(url: String, body: ByteArray, contentType: String, maxBytes: Int, accept: String): Response? =
-        request(url, maxBytes, accept, truncate = false, body = body to contentType)
+    fun post(url: String, body: ByteArray, contentType: String, maxBytes: Int, accept: String, deadlineMs: Long = DEADLINE_MS): Response? =
+        request(url, maxBytes, accept, truncate = false, body = body to contentType, deadlineMs = deadlineMs)
 
-    private fun request(url: String, maxBytes: Int, accept: String, truncate: Boolean, body: Pair<ByteArray, String>?): Response? {
-        val deadline = clock() + DEADLINE_MS
+    private fun request(url: String, maxBytes: Int, accept: String, truncate: Boolean, body: Pair<ByteArray, String>?, deadlineMs: Long = DEADLINE_MS): Response? {
+        val deadline = clock() + deadlineMs.coerceIn(1_000L, MAX_DEADLINE_MS)
         var current = upgrade(url) ?: return null
         repeat(MAX_REDIRECTS + 1) {
             if (clock() > deadline) return null
@@ -116,6 +116,9 @@ class SafeFetcher(
         const val MAX_REDIRECTS = 3
         const val TIMEOUT_MS = 6_000
         const val DEADLINE_MS = 12_000L
+
+        /** Longest any caller may wait (long YouTube playlists on a slow phone). */
+        const val MAX_DEADLINE_MS = 30_000L
         val ALLOWED_PORTS = setOf(443, 8443)
 
         /** Generic, so the linked site learns nothing about the app or phone beyond the IP. */
