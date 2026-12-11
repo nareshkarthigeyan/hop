@@ -65,10 +65,11 @@ class JamKeepGoingTest {
         assertTrue(JamKeepGoing.shouldAdd(jam(members = listOf(me)), removing = emptySet(), listeningHere = true))
         // Someone else is in: they may be listening.
         assertTrue(JamKeepGoing.shouldAdd(jam(), removing = emptySet(), listeningHere = false))
-        // Played to the end: stopped.
+        // Played to the end (the phone that would have added was gone): it adds, which starts it again.
         val finished = jam(playing = false).copy(positionMs = 200_000)
         assertTrue(finished.finished)
-        assertFalse(JamKeepGoing.shouldAdd(finished, removing = emptySet(), listeningHere = true))
+        assertTrue(JamKeepGoing.shouldAdd(finished, removing = emptySet(), listeningHere = true))
+        assertFalse(JamKeepGoing.shouldAdd(finished.copy(keepGoing = false), removing = emptySet(), listeningHere = true))
     }
 
     @Test
@@ -212,6 +213,22 @@ class JamKeepGoingTest {
         assertEquals(3, s.b.jamCurrent()!!.queue.size)
         assertTrue(s.asked.isEmpty())
         assertFalse(s.b.jamCurrent()!!.keepGoing)
+        s.job.cancel()
+    }
+
+    @Test
+    fun aJamThatPlayedToItsEndStartsAgainWhenKeepItGoingIsOn() = runTest {
+        // The phone that would have added suggestions was gone while the last song played.
+        val s = setup(tracks = 1, radio = radio)
+        s.b.jamCommand(JamCommand.Ended(s.b.jamCurrent()!!.current!!))
+        advanceTimeBy(500)
+        assertTrue(s.b.jamCurrent()!!.finished)
+        s.m.setKeepGoing(true)
+        advanceTimeBy(1_000)
+        val j = s.b.jamCurrent()!!
+        assertEquals(listOf("video000001", "radio000001", "radio000002", "radio000003"), j.queue.map { it.videoId })
+        assertTrue(j.playing)
+        assertEquals("radio000001", j.currentTrack!!.videoId)
         s.job.cancel()
     }
 
