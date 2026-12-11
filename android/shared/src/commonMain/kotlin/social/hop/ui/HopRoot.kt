@@ -19,6 +19,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.statusBars
@@ -170,6 +172,8 @@ fun HopRoot(
     onDeepLinkHandled: () -> Unit = {},
     /** Forces reduced motion; UI tests pass true so looping animations never block idling. */
     reducedMotion: Boolean? = null,
+    /** Phone: tabs at the bottom. Desktop: a rail, a centred column and two-pane chats. */
+    frame: RootFrame = RootFrame.Phone,
 ) {
     // feed: Settings > Appearance, applied at once.
     val look by container.feedLocal.state.collectAsStateWithLifecycle()
@@ -188,7 +192,7 @@ fun HopRoot(
                     value = container.clock()
                 }
             }
-            CompositionLocalProvider(LocalNavigator provides navigator, LocalNow provides now) {
+            CompositionLocalProvider(LocalNavigator provides navigator, LocalNow provides now, LocalRootFrame provides frame) {
                 RootContent(container, navigator, deepLink, onDeepLinkHandled)
             }
         }
@@ -249,7 +253,19 @@ private fun RootContent(container: AppContainer, nav: Navigator, deepLink: Strin
     val jamBarOffTabs = jamNow != null && !jamExpanded && route !in Routes.tabs
     Box(Modifier.fillMaxSize().background(c.background).semantics { testTagsAsResourceId = true }) {
         ConsentInterstitial(Modifier.zIndex(10f), onOnboarding = route == Routes.ONBOARDING || route == Routes.SPLASH)
-        Column(Modifier.fillMaxSize().nudgeShake()) { // chat lane (#99): a nudge shakes the screen
+        val desktop = LocalRootFrame.current == RootFrame.Desktop
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+        val twoPane = desktop && DesktopLayout.isChat(route) && maxWidth >= DesktopLayout.TwoPaneFrom
+        androidx.compose.foundation.layout.Row(Modifier.fillMaxSize()) {
+        if (desktop && DesktopLayout.showsRail(route)) {
+            NavRail(route, state, nav)
+            social.hop.ui.components.VerticalHairline(Modifier.fillMaxHeight())
+        }
+        if (twoPane) {
+            ChatListPane()
+            social.hop.ui.components.VerticalHairline(Modifier.fillMaxHeight())
+        }
+        Column(Modifier.weight(1f).fillMaxSize().nudgeShake()) { // chat lane (#99): a nudge shakes the screen
             val callBarShown = call != null && callMinimized && call?.ended == false
             AnimatedVisibility(callBarShown, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
                 val last = remember { mutableStateOf(call) }
@@ -265,27 +281,33 @@ private fun RootContent(container: AppContainer, nav: Navigator, deepLink: Strin
             ) {
                 val reduced = HopTheme.reducedMotion
                 CompositionLocalProvider(LocalSharedScope provides this) {
+                    // Desktop: screens keep the phone's width, centred in the window.
+                    val column = if (desktop && DesktopLayout.showsRail(route)) Modifier.fillMaxHeight().widthIn(max = desktopColumn(route)).fillMaxWidth() else Modifier.fillMaxSize()
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                     NavHost(
                         navController = nav.controller,
                         startDestination = Routes.SPLASH,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = column,
                         // Reduced motion: screens swap with a short fade instead of sliding.
                         enterTransition = { if (reduced) reducedEnter(this) else enter(this) },
                         exitTransition = { if (reduced) reducedExit(this) else exit(this) },
                         popEnterTransition = { if (reduced) reducedEnter(this) else popEnter(this) },
                         popExitTransition = { if (reduced) reducedExit(this) else popExit(this) },
                     ) { graph() }
+                    }
                 }
             }
             // jam: docked above the bottom bar (or the keyboard); no picture while something covers it
             social.hop.ui.jam.JamMiniBar(aboveKeyboard = route !in Routes.tabs, showVideo = viewer == null && (call == null || callMinimized))
             AnimatedVisibility(
-                visible = route in Routes.tabs,
+                visible = route in Routes.tabs && !desktop,
                 enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
                 exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(),
             ) {
                 BottomBar(route, state, nav)
             }
+        }
+        }
         }
         AnimatedVisibility(
             visible = viewer != null,
@@ -616,10 +638,14 @@ private fun ConsentInterstitial(modifier: Modifier, onOnboarding: Boolean) {
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val activity = social.hop.platform.LocalPlatformActivity.current
     androidx.compose.ui.backhandler.BackHandler { activity?.let { social.hop.platform.finishActivity(it) } }
-    social.hop.ui.onboarding.ConsentScreen(
-        onAgree = { scope.launch { container.prefs.setConsent(social.hop.ui.onboarding.Consent.VERSION, container.clock()) } },
-        onBack = null,
-        update = s.consentVersion > 0,
-        modifier = modifier.statusBarsPadding(),
-    )
+    val desktop = LocalRootFrame.current == RootFrame.Desktop
+    // Desktop: the phone-width card in the middle of the window.
+    Box(if (desktop) modifier.fillMaxSize().background(HopTheme.colors.background) else modifier, contentAlignment = Alignment.TopCenter) {
+        social.hop.ui.onboarding.ConsentScreen(
+            onAgree = { scope.launch { container.prefs.setConsent(social.hop.ui.onboarding.Consent.VERSION, container.clock()) } },
+            onBack = null,
+            update = s.consentVersion > 0,
+            modifier = (if (desktop) Modifier.widthIn(max = DesktopLayout.Column) else Modifier).statusBarsPadding(),
+        )
+    }
 }

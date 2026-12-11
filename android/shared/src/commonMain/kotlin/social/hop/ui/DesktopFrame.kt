@@ -1,0 +1,166 @@
+package social.hop.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import social.hop.ui.avatar.Avatar
+import social.hop.ui.common.LocalAppContainer
+import social.hop.ui.components.CountBadge
+import social.hop.ui.components.HopIcons
+import social.hop.ui.components.HopMark
+import social.hop.ui.components.UnreadDot
+import social.hop.ui.theme.HopTheme
+import social.hop.util.rememberHaptics
+
+/**
+ * How the app's screens are framed. The phone puts the tabs at the bottom; the desktop app
+ * (docs/DESKTOP.md) puts them in a rail on the left, keeps screens in a phone-width column in
+ * the middle, and shows a chat next to the chat list when the window is wide enough.
+ */
+enum class RootFrame { Phone, Desktop }
+
+val LocalRootFrame = staticCompositionLocalOf { RootFrame.Phone }
+
+object DesktopLayout {
+    /** The column screens are laid out in (the phone's width, roughly). */
+    val Column: Dp = 600.dp
+    /** A chat is a little wider: bubbles use up to 80% of it. */
+    val ChatColumn: Dp = 760.dp
+    /** The chat list beside an open chat. */
+    val ListPane: Dp = 360.dp
+    /** Window width from which a chat opens beside the list. */
+    val TwoPaneFrom: Dp = 980.dp
+    val RailWidth: Dp = 96.dp
+
+    private val chatRoutes = setOf(Routes.CHAT, Routes.GROUP)
+
+    fun isChat(route: String?): Boolean = route in chatRoutes
+
+    /** Frame chrome (rail) shows once past the splash and onboarding. */
+    fun showsRail(route: String?): Boolean = route != null && route != Routes.SPLASH && route != Routes.ONBOARDING
+}
+
+/** The tabs as a rail: the Hop mark, the five tabs with their badges, then Settings. New post stays the screens' own button, as on the phone. */
+@Composable
+internal fun NavRail(route: String?, state: RootState, nav: Navigator) {
+    val c = HopTheme.colors
+    val haptics = rememberHaptics()
+    val swipe = LocalAppContainer.current.tabSwipe
+    fun open(r: String) {
+        swipe.reset(r)
+        nav.tab(r)
+    }
+    Column(
+        Modifier.width(DesktopLayout.RailWidth).fillMaxHeight().background(c.background).padding(vertical = 18.dp).testTag("nav-rail"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        HopMark(size = 30.dp)
+        Spacer(Modifier.height(18.dp))
+
+        @Composable
+        fun item(r: String, icon: ImageVector, selectedIcon: ImageVector, label: String, badge: Boolean = false, count: Int = 0) {
+            val selected = route == r || (r == Routes.MESSAGES && DesktopLayout.isChat(route))
+            RailItem(label, selected, tag = "tab-$r", onClick = { if (!selected) haptics.select(); open(r) }) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(if (selected) selectedIcon else icon, null, Modifier.size(25.dp), tint = if (selected) c.text else c.secondary)
+                    if (badge) UnreadDot(Modifier.offset(x = 12.dp, y = (-10).dp), size = 7.dp)
+                    CountBadge(count, Modifier.align(Alignment.Center).offset(x = 14.dp, y = (-10).dp), minSize = 17.dp, tag = "badge-$r")
+                }
+            }
+        }
+        item(Routes.HOME, HopIcons.Home, HopIcons.HomeFilled, "Home")
+        item(Routes.DISCOVER, HopIcons.Discover, HopIcons.DiscoverFilled, "Discover")
+        item(Routes.NOTIFICATIONS, HopIcons.Bell, HopIcons.BellFilled, "Notifications", badge = state.unreadNotifications > 0)
+        item(Routes.MESSAGES, HopIcons.Messages, HopIcons.MessagesFilled, "Messages", count = state.unreadMessages)
+        RailItem("You", route == Routes.ME, tag = "tab-me", onClick = { haptics.select(); open(Routes.ME) }) {
+            val me = state.me
+            if (me != null) {
+                Box(
+                    Modifier
+                        .size(30.dp)
+                        .then(
+                            if (route == Routes.ME) {
+                                Modifier.background(c.text, social.hop.ui.avatar.AvatarOutline).padding(2.dp)
+                                    .background(c.background, social.hop.ui.avatar.AvatarOutline).padding(1.5.dp)
+                            } else {
+                                Modifier.padding(3.5.dp)
+                            },
+                        ),
+                ) { Avatar(me, 23.dp) }
+            } else {
+                Box(Modifier.size(30.dp))
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        RailItem("Settings", route == Routes.SETTINGS, tag = "rail-settings", onClick = { nav.go(Routes.SETTINGS) }) {
+            Icon(HopIcons.Settings, null, Modifier.size(24.dp), tint = if (route == Routes.SETTINGS) c.text else c.secondary)
+        }
+    }
+}
+
+@Composable
+private fun RailItem(label: String, selected: Boolean, tag: String, onClick: () -> Unit, icon: @Composable () -> Unit) {
+    val c = HopTheme.colors
+    Column(
+        Modifier
+            .width(84.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (selected) c.raised else androidx.compose.ui.graphics.Color.Transparent)
+            .clickable(remember { MutableInteractionSource() }, null, role = Role.Tab, onClick = onClick)
+            .padding(vertical = 8.dp)
+            .semantics { contentDescription = label }
+            .testTag(tag),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(Modifier.height(30.dp), contentAlignment = Alignment.Center) { icon() }
+        Spacer(Modifier.height(3.dp))
+        Text(label, style = HopTheme.type.caption, color = if (selected) c.text else c.secondary, maxLines = 1)
+    }
+}
+
+/** Beside an open chat on a wide window: the chat list. */
+@Composable
+internal fun ChatListPane(modifier: Modifier = Modifier) {
+    Box(modifier.width(DesktopLayout.ListPane).fillMaxHeight().testTag("chat-list-pane")) {
+        social.hop.ui.messages.MessagesScreen()
+    }
+}
+
+/** The width a screen gets inside the desktop frame. */
+internal fun desktopColumn(route: String?): Dp = if (DesktopLayout.isChat(route)) DesktopLayout.ChatColumn else DesktopLayout.Column
+
+@Composable
+internal fun FillWidth(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Box(modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) { content() }
+}
+
