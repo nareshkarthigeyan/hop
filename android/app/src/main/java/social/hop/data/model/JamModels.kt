@@ -36,7 +36,10 @@ data class FriendJam(
     val joined: Boolean,
     val startedMs: Long,
     val activeMs: Long,
-)
+) {
+    /** My own personal Jam (0.9.1): listed while it goes on, also after I left it, so I can go back in. */
+    val mine: Boolean get() = host.isMe
+}
 
 /** The room I am in. */
 data class Jam(

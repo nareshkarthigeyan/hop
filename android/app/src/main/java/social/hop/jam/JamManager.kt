@@ -441,6 +441,7 @@ class JamManager(
         _lines.value = emptyList()
         expanded.value = true
         startWith(tracks)
+        refreshFriends() // 0.9.1: my own shows with friends' ones
     }
 
     /** #92: joins [host]'s personal Jam (or opens it, if I'm in it already). */

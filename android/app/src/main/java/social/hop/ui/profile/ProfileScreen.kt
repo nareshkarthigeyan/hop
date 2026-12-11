@@ -568,8 +568,8 @@ fun ProfileScreen(feed: String?, sharedKey: String?, isTab: Boolean = false) {
                                 links = if (p.blocked) emptyList() else state.links,
                                 birthday = state.birthday.takeIf { !p.blocked },
                             )
-                            // jam (#92): they're in a Jam I can see (theirs or a friend's), with Join.
-                            if (!p.isMe) social.hop.ui.jam.FriendJamBar(listOf(p.feed), divider = false)
+                            // jam (#92): they're in a Jam I can see (theirs or a friend's; on mine, my own), with Join.
+                            social.hop.ui.jam.FriendJamBar(listOf(p.feed), divider = false)
                         }
                     }
                     stickyHeader("tabs") {

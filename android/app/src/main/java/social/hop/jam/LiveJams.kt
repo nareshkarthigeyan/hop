@@ -15,7 +15,8 @@ import social.hop.data.model.LiveJamKind
 /**
  * #92: every Jam I can join now, for Discover: friends' personal Jams that let friends join
  * (from their sealed announcements), and live Jams in my groups and in my private chats (their
- * newest invite, not ended). A personal Jam joins with `JamManager.join("", host feed)`; a
+ * newest invite, not ended). My own are in it too (0.9.1), marked [LiveJam.mine]: one I left
+ * while others are still in it is one I can go back into. A personal Jam joins with `JamManager.join("", host feed)`; a
  * chat's with `join(chat, invite)`.
  */
 object LiveJams {
@@ -35,6 +36,8 @@ object LiveJams {
         kind = LiveJamKind.Personal,
         chatId = "",
         inviteId = f.host.feed,
+        mine = f.mine,
+        joined = f.joined,
     )
 
     fun of(group: social.hop.data.model.Group, inviteId: String, invite: JamInvite): LiveJam = LiveJam(
@@ -47,6 +50,8 @@ object LiveJams {
         chatId = group.id,
         groupName = group.name,
         inviteId = inviteId,
+        mine = invite.host.isMe,
+        joined = invite.joined,
     )
 
     /** A Jam in my private chat with [peer] (#124: these were missing from Discover). */
@@ -59,6 +64,8 @@ object LiveJams {
         kind = LiveJamKind.Chat,
         chatId = peer.feed,
         inviteId = inviteId,
+        mine = invite.host.isMe,
+        joined = invite.joined,
     )
 
     fun nowPlaying(title: String?, artist: String?): String? = when {
@@ -69,7 +76,8 @@ object LiveJams {
 
     /** Reads them once. */
     suspend fun read(b: HopBackend, now: Long = System.currentTimeMillis()): List<LiveJam> {
-        val personal = runCatching { b.friendsJams() }.getOrDefault(emptyList()).filter { it.canJoin }.map(::of)
+        // My own personal Jam too (0.9.1), even one friends can't join: I can go back in.
+        val personal = runCatching { b.friendsJams() }.getOrDefault(emptyList()).filter { it.canJoin || it.mine }.map(::of)
         val groups = runCatching { b.groups() }.getOrDefault(emptyList())
             .filter { (it.lastTs ?: 0) > now - GROUP_HORIZON_MS }
             .mapNotNull { g ->

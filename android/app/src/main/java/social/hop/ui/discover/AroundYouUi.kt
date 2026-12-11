@@ -232,7 +232,7 @@ private fun LiveCard(item: LiveItem, onOpen: () -> Unit, onJoin: () -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Faces(item.people, LiveFace, overlap = 12.dp, max = 4)
             Spacer(Modifier.weight(1f))
-            LiveBadge(if (item is LiveItem.Jam) "Jam" else "Live")
+            LiveBadge(if (item is LiveItem.Jam) LiveNowCopy.badge(item.jam) else "Live")
         }
         Spacer(Modifier.weight(1f))
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -262,7 +262,14 @@ private fun LiveCard(item: LiveItem, onOpen: () -> Unit, onJoin: () -> Unit) {
         )
         Spacer(Modifier.height(Space.s))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            PillButton("Join", onJoin, small = true, modifier = Modifier.testTag("$tag-join"))
+            val action = if (item is LiveItem.Jam) LiveNowCopy.action(item.jam) else "Join"
+            PillButton(
+                action,
+                onJoin,
+                small = true,
+                style = if (action == "Open") ButtonStyle.Outline else ButtonStyle.Ink,
+                modifier = Modifier.testTag(if (action == "Join") "$tag-join" else "$tag-${action.lowercase()}"),
+            )
             if (item is LiveItem.Jam) {
                 Spacer(Modifier.width(Space.s))
                 Text(LiveNowCopy.listening(item.people.size), style = HopTheme.type.caption, color = c.tertiary)
