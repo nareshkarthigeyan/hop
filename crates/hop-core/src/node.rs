@@ -22,6 +22,17 @@ use tokio::task::JoinHandle;
 use crate::types::*;
 use crate::views::Ctx;
 
+/// Relays the app may use: Hop's own (fastest from here) and n0's public ones,
+/// which also give address discovery and keep working when Hop's is down.
+/// iroh makes the lowest-latency one this phone's home relay.
+pub(crate) const APP_RELAYS: &[&str] = &[
+    "https://hop-relay.nareshkarthigeyan.com/",
+    "https://use1-1.relay.n0.iroh.link/",
+    "https://usw1-1.relay.n0.iroh.link/",
+    "https://euc1-1.relay.n0.iroh.link/",
+    "https://aps1-1.relay.n0.iroh.link/",
+];
+
 pub(crate) const IDENTITY_FILE: &str = "identity.key";
 pub(crate) const DB_FILE: &str = "hop.db";
 const META_RESTORE: &str = "restore_pending";
@@ -578,7 +589,12 @@ impl HopNode {
         let mut cfg = match &self.inner.opts.net {
             Some(c) => c.clone(),
             None => {
-                let mut c = NetConfig::default();
+                let mut c = NetConfig {
+                    relay: hop_net::RelayChoice::Custom(
+                        APP_RELAYS.iter().map(|u| (*u).to_string()).collect(),
+                    ),
+                    ..NetConfig::default()
+                };
                 if self.inner.config.relay_mode {
                     c.max_outbound = 8;
                     c.max_inbound = 32;
