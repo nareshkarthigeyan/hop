@@ -26,6 +26,28 @@ compose.desktop {
             packageName = "Hop"
             packageVersion = providers.gradleProperty("hop.desktopVersion").orElse("1.0.0").get()
             vendor = "Hop"
+            description = "Hop: a social network that runs on your friends' devices"
+            // hop-core (libhop_core) goes in resources/<os>-<arch>/ (CI copies it there; see
+            // .github/workflows/desktop.yml); main() points JNA at it.
+            appResourcesRootDir.set(project.layout.projectDirectory.dir("resources"))
+            modules("java.instrument", "java.management", "jdk.unsupported", "java.naming")
+            macOS {
+                bundleID = "social.hop.desktop"
+                // Calls (phase 2) use the microphone; macOS asks once with this text (from #18).
+                infoPlist {
+                    extraKeysRawXml = """
+                        <key>NSMicrophoneUsageDescription</key>
+                        <string>Hop uses the microphone for calls and voice notes.</string>
+                        <key>NSCameraUsageDescription</key>
+                        <string>Hop uses the camera for video calls and photos.</string>
+                    """.trimIndent()
+                }
+            }
+            windows {
+                menuGroup = "Hop"
+                upgradeUuid = "6f1f6f3c-3a59-4b0e-9a55-1d2f8f5b8a10"
+            }
+            linux { packageName = "hop" }
         }
     }
 }

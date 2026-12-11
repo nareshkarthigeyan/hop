@@ -1,0 +1,124 @@
+# Hop for desktop (android/desktop, docs/DESKTOP.md): tests it and builds its installers for Windows,
+# macOS and Linux. Adapted from Swaroop's workflow for the Tauri desktop app (#18).
+#
+# Like pub-build.yml, this never touches a GitHub release itself. It runs on pull requests that touch the
+# desktop app, the shared code or the core, by hand, and when main.yml calls it with the release version.
+# Each system keeps its installer and checksum as the workflow artifact `hop-desktop-<version>-<system>`:
+#
+#   Windows  hop-<version>-windows-x64.msi
+#   macOS    hop-<version>-macos-arm64.dmg and hop-<version>-macos-x64.dmg
+#   Linux    hop-<version>-linux-x64.deb
+#
+# None of them is code-signed: Windows SmartScreen and macOS Gatekeeper ask for confirmation the first time
+# (see docs/DESKTOP.md). Signing and notarization need certificates the project does not have yet.
+name: Desktop
+
+on:
+  pull_request:
+    paths:
+      - "android/desktop/**"
+      - "android/shared/**"
+      - "android/gradle/**"
+      - "crates/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/desktop.yml"
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      version:
+        description: Version built into the installers and their names (default 0.0.0-dev)
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Windows, os: windows-latest, slug: windows-x64, res: windows-x64, lib: hop_core.dll, format: Msi, ext: msi }
+          - { name: macOS (Apple silicon), os: macos-latest, slug: macos-arm64, res: macos-arm64, lib: libhop_core.dylib, format: Dmg, ext: dmg }
+          - { name: macOS (Intel), os: macos-13, slug: macos-x64, res: macos-x64, lib: libhop_core.dylib, format: Dmg, ext: dmg }
+          - { name: Linux, os: ubuntu-22.04, slug: linux-x64, res: linux-x64, lib: libhop_core.so, format: Deb, ext: deb }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: desktop-${{ matrix.slug }}
+
+      - name: Version
+        id: v
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          VERSION="${INPUT_VERSION#v}"
+          [[ -n "$VERSION" ]] || VERSION="0.0.0-dev"
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "::error::'$VERSION' is not a version like 1.2.3"; exit 1; }
+          # jpackage wants a plain MAJOR.MINOR.PATCH with MAJOR > 0.
+          PKG="${VERSION%%-*}"; [[ "${PKG%%.*}" != "0" ]] || PKG="1.${PKG#*.}"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "pkg=$PKG" >> "$GITHUB_OUTPUT"
+
+      - name: Build hop-core
+        run: |
+          set -euo pipefail
+          cargo build -p hop-core --release
+          mkdir -p "android/desktop/resources/${{ matrix.res }}"
+          cp "target/release/${{ matrix.lib }}" "android/desktop/resources/${{ matrix.res }}/"
+
+      - name: Test
+        working-directory: android
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target
+        run: ./gradlew --no-daemon :desktop:test
+
+      - name: Build the installer
+        working-directory: android
+        run: ./gradlew --no-daemon :desktop:package${{ matrix.format }} -Phop.desktopVersion=${{ steps.v.outputs.pkg }}
+
+      - name: Name the installer
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          f="$(find android/desktop/build/compose/binaries -name '*.${{ matrix.ext }}' | head -n1)"
+          [[ -n "$f" ]] || { echo "::error::no installer found"; exit 1; }
+          cp "$f" "dist/hop-$VERSION-${{ matrix.slug }}.${{ matrix.ext }}"
+          cd dist
+          for f in *; do
+            if command -v sha256sum > /dev/null; then sha256sum "$f" > "$f.sha256"; else shasum -a 256 "$f" > "$f.sha256"; fi
+          done
+          ls -l
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hop-desktop-${{ steps.v.outputs.version }}-${{ matrix.slug }}
+          path: dist/*
+          if-no-files-found: error

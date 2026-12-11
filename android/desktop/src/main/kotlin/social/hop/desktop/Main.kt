@@ -21,6 +21,10 @@ import social.hop.ui.RootFrame
 
 /** Hop for desktop: the phone app's screens in a desktop frame (docs/DESKTOP.md). */
 fun main() {
+    // Packaged app: hop-core sits in the app's resources folder.
+    if (System.getProperty("jna.library.path") == null) {
+        System.getProperty("compose.application.resources.dir")?.let { System.setProperty("jna.library.path", it) }
+    }
     HopBuild.init(
         versionName = System.getProperty("hop.version") ?: "0.9.1",
         debug = System.getProperty("hop.debug") == "true",
