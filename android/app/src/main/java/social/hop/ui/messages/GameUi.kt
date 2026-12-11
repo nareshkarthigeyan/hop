@@ -45,6 +45,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -981,6 +982,9 @@ internal fun FullScreen(onDismiss: () -> Unit, content: @Composable () -> Unit) 
     if (LocalInlineFullScreen.current) {
         Box(Modifier.fillMaxSize()) { content() }
     } else {
-        Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) { content() }
+        Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+            // A dialog is its own window: export test tags here too, for UI automation.
+            Box(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) { content() }
+        }
     }
 }
