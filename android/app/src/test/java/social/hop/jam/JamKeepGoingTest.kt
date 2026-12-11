@@ -167,6 +167,22 @@ class JamKeepGoingTest {
     }
 
     @Test
+    fun aJamStartedWithAPlaylistQueuesAllOfItInOrder() = runTest {
+        val d = StandardTestDispatcher(testScheduler)
+        val b = FakeBackend({ 1_000_000L }, dispatcher = d, startOnboarded = true, activityDispatcher = d)
+        val job = Job()
+        val m = JamManager(b, CoroutineScope(d + job), clock = { 1_000_000L })
+        m.start()
+        val songs = (1..3).map { JamTrackInput("video%06d".format(it), "Song $it", "Artist", 200_000) }
+        m.startPersonal("Road trip", friendsCanJoin = true, tracks = songs)
+        advanceTimeBy(2_000)
+        val j = b.jamCurrent()!!
+        assertEquals(songs.map { it.videoId }, j.queue.map { it.videoId })
+        assertEquals("video000001", j.currentTrack!!.videoId)
+        job.cancel()
+    }
+
+    @Test
     fun nothingIsAddedWhilePaused() = runTest {
         val s = setup(tracks = 1, radio = radio)
         s.b.jamCommand(JamCommand.Pause)

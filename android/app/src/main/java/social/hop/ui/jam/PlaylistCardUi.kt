@@ -81,7 +81,8 @@ fun PlaylistCardFor(chat: String, item: ChatItem, card: PlaylistCard) {
             }
         },
         onPlay = {
-            val tracks = card.songs.inputs()
+            // Saved here already: the whole playlist (a card carries only the first songs).
+            val tracks = (savedCopy(lib, card)?.songs ?: card.songs).inputs()
             if (jam != null) {
                 container.jam.add(tracks)
                 container.jam.expanded.value = true
@@ -92,9 +93,20 @@ fun PlaylistCardFor(chat: String, item: ChatItem, card: PlaylistCard) {
     )
 }
 
-/** Saved already: one of my playlists has this name and starts with these songs. */
-private fun isSaved(lib: MusicLibraryState, card: PlaylistCard): Boolean = lib.playlists.any { p ->
-    p.name.startsWith(card.name) && p.songs.take(card.songs.size).map { it.videoId } == card.songs.map { it.videoId }
+/**
+ * Saved already: one of my playlists came from the same YouTube playlist, or (made on a phone)
+ * has this name and starts with these songs. YouTube may list an imported playlist a little
+ * differently to each phone, so the source is what counts when there is one.
+ */
+internal fun isSaved(lib: MusicLibraryState, card: PlaylistCard): Boolean = savedCopy(lib, card) != null
+
+/** My saved copy of [card]'s playlist, if I have one. */
+internal fun savedCopy(lib: MusicLibraryState, card: PlaylistCard): social.hop.jam.Playlist? = lib.playlists.firstOrNull { p ->
+    if (card.source != null) {
+        p.source == card.source
+    } else {
+        p.name.startsWith(card.name) && p.songs.take(card.songs.size).map { it.videoId } == card.songs.map { it.videoId }
+    }
 }
 
 @Composable

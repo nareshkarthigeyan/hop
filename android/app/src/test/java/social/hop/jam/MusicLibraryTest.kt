@@ -164,6 +164,22 @@ class MusicLibraryTest {
     }
 
     @Test
+    fun aSavedCardShowsAsSaved() {
+        val many = (1..200).map { Song("v%010d".format(it), "A fairly long song title number $it", "Some Artist", 200_000) }
+        val card = PlaylistCards.read(PlaylistCards.card(Playlist("p1", "Road trip", many, 0, 0, "PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI")))!!
+        val lib = library()
+        assertFalse(social.hop.ui.jam.isSaved(lib.current, card))
+        // YouTube gave this phone the playlist in another order: still the same one.
+        lib.createPlaylist(card.name, card.songs.reversed().drop(3), card.source)
+        assertTrue(social.hop.ui.jam.isSaved(lib.current, card))
+        // Made on a phone (no source): the name and first songs say it.
+        val mine = PlaylistCards.read(PlaylistCards.card(Playlist("p2", "Gym", many.take(5), 0, 0)))!!
+        assertFalse(social.hop.ui.jam.isSaved(lib.current, mine))
+        lib.createPlaylist(mine.name, mine.songs)
+        assertTrue(social.hop.ui.jam.isSaved(lib.current, mine))
+    }
+
+    @Test
     fun aCardThatDoesntReadIsNull() {
         assertNull(PlaylistCards.read("nope"))
         assertNull(PlaylistCards.read("""{"t":"","s":[["kJQP7kiw5Fk","x","y",1]]}"""))
