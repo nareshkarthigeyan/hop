@@ -42,7 +42,6 @@ class NetworkWatchdog(
     private var failedRestarts = 0
     private var pubMissingSince: Long? = null
     private var lastPubNudge: Long? = null
-    private var lastEvent: Long? = null
 
     /** Restarts so far (tests, logs). */
     @Volatile var restarts: Int = 0
@@ -50,15 +49,11 @@ class NetworkWatchdog(
 
     /**
      * Android saw a network change, or the app came back to the front: tell
-     * the core at once. Callbacks firing together (within [EVENT_DEBOUNCE_MS])
-     * count once; the core folds longer bursts into one redial now and one
-     * after the network settles.
+     * the core at once. Every event goes through: a network that becomes the
+     * default and is validated a moment later needs both, and the core folds
+     * a burst into one redial now and one after the network settles.
      */
     suspend fun networkEvent(why: String) {
-        val now = clock()
-        val last = lastEvent
-        if (last != null && now - last in 0 until EVENT_DEBOUNCE_MS) return
-        lastEvent = now
         log("network event ($why): telling the core")
         runCatching { backend.networkChanged() }
     }
@@ -151,7 +146,6 @@ class NetworkWatchdog(
         /** ...doubling after each one that did not help, up to this. */
         const val RESTART_MAX_MS = 30 * 60_000L
         const val PUB_NUDGE_EVERY_MS = 60_000L
-        const val EVENT_DEBOUNCE_MS = 300L
         /** How often the app checks while on screen. */
         const val FOREGROUND_EVERY_MS = 5_000L
     }

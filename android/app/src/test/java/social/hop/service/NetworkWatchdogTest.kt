@@ -149,14 +149,14 @@ class NetworkWatchdogTest {
     }
 
     @Test
-    fun networkEventsTellTheCoreAndCollapseBursts() = runTest(dispatcher) {
+    fun everyNetworkEventReachesTheCore() = runTest(dispatcher) {
+        // A new default network and its validation a moment later both count:
+        // the core folds bursts itself.
         dog.networkEvent("available")
         now += 100
         dog.networkEvent("validated")
-        assertEquals("callbacks fired together count once", 1, node.nudges)
-        now += 1_000
-        dog.networkEvent("lost")
         assertEquals(2, node.nudges)
+        assertEquals(0, node.restarts)
     }
 
     private fun roundTo5(s: Long) = (s + 2) / 5 * 5
