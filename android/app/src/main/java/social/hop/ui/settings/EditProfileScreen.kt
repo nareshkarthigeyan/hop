@@ -288,7 +288,7 @@ fun EditProfileScreen() {
             Row(Modifier.padding(Space.page)) {
                 Text("Handle", style = HopTheme.type.callout, color = c.secondary, modifier = Modifier.weight(0.3f))
                 Column(Modifier.weight(0.7f)) {
-                    Text("@${me.handle}", style = HopTheme.type.callout, color = c.text)
+                    Text("@${me.handle}", style = HopTheme.meta(HopTheme.type.callout), color = c.text)
                     Text("Handles come from your key and never change.", style = HopTheme.type.caption, color = c.tertiary, modifier = Modifier.padding(top = 2.dp))
                 }
             }

@@ -288,7 +288,7 @@ private fun NotificationCard(n: NotificationGroup, isNew: Boolean, onClick: () -
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, false),
                     )
-                    Text(" · ${Format.relative(n.ts, now)}", style = HopTheme.type.callout, color = c.secondary, maxLines = 1)
+                    Text(" · ${Format.relative(n.ts, now)}", style = HopTheme.meta(HopTheme.type.callout), color = c.secondary, maxLines = 1)
                 }
                 n.post?.let { post ->
                     Spacer(Modifier.height(6.dp))

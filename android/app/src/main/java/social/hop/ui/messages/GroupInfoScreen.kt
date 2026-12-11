@@ -458,7 +458,7 @@ private fun MemberRow(p: Profile, role: String?, onProfile: () -> Unit, onOption
         Spacer(Modifier.width(Space.m))
         Column(Modifier.weight(1f)) {
             Text(if (p.isMe) "You" else p.name, style = HopTheme.type.headline, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("@${p.handle}", style = HopTheme.type.callout, color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("@${p.handle}", style = HopTheme.meta(HopTheme.type.callout), color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (role != null) {
             Text(
@@ -524,7 +524,7 @@ private fun MemberSheet(
             Spacer(Modifier.width(Space.m))
             Column(Modifier.weight(1f)) {
                 Text(if (p.isMe) "You" else p.name, style = HopTheme.type.headline, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("@${p.handle}" + (roleLabel(role)?.let { " · $it" } ?: ""), style = HopTheme.type.callout, color = c.secondary, maxLines = 1)
+                Text("@${p.handle}" + (roleLabel(role)?.let { " · $it" } ?: ""), style = HopTheme.meta(HopTheme.type.callout), color = c.secondary, maxLines = 1)
             }
         }
         Hairline()

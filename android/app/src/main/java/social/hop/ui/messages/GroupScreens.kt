@@ -178,7 +178,7 @@ internal fun GroupRow(group: Group, onClick: () -> Unit, onLongClick: (() -> Uni
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(group.name, style = HopTheme.type.headline, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, false))
                     Text(" · ${group.members.size}", style = HopTheme.type.callout, color = c.secondary, maxLines = 1)
-                    group.lastTs?.let { Text(" · ${Format.relative(it, now)}", style = HopTheme.type.callout, color = c.secondary, maxLines = 1) }
+                    group.lastTs?.let { Text(" · ${Format.relative(it, now)}", style = HopTheme.meta(HopTheme.type.callout), color = c.secondary, maxLines = 1) }
                 }
                 PreviewText(preview ?: PreviewLine(null, null, group.lastText ?: "New group", false), unread, Modifier.padding(top = 2.dp))
             }
@@ -249,7 +249,7 @@ private fun SelectRow(p: Profile, selected: Boolean, onToggle: () -> Unit) {
         Spacer(Modifier.width(Space.m))
         Column(Modifier.weight(1f)) {
             Text(p.name, style = HopTheme.type.headline, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("@${p.handle}" + (Format.hops(p.hop)?.let { " · $it" } ?: ""), style = HopTheme.type.callout, color = c.secondary, maxLines = 1)
+            Text("@${p.handle}" + (Format.hops(p.hop)?.let { " · $it" } ?: ""), style = HopTheme.meta(HopTheme.type.callout), color = c.secondary, maxLines = 1)
         }
         Box(
             Modifier

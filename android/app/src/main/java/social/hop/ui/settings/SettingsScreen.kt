@@ -238,7 +238,7 @@ fun SettingsScreen() {
                     Spacer(Modifier.width(Space.m))
                     Column(Modifier.weight(1f)) {
                         Text(me.name, style = HopTheme.type.title, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("@${me.handle}", style = HopTheme.type.callout, color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("@${me.handle}", style = HopTheme.meta(HopTheme.type.callout), color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     Icon(HopIcons.Chevron, null, Modifier.size(18.dp), tint = c.tertiary)
                 }

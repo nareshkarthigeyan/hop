@@ -784,7 +784,7 @@ private fun ProfileStep(state: OnboardingState, vm: OnboardingViewModel) {
             Row {
                 Text("Leave it blank to be ", style = HopTheme.type.caption, color = c.tertiary)
                 Text(me.generatedName, style = HopTheme.type.caption, color = c.secondary, modifier = Modifier.testTag("reveal-name"))
-                Text(" · @${me.handle}", style = HopTheme.type.caption, color = c.tertiary)
+                Text(" · @${me.handle}", style = HopTheme.meta(HopTheme.type.caption), color = c.tertiary)
             }
             if (state.error != null) {
                 Spacer(Modifier.height(Space.m))

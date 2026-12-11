@@ -768,7 +768,7 @@ private fun ProfileHeader(
             social.hop.ui.karma.FeedKarmaPill(p.feed, p.isMe, Modifier.padding(start = 8.dp).alignByBaseline(), exact = true, large = true)
         }
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
-            Text("@${p.handle}", style = HopTheme.type.callout, color = c.secondary)
+            Text("@${p.handle}", style = HopTheme.meta(HopTheme.type.callout), color = c.secondary)
             if (friendState == social.hop.data.FriendState.Incoming) {
                 Spacer(Modifier.width(8.dp))
                 Text(
