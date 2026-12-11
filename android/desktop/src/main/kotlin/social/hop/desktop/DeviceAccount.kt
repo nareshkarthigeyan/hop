@@ -3,11 +3,12 @@ package social.hop.desktop
 import java.io.File
 
 /**
- * Which account this computer runs, and in what role. The seam for one account on many
- * devices (#126): today the desktop always has its own account ([Role.Main]: created or
- * restored here, like a phone). When pairing lands, a [Role.Linked] account is one whose keys
- * a main device handed over; it lives in its own folder so unlinking (or the auto-off timer)
- * can drop it without touching anything else. The UI reads nothing from here except [role].
+ * Which account this computer runs, and in what role (#126, docs/MULTI_DEVICE.md). [Role.Main]:
+ * created or restored here, like a phone (for people without an Android phone). [Role.Linked]:
+ * linked to another device's account from onboarding ("I already use Hop on another device");
+ * it has a device key of its own, and signing out (by hand, from the main device, or when the
+ * session ends) erases [dataDir]. Both live in the same folder: one account per computer.
+ * The role comes from the core ([DesktopApp.refreshRole]).
  */
 data class DeviceAccount(
     val role: Role,
@@ -18,7 +19,7 @@ data class DeviceAccount(
         /** The account's own device (created or restored from the backup words here). */
         Main,
 
-        /** A device paired to a main device's account (#126, not built yet). */
+        /** Linked to another device's account (#126): reads on its own, asks the main device to publish. */
         Linked,
     }
 
@@ -53,7 +54,7 @@ data class DeviceAccount(
             }
         }
 
-        /** Today's only kind: this computer's own account in [dir]. */
+        /** This computer's account in [dir]; [DesktopApp.refreshRole] sets the role from the core. */
         fun main(dir: File = defaultDataDir()) = DeviceAccount(Role.Main, dir)
     }
 }

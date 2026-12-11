@@ -61,7 +61,7 @@ fun main() {
         var visible by remember { mutableStateOf(true) }
         val tray = rememberTrayState()
         val quit = {
-            app.stop()
+            app.quit()
             social.hop.jam.DesktopJamEngine.shutdown()
             exitApplication()
         }
@@ -97,7 +97,10 @@ fun main() {
                 social.hop.jam.JamPlayback.player.value?.attach()
                 window.minimumSize = java.awt.Dimension(420, 560)
                 window.addWindowFocusListener(object : java.awt.event.WindowFocusListener {
-                    override fun windowGainedFocus(e: java.awt.event.WindowEvent?) { DesktopNotifier.windowFocused = true }
+                    override fun windowGainedFocus(e: java.awt.event.WindowEvent?) {
+                        DesktopNotifier.windowFocused = true
+                        social.hop.data.DeviceEvents.used(app.container) // a linked device's idle limit
+                    }
                     override fun windowLostFocus(e: java.awt.event.WindowEvent?) { DesktopNotifier.windowFocused = false }
                 })
                 FileDrop.install(window, app.container)
@@ -130,10 +133,33 @@ private fun shortcut(e: KeyEvent): Boolean {
 private val tabKeys = listOf(Key.One, Key.Two, Key.Three, Key.Four, Key.Five)
 
 /** The running app: context, backend and container for one [DeviceAccount]. */
-class DesktopApp(val account: DeviceAccount, val context: DesktopContext, val container: AppContainer) {
+class DesktopApp(account: DeviceAccount, val context: DesktopContext, val container: AppContainer) {
+    /** This computer's account and its role; [DeviceAccount.Role.Linked] once the core says so. */
+    @Volatile var account: DeviceAccount = account
+        private set
+
     /** Stops the node before the process ends. */
     fun stop() {
         (container.backend as? RustBackend)?.let { b -> kotlinx.coroutines.runBlocking { runCatching { kotlinx.coroutines.withTimeout(3_000) { b.close() } } } }
+    }
+
+    /**
+     * Quit (tray menu, Cmd+Q): stops the node. A linked device whose session is "until Hop
+     * closes" is erased here: the core drops its keys, then this computer's data folder goes.
+     */
+    fun quit() {
+        val wipe = kotlinx.coroutines.runBlocking { kotlinx.coroutines.withTimeoutOrNull(3_000) { social.hop.data.DeviceEvents.closing(container) } ?: false }
+        stop()
+        if (wipe) {
+            DesktopExit.markSignOut(account.dataDir) // finished at the next start if this is cut short
+            DesktopExit.applyPendingSignOut(account.dataDir)
+        }
+    }
+
+    /** Reads the role from the core (it knows whether this computer was linked). */
+    suspend fun refreshRole() {
+        val linked = runCatching { container.backend.isLinkedDevice() }.getOrDefault(false)
+        account = account.copy(role = if (linked) DeviceAccount.Role.Linked else DeviceAccount.Role.Main)
     }
 
     companion object {
@@ -147,10 +173,12 @@ class DesktopApp(val account: DeviceAccount, val context: DesktopContext, val co
             val container = AppContainer(context, core, prefs, isDemo = false)
             container.platform.start()
             DesktopEvents.start(container)
+            // multi-device (#126): signed out from the main device, or made the main device.
+            social.hop.data.DeviceEvents.start(container)
             // The Jam's video player (Chromium) is shared by every account on this computer.
             social.hop.jam.DesktopJamEngine.baseDir = DeviceAccount.sharedCacheDir()
             social.hop.jam.JamPlayback.start(container)
-            return DesktopApp(account, context, container)
+            return DesktopApp(account, context, container).also { app -> container.scope.launch { app.refreshRole() } }
         }
 
         /** hop-core through JNA: libhop_core next to the app (packaged) or from -Djna.library.path (development). */

@@ -658,6 +658,7 @@ private fun Welcome(state: OnboardingState, onCreate: () -> Unit, onRestore: () 
             PillButton("Get started", onCreate, style = ButtonStyle.Accent, enabled = !state.busy, modifier = Modifier.fillMaxWidth().testTag("create-identity"))
             Spacer(Modifier.height(Space.s))
             PillButton("I have backup words", onRestore, style = ButtonStyle.Quiet, enabled = !state.busy, modifier = Modifier.fillMaxWidth().testTag("restore-identity"))
+            Spacer(Modifier.height(Space.s))
             PillButton("I already use Hop on another device", onLink, style = ButtonStyle.Quiet, enabled = !state.busy, modifier = Modifier.fillMaxWidth().testTag("link-this-device-open"))
         },
     )

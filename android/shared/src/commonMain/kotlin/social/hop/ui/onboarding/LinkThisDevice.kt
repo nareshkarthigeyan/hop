@@ -105,11 +105,17 @@ fun LinkThisDeviceScreen(onBack: () -> Unit) {
     ) {
         Text("Use your account here", style = HopTheme.type.title, color = c.text)
         Text(
-            "On the device you already use, open Settings → Devices → Link a device. Scan the code it shows, or paste it below.",
+            if (social.hop.ui.LocalRootFrame.current == social.hop.ui.RootFrame.Desktop) {
+                "On the device you already use, open Settings → Devices → Link a device, then copy the code it shows and paste it below."
+            } else {
+                "On the device you already use, open Settings → Devices → Link a device. Scan the code it shows, or paste it below."
+            },
             style = HopTheme.type.callout,
             color = c.secondary,
         )
-        PillButton("Scan code", scan, style = ButtonStyle.Outline, enabled = !s.waiting, modifier = Modifier.fillMaxWidth())
+        // A computer has no camera to scan with: the code is pasted.
+        val desktop = social.hop.ui.LocalRootFrame.current == social.hop.ui.RootFrame.Desktop
+        if (!desktop) PillButton("Scan code", scan, style = ButtonStyle.Outline, enabled = !s.waiting, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(
             value = s.code,
             onValueChange = vm::onCode,

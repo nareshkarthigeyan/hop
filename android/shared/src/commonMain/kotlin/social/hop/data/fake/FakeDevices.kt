@@ -13,15 +13,15 @@ import social.hop.data.model.HopEvent
 import social.hop.data.model.HopException
 
 /**
- * multi-device (#126) for the demo network: this phone is the main device; a link code
+ * multi-device (#126) for the demo network: this device is the main device; a link code
  * brings in a pretend laptop that asks to be approved a moment later.
  */
-class FakeDevices(private val clock: () -> Long) : DeviceBackend {
+open class FakeDevices(private val clock: () -> Long) : DeviceBackend {
     var emit: (HopEvent) -> Unit = {}
     private val scope = CoroutineScope(Dispatchers.Default)
 
     private val list = mutableListOf(
-        DeviceInfo("main", "This phone", DeviceKind.PHONE, isMain = true, thisDevice = true, addedMs = 0, lastActiveMs = null, session = null, endsMs = null),
+        DeviceInfo("main", social.hop.platform.DeviceWords.thisDeviceCap, DeviceKind.PHONE, isMain = true, thisDevice = true, addedMs = 0, lastActiveMs = null, session = null, endsMs = null),
     )
     private var waiting: Pair<String, String>? = null
     private var next = 1
