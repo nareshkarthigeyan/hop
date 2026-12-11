@@ -1,8 +1,9 @@
 # Hop for desktop (macOS, Windows, Linux)
 
 Status: **phase 1 done** (issue #127): the module split, the shared screens on the desktop with
-the real core, the desktop frame, headless screenshots. Phase 2 (Jam, calls, files, voice
-recording, money, notifications/tray, themes) is listed under "Phase 2". The plan below is kept
+the real core, the desktop frame, headless screenshots. **Phase 2 in progress**: voice calls,
+files, voice recording, tray and notifications, keyboard shortcuts and pasted/dropped pictures
+are in; Jam waits for the 0.9.1 merge (see "Phase 2"). The plan below is kept
 as written; "Phase 1: what was built" says where the result differs.
 
 The desktop app is the Android app's Compose UI running on the JVM with Compose Multiplatform
@@ -193,19 +194,43 @@ steps 1–2 in one sitting (minutes of conflict window), then themes, then steps
 
 ## Phase 2
 
-1. **Calls**: a desktop `CallManager` on the same core call API, audio through `javax.sound`
-   (or a small native helper if latency needs it), camera through a JavaCV/webcam-capture
-   actual; the call screen is already shared.
-2. **Jam**: YouTube through KCEF, downloaded lazily on first Jam/YouTube use with a progress UI,
-   "Open in browser" as the fallback; audio-only Jams first (no KCEF needed).
-3. **Files**: the transfer manager on the desktop (`FileTransfers` actual), drag and drop into a
-   chat, save to Downloads.
-4. **Voice recording**: `javax.sound` capture to AAC/Opus matching the phone's format.
-5. **Notifications and tray**: tray icon, close-to-tray with the node running, system
-   notifications (AWT `TrayIcon` / `notify-send` / Windows toasts), Quit stops the node.
-6. **Themes**: merge feat/themes; the palettes are already shared code.
-7. **Keyboard**: Enter sends, Shift+Enter new line, Esc back, Cmd/Ctrl+K search.
-8. **Multi-device (#126)**: pairing fills `DeviceAccount.Role.Linked` and the auto-off timer.
+Done (desktop-only code in `desktopMain` and `:desktop`, so the 0.9.1 merge stays small):
+
+1. **Calls, voice only**: `CallManager.desktop.kt` runs the phone's call logic (friends rule,
+   group calls and joining one in progress, history) with `DesktopAudio`: `javax.sound` mic and
+   speaker in the core's 20 ms frames of 48 kHz mono, mixed per person (`LegMixer`). A tone ringer
+   rings and rings back. Video calls are answered and placed as voice and the call screen says
+   "Video isn't on the computer yet". Video needs an H.264 encoder/decoder and a camera: later
+   (openh264 in Rust, or JavaCV).
+2. **Files**: `FileTransfers.desktop.kt` and the phone's cards, accept sheet and Files screen
+   (`FilesUi.desktop.kt`, a copy of the phone's with AWT dialogs and files on disk; keep the two in
+   step). The core still takes file descriptors, opened through libc (macOS, Linux); downloads go
+   to `~/Downloads/Hop` (or a chosen folder) as `.part` until complete. Files dropped on an open
+   friend chat are offered to them; pictures dropped on a group go as photos. **Windows**: needs
+   the core's `file_offer_path`/`file_accept_path` (in the core, not yet in `HopBackend`).
+3. **Voice recording**: a click on the mic records into the phone's locked mode (Delete / Send);
+   `javax.sound` at 22.05 kHz mono, encoded to the phone's AAC-in-MP4 at 24 kbit/s by `afconvert`
+   (macOS) or `ffmpeg`. Without an encoder it says to record on the phone.
+4. **Tray and notifications**: closing the window keeps Hop in the tray (menu bar on macOS),
+   node running; Quit stops it. `DesktopEvents` is the desktop's `HopNotifier`: messages,
+   replies, mentions, quotes, nudges, join requests and Jam invites as system notifications while
+   the window isn't in front (or that chat isn't open), muted chats silent; it also runs the
+   notifier's background work (view-once keys and receipts, nudge kinds).
+5. **Keyboard**: Enter sends, Shift+Enter new line; Esc back (never past the first screen);
+   Cmd/Ctrl+K search, N new post, comma Settings, 1-5 the tabs. Cmd/Ctrl+V with a picture (or
+   picture files) on the clipboard sends it.
+6. **Copy**: `DeviceWords` ("this phone" / "this computer"); the shared strings switch to it after
+   the 0.9.1 merge.
+
+Next:
+
+7. **Jam**: the Jam screens are Android-only today because the player is an Android `WebView`
+   (`JamPlayer`), and 0.9.1 adds about 2,600 lines of Jam UI (music library, suggestions, playlist
+   cards). After the merge: an `expect` player behind `JamPlayerState`, the screens to
+   `commonMain`, and a desktop player on KCEF (Chromium downloaded on first use with a progress
+   bar, "Open in browser" as the fallback).
+8. **Themes**: come with the 0.9.1 merge; the palettes are already shared code.
+9. **Multi-device (#126)**: pairing fills `DeviceAccount.Role.Linked` and the auto-off timer.
 
 ## Desktop specifics
 
