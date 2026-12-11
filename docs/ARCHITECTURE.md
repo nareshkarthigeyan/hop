@@ -123,7 +123,8 @@ forked and stops replicating it past the fork point. Never panic on bad input.
      connection — are pushed live as `Push(msg)` to every peer whose Hello listed
      that feed, so posts propagate across hops without flooding.
   Extra frames: `AcceptInvite { nonce }` / `InviteAccepted { nonce }` (invite
-  handshake) and `DmNotify(msg)` (see Private messages). Full state machine,
+  handshake), `InviteDeclined { nonce, reason }` (a Jam link turned down, #130)
+  and `DmNotify(msg)` (see Private messages). Full state machine,
   limits and timeouts: `PROTOCOL.md`.
 - Peers to dial: every feed in hops 1..2 (its key is its NodeId; resolved through
   iroh discovery), invite inviters, configured pubs, DM correspondents. Keep ≤ 8
@@ -489,7 +490,27 @@ fn jam_start_personal(title, friends_can_join: bool, show_to_friends: bool) -> J
 fn friends_jams() -> Vec<FriendJamView { room, host, title, track, playing, listeners,
                                          can_join, joined, started_ms, active_ms }>
 fn jam_join_friend(host_feed: String) -> JamView             // only a friend, only with can_join
+// #130: links and private Jams
+fn jam_share_link(fresh: bool) -> String     // "hopj1.…" for my room; the same until `fresh`
+                                             // (the old one stops); public rooms only, and only
+                                             // with control or in a Jam that lets friends join
+fn jam_link_preview(code: String) -> JamLinkPreview { room, title, from: ProfileView, friends, joined }
+fn jam_join_link(code: String) -> JamView    // asks the sharer's phone; befriends it; ≤ ~60 s
+JamCommand::SetPrivate { on }                // a mode: who has control
+JamView.is_private, JamView.can_share, JamInviteView.is_private /* private, and I haven't been in it */
 ```
+
+Links (#130, `jam_links.rs`): a link names the room, its sharer and a random
+id, signed by the sharer, and holds no room token, so it can be turned off:
+opening one sends the id to the sharer's phone as an invite accept, and that
+phone (`jam_link_knock`, on `NetEvent::InviteKnock`) checks its own list of
+links (meta `jam.links`, the last 16 as `room ‖ id ‖ live/ended/closed`) against the room
+it is in, then befriends the opener and sends the room's card to their
+private chat, or declines with a reason. A private room (`Mode::Private`) is
+hidden from `friends_jams` and chat cards for anyone who hasn't been in it,
+and members refuse new people except those their own phone invited while it
+was private (`Net::jam_allow`). A relay record of a room I'm not in clears
+that room's cached card check, so cards change within seconds.
 
 Discover reads `HopBackend.liveJams()` (`social.hop.jam.LiveJams`): friends'
 joinable personal Jams plus the live Jam of each of my groups. A personal one

@@ -75,6 +75,10 @@ data class Jam(
     val unshuffled: List<Int> = emptyList(),
     /** #125, #129: Keep it going is on for the room. */
     val keepGoing: Boolean = false,
+    /** #130: private: off every list, and only people already in it or invited while it's private can join. */
+    val isPrivate: Boolean = false,
+    /** #130: I may share a link to it (it's public, and I can control it or it's a personal Jam friends can join). */
+    val canShare: Boolean = false,
 ) {
     val currentIndex: Int get() = queue.indexOfFirst { it.id == current }
     val currentTrack: JamTrack? get() = queue.firstOrNull { it.id == current }
@@ -173,6 +177,20 @@ data class JamInvite(
     val ended: Boolean,
     /** I am in this room now. */
     val joined: Boolean,
+    /** #130: the room was made private and I'm not in it: it can't be joined from here. */
+    val isPrivate: Boolean = false,
+)
+
+/** #130: what a Jam link (`hopj1.…`) says, before joining. Read on this phone; nothing is asked. */
+data class JamLinkPreview(
+    val room: String,
+    val title: String,
+    /** Who shared the link: the one who lets me in, and becomes a friend if we aren't yet. */
+    val from: Profile,
+    /** [from] and I are friends already. */
+    val friends: Boolean,
+    /** I'm in this room now. */
+    val joined: Boolean,
 )
 
 data class JamTrackInput(
@@ -202,6 +220,8 @@ sealed interface JamCommand {
     data class SetShuffle(val on: Boolean, val order: List<Int>) : JamCommand
     /** Turns Keep it going [on] or off for the room. Needs control. */
     data class SetKeepGoing(val on: Boolean) : JamCommand
+    /** #130: makes the room private ([on]) or public. Needs control. */
+    data class SetPrivate(val on: Boolean) : JamCommand
 }
 
 object JamLimits {

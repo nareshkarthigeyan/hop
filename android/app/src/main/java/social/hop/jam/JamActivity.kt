@@ -37,6 +37,8 @@ object JamActivity {
             "shuffle_off" -> "$n turned off shuffle"
             "keep_going_on" -> "$n ${JamKeepGoing.activity(true)}"
             "keep_going_off" -> "$n ${JamKeepGoing.activity(false)}"
+            "private_on" -> "$n made this Jam private"
+            "private_off" -> "$n made this Jam public"
             else -> "$n changed the queue"
         }
         return Entry(a.by, a.fromMe, text, a.kind, a.count, a.title)

@@ -362,6 +362,10 @@ class RustBackend(
         call { RustJam.startPersonal(this, title, friendsCanJoin, showToFriends) }
     override suspend fun friendsJams() = if (RustJam.AVAILABLE) call { RustJam.friendsJams(this) } else emptyList()
     override suspend fun jamJoinFriend(host: String) = call { RustJam.joinFriend(this, host) }
+    // #130: links to a Jam.
+    override suspend fun jamShareLink(fresh: Boolean) = call { RustJam.shareLink(this, fresh) }
+    override suspend fun jamLinkPreview(code: String) = call { RustJam.linkPreview(this, code) }
+    override suspend fun jamJoinLink(code: String) = call { RustJam.joinLink(this, code) }
     override fun liveJams() = if (RustJam.AVAILABLE) social.hop.jam.LiveJams.flow(this) else kotlinx.coroutines.flow.flowOf(emptyList())
     override val personalJams: Boolean get() = RustJam.AVAILABLE
 

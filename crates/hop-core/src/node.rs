@@ -689,8 +689,12 @@ impl HopNode {
                             && i.kind == ContentKind::JamRelay
                             && !self.jam_relay_ingested(&i.id)
                         {
-                            // Not my room: maybe a friend's personal Jam (#92).
+                            // Not my room: maybe a friend's personal Jam (#92),
+                            // or a chat Jam whose card should look again (#130).
                             push(&mut out, HopEvent::FriendsJamsChanged);
+                            for e in self.jam_relay_elsewhere(&i.id) {
+                                push(&mut out, e);
+                            }
                         }
                         if i.new && i.kind == ContentKind::JamLive {
                             push(&mut out, HopEvent::FriendsJamsChanged);
@@ -804,6 +808,9 @@ impl HopNode {
                     push(&mut out, HopEvent::TimelineChanged);
                 }
                 NetEvent::InviteConfirmed { .. } => push(&mut out, HopEvent::TimelineChanged),
+                // #130: someone opened one of my Jam links; or my knock was turned down.
+                NetEvent::InviteKnock { peer, nonce } => self.jam_link_knock(peer, nonce),
+                NetEvent::InviteDeclined { .. } => {}
                 NetEvent::BlobReady { hash } => {
                     // My own image fetched back (after a restore): pin it.
                     let mine = self

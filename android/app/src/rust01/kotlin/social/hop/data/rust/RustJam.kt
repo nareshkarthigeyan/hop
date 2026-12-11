@@ -27,5 +27,8 @@ internal object RustJam {
     fun startPersonal(n: HopNode, title: String, friendsCanJoin: Boolean, showToFriends: Boolean): Jam = old()
     fun friendsJams(n: HopNode): List<social.hop.data.model.FriendJam> = emptyList()
     fun joinFriend(n: HopNode, host: String): Jam = old()
+    fun shareLink(n: HopNode, fresh: Boolean): String = old()
+    fun linkPreview(n: HopNode, code: String): social.hop.data.model.JamLinkPreview = old()
+    fun joinLink(n: HopNode, code: String): Jam = old()
     fun event(e: Any): HopEvent? = null
 }

@@ -148,6 +148,8 @@ class MainActivity : ComponentActivity() {
             social.hop.data.HandleLinks.parse(intent.dataString)?.let { return social.hop.ui.Routes.profile(it.feed) }
             // profile (#68): a group link opens the join screen.
             social.hop.data.GroupLinks.parse(intent.dataString)?.let { return social.hop.ui.Routes.joinGroup(it) }
+            // #130: a Jam link opens the join screen (it adds the sharer as a friend first when we aren't).
+            social.hop.data.JamInviteLinks.parse(intent.dataString)?.let { return social.hop.ui.Routes.joinJam(it) }
         }
         val invite = when {
             intent.action == Intent.ACTION_VIEW && intent.data?.scheme == "hop" -> intent.dataString

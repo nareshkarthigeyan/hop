@@ -669,28 +669,36 @@ pub enum Mode {
     Shuffle(bool),
     /// Keep it going (#125): the acting host adds suggestions as the queue runs out.
     KeepGoing(bool),
+    /// Private (#130): off every list, and only people who have been in the
+    /// room or were invited while it is private are let in. Phones without it
+    /// skip it like any id no track has.
+    Private(bool),
 }
 
-/// The first id a [`Mode`] rides on.
-const MODE_BASE: u32 = u32::MAX - 3;
+/// The first id a [`Mode`] rides on (`Private` takes the two below it).
+const MODE_BASE: u32 = u32::MAX - 5;
 
 impl Mode {
     pub fn id(self) -> u32 {
         MODE_BASE
             + match self {
-                Mode::Shuffle(false) => 0,
-                Mode::Shuffle(true) => 1,
-                Mode::KeepGoing(false) => 2,
-                Mode::KeepGoing(true) => 3,
+                Mode::Private(false) => 0,
+                Mode::Private(true) => 1,
+                Mode::Shuffle(false) => 2,
+                Mode::Shuffle(true) => 3,
+                Mode::KeepGoing(false) => 4,
+                Mode::KeepGoing(true) => 5,
             }
     }
 
     pub fn of(id: u32) -> Option<Mode> {
         match id.checked_sub(MODE_BASE)? {
-            0 => Some(Mode::Shuffle(false)),
-            1 => Some(Mode::Shuffle(true)),
-            2 => Some(Mode::KeepGoing(false)),
-            3 => Some(Mode::KeepGoing(true)),
+            0 => Some(Mode::Private(false)),
+            1 => Some(Mode::Private(true)),
+            2 => Some(Mode::Shuffle(false)),
+            3 => Some(Mode::Shuffle(true)),
+            4 => Some(Mode::KeepGoing(false)),
+            5 => Some(Mode::KeepGoing(true)),
             _ => None,
         }
     }
@@ -703,6 +711,8 @@ pub struct Modes {
     /// Up next (track ids) as it was when shuffle went on: the order to put back.
     pub unshuffled: Vec<u32>,
     pub keep_going: bool,
+    /// #130: see [`Mode::Private`].
+    pub private: bool,
 }
 
 impl Modes {
@@ -721,6 +731,7 @@ impl Modes {
                     self.unshuffled.clear();
                 }
                 Mode::KeepGoing(on) if self.keep_going != on => self.keep_going = on,
+                Mode::Private(on) if self.private != on => self.private = on,
                 _ => continue,
             }
             changed = true;

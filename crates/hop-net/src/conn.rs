@@ -370,6 +370,9 @@ async fn reader(
             }
             Frame::AcceptInvite { nonce } => shared.handle_accept_invite(&peer, nonce),
             Frame::InviteAccepted { nonce } => shared.handle_invite_accepted(peer.remote, nonce),
+            Frame::InviteDeclined { nonce, reason } => {
+                shared.handle_invite_declined(peer.remote, nonce, reason)
+            }
             Frame::DmNotify(raw) => shared.handle_dm_notify(peer.remote, &raw),
             Frame::Seen { seq } => shared.handle_seen(peer.remote, seq),
             Frame::SeenGroup { group, seq } => shared.handle_seen_group(peer.remote, group, seq),

@@ -1,5 +1,5 @@
 use super::*;
-use crate::jam::{ControlMode, NewTrack};
+use crate::jam::{ControlMode, Mode, NewTrack};
 use proptest::prelude::*;
 use proptest::test_runner::RngSeed;
 
@@ -395,7 +395,6 @@ fn a_bridge_acts_for_a_0_8_phone_within_its_rights() {
 
 #[test]
 fn shuffle_and_keep_it_going_are_the_rooms_and_move_no_track_on_older_phones() {
-    use crate::jam::Mode;
     let p = ids();
     let (mut log, _) = room_of(&p[..3]);
     let tracks = ["aaaaaaaaaaa", "bbbbbbbbbbb", "ccccccccccc", "ddddddddddd"];
@@ -479,6 +478,70 @@ fn shuffle_and_keep_it_going_are_the_rooms_and_move_no_track_on_older_phones() {
     }
     let titles = |s: &JamState| s.queue.iter().map(|t| t.title.clone()).collect::<Vec<_>>();
     assert_eq!(titles(&old), titles(&log.view().state));
+}
+
+#[test]
+fn private_is_the_rooms_and_lets_in_only_who_was_in_or_invited() {
+    let p = ids();
+    let (mut log, _) = room_of(&p[..2]);
+    let outsider = p[3].public().0;
+    assert!(log.view().lets_in(&outsider, false), "public: anyone");
+    // B (with control, as everyone has by default) makes it private.
+    cmd(
+        &mut log,
+        &p[1],
+        2000,
+        Command::with_modes(Vec::new(), &[Mode::Private(true)]),
+    );
+    let v = log.view();
+    assert!(v.modes.private);
+    assert!(v.lets_in(&p[0].public().0, false), "people who were in");
+    assert!(v.lets_in(&p[1].public().0, false));
+    assert!(!v.lets_in(&outsider, false), "nobody new");
+    assert!(v.lets_in(&outsider, true), "unless invited while private");
+    // Someone who left may come back.
+    log.author(&p[1], 2500, Action::Leave).unwrap();
+    assert!(log.view().lets_in(&p[1].public().0, false));
+
+    // Without control nobody changes it, on any phone.
+    let mut host_only = log.view().control.clone();
+    host_only.mode = ControlMode::HostOnly;
+    log.author(&p[0], 3000, Action::Control(host_only)).unwrap();
+    join(&mut log, &p[2], 3100);
+    cmd(
+        &mut log,
+        &p[2],
+        3200,
+        Command::with_modes(Vec::new(), &[Mode::Private(false)]),
+    );
+    assert!(log.view().modes.private);
+    cmd(
+        &mut log,
+        &p[0],
+        3300,
+        Command::with_modes(Vec::new(), &[Mode::Private(false)]),
+    );
+    assert!(!log.view().modes.private);
+    assert!(log.view().lets_in(&outsider, false));
+}
+
+#[test]
+fn mode_ids_keep_their_values() {
+    // Phones that know Shuffle and Keep it going hold them at these ids; Private sits below.
+    assert_eq!(Mode::Shuffle(false).id(), u32::MAX - 3);
+    assert_eq!(Mode::Shuffle(true).id(), u32::MAX - 2);
+    assert_eq!(Mode::KeepGoing(false).id(), u32::MAX - 1);
+    assert_eq!(Mode::KeepGoing(true).id(), u32::MAX);
+    assert_eq!(Mode::Private(false).id(), u32::MAX - 5);
+    assert_eq!(Mode::Private(true).id(), u32::MAX - 4);
+    for m in [
+        Mode::Private(true),
+        Mode::Private(false),
+        Mode::KeepGoing(true),
+    ] {
+        assert_eq!(Mode::of(m.id()), Some(m));
+    }
+    assert_eq!(Mode::of(u32::MAX - 6), None);
 }
 
 #[test]
@@ -640,6 +703,10 @@ fn action_for(kind: u8, param: u32, log: &RoomLog, people: &[Identity]) -> Actio
             Vec::new(),
             &[crate::jam::Mode::KeepGoing(param.is_multiple_of(2))],
         )),
+        19 => Action::Cmd(Command::with_modes(
+            Vec::new(),
+            &[crate::jam::Mode::Private(param.is_multiple_of(2))],
+        )),
         12 => Action::Control(Control {
             mode: [
                 ControlMode::Everyone,
@@ -679,7 +746,7 @@ proptest! {
     /// them in order, with one host.
     #[test]
     fn convergence_under_reordering_and_duplication(
-        steps in proptest::collection::vec((0usize..4, 0u8..20, 0u32..50, any::<u64>()), 1..70),
+        steps in proptest::collection::vec((0usize..4, 0u8..21, 0u32..50, any::<u64>()), 1..70),
         seed in any::<u64>(),
     ) {
         let p = ids();

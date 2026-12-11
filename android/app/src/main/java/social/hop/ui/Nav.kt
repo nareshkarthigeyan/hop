@@ -66,6 +66,9 @@ object Routes {
     fun groupInvite(id: String) = "groupInvite/${Uri.encode(id)}"
     const val JOIN_GROUP = "joinGroup?code={code}"
     fun joinGroup(code: String) = "joinGroup?code=${Uri.encode(code)}"
+    // #130: a Jam link opened in Hop.
+    const val JOIN_JAM = "joinJam?code={code}"
+    fun joinJam(code: String) = "joinJam?code=${Uri.encode(code)}"
 
     // chat: pick a chat to send a post to.
     /** chat: forward message {id} of chat {chat} to other chats. */

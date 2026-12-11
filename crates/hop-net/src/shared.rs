@@ -714,21 +714,54 @@ impl Shared {
         gap
     }
 
-    /// Inviter side: `remote` proves it holds one of my invite nonces.
+    /// Inviter side: `remote` proves it holds one of my invite nonces. A
+    /// nonce that isn't one may be one of my Jam links (#130): the app
+    /// decides ([`NetEvent::InviteKnock`]) and answers with
+    /// [`SharedState::confirm_invite`] or [`SharedState::decline_invite`].
     pub fn handle_accept_invite(&self, peer: &Arc<Peer>, nonce: [u8; 16]) {
+        let known = {
+            let store = self.store();
+            // Open pubs accept anyone (joining by node id alone); otherwise
+            // the nonce must be one of my invites.
+            store.has_invite(&nonce).unwrap_or(false)
+                || (self.cfg.is_pub
+                    && (self.cfg.open_joins
+                        || nonce == hop_proto::invite::pub_nonce(store.identity())))
+        };
+        if known {
+            self.admit_invite(peer, nonce);
+        } else if !self.cfg.is_pub {
+            self.emit(NetEvent::InviteKnock {
+                peer: peer.remote,
+                nonce,
+            });
+        } else {
+            tracing::info!("unknown invite nonce from {:?}", peer.remote);
+        }
+    }
+
+    /// The app let `remote` in with `nonce` (a Jam link): as for an invite of
+    /// mine, I follow them and confirm. Needs the connection the knock came on.
+    pub fn confirm_invite(&self, remote: PublicKey, nonce: [u8; 16]) {
+        let peer = lock(&self.conns).get(&remote).cloned();
+        if let Some(p) = peer {
+            self.admit_invite(&p, nonce);
+        }
+    }
+
+    /// The app turned `remote`'s knock with `nonce` down, saying why.
+    pub fn decline_invite(&self, remote: PublicKey, nonce: [u8; 16], reason: u8) {
+        let peer = lock(&self.conns).get(&remote).cloned();
+        if let Some(p) = peer {
+            let _ = p.control.try_send(Frame::InviteDeclined { nonce, reason });
+        }
+    }
+
+    /// Lets `peer` in through `nonce`: I follow them, note it, and confirm.
+    fn admit_invite(&self, peer: &Arc<Peer>, nonce: [u8; 16]) {
         let remote = peer.remote;
         let published = {
             let mut store = self.store();
-            // Open pubs accept anyone (joining by node id alone); otherwise
-            // the nonce must be one of my invites.
-            let known = store.has_invite(&nonce).unwrap_or(false)
-                || (self.cfg.is_pub
-                    && (self.cfg.open_joins
-                        || nonce == hop_proto::invite::pub_nonce(store.identity())));
-            if !known {
-                tracing::info!("unknown invite nonce from {remote:?}");
-                return;
-            }
             if self.restoring.load(Ordering::Relaxed) {
                 tracing::info!("invite accept from {remote:?} deferred until my feed is restored");
                 lock(&self.deferred_accepts).push((remote, nonce));
@@ -831,6 +864,21 @@ impl Shared {
             .unwrap_or(false);
         if removed {
             self.emit(NetEvent::InviteConfirmed { inviter: remote });
+        }
+    }
+
+    /// #130: `remote` turned down my knock with `nonce` (one of its Jam links).
+    pub fn handle_invite_declined(&self, remote: PublicKey, nonce: [u8; 16], reason: u8) {
+        let removed = self
+            .store()
+            .remove_pending_accept(&remote, &nonce)
+            .unwrap_or(false);
+        if removed {
+            self.emit(NetEvent::InviteDeclined {
+                inviter: remote,
+                nonce,
+                reason,
+            });
         }
     }
 

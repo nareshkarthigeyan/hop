@@ -15,6 +15,7 @@ mod friends; // 0.6 friends and nudges
 mod group_links; // groups (0.8): invite links
 mod health; // growth
 mod jam; // jam
+mod jam_links; // jam: links to a Jam (#130)
 mod jam_live; // jam: personal Jams (#92)
 mod karma;
 mod link; // reconnect (#124): network changes, link health, in-process restart
@@ -45,6 +46,7 @@ pub use group_links::{
 pub use jam::{
     JamChatLine, JamCommand, JamControlMode, JamInviteView, JamTrackInput, JamTrackView, JamView,
 }; // jam
+pub use jam_links::JamLinkPreview; // jam (#130)
 pub use jam_live::FriendJamView; // jam (#92)
 pub use node::{HopNode, InviteInfo, NodeOptions, has_identity, parse_invite};
 pub use profile_lane::{BirthdayView, FriendBirthdayView, ProfileLinkView}; // profile
