@@ -1,3 +1,5 @@
+import java.time.Duration
+
 // Hop for desktop (docs/DESKTOP.md): the shared Compose UI in a desktop window.
 plugins {
     id("org.jetbrains.kotlin.jvm")
@@ -12,6 +14,8 @@ dependencies {
     testImplementation(libs.kotlinx.coroutines.swing)
     implementation(compose.desktop.currentOs)
     testImplementation(libs.junit)
+    // Headless UI tests (clicks and typing on an offscreen scene) for the device-link shots.
+    testImplementation(compose.desktop.uiTestJUnit4)
 }
 
 compose.desktop {
@@ -74,6 +78,9 @@ tasks.test {
     systemProperty("hop.shots", providers.gradleProperty("hop.shots").orElse(layout.buildDirectory.dir("shots").get().asFile.path).get())
     systemProperty("jna.library.path", coreLibDir.get())
     systemProperty("hop.shots.run", providers.gradleProperty("hop.shotsRun").orElse("false").get())
+    // The live link test (scripts/e2e/desktop_link.py): its exchange folder.
+    systemProperty("hop.live", providers.gradleProperty("hop.live").orElse("").get())
+    if (providers.gradleProperty("hop.live").isPresent) timeout.set(Duration.ofMinutes(40))
     outputs.upToDateWhen { false }
     maxHeapSize = "2g"
 }

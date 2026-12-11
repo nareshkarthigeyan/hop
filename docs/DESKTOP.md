@@ -3,7 +3,8 @@
 Status: **phase 1 done** (issue #127): the module split, the shared screens on the desktop with
 the real core, the desktop frame, headless screenshots. **Phase 2 in progress**: voice calls,
 files, voice recording, tray and notifications, keyboard shortcuts, pasted/dropped pictures,
-Jam (KCEF player), themes and "this computer" wording are in, on top of Hop 0.9.1 (see "Phase 2"). The plan below is kept
+Jam (KCEF player), themes, "this computer" wording and multi-device (main or linked) are in,
+on top of Hop 0.9.1 (see "Phase 2"). The plan below is kept
 as written; "Phase 1: what was built" says where the result differs.
 
 The desktop app is the Android app's Compose UI running on the JVM with Compose Multiplatform
@@ -239,8 +240,19 @@ Done (desktop-only code in `desktopMain` and `:desktop`, so the 0.9.1 merge stay
 
 Next:
 
-9. **Multi-device (#126)**: `feat/multi-device` joins this branch for 0.9.2; pairing fills
-   `DeviceAccount.Role.Linked` (its own data folder; the Jam engine stays in the shared cache).
+9. **Multi-device (#126)**: merged from `feat/multi-device`. The computer can be a **main
+   device** (create or restore here, for people without an Android phone; Settings → Devices
+   shows a QR code and a code to copy for the other device) or a **linked device** (onboarding →
+   "I already use Hop on another device" → consent → paste the code → compare the 6 digits).
+   `DeviceAccount.role` comes from the core (`isLinkedDevice`). The session timer counts window
+   focus as use; "Until Hop closes" sessions are erased at Quit (`DesktopApp.quit`: the core
+   drops the keys, then the data folder is wiped). A `Wiped` event (signed out from the main
+   device, session over) marks the data folder and relaunches; the next start empties it and
+   shows onboarding. Becoming the main device (handover) relaunches too. A linked computer
+   shows no backup words or Delete account, and signs out from Settings → Devices. The old
+   "one device at a time" warning is gone; a short note says not to restore the same backup
+   words on two devices. `scripts/e2e/desktop_link.py` runs a live link between the desktop
+   app (headless, the `LiveLinkTest`) and an Android emulator through a throwaway pub.
 10. Video calls (H.264 + camera), Jam overlays over the Chromium view, games and money checks.
 
 ## Desktop specifics
@@ -248,10 +260,9 @@ Next:
 - **Frame**: `NavigationRail` (Home, Discover, Messages, Notifications, Profile, Settings) on the
   left; the phone's screens in a centred column; Messages list + chat side by side above ~900 dp;
   keyboard: Enter sends, Shift+Enter new line, Esc = back.
-- **Account**: one account per computer for now. Until multi-device (#126) lands, the app keeps
-  #18's warning: the same account must not be online on a phone and a computer at once (the key
-  is also the network address). The account is opened through a `DeviceAccount` seam so pairing
-  can replace "create/restore" later.
+- **Account**: one account per computer, as its main device or linked to another device's
+  account (#126, above). Restoring the same backup words on two devices is still unsupported
+  (the key is also the network address); linking is the way to use both.
 - **Background**: closing the window keeps Hop in the tray (messages and notifications keep
   arriving); Quit stops the node.
 - **Packaging**: `org.jetbrains.compose` `nativeDistributions` builds `.dmg` (macOS), `.msi`
