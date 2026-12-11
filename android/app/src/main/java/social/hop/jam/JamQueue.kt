@@ -154,6 +154,6 @@ object JamClock {
     }
 
     /** The position to seek to, or null when [playerMs] is close enough to [expectedMs]. */
-    fun correction(playerMs: Long, expectedMs: Long, thresholdMs: Long = JamLimits.DRIFT_MS): Long? =
+    fun correction(playerMs: Long, expectedMs: Long, thresholdMs: Long = JamLimits.DRIFT_MS, endMs: Long = 0): Long? =
         if (kotlin.math.abs(playerMs - expectedMs) > thresholdMs) expectedMs else null
 }
