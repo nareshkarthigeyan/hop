@@ -53,11 +53,7 @@ fun AppearanceSettings() {
     val haptics = rememberHaptics()
     val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
     // What the mode asks for; a fixed-mode palette overrides it but the choice is kept.
-    val wantDark = when (local.themeMode) {
-        ThemeMode.System -> systemDark
-        ThemeMode.Light -> false
-        ThemeMode.Dark -> true
-    }
+    val wantDark = local.themeMode.isDark(systemDark)
     val pick: (HopPalette) -> Unit = { haptics.select(); container.feedLocal.setPalette(it) }
 
     SettingsHeader("Theme", first = true)
@@ -67,16 +63,16 @@ fun AppearanceSettings() {
     SettingsHeader("Light or dark")
     val fixed = local.palette.fixedDark
     ModeSwitch(local.themeMode, enabled = fixed == null) { haptics.select(); container.feedLocal.setThemeMode(it) }
-    SettingsFootnote(
-        when (fixed) {
-            true -> "${local.palette.title} only comes in dark. Your choice here comes back with other themes."
-            false -> "${local.palette.title} only comes in light. Your choice here comes back with other themes."
-            null -> "System follows your phone's light or dark setting."
-        },
-        Modifier.padding(top = Space.s).testTag("theme-mode-note"),
-    )
+    SettingsFootnote(modeNote(local.palette) ?: "System follows your phone's light or dark setting.", Modifier.padding(top = Space.s).testTag("theme-mode-note"))
 
     social.hop.ui.messages.ChatWallpaperSettings() // chat: default wallpaper
+}
+
+/** Why light or dark can't be chosen with [palette], or null when it can. */
+internal fun modeNote(palette: HopPalette): String? = when (palette.fixedDark) {
+    true -> "${palette.title} only comes in dark. Your choice here comes back with other themes."
+    false -> "${palette.title} only comes in light. Your choice here comes back with other themes."
+    null -> null
 }
 
 /** "3 posts", "1 post", or [none] for an empty list. */
@@ -88,7 +84,7 @@ internal fun count(n: Int, noun: String, none: String) = when (n) {
 
 /** System / Light / Dark as one segmented control; greyed out for a fixed-mode theme. */
 @Composable
-private fun ModeSwitch(mode: ThemeMode, enabled: Boolean, onPick: (ThemeMode) -> Unit) {
+internal fun ModeSwitch(mode: ThemeMode, enabled: Boolean, onPick: (ThemeMode) -> Unit) {
     val c = HopTheme.colors
     Row(
         Modifier
@@ -122,7 +118,7 @@ private fun ModeSwitch(mode: ThemeMode, enabled: Boolean, onPick: (ThemeMode) ->
 
 /** Two columns of theme cards, each a live preview in that theme's own colours. */
 @Composable
-private fun ThemeGrid(current: HopPalette, wantDark: Boolean, onPick: (HopPalette) -> Unit) {
+internal fun ThemeGrid(current: HopPalette, wantDark: Boolean, onPick: (HopPalette) -> Unit) {
     Column(
         Modifier.fillMaxWidth().padding(horizontal = Space.page).testTag("theme-grid"),
         verticalArrangement = Arrangement.spacedBy(Space.m),
@@ -214,7 +210,7 @@ internal fun ThemeCard(p: HopPalette, on: Boolean, wantDark: Boolean, modifier: 
 
 /** A random theme other than the current one. */
 @Composable
-private fun SurpriseMe(current: HopPalette, onPick: (HopPalette) -> Unit) {
+internal fun SurpriseMe(current: HopPalette, onPick: (HopPalette) -> Unit) {
     val c = HopTheme.colors
     Text(
         "Surprise me",

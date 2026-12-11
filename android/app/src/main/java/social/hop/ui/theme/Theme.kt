@@ -94,7 +94,22 @@ object Motion {
 }
 
 /** Settings > Appearance: follow the system, or always light or dark. */
-enum class ThemeMode(val title: String) { System("System"), Light("Light"), Dark("Dark") }
+enum class ThemeMode(val title: String) {
+    System("System"), Light("Light"), Dark("Dark");
+
+    /** Whether this mode asks for dark when the phone is [systemDark]. A fixed-mode palette still wins. */
+    fun isDark(systemDark: Boolean): Boolean = when (this) {
+        System -> systemDark
+        Light -> false
+        Dark -> true
+    }
+}
+
+/**
+ * A theme shown for a moment without saving it: the onboarding theme tour sets one
+ * ([social.hop.AppContainer.themePreview]) and the whole app wears it until it is cleared.
+ */
+data class ThemeLook(val palette: HopPalette, val mode: ThemeMode)
 
 @Composable
 fun HopTheme(
