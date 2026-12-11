@@ -47,11 +47,25 @@ val PhotoShield = ScreenshotGuard<Window> { window, on ->
  * Put it wherever a photo is drawn.
  */
 @Composable
-fun ScreenshotProtected() {
+actual fun ScreenshotProtected() {
     val on by LocalAppContainer.current.blockPhotoScreenshots.collectAsStateWithLifecycle()
     val window = LocalContext.current.findWindow()
     DisposableEffect(on, window) {
         if (on && window != null) {
+            PhotoShield.acquire(window)
+            onDispose { PhotoShield.release(window) }
+        } else {
+            onDispose { }
+        }
+    }
+}
+
+@Composable
+actual fun KeepOffScreenshots(active: Boolean) {
+    val context = LocalContext.current
+    DisposableEffect(active) {
+        val window = (context as? Activity)?.window
+        if (active && window != null) {
             PhotoShield.acquire(window)
             onDispose { PhotoShield.release(window) }
         } else {

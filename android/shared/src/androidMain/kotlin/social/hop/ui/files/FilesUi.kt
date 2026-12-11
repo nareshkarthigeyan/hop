@@ -1,5 +1,8 @@
 package social.hop.ui.files
 
+import social.hop.media.asImageBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
@@ -63,7 +66,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
+import social.hop.platform.LocalPlatformContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -164,7 +167,7 @@ private fun open(context: android.content.Context, uri: Uri, mime: String) {
 @Composable
 private fun rememberOpener(): (FileTransfer) -> Unit {
     val container = LocalAppContainer.current
-    val context = LocalContext.current
+    val context = LocalPlatformContext.current
     return remember(container, context) {
         { t: FileTransfer -> runCatching { FileTransfers.of(container).localUri(t.id) }.getOrNull()?.let { open(context, it, t.mime) } ?: Unit }
     }
@@ -177,7 +180,7 @@ private fun rememberOpener(): (FileTransfer) -> Unit {
  * expands; the chat skips the rest of the burst.
  */
 @Composable
-fun FileOfferCardView(chat: String, item: ChatItem, people: MoneyPeople, burst: List<ChatItem>? = null) {
+actual fun FileOfferCardView(chat: String, item: ChatItem, people: MoneyPeople, burst: List<ChatItem>?) {
     val transfers = rememberTransfers()
     val opener = rememberOpener()
     val fresh = remember(item.id) { System.currentTimeMillis() - item.ts < 20_000 }
@@ -416,7 +419,7 @@ fun GroupedFilesCard(
 
 /** Reviewing an offer before accepting: the real type (from its first bytes), and warnings. */
 @Composable
-fun FileAcceptSheet(chat: String, card: String, item: ChatItem, people: MoneyPeople, onDismiss: () -> Unit) {
+actual fun FileAcceptSheet(chat: String, card: String, item: ChatItem, people: MoneyPeople, onDismiss: () -> Unit) {
     val container = LocalAppContainer.current
     val scope = rememberCoroutineScope()
     val o = remember(item) { FileShare.offer(item) } ?: run { onDismiss(); return }
@@ -570,7 +573,7 @@ private fun WarningCard(title: String?, body: String, extra: String?, strong: Bo
 
 /** The Files screen for chat [chat]: full screen, from chat info, a file card or + → Send files. */
 @Composable
-fun FilesScreen(chat: String, items: List<ChatItem>, people: MoneyPeople, onBack: () -> Unit) {
+actual fun FilesScreen(chat: String, items: List<ChatItem>, people: MoneyPeople, onBack: () -> Unit) {
     Dialog(onDismissRequest = onBack, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val c = HopTheme.colors
         Column(Modifier.fillMaxSize().background(c.background).statusBarsPadding().navigationBarsPadding().testTag("files-screen")) {
@@ -584,7 +587,7 @@ fun FilesScreen(chat: String, items: List<ChatItem>, people: MoneyPeople, onBack
 
 /** What the Files screen and the chat info's Files tab show for [chat]. */
 @Composable
-fun FilesPanel(chat: String, items: List<ChatItem>, people: MoneyPeople? = null) {
+actual fun FilesPanel(chat: String, items: List<ChatItem>, people: MoneyPeople?) {
     val container = LocalAppContainer.current
     val scope = rememberCoroutineScope()
     val transfers = rememberTransfers()
@@ -845,7 +848,7 @@ private fun RoundAction(icon: androidx.compose.ui.graphics.vector.ImageVector, l
 
 /** Sends files from the system picker (any type, several at once) to friend [chat]. */
 @Composable
-fun SendFilesLauncher(chat: String, onDone: () -> Unit) {
+actual fun SendFilesLauncher(chat: String, onDone: () -> Unit) {
     val container = LocalAppContainer.current
     val scope = rememberCoroutineScope()
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
@@ -858,4 +861,17 @@ fun SendFilesLauncher(chat: String, onDone: () -> Unit) {
         }
     }
     LaunchedEffect(Unit) { launcher.launch(arrayOf("*/*")) }
+}
+
+@Composable
+internal actual fun rememberThumb(t: FileTransfer?): ImageBitmap? {
+    val container = LocalAppContainer.current
+    val id = t?.id
+    val ready = t != null && (t.state == social.hop.data.FileState.Done || !t.incoming)
+    val v by produceState<ImageBitmap?>(null, id, ready) {
+        if (id == null || !ready) return@produceState
+        val files = runCatching { FileTransfers.of(container) }.getOrNull() ?: return@produceState
+        value = withContext(Dispatchers.IO) { files.thumbnail(id, t.mime)?.asImageBitmap() }
+    }
+    return v
 }

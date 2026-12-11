@@ -30,8 +30,7 @@ open class HopApp : Application(), Configuration.Provider {
                 ?: UnavailableBackend("This build of Hop doesn't include the Hop core.")
         }
         container = AppContainer(this, backend, prefs, isDemo = demo)
-        container.notifier?.start()
-        container.sync?.start()
+        container.platform.start()
         social.hop.jam.JamPlayback.start(this, container) // jam: the player, outside any screen
     }
 

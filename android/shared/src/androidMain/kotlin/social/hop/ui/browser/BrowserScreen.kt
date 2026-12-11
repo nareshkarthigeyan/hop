@@ -128,7 +128,7 @@ private const val POPUP_SHIM = "(function(){try{if(window.__hopNoPopups)return;w
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun BrowserScreen(startUrl: String) {
+actual fun BrowserScreen(startUrl: String) {
     val c = HopTheme.colors
     val nav = LocalNavigator.current
     val context = LocalContext.current

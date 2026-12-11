@@ -1,5 +1,6 @@
 package social.hop.service
 
+import social.hop.platform.sync
 import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters

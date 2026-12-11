@@ -3,7 +3,7 @@ package social.hop.ui.jam
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.view.OrientationEventListener
-import androidx.activity.compose.BackHandler
+import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn

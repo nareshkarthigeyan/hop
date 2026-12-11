@@ -15,18 +15,6 @@ import androidx.core.content.ContextCompat
 enum class Access { Granted, Denied, Blocked }
 
 /** A calm line on the call screen when the phone said no to the camera or microphone. */
-data class CallNote(val device: Device, val blocked: Boolean) {
-    enum class Device { Camera, Microphone }
-
-    val text: String
-        get() = when (device) {
-            Device.Camera -> if (blocked) "Camera access is off for Hop, so this call is audio only." else "No camera access, so this call is audio only."
-            Device.Microphone -> if (blocked) "Microphone access is off for Hop. Calls need it." else "Hop needs the microphone for calls."
-        }
-}
-
-/** What a call can use, given what was asked for and what the phone allows. */
-data class CallMedia(val canCall: Boolean, val video: Boolean, val note: CallNote?)
 
 /**
  * Decides audio-only versus video from permission state. No microphone means no call;

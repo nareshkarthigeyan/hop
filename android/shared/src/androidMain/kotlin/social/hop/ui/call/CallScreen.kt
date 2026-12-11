@@ -111,7 +111,7 @@ import kotlin.math.roundToInt
  * the call isn't placed and [CallGateSheet] explains instead.
  */
 @Composable
-fun rememberCallStarter(): (Profile, Boolean) -> Unit {
+actual fun rememberCallStarter(): (Profile, Boolean) -> Unit {
     val container = LocalAppContainer.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -216,7 +216,7 @@ internal fun DismissKeyboardOnShow() {
 // ---- The screen ----------------------------------------------------------------------
 
 @Composable
-fun CallScreen(calls: CallManager, call: CallUi) {
+actual fun CallScreen(calls: CallManager, call: CallUi) {
     // In a picture-in-picture window: just the picture (its own buttons mute and hang up).
     val inPip by social.hop.call.CallPip.active.collectAsStateWithLifecycle()
     if (inPip) return PipCallView(calls, call)
@@ -747,7 +747,7 @@ private fun VideoPip(onSwap: () -> Unit, tag: String, content: @Composable () ->
 
 /** A slim bar at the top of the app while a call runs behind it. */
 @Composable
-fun ReturnToCallBar(call: CallUi, onClick: () -> Unit) {
+actual fun ReturnToCallBar(call: CallUi, onClick: () -> Unit) {
     val c = HopTheme.colors
     val now = rememberNow(call.state == CallState.Active)
     Row(

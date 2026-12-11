@@ -8,84 +8,17 @@ import android.graphics.Matrix
 import android.graphics.RectF
 import android.net.Uri
 import android.os.Build
+import androidx.compose.ui.geometry.Rect
 import java.io.ByteArrayOutputStream
 import kotlin.math.max
-import kotlin.math.roundToInt
 import social.hop.data.model.ImageInput
 import social.hop.data.model.Limits
 
-/** The result of squeezing an image under a byte budget. */
-class Encoded(val bytes: ByteArray, val quality: Int)
-
-/**
- * Size rules for everything Hop encodes, kept free of Android types so the
- * bounds are unit-tested on the JVM.
- */
-object ImageBudget {
-
-    /** Scales (w, h) so the long edge is at most [maxEdge], keeping the aspect ratio. Never upscales. */
-    fun fitWithin(w: Int, h: Int, maxEdge: Int): Pair<Int, Int> {
-        require(w > 0 && h > 0 && maxEdge > 0)
-        val long = max(w, h)
-        if (long <= maxEdge) return w to h
-        val s = maxEdge.toDouble() / long
-        return (w * s).roundToInt().coerceAtLeast(1) to (h * s).roundToInt().coerceAtLeast(1)
-    }
-
-    /**
-     * Encodes at decreasing quality until the result fits in [limit] bytes. Returns
-     * the first (highest-quality) result that fits, or null if even the lowest
-     * quality is too big (the caller then shrinks the image).
-     */
-    fun encodeUnder(limit: Int, qualities: List<Int>, encode: (quality: Int) -> ByteArray): Encoded? {
-        for (q in qualities) {
-            val bytes = encode(q)
-            if (bytes.size <= limit) return Encoded(bytes, q)
-        }
-        return null
-    }
-
-    /** Avatars aim for 2–3 KB: start high and step down until under the 4096-byte cap. */
-    val AVATAR_QUALITIES: List<Int> = (90 downTo 10 step 5).toList()
-    val IMAGE_QUALITIES: List<Int> = listOf(88, 82, 76, 70, 62, 54, 46, 38, 30)
-    val PREVIEW_QUALITIES: List<Int> = listOf(60, 45, 30, 20, 10, 5)
-
-    /**
-     * Full image: long edge ≤ [Limits.IMAGE_LONG_EDGE], ≤ [Limits.IMAGE_MAX_BYTES]. If the
-     * lowest quality still doesn't fit, the long edge shrinks by 20 % and it tries again.
-     * [encode] gets (width, height, quality).
-     */
-    fun encodeImage(w: Int, h: Int, encode: (Int, Int, Int) -> ByteArray): Triple<Encoded, Int, Int> {
-        var edge = Limits.IMAGE_LONG_EDGE
-        while (true) {
-            val (tw, th) = fitWithin(w, h, edge)
-            encodeUnder(Limits.IMAGE_MAX_BYTES, IMAGE_QUALITIES) { q -> encode(tw, th, q) }?.let { return Triple(it, tw, th) }
-            check(edge > 64) { "image can't be made small enough" }
-            edge = (edge * 0.8).toInt()
-        }
-    }
-
-    fun encodePreview(w: Int, h: Int, encode: (Int, Int, Int) -> ByteArray): Encoded {
-        var edge = Limits.PREVIEW_LONG_EDGE
-        while (true) {
-            val (tw, th) = fitWithin(w, h, edge)
-            encodeUnder(Limits.PREVIEW_MAX_BYTES, PREVIEW_QUALITIES) { q -> encode(tw, th, q) }?.let { return it }
-            check(edge > 4)
-            edge -= 4
-        }
-    }
-
-    fun encodeAvatar(encode: (Int) -> ByteArray): Encoded =
-        encodeUnder(Limits.AVATAR_MAX_BYTES, AVATAR_QUALITIES, encode) ?: Encoded(encode(1), 1).also {
-            check(it.bytes.size <= Limits.AVATAR_MAX_BYTES) { "avatar too large" }
-        }
-}
-
 /** Android side: decode, crop, scale and encode to WebP. */
-object ImageCodec {
+actual object ImageCodec {
 
     @Suppress("DEPRECATION")
-    fun webp(bitmap: Bitmap, quality: Int): ByteArray {
+    actual fun webp(bitmap: Bitmap, quality: Int): ByteArray {
         val out = ByteArrayOutputStream()
         val format = if (Build.VERSION.SDK_INT >= 30) Bitmap.CompressFormat.WEBP_LOSSY else Bitmap.CompressFormat.WEBP
         bitmap.compress(format, quality.coerceIn(0, 100), out)
@@ -93,6 +26,8 @@ object ImageCodec {
     }
 
     /** Decodes [uri] with its long edge near [maxEdge] (respecting EXIF rotation on API 28+). */
+    actual fun decodeUri(context: Context, uri: String, maxEdge: Int): Bitmap? = runCatching { decode(context, Uri.parse(uri), maxEdge) }.getOrNull()
+
     fun decode(context: Context, uri: Uri, maxEdge: Int): Bitmap {
         if (Build.VERSION.SDK_INT >= 28) {
             val source = ImageDecoder.createSource(context.contentResolver, uri)
@@ -126,12 +61,12 @@ object ImageCodec {
     }
 
     /** The [crop] window (x, y, width, height in [source] pixels) as its own bitmap. */
-    fun crop(source: Bitmap, crop: IntArray): Bitmap {
+    actual fun crop(source: Bitmap, crop: IntArray): Bitmap {
         if (crop[0] == 0 && crop[1] == 0 && crop[2] == source.width && crop[3] == source.height) return source
         return Bitmap.createBitmap(source, crop[0], crop[1], crop[2], crop[3])
     }
 
-    fun decodeBytes(bytes: ByteArray, maxEdge: Int): Bitmap? {
+    actual fun decodeBytes(bytes: ByteArray, maxEdge: Int): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         if (bounds.outWidth <= 0) return null
@@ -140,13 +75,13 @@ object ImageCodec {
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
     }
 
-    fun scaleToFit(bitmap: Bitmap, maxEdge: Int): Bitmap {
+    actual fun scaleToFit(bitmap: Bitmap, maxEdge: Int): Bitmap {
         val (w, h) = ImageBudget.fitWithin(bitmap.width, bitmap.height, maxEdge)
         return if (w == bitmap.width && h == bitmap.height) bitmap else Bitmap.createScaledBitmap(bitmap, w, h, true)
     }
 
     /** A post image: WebP, long edge ≤ 1280, ≤ 200 KB, plus a ≤ 32 px preview ≤ 1200 bytes. */
-    fun postImage(source: Bitmap): ImageInput {
+    actual fun postImage(source: Bitmap): ImageInput {
         val (full, w, h) = ImageBudget.encodeImage(source.width, source.height) { tw, th, q ->
             webp(scaled(source, tw, th), q)
         }
@@ -170,6 +105,8 @@ object ImageCodec {
      * like a post image (WebP ≤ 200 KB plus a tiny preview). It travels as an encrypted
      * chat attachment, so only members can see it.
      */
+    actual fun groupPhoto(source: Bitmap, crop: Rect): ImageInput = groupPhoto(source, crop.toRectF())
+
     fun groupPhoto(source: Bitmap, crop: RectF): ImageInput {
         val side = 640
         val out = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
@@ -184,6 +121,8 @@ object ImageCodec {
      * Crops [crop] (in [source] pixels) and scales it to a 96×96 avatar, encoded as
      * WebP under 4096 bytes.
      */
+    actual fun avatar(source: Bitmap, crop: Rect): Encoded = avatar(source, crop.toRectF())
+
     fun avatar(source: Bitmap, crop: RectF): Encoded {
         val side = Limits.AVATAR_SIDE
         val out = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
@@ -193,4 +132,20 @@ object ImageCodec {
         canvas.drawBitmap(source, m, android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG or android.graphics.Paint.ANTI_ALIAS_FLAG))
         return ImageBudget.encodeAvatar { q -> webp(out, q) }
     }
+
+    actual fun softPreview(decoded: Bitmap): Bitmap = if (Build.VERSION.SDK_INT >= 31) decoded else softened(decoded)
+
+    private fun softened(src: Bitmap): Bitmap {
+        // Upscale a little first so the blur has room, then blur the pixels.
+        val w = (src.width * 2).coerceAtMost(96)
+        val h = (src.height * w / src.width.coerceAtLeast(1)).coerceAtLeast(1)
+        val scaled = Bitmap.createScaledBitmap(src, w, h, true).copy(Bitmap.Config.ARGB_8888, true)
+        val px = IntArray(w * h)
+        scaled.getPixels(px, 0, w, 0, 0, w, h)
+        StackBlur.blur(px, w, h, radius = 6)
+        scaled.setPixels(px, 0, w, 0, 0, w, h)
+        return scaled
+    }
 }
+
+private fun Rect.toRectF() = RectF(left, top, right, bottom)

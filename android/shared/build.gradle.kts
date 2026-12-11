@@ -19,6 +19,8 @@ kotlin {
     jvmToolchain(17)
 
     compilerOptions {
+        // expect/actual classes are how shared code names platform types (docs/DESKTOP.md).
+        freeCompilerArgs.add("-Xexpect-actual-classes")
         optIn.addAll(
             "androidx.compose.material3.ExperimentalMaterial3Api",
             "androidx.compose.animation.ExperimentalSharedTransitionApi",
@@ -43,6 +45,8 @@ kotlin {
             // The uniffi bindings (uniffi/hop/hop.kt) use JNA: the aar on Android, the jar on
             // the desktop (below).
             compileOnly(libs.jna)
+            // QR codes for invites (pure Java).
+            api(libs.zxing.core)
         }
         androidMain.dependencies {
             api(libs.androidx.core.ktx)
@@ -67,11 +71,14 @@ kotlin {
             api(libs.camerax.camera2)
             api(libs.camerax.lifecycle)
             api(libs.camerax.view)
-            api(libs.zxing.core)
             api(libs.zxing.android.embedded)
             api("net.java.dev.jna:jna:${libs.versions.jna.get()}@aar")
         }
         val desktopMain by getting {
+            // The same fonts and vector drawables as Android's res/, and the app's assets
+            // (contributors, licences) under assets/.
+            resources.srcDir("src/androidMain/res")
+            resources.srcDir(layout.buildDirectory.dir("desktopAssets"))
             dependencies {
                 api(libs.jna)
                 api(libs.kotlinx.coroutines.swing)
@@ -85,3 +92,10 @@ kotlin {
 composeCompiler {
     stabilityConfigurationFiles.add(rootProject.layout.projectDirectory.file("app/compose-stability.conf"))
 }
+
+// Android's assets (app/src/main/assets) on the desktop classpath under assets/.
+val desktopAssets by tasks.registering(Sync::class) {
+    from(rootProject.file("app/src/main/assets")) { into("assets") }
+    into(layout.buildDirectory.dir("desktopAssets"))
+}
+tasks.matching { it.name == "desktopProcessResources" }.configureEach { dependsOn(desktopAssets) }

@@ -29,14 +29,14 @@ import social.hop.media.AnimatedImage
  * (Android 9+). Below that, or for a still, this gives null and the caller keeps its still bitmap,
  * which is the first frame.
  */
-object AnimatedPictures {
+actual object AnimatedPictures {
     /** Hashes seen to be moving pictures, so a screen whose still is cached still loads the bytes to animate it. */
     private val moving: MutableSet<String> = Collections.synchronizedSet(HashSet())
 
-    fun known(hash: String): Boolean = hash in moving
+    actual fun known(hash: String): Boolean = hash in moving
 
     /** Notes [hash] as moving if [bytes] are; true when they are and this phone can animate them. */
-    fun check(hash: String, bytes: ByteArray): Boolean {
+    actual fun check(hash: String, bytes: ByteArray): Boolean {
         if (Build.VERSION.SDK_INT < 28) return false
         val yes = AnimatedImage.isAnimatedWebp(bytes) || (AnimatedImage.isGif(bytes) && AnimatedImage.isAnimated(bytes))
         if (yes) moving += hash
@@ -46,7 +46,7 @@ object AnimatedPictures {
 
 /** A painter that animates [bytes] when they are a moving picture this phone can play; null otherwise. */
 @Composable
-fun rememberAnimatedPainter(hash: String, bytes: ByteArray?): Painter? {
+actual fun rememberAnimatedPainter(hash: String, bytes: ByteArray?): Painter? {
     val drawable by produceState<Drawable?>(null, hash, bytes) {
         val b = bytes ?: return@produceState
         if (!AnimatedPictures.check(hash, b) || Build.VERSION.SDK_INT < 28) return@produceState

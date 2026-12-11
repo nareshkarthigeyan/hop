@@ -1,8 +1,12 @@
 package social.hop.ui.share
 
-import android.graphics.Bitmap
+import social.hop.media.Bitmap
+import social.hop.media.asImageBitmap
+import social.hop.media.height
+import social.hop.media.recycle
+import social.hop.media.width
 import androidx.core.net.toUri
-import androidx.activity.compose.BackHandler
+import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -36,7 +40,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -73,23 +76,6 @@ import social.hop.ui.components.ThinSpinner
 import social.hop.ui.theme.HopTheme
 import social.hop.ui.theme.Space
 import social.hop.util.rememberHaptics
-
-/** Somewhere a shared message can go: a one-to-one chat or a group. */
-sealed interface ChatTarget {
-    val key: String
-    val title: String
-    val ts: Long
-
-    data class Direct(val person: Profile, override val ts: Long) : ChatTarget {
-        override val key get() = "dm-" + person.feed
-        override val title get() = person.name
-    }
-
-    data class InGroup(val id: String, val name: String, val members: List<Profile>, override val ts: Long, val group: social.hop.data.model.Group? = null) : ChatTarget {
-        override val key get() = "group-$id"
-        override val title get() = name
-    }
-}
 
 data class ShareState(
     val payload: SharePayload? = null,
@@ -217,7 +203,7 @@ class ShareViewModel(private val container: AppContainer) : ViewModel() {
 }
 
 @Composable
-fun ShareScreen() {
+actual fun ShareScreen() {
     val vm = hopViewModel { ShareViewModel(it) }
     val state by vm.state.collectAsStateWithLifecycle()
     val nav = LocalNavigator.current

@@ -1,5 +1,6 @@
 package social.hop.service
 
+import social.hop.platform.sync
 import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager

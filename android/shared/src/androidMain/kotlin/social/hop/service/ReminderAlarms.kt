@@ -29,10 +29,10 @@ import social.hop.ui.Routes
  * alarms, otherwise an inexact alarm that Android may delay a little. Alarms don't survive a
  * restart, so [ReminderReceiver] schedules them again after boot and after an update.
  */
-class Reminders private constructor(private val context: Context) {
+actual class Reminders private constructor(private val context: Context) {
     private val prefs = context.getSharedPreferences("hop_reminders", Context.MODE_PRIVATE)
     private val _book = MutableStateFlow(ReminderBook.fromJson(prefs.getString(KEY, null)))
-    val book: StateFlow<ReminderBook> = _book.asStateFlow()
+    actual val book: StateFlow<ReminderBook> = _book.asStateFlow()
 
     @Synchronized
     private fun save(next: ReminderBook) {
@@ -41,14 +41,14 @@ class Reminders private constructor(private val context: Context) {
     }
 
     @Synchronized
-    fun add(r: Reminder) {
+    actual fun add(r: Reminder) {
         _book.value.forMessage(r.chat, r.messageId)?.let { unschedule(it.id) }
         save(_book.value.add(r))
         schedule(r)
     }
 
     @Synchronized
-    fun cancel(id: String) {
+    actual fun cancel(id: String) {
         unschedule(id)
         save(_book.value.cancel(id))
     }
@@ -73,7 +73,7 @@ class Reminders private constructor(private val context: Context) {
     }
 
     /** Exact alarms need the user's say on Android 12+. */
-    fun exactAllowed(): Boolean {
+    actual fun exactAllowed(): Boolean {
         val am = context.getSystemService(AlarmManager::class.java) ?: return false
         return Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()
     }
@@ -127,7 +127,7 @@ class Reminders private constructor(private val context: Context) {
         runCatching { NotificationManagerCompat.from(context).notify(NOTIFY_BASE + (r.id.hashCode() and 0xffff), n) }
     }
 
-    companion object {
+    actual companion object {
         private const val KEY = "reminders"
         const val CHANNEL = "reminders"
         const val ACTION_FIRE = "social.hop.REMINDER"
@@ -139,7 +139,7 @@ class Reminders private constructor(private val context: Context) {
 
         @Volatile private var instance: Reminders? = null
 
-        fun get(context: Context): Reminders =
+        actual fun get(context: Context): Reminders =
             instance ?: synchronized(this) { instance ?: Reminders(context.applicationContext).also { instance = it } }
 
         fun createChannel(context: Context) {

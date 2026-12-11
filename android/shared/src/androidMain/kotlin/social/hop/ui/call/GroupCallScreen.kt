@@ -57,7 +57,7 @@ import social.hop.ui.theme.Space
 
 /** Starts a group call after asking for the microphone (and camera for video). */
 @Composable
-fun rememberGroupCallStarter(): (Group, Boolean) -> Unit {
+actual fun rememberGroupCallStarter(): (Group, Boolean) -> Unit {
     val container = LocalAppContainer.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()

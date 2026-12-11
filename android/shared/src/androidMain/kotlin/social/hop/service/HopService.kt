@@ -1,5 +1,6 @@
 package social.hop.service
 
+import social.hop.platform.sync
 import android.app.Notification
 import android.app.PendingIntent
 import android.content.BroadcastReceiver

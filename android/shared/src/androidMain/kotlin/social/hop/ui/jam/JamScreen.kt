@@ -1,6 +1,6 @@
 package social.hop.ui.jam
 
-import androidx.activity.compose.BackHandler
+import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
@@ -158,7 +158,7 @@ import social.hop.util.rememberHaptics
  * Placed once, at the root.
  */
 @Composable
-fun JamOverlay() {
+actual fun JamOverlay() {
     val container = LocalAppContainer.current
     val m = container.jam
     val jam by m.jam.collectAsStateWithLifecycle()
@@ -311,7 +311,7 @@ internal fun ColumnScope.JamLeaveContent(j: Jam, onLeave: () -> Unit, onEndAll: 
  */
 @OptIn(ExperimentalLayoutApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-fun JamMiniBar(aboveKeyboard: Boolean = false, showVideo: Boolean = true) {
+actual fun JamMiniBar(aboveKeyboard: Boolean, showVideo: Boolean) {
     val c = HopTheme.colors
     val m = LocalAppContainer.current.jam
     val jam by m.jam.collectAsStateWithLifecycle()

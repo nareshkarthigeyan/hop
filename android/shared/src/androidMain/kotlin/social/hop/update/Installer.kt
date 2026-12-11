@@ -14,9 +14,18 @@ import java.security.MessageDigest
 import social.hop.HopApp
 
 /** Signer checks and the PackageInstaller session. */
-object Installer {
+actual object Installer {
 
-    fun canInstall(context: Context): Boolean = context.packageManager.canRequestPackageInstalls()
+    actual fun canInstall(context: Context): Boolean = context.packageManager.canRequestPackageInstalls()
+
+    actual fun openInstallSettings(context: Context) {
+        runCatching { context.startActivity(unknownSourcesIntent(context)) }
+    }
+
+    actual fun upgraded(context: Context): Boolean? = runCatching {
+        val info = context.packageManager.getPackageInfo(context.packageName, 0)
+        info.lastUpdateTime > info.firstInstallTime
+    }.getOrNull()
 
     /** Settings → Install unknown apps, for Hop. */
     fun unknownSourcesIntent(context: Context): Intent =
@@ -24,7 +33,7 @@ object Installer {
 
     /** True when the APK's signing certificates are exactly the running app's. */
     @Suppress("DEPRECATION")
-    fun sameSigner(context: Context, apk: File): Boolean {
+    actual fun sameSigner(context: Context, apk: File): Boolean {
         val pm = context.packageManager
         fun digests(sigs: Array<android.content.pm.Signature>?): Set<String> =
             sigs.orEmpty().map { s -> MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) } }.toSet()
@@ -47,7 +56,7 @@ object Installer {
     }
 
     /** Streams the APK into an install session; Android shows its confirmation. */
-    fun install(context: Context, apk: File) {
+    actual fun install(context: Context, apk: File) {
         val installer = context.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(context.packageName)

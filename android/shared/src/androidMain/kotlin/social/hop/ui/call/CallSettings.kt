@@ -5,7 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalContext
+import social.hop.platform.LocalPlatformContext
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import social.hop.call.CallPermissions
 import social.hop.ui.settings.NavRow
@@ -16,8 +16,8 @@ import social.hop.ui.settings.NavRow
  * disappears once it's on (checked again whenever Settings comes back into view).
  */
 @Composable
-fun CallSettings() {
-    val context = LocalContext.current
+actual fun CallSettings() {
+    val context = LocalPlatformContext.current
     var allowed by remember { mutableStateOf(CallPermissions.canUseFullScreenIntent(context)) }
     LifecycleResumeEffect(Unit) {
         allowed = CallPermissions.canUseFullScreenIntent(context)

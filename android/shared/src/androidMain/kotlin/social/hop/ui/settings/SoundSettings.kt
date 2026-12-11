@@ -19,7 +19,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalContext
+import social.hop.platform.LocalPlatformContext
 import social.hop.shared.R
 import social.hop.sound.HopSounds
 import social.hop.sound.HopSounds.Kind
@@ -61,8 +61,8 @@ private class Preview(private val context: Context) {
 
 /** Settings → Notifications → Sounds: ringtone, ringback, notification sound and call tones. */
 @Composable
-fun SoundSettings() {
-    val context = LocalContext.current
+actual fun SoundSettings() {
+    val context = LocalPlatformContext.current
     val preview = remember { Preview(context.applicationContext) }
     DisposableEffect(Unit) { onDispose { preview.stop() } }
     var open by remember { mutableStateOf<Kind?>(null) }

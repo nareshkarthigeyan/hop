@@ -12,10 +12,10 @@ import kotlinx.coroutines.flow.asStateFlow
  * Whether the current default network costs money. The core uses it to decide
  * whether friends-of-friends images download on their own.
  */
-class NetworkMeter(context: Context) {
+actual class NetworkMeter actual constructor(context: Context) {
     private val cm = context.getSystemService(ConnectivityManager::class.java)
     private val _metered = MutableStateFlow(cm?.isActiveNetworkMetered ?: true)
-    val metered: StateFlow<Boolean> = _metered.asStateFlow()
+    actual val metered: StateFlow<Boolean> = _metered.asStateFlow()
 
     private val callback = object : ConnectivityManager.NetworkCallback() {
         override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
@@ -27,7 +27,7 @@ class NetworkMeter(context: Context) {
         }
     }
 
-    fun start() {
+    actual fun start() {
         runCatching { cm?.registerDefaultNetworkCallback(callback) }
     }
 }

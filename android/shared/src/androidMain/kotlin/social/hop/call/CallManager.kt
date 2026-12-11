@@ -23,97 +23,24 @@ import social.hop.data.model.CallUpdate
 import social.hop.data.model.HopEvent
 import social.hop.data.model.Profile
 
-/** One person's connection in a group call. */
-data class Leg(
-    val callId: String,
-    val peer: Profile,
-    val state: CallState,
-    val remoteMuted: Boolean = false,
-    val remoteCameraOn: Boolean = false,
-    /** Width and height of their picture once decoding starts. */
-    val remoteSize: Pair<Int, Int>? = null,
-)
-
-/** Everything the call screen shows. */
-data class CallUi(
-    val callId: String,
-    val peer: Profile,
-    val outgoing: Boolean,
-    val state: CallState,
-    /** The call carries video (either side's camera may still be off). */
-    val video: Boolean,
-    val cameraOn: Boolean,
-    val frontCamera: Boolean = true,
-    val muted: Boolean = false,
-    val route: AudioRoute = AudioRoute.Earpiece,
-    val routes: List<AudioRoute> = listOf(AudioRoute.Earpiece, AudioRoute.Speaker),
-    val remoteMuted: Boolean = false,
-    val remoteCameraOn: Boolean = false,
-    val activeSince: Long? = null,
-    val stats: CallStats? = null,
-    /** Width and height of the remote picture once decoding starts. */
-    val remoteSize: Pair<Int, Int>? = null,
-    /** Set for a group call: the session id (also this call's [callId]). */
-    val session: String? = null,
-    val groupName: String? = null,
-    /** A group call's connections, one per other person. */
-    val legs: List<Leg> = emptyList(),
-    /** The group a group call belongs to, when this phone knows it. */
-    val groupId: String? = null,
-    /** When the call started ringing (for the call history). */
-    val startedAt: Long = 0,
-    /** A group call this phone joined after it had started (see [CallManager.joinGroup]). */
-    val joined: Boolean = false,
-) {
-    val ended: Boolean get() = state is CallState.Ended
-    val ringing: Boolean get() = state == CallState.Incoming
-    val isGroup: Boolean get() = session != null
-    /** Everyone still in (or joining) the group call. */
-    val liveLegs: List<Leg> get() = legs.filter { it.state !is CallState.Ended }
-}
-
-/**
- * A group call running without me that I can join: what [OngoingGroupCallBanner][social.hop.ui.call.OngoingGroupCallBanner]
- * shows. [confirmed]: a member's phone said so just now (presence); otherwise it is what this
- * phone saw (a ring I declined or missed, a call I left), which goes stale after a few minutes.
- */
-data class OngoingGroupCall(
-    val groupId: String,
-    val session: String,
-    val video: Boolean,
-    /** Who is in it, as far as we know (never me). */
-    val participants: List<Profile>,
-    val seenAt: Long,
-    val confirmed: Boolean,
-)
-
-/** How the connection is doing, from the core's stats. */
-enum class CallQuality { Good, Fair, Poor }
-
-fun CallStats.quality(): CallQuality = when {
-    lossPct >= 8f || rttMs >= 600 -> CallQuality.Poor
-    lossPct >= 3f || rttMs >= 300 || jitterMs >= 60 -> CallQuality.Fair
-    else -> CallQuality.Good
-}
-
 /**
  * Owns the one call at a time: follows the core's call events, runs audio and
  * video while active, rings for incoming calls and keeps the foreground service
  * and notifications in step. [context] is null in unit tests: media is skipped.
  */
-class CallManager(
+actual class CallManager actual constructor(
     private val context: Context?,
     private val backend: HopBackend,
     private val scope: CoroutineScope,
-    private val clock: () -> Long = System::currentTimeMillis,
+    private val clock: () -> Long,
     /** Where finished calls are written (a file in the app's storage; in memory in tests). */
-    historyStore: CallLogStore? = null,
+    historyStore: CallLogStore?,
 ) {
     private val _state = MutableStateFlow<CallUi?>(null)
-    val state: StateFlow<CallUi?> = _state.asStateFlow()
+    actual val state: StateFlow<CallUi?> = _state.asStateFlow()
 
     /** The call screen is tucked away behind a "Return to call" bar. */
-    val minimized = MutableStateFlow(false)
+    actual val minimized: MutableStateFlow<Boolean> = MutableStateFlow(false)
 
     /** Set when the user tapped Answer in the notification; the call screen accepts. */
     val answerRequested = MutableStateFlow(false)
@@ -140,7 +67,7 @@ class CallManager(
     private val lock = Any()
 
     /** Every call this phone took part in, kept on the phone. See [CallHistory]. */
-    val history = CallHistory(
+    actual val history: CallHistory = CallHistory(
         historyStore ?: context?.let { FileCallLogStore(java.io.File(it.filesDir, "call_history.txt")) } ?: MemoryCallLogStore(),
         scope,
     )
@@ -150,7 +77,7 @@ class CallManager(
 
     private val speakers = ActiveSpeaker()
     /** The leg (call id) of whoever is talking in a group call, for the picture-in-picture window. */
-    val activeSpeaker = MutableStateFlow<String?>(null)
+    actual val activeSpeaker: MutableStateFlow<String?> = MutableStateFlow<String?>(null)
 
     private val media = object : CallMediaListener {
         override fun onAudio(callId: String, pcm: ShortArray) {
@@ -177,7 +104,7 @@ class CallManager(
         }
     }
 
-    fun start() {
+    actual fun start() {
         backend.setCallMediaListener(media)
         scope.launch {
             backend.events.collect { e -> if (e is HopEvent.CallChanged) onUpdate(e.update) }
@@ -292,7 +219,7 @@ class CallManager(
     }
 
     /** Follow [peer] from the "follow back to call" sheet; returns their fresh profile. */
-    suspend fun followForCalls(peer: Profile): Result<Profile> = runCatching {
+    actual suspend fun followForCalls(peer: Profile): Result<Profile> = runCatching {
         backend.follow(peer.feed)
         backend.profile(peer.feed)
     }
@@ -301,7 +228,7 @@ class CallManager(
      * "Ask to call": a plain DM ([CallGate.askText]) on the ordinary message path, so every
      * version of Hop can read it.
      */
-    suspend fun askToCall(peer: Profile): Result<Unit> = runCatching {
+    actual suspend fun askToCall(peer: Profile): Result<Unit> = runCatching {
         backend.sendMessage(peer.feed, CallGate.askText(backend.me()))
         Unit
     }
@@ -831,12 +758,12 @@ class CallManager(
      * null while I'm in that call (or any call). For the group chat's join banner.
      */
     /** profile (#97): every group call running that I'm not in, newest first (Discover's "Live now"). */
-    val ongoingCalls: Flow<List<OngoingGroupCall>>
+    actual val ongoingCalls: Flow<List<OngoingGroupCall>>
         get() = combine(ongoing, _state) { map, cur ->
             if (cur != null && !cur.ended) emptyList() else map.values.sortedByDescending { it.seenAt }
         }.distinctUntilChanged()
 
-    fun ongoingGroupCall(groupId: String): Flow<OngoingGroupCall?> =
+    actual fun ongoingGroupCall(groupId: String): Flow<OngoingGroupCall?> =
         combine(ongoing, _state) { map, cur ->
             val live = map[groupId] ?: return@combine null
             if (cur != null && !cur.ended) null else live
@@ -848,7 +775,7 @@ class CallManager(
      * at once if a member had confirmed it, after [HINT_TTL_MS] if only this phone had seen it
      * (members on 0.3 can't answer, so their calls are only known from rings).
      */
-    suspend fun refreshOngoing(groupId: String) {
+    actual suspend fun refreshOngoing(groupId: String) {
         val live = runCatching { backend.callProbeGroup(groupId) }.getOrNull()
         val now = clock()
         if (live != null && live.participants.isNotEmpty()) {
@@ -890,7 +817,7 @@ class CallManager(
      * (0.3 builds too), and the core checks the session on both ends. Microphone (and camera
      * for [video]) permission must already be granted.
      */
-    suspend fun joinGroup(groupId: String, video: Boolean): Result<Unit> = runCatching {
+    actual suspend fun joinGroup(groupId: String, video: Boolean): Result<Unit> = runCatching {
         if (_state.value?.let { !it.ended } == true) error("You're already in a call")
         val group = runCatching { backend.groups() }.getOrNull()?.firstOrNull { it.id == groupId } ?: error("This group isn't on this phone")
         val me = backend.me()

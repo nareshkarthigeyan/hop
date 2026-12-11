@@ -78,10 +78,6 @@ import social.hop.ui.components.HopIcons
 import social.hop.ui.components.ThinSpinner
 import social.hop.ui.theme.HopTheme
 
-/** The one video playing in place; starting another stops this one. Holds the playing card's key. */
-object InlinePlayback {
-    val current = MutableStateFlow<String?>(null)
-}
 
 /** What the page reports about the player, updated a few times a second. */
 @Stable
@@ -130,7 +126,7 @@ internal fun clock(seconds: Float): String {
  * controls sit over the web view and take every touch, so nothing in the page can navigate away.
  */
 @Composable
-fun InlineYouTube(kind: LinkKind.YouTubeVideo, modifier: Modifier, onFullscreen: (Int) -> Unit, onOpenInYouTube: () -> Unit) {
+actual fun InlineYouTube(kind: LinkKind.YouTubeVideo, modifier: Modifier, onFullscreen: (Int) -> Unit, onOpenInYouTube: () -> Unit) {
     val state = remember(kind.id) { InlinePlayerState() }
     val view = LocalView.current
     val parent = rememberCompositionContext()

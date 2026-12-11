@@ -25,18 +25,18 @@ import androidx.credentials.exceptions.NoCredentialException
  * Credential Manager reaches password managers on its own from Android 14. Before that it needs Google Play
  * services, which Hop doesn't ship, so the option only shows on 14 and later.
  */
-object WordsVault {
-    enum class Outcome { Saved, Cancelled, Failed }
+actual object WordsVault {
+    actual enum class Outcome { Saved, Cancelled, Failed }
 
     private const val LABEL = "Hop backup words"
 
-    val available: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+    actual val available: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
 
     /** The "username" the words are saved under, so the entry is easy to find later. */
     fun entryName(handle: String): String = "Hop backup words (@$handle)"
 
     /** Saves the words as a password entry. The password manager shows its own confirmation. */
-    suspend fun save(activity: Activity, handle: String, words: List<String>): Outcome = try {
+    actual suspend fun save(activity: Activity, handle: String, words: List<String>): Outcome = try {
         CredentialManager.create(activity).createCredential(activity, CreatePasswordRequest(entryName(handle), words.joinToString(" ")))
         Outcome.Saved
     } catch (_: CreateCredentialCancellationException) {
@@ -46,7 +46,7 @@ object WordsVault {
     }
 
     /** Lets the user pick saved words from their password manager; null if they cancel or there are none. */
-    suspend fun load(activity: Activity): String? = try {
+    actual suspend fun load(activity: Activity): String? = try {
         val result = CredentialManager.create(activity).getCredential(activity, GetCredentialRequest(listOf(GetPasswordOption())))
         (result.credential as? PasswordCredential)?.password
     } catch (_: GetCredentialCancellationException) {
@@ -61,7 +61,7 @@ object WordsVault {
      * Copies the words, marked sensitive so Android hides them in the clipboard preview, and tries to clear
      * the clipboard after [clearAfterMs] if it still holds them.
      */
-    fun copy(context: Context, words: List<String>, clearAfterMs: Long = 60_000) {
+    actual fun copy(context: Context, words: List<String>, clearAfterMs: Long) {
         val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return
         val text = words.joinToString(" ")
         val clip = ClipData.newPlainText(LABEL, text).apply {

@@ -105,13 +105,13 @@ class VoiceRecorder(private val context: Context) {
 }
 
 /** Plays one voice note at a time. */
-class VoicePlayer(private val context: Context) {
+actual class VoicePlayer actual constructor(private val context: Context) {
     private var player: MediaPlayer? = null
     private val _playing = MutableStateFlow<String?>(null)
     /** Hash of the note playing, if any. */
-    val playing: StateFlow<String?> = _playing.asStateFlow()
+    actual val playing: StateFlow<String?> = _playing.asStateFlow()
 
-    fun play(hash: String, bytes: ByteArray, onDone: () -> Unit = {}) {
+    actual fun play(hash: String, bytes: ByteArray, onDone: () -> Unit) {
         stop()
         val f = File(context.cacheDir, "voice-$hash.m4a")
         if (!f.exists() || f.length() != bytes.size.toLong()) f.writeBytes(bytes)
@@ -130,12 +130,12 @@ class VoicePlayer(private val context: Context) {
     }
 
     /** 0..1 of the note playing. */
-    fun progress(): Float {
+    actual fun progress(): Float {
         val p = player ?: return 0f
         return runCatching { if (p.duration > 0) p.currentPosition.toFloat() / p.duration else 0f }.getOrDefault(0f)
     }
 
-    fun stop() {
+    actual fun stop() {
         player?.let { runCatching { it.stop() }; runCatching { it.release() } }
         player = null
         _playing.value = null

@@ -19,29 +19,15 @@ import kotlinx.coroutines.withContext
 import social.hop.media.ImageCodec
 
 /**
- * Where pictures come from. The app uses the system Photo Picker and camera; UI
- * tests provide their own source so they never leave the app.
- */
-fun interface TestImageSource {
-    fun images(count: Int): List<Bitmap>
-}
-
-val LocalTestImageSource = staticCompositionLocalOf<TestImageSource?> { null }
-
-/** Launchers for picking from the gallery (up to [max]) and taking a photo. */
-class ImagePickers(val pick: (max: Int) -> Unit, val takePhoto: () -> Unit)
-
-/**
  * Remembers the Photo Picker and camera launchers. Results arrive decoded, long
  * edge near [maxEdge], on the main thread via [onImages].
  */
 @Composable
-fun rememberImagePickers(
+actual fun rememberImagePickers(
     maxEdge: Int,
     onImages: (List<Bitmap>) -> Unit,
-    onError: (String) -> Unit = {},
-    /** Given, moving pictures (GIFs, animated WebP) arrive here as their bytes instead of as a still. */
-    onAnimated: ((ByteArray) -> Unit)? = null,
+    onError: (String) -> Unit,
+    onAnimated: ((ByteArray) -> Unit)?,
 ): ImagePickers {
     val test = LocalTestImageSource.current
     val context = LocalContext.current

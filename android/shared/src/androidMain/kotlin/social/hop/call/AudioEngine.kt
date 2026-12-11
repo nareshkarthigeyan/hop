@@ -18,7 +18,6 @@ import java.util.concurrent.TimeUnit
 import social.hop.data.model.Limits
 
 /** Where call audio plays. */
-enum class AudioRoute(val label: String) { Earpiece("Phone"), Speaker("Speaker"), Wired("Headphones"), Bluetooth("Bluetooth") }
 
 /**
  * Two-way call audio: 48 kHz mono, 20 ms frames. The microphone runs with the

@@ -8,9 +8,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /** Saves a photo to the phone's gallery, in Pictures/Hop. */
-object GallerySaver {
+actual object GallerySaver {
     /** Below Android 10 saving needs a storage permission the app doesn't ask for, so it isn't offered. */
-    val supported: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+    actual val supported: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
 
     /** The image's type from its first bytes: Hop sends WebP, but a peer may send JPEG or PNG. */
     fun sniff(bytes: ByteArray): Pair<String, String> {
@@ -23,7 +23,7 @@ object GallerySaver {
     }
 
     /** Saves [bytes] as `[baseName].<ext>`, the extension and type taken from the bytes themselves. */
-    suspend fun save(context: Context, bytes: ByteArray, baseName: String): Boolean {
+    actual suspend fun save(context: Context, bytes: ByteArray, baseName: String): Boolean {
         if (!supported) return false
         val (mime, ext) = sniff(bytes)
         val name = "$baseName.$ext"
