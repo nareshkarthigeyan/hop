@@ -62,6 +62,7 @@ fun main() {
         val tray = rememberTrayState()
         val quit = {
             app.stop()
+            social.hop.jam.DesktopJamEngine.shutdown()
             exitApplication()
         }
         LaunchedEffect(tray) {
@@ -92,6 +93,8 @@ fun main() {
             onPreviewKeyEvent = ::shortcut,
         ) {
             LaunchedEffect(Unit) {
+                social.hop.platform.DesktopWindow.current = window
+                social.hop.jam.JamPlayback.player.value?.attach()
                 window.minimumSize = java.awt.Dimension(420, 560)
                 window.addWindowFocusListener(object : java.awt.event.WindowFocusListener {
                     override fun windowGainedFocus(e: java.awt.event.WindowEvent?) { DesktopNotifier.windowFocused = true }
@@ -144,6 +147,9 @@ class DesktopApp(val account: DeviceAccount, val context: DesktopContext, val co
             val container = AppContainer(context, core, prefs, isDemo = false)
             container.platform.start()
             DesktopEvents.start(container)
+            // The Jam's video player (Chromium) is shared by every account on this computer.
+            social.hop.jam.DesktopJamEngine.baseDir = DeviceAccount.sharedCacheDir()
+            social.hop.jam.JamPlayback.start(container)
             return DesktopApp(account, context, container)
         }
 

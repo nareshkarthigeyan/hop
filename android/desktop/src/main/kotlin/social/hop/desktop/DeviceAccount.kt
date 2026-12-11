@@ -40,6 +40,19 @@ data class DeviceAccount(
             }
         }
 
+        /**
+         * Things this computer keeps for every account and can download again (the Jam's video
+         * player): the system's cache folder, so signing out or unlinking never takes it along.
+         */
+        fun sharedCacheDir(env: (String) -> String? = System::getenv, os: String = System.getProperty("os.name"), home: String = System.getProperty("user.home")): File {
+            val name = "social.hop.desktop"
+            return when {
+                os.startsWith("Mac", ignoreCase = true) -> File(home, "Library/Caches/$name")
+                os.startsWith("Windows", ignoreCase = true) -> File(env("LOCALAPPDATA") ?: "$home\\AppData\\Local", name)
+                else -> File(env("XDG_CACHE_HOME")?.takeIf { it.isNotBlank() } ?: "$home/.cache", name)
+            }
+        }
+
         /** Today's only kind: this computer's own account in [dir]. */
         fun main(dir: File = defaultDataDir()) = DeviceAccount(Role.Main, dir)
     }

@@ -89,6 +89,55 @@ class DesktopShots {
         c.calls.accept(false)
     })
 
+    // ---- Jam (the player's picture is its thumbnail here: no Chromium in headless renders) ----
+
+    private val songs = listOf(
+        Triple("kJQP7kiw5Fk", "Despacito", "Luis Fonsi"),
+        Triple("fJ9rUzIMcZQ", "Bohemian Rhapsody", "Queen"),
+        Triple("09R8_2nJtjg", "Sugar", "Maroon 5"),
+        Triple("OPf0YbXqDm0", "Uptown Funk", "Mark Ronson ft. Bruno Mars"),
+    )
+
+    private fun jamOf(c: AppContainer): social.hop.data.model.Jam {
+        val me = kotlinx.coroutines.runBlocking { c.backend.me() }
+        val friends = kotlinx.coroutines.runBlocking { c.backend.friends(me.feed) }.take(3)
+        val people = listOf(me) + friends
+        for ((i, s) in songs.withIndex()) {
+            val surface = org.jetbrains.skia.Surface.makeRasterN32Premul(480, 360)
+            val colors = intArrayOf(listOf(0xFF2B3A55, 0xFF7A3E48, 0xFF3E6B5A, 0xFF6B4E2E)[i].toInt(), 0xFFE8A87C.toInt())
+            surface.canvas.drawPaint(org.jetbrains.skia.Paint().apply { shader = org.jetbrains.skia.Shader.makeLinearGradient(0f, 0f, 480f, 360f, colors) })
+            social.hop.jam.JamArt.put(s.first, social.hop.media.Bitmap(surface.makeImageSnapshot()))
+        }
+        val now = System.currentTimeMillis()
+        return social.hop.data.model.Jam(
+            room = "room1", chat = friends.first().feed, title = "Friday night", host = me, amHost = true, members = people,
+            queue = songs.mapIndexed { i, (id, title, artist) -> social.hop.data.model.JamTrack(i + 1, id, title, artist, 215_000L, people[i % people.size]) },
+            current = 2, playing = true, positionMs = 84_000, atMs = now, rev = 1, connected = true,
+        )
+    }
+
+    private fun jamScreen(name: String, mode: social.hop.jam.JamMode, engine: social.hop.jam.DesktopJamEngine.Status) = screen(name, then = { c, _ ->
+        social.hop.jam.DesktopPreviews.engine(engine)
+        social.hop.jam.DesktopPreviews.jam(c, jamOf(c))
+        c.jam.mode.value = mode
+        c.jam.expanded.value = true
+    })
+
+    /** First Jam on this computer: the video player is downloading; "Open in browser" meanwhile. */
+    @Test fun jamDownloading() = jamScreen("jam-video-downloading", social.hop.jam.JamMode.Video, social.hop.jam.DesktopJamEngine.Status.Downloading(42))
+
+    @Test fun jamMusic() = jamScreen("jam-music", social.hop.jam.JamMode.Music, social.hop.jam.DesktopJamEngine.Status.Ready)
+
+    /** Without Chromium (it couldn't be set up): the Jam works, the video opens in the browser. */
+    @Test fun jamNoPlayer() = jamScreen("jam-video-no-player", social.hop.jam.JamMode.Video, social.hop.jam.DesktopJamEngine.Status.Failed("offline"))
+
+    /** The mini-player over Messages while a Jam plays. */
+    @Test fun jamMini() = screen("jam-mini", route = Routes.MESSAGES, then = { c, _ ->
+        social.hop.jam.DesktopPreviews.engine(social.hop.jam.DesktopJamEngine.Status.Ready)
+        social.hop.jam.DesktopPreviews.jam(c, jamOf(c))
+        c.jam.mode.value = social.hop.jam.JamMode.Music
+    })
+
     /** Keyboard shortcuts drive the same navigator: Cmd+4 Messages, then Cmd+K search. */
     @Test fun shortcutSearch() = screen("shortcut-search", then = { _, _ ->
         check(social.hop.ui.DesktopLayout.shortcut(social.hop.ui.DesktopLayout.Shortcut.Tab(3)))
