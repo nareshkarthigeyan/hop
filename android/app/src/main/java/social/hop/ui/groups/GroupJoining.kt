@@ -251,7 +251,7 @@ fun GroupInviteScreen(id: String) {
                             modifier = Modifier.padding(horizontal = Space.xxl).testTag("invite-url"),
                         )
                         Spacer(Modifier.height(Space.m))
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = Space.page).testTag("invite-actions"), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
                             PillButton("Share", { shareText(context, GroupLinks.shareMessage(s.name, link.code)) }, small = true, modifier = Modifier.weight(1f).testTag("invite-share"))
                             PillButton("Copy link", {
                                 copyText(context, url)
