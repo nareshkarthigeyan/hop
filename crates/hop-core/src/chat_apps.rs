@@ -26,6 +26,15 @@ pub struct ChatAppView {
     pub seq: u64,
     pub kind: u8,
     pub data: Vec<u8>,
+    /// My records only: delivery state, worked out like a chat message's tick from what each
+    /// recipient's phone has acknowledged of my feed (`None` for others' records).
+    pub tick: Option<crate::chat::ChatTick>,
+    /// My records only: the recipients whose phones hold it (feed ids; in a group, out of
+    /// `recipients`).
+    pub delivered_to: Vec<String>,
+    /// My records only: how many people it is for (1 in a private chat, the other members in a
+    /// group).
+    pub recipients: u32,
 }
 
 /// The first line of a card's text: what newer apps show for it in the inbox and in quotes (the
