@@ -59,12 +59,14 @@ object JamKeepGoing {
 
     /**
      * Should this phone add suggestions now? Only with the room's switch on, on the room's acting
-     * phone ([Jam.amHost]), connected, while it plays (never while paused or stopped), down to its
-     * last song ([removing]: tracks swiped away here), and only if someone listens: this phone
-     * ([listeningHere]) or anyone else in the room.
+     * phone ([Jam.amHost]), connected, and only if someone listens: this phone ([listeningHere])
+     * or anyone else in the room. While it plays down to its last song ([removing]: tracks swiped
+     * away here), or once it played to its end: the phone that would have added them was gone
+     * when the last song played (#129), and the songs added start the room again. Never while
+     * paused mid-song or with nothing played.
      */
     fun shouldAdd(j: Jam, removing: Set<Int>, listeningHere: Boolean): Boolean {
-        if (!j.keepGoing || !j.amHost || !j.connected || !j.playing || j.finished) return false
+        if (!j.keepGoing || !j.amHost || !j.connected || !(j.playing || j.finished)) return false
         val current = j.currentTrack ?: return false
         if (current.id in removing) return false
         if (!listeningHere && j.members.size <= 1) return false
