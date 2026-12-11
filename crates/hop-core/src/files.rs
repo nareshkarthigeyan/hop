@@ -120,34 +120,61 @@ impl State {
     }
 }
 
-/// Bytes per second over the last few seconds.
+/// Bytes per second over about the last 5 s, and since the piece before the last when pieces
+/// come further apart (a sender hears of whole chunks, seconds apart on a slow path). A burst
+/// after a quiet spell is spread over the quiet spell.
 #[derive(Default)]
-struct Rate(VecDeque<(Instant, u64)>);
+struct Rate {
+    since: Option<Instant>,
+    samples: VecDeque<(Instant, u64)>,
+}
 
 impl Rate {
     const SPAN: Duration = Duration::from_secs(5);
+    /// Nothing for this long: 0.
+    const QUIET: Duration = Duration::from_secs(30);
 
     fn add(&mut self, n: u64) {
-        let now = Instant::now();
-        self.0.push_back((now, n));
-        while self.0.len() > 1
-            && self
-                .0
-                .front()
-                .is_some_and(|(t, _)| now.duration_since(*t) > Self::SPAN)
-        {
-            self.0.pop_front();
+        self.add_at(Instant::now(), n);
+    }
+
+    fn add_at(&mut self, now: Instant, n: u64) {
+        self.since.get_or_insert(now);
+        self.samples.push_back((now, n));
+        // Kept: the pieces of the last 5 s, the one before them, and the last two.
+        while self.samples.len() > 2 && now.duration_since(self.samples[1].0) >= Self::SPAN {
+            self.samples.pop_front();
         }
     }
+
     fn per_sec(&self) -> u64 {
-        // What came after the first sample, over the time since it (the first sample's bytes
-        // were on their way before it).
-        let Some((first, n)) = self.0.front() else {
+        self.per_sec_at(Instant::now())
+    }
+
+    fn per_sec_at(&self, now: Instant) -> u64 {
+        let (Some(since), Some((last, _))) = (self.since, self.samples.back()) else {
             return 0;
         };
-        let after = self.0.iter().map(|(_, n)| *n).sum::<u64>() - n;
-        let span = first.elapsed().as_secs_f64().max(0.25);
-        (after as f64 / span) as u64
+        if now.duration_since(*last) > Self::QUIET {
+            return 0;
+        }
+        // A piece's bytes were on their way since the piece before it, so the pieces counted
+        // are those after `from`, over the time since `from`.
+        let older = self
+            .samples
+            .iter()
+            .rev()
+            .find(|(t, _)| now.duration_since(*t) >= Self::SPAN)
+            .map(|(t, _)| *t);
+        let before_last = self.samples.iter().rev().nth(1).map(|(t, _)| *t);
+        let from = older.unwrap_or(since).min(before_last.unwrap_or(since));
+        let bytes: u64 = self
+            .samples
+            .iter()
+            .filter(|(t, _)| *t > from)
+            .map(|(_, n)| n)
+            .sum();
+        (bytes as f64 / now.duration_since(from).as_secs_f64().max(1.0)) as u64
     }
 }
 
@@ -1603,6 +1630,39 @@ mod tests {
         assert_eq!(human_size(2048), "2 KB");
         assert_eq!(human_size(5 * 1_048_576 + 300_000), "5.3 MB");
         assert_eq!(human_size(3 * 1_073_741_824), "3.0 GB");
+    }
+
+    #[test]
+    fn speed_is_steady_on_slow_and_bursty_paths() {
+        let t0 = Instant::now();
+        let at = |ms: u64| t0 + Duration::from_millis(ms);
+        // A receiver on a 40 KB/s path hears of 64 KiB every 1.6 s.
+        let mut r = Rate::default();
+        for i in 0..10 {
+            r.add_at(at(i * 1600), 64 << 10);
+        }
+        let v = r.per_sec_at(at(9 * 1600 + 100));
+        assert!((32_000..=48_000).contains(&v), "{v}");
+        // A sender on that path hears of a 256 KiB chunk every 6.5 s: never 0 in between.
+        let mut r = Rate::default();
+        for i in 0..4 {
+            r.add_at(at(i * 6500), 256 << 10);
+        }
+        for ms in [19_600, 22_000, 25_900] {
+            let v = r.per_sec_at(at(ms));
+            assert!((15_000..=45_000).contains(&v), "{ms}: {v}");
+        }
+        // Quiet for 30 s: nothing moves.
+        assert_eq!(r.per_sec_at(at(19_500 + 30_100)), 0);
+        // A relay holds bytes back for 10 s, then lets 256 KiB through in 0.3 s: that is
+        // 25 KB/s, not 0.8 MB/s.
+        let mut r = Rate::default();
+        r.add_at(at(0), 64 << 10);
+        for i in 0..4 {
+            r.add_at(at(10_000 + i * 100), 64 << 10);
+        }
+        let v = r.per_sec_at(at(10_300));
+        assert!(v <= 60_000, "{v}");
     }
 
     #[test]
