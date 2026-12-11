@@ -21,4 +21,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "Hop"
-include(":app")
+include(":app", ":shared", ":desktop")

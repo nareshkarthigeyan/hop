@@ -219,6 +219,7 @@ kotlin {
 }
 
 dependencies {
+    implementation(project(":shared"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     // Saving and reading the backup words through the system password manager (Android 14+, no Play services).
