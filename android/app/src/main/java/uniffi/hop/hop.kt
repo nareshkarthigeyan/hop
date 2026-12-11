@@ -12282,7 +12282,9 @@ sealed class HopEvent {
     }
     
     /**
-     * jam: I am no longer in the Jam. `reason`: "left", "ended" (for everyone) or "lost".
+     * jam: I am no longer in the Jam. `reason`: "left", "ended" (for everyone), "lost"
+     * (nobody could be reached) or "gone" (the network dropped the room under me and it
+     * could not be carried on).
      */
     data class JamEnded(
         val `room`: kotlin.String, 
