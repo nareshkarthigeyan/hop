@@ -1,8 +1,9 @@
 package social.hop.data.model
 
 /**
- * profile (#97): a Jam I can join, as Discover lists it: one in a group I'm in, or a friend's
- * personal Jam (#92). The Jam lane fills these in; Discover only shows them and joins.
+ * profile (#97): a Jam I can join, as Discover lists it: one in a group I'm in or in a private
+ * chat of mine, or a friend's personal Jam (#92). The Jam lane fills these in; Discover only
+ * shows them and joins.
  */
 data class LiveJam(
     /** The Jam's room. */
@@ -14,7 +15,7 @@ data class LiveJam(
     val listeners: List<Profile>,
     val host: Profile,
     val kind: LiveJamKind,
-    /** The group the Jam is in; empty for a personal Jam. */
+    /** The group (or, for [LiveJamKind.Chat], the friend's feed) the Jam is in; empty for a personal Jam. */
     val chatId: String,
     /** The group's name; null for a personal Jam. */
     val groupName: String? = null,
@@ -22,4 +23,9 @@ data class LiveJam(
     val inviteId: String,
 )
 
-enum class LiveJamKind { Personal, Group }
+enum class LiveJamKind {
+    Personal,
+    Group,
+    /** In my private chat with its host (#124). */
+    Chat,
+}

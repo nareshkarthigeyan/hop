@@ -35,7 +35,7 @@ object LiveNowCopy {
     /** A Jam card's name: a group Jam goes by its group; a personal one by whose it is. */
     fun jamTitle(j: LiveJam): String = when (j.kind) {
         LiveJamKind.Group -> j.groupName?.takeIf { it.isNotBlank() } ?: j.title
-        LiveJamKind.Personal -> "${j.host.name.substringBefore(' ')}'s Jam"
+        LiveJamKind.Personal, LiveJamKind.Chat -> "${j.host.name.substringBefore(' ')}'s Jam"
     }
 
     fun subtitle(cards: Int, online: Int): String = when {

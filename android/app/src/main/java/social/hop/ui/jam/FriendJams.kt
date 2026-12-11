@@ -194,7 +194,8 @@ fun FriendJamBar(feeds: Collection<FeedId>, modifier: Modifier = Modifier, divid
     val m = LocalAppContainer.current.jam
     val list by m.friends.collectAsStateWithLifecycle()
     val busy by m.busy.collectAsStateWithLifecycle()
-    val f = remember(list, feeds) { list.firstOrNull { j -> j.listeners.any { it.feed in feeds } } }
+    // The host counts even before their own join reaches this phone (listeners come from the relay).
+    val f = remember(list, feeds) { list.firstOrNull { j -> j.host.feed in feeds || j.listeners.any { it.feed in feeds } } }
     var shown by remember { mutableStateOf(f) }
     if (f != null) shown = f
     AnimatedVisibility(f != null, modifier, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {

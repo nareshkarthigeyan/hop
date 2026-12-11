@@ -14,11 +14,12 @@ import social.hop.data.model.LiveJamKind
 
 /**
  * #92: every Jam I can join now, for Discover: friends' personal Jams that let friends join
- * (from their sealed announcements) and live Jams in my groups (their newest invite, not ended).
- * A personal Jam joins with `JamManager.join("", host feed)`; a group's with `join(group, invite)`.
+ * (from their sealed announcements), and live Jams in my groups and in my private chats (their
+ * newest invite, not ended). A personal Jam joins with `JamManager.join("", host feed)`; a
+ * chat's with `join(chat, invite)`.
  */
 object LiveJams {
-    /** Groups quiet for longer than this aren't looked into. */
+    /** Groups and chats quiet for longer than this aren't looked into. */
     const val GROUP_HORIZON_MS = 12 * 60 * 60 * 1000L
     /** Messages read per group to find its invite. */
     const val GROUP_READ = 60
@@ -48,6 +49,18 @@ object LiveJams {
         inviteId = inviteId,
     )
 
+    /** A Jam in my private chat with [peer] (#124: these were missing from Discover). */
+    fun of(peer: social.hop.data.model.Profile, inviteId: String, invite: JamInvite): LiveJam = LiveJam(
+        id = invite.room,
+        title = invite.title,
+        nowPlaying = null,
+        listeners = listOf(invite.host),
+        host = invite.host,
+        kind = LiveJamKind.Chat,
+        chatId = peer.feed,
+        inviteId = inviteId,
+    )
+
     fun nowPlaying(title: String?, artist: String?): String? = when {
         title.isNullOrBlank() -> null
         artist.isNullOrBlank() -> title
@@ -63,7 +76,14 @@ object LiveJams {
                 val item = runCatching { b.chatMessages(g.id, GROUP_READ) }.getOrNull()?.let(JamChats::active) ?: return@mapNotNull null
                 of(g, item.id, item.jam ?: return@mapNotNull null)
             }
-        return personal + groups
+        val chats = runCatching { b.conversations() }.getOrDefault(emptyList())
+            .filter { it.lastTs > now - GROUP_HORIZON_MS }
+            .mapNotNull { c ->
+                val item = runCatching { b.chatMessages(c.peer.feed, GROUP_READ) }.getOrNull()?.let(JamChats::active) ?: return@mapNotNull null
+                of(c.peer, item.id, item.jam ?: return@mapNotNull null)
+            }
+        // A personal Jam I was also invited to from our chat shows once, as the personal one.
+        return (personal + groups + chats).distinctBy { it.id }
     }
 
     /**
@@ -76,7 +96,8 @@ object LiveJams {
         launch {
             b.events.collect { e ->
                 when (e) {
-                    is HopEvent.FriendsJamsChanged, is HopEvent.GroupsChanged, is HopEvent.JamChanged, is HopEvent.JamEnded -> poke.trySend(Unit)
+                    is HopEvent.FriendsJamsChanged, is HopEvent.GroupsChanged, is HopEvent.JamChanged, is HopEvent.JamEnded,
+                    is HopEvent.JamInvited -> poke.trySend(Unit)
                     else -> Unit
                 }
             }

@@ -84,6 +84,20 @@ class PersonalJamTest {
         assertTrue(b.personalJams)
     }
 
+    @Test
+    fun liveJamsListAJamInMyChatWithAFriend() = runTest {
+        // #124: a Jam started in a private chat never reached Discover (only groups were read).
+        val b = backend(testScheduler)
+        val maya = b.feedOf("maya")
+        val invite = b.simulateJamInviteFrom(maya, "maya", "Friday night")
+        val live = LiveJams.read(b, 1_000_000L)
+        val chat = live.single { it.kind == social.hop.data.model.LiveJamKind.Chat }
+        assertEquals(maya, chat.chatId)
+        assertEquals(invite, chat.inviteId)
+        assertEquals(maya, chat.host.feed)
+        assertEquals("Friday night", chat.title)
+    }
+
     private fun p(feed: String, name: String, me: Boolean = false) =
         Profile(feed, name.lowercase(), name, null, null, ByteArray(32), if (me) 0 else 1, 0, 0, 0, isMe = me, iFollow = true, followsMe = true, blocked = false)
 

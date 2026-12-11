@@ -369,8 +369,11 @@ private fun AroundYouList(
                                 when (item) {
                                     is LiveItem.Call -> nav.go(Routes.group(item.live.call.groupId))
                                     is LiveItem.Jam ->
-                                        if (item.jam.kind == social.hop.data.model.LiveJamKind.Group) nav.go(Routes.group(item.jam.chatId))
-                                        else nav.profile(item.jam.host.feed)
+                                        when (item.jam.kind) {
+                                            social.hop.data.model.LiveJamKind.Group -> nav.go(Routes.group(item.jam.chatId))
+                                            social.hop.data.model.LiveJamKind.Chat -> nav.go(Routes.chat(item.jam.chatId))
+                                            social.hop.data.model.LiveJamKind.Personal -> nav.profile(item.jam.host.feed)
+                                        }
                                 }
                             },
                             onJoin = { item ->
