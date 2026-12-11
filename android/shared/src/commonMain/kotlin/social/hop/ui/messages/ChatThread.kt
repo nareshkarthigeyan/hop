@@ -1629,7 +1629,7 @@ private fun ChatComposer(vm: ChatThreadViewModel, state: ChatThreadState, enable
                         cursorBrush = SolidColor(c.accent),
                         lineLimits = androidx.compose.foundation.text.input.TextFieldLineLimits.MultiLine(maxHeightInLines = 6),
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                        modifier = Modifier.fillMaxWidth().contentReceiver(receiver).testTag("chat-field"),
+                        modifier = Modifier.fillMaxWidth().then(if (receiver != null) Modifier.contentReceiver(receiver) else Modifier).testTag("chat-field"),
                     )
                 }
             }
@@ -1669,7 +1669,7 @@ internal expect fun chatContentReceiver(
     enabled: Boolean,
     onError: (String) -> Unit,
     onPictures: (List<ByteArray>) -> Unit,
-): androidx.compose.foundation.content.ReceiveContentListener
+): androidx.compose.foundation.content.ReceiveContentListener?
 
 
 internal fun previewText(item: ChatItem): String = when {

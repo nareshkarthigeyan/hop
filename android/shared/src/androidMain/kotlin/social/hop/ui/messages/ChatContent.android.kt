@@ -11,7 +11,7 @@ internal actual fun chatContentReceiver(
     enabled: Boolean,
     onError: (String) -> Unit,
     onPictures: (List<ByteArray>) -> Unit,
-): androidx.compose.foundation.content.ReceiveContentListener = androidx.compose.foundation.content.ReceiveContentListener { content ->
+): androidx.compose.foundation.content.ReceiveContentListener? = androidx.compose.foundation.content.ReceiveContentListener { content ->
     if (!enabled || !content.hasMediaType(androidx.compose.foundation.content.MediaType.Image)) return@ReceiveContentListener content
     val read = ArrayList<ByteArray>()
     val rest = content.consume { item ->
