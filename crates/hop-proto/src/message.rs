@@ -309,6 +309,25 @@ pub enum Content {
     SongOfDay {
         song: Option<crate::jam_ext::SongOfDay>,
     },
+    // devices: extension variants 60 to 69 (see `crate::devices`).
+    /// The account's linked devices (#126), published by the main device in the account
+    /// feed. The highest-seq one wins.
+    Devices {
+        list: crate::devices::DeviceList,
+    },
+    /// Own-device sync records, sealed to the account's devices; written in device feeds.
+    DeviceSync {
+        envelope: Vec<u8>,
+    },
+    /// The last record a main device writes before the main role moves to device `to`.
+    Handover {
+        to: PublicKey,
+        at_ms: i64,
+    },
+    /// A handover to `to` that didn't happen; the main device writes on.
+    HandoverCancelled {
+        to: PublicKey,
+    },
 }
 
 /// Most pubs a `PubDirectory` lists.
@@ -463,6 +482,11 @@ pub enum ContentKind {
     JamRelay = 80,
     JamLive = 81,
     SongOfDay = 82,
+    // devices: 60 to 69 (`crate::devices`).
+    Devices = 60,
+    DeviceSync = 61,
+    Handover = 62,
+    HandoverCancelled = 63,
 }
 
 // feed: poll limits.
@@ -603,6 +627,30 @@ impl Content {
         }
     }
 
+    /// The content alone, as its canonical wire encoding (used where content travels
+    /// unsigned, e.g. a linked device's request to its main device).
+    pub fn to_bytes(&self) -> Result<Vec<u8>, ProtoError> {
+        self.validate()?;
+        let wire = self.to_wire()?;
+        wire.validate()?;
+        if Content::from_wire(wire.clone()) != *self {
+            return Err(ProtoError::Invalid("content does not round-trip".into()));
+        }
+        postcard::to_allocvec(&wire).map_err(|e| ProtoError::Encoding(e.to_string()))
+    }
+
+    /// Reads [`Content::to_bytes`]: whole, canonical and within limits, or `None`.
+    pub fn from_bytes(bytes: &[u8]) -> Option<Content> {
+        let (wire, rest): (WireContent, &[u8]) = postcard::take_from_bytes(bytes).ok()?;
+        if !rest.is_empty() || postcard::to_allocvec(&wire).ok().as_deref() != Some(bytes) {
+            return None;
+        }
+        wire.validate().ok()?;
+        let c = Content::from_wire(wire);
+        c.validate().ok()?;
+        Some(c)
+    }
+
     pub fn kind(&self) -> ContentKind {
         match self {
             Content::Post { .. } => ContentKind::Post,
@@ -636,6 +684,10 @@ impl Content {
             Content::JamRelay { .. } => ContentKind::JamRelay,
             Content::JamLive { .. } => ContentKind::JamLive,
             Content::SongOfDay { .. } => ContentKind::SongOfDay,
+            Content::Devices { .. } => ContentKind::Devices,
+            Content::DeviceSync { .. } => ContentKind::DeviceSync,
+            Content::Handover { .. } => ContentKind::Handover,
+            Content::HandoverCancelled { .. } => ContentKind::HandoverCancelled,
         }
     }
 
@@ -729,6 +781,11 @@ impl Content {
                 crate::jam_ext::validate_sealed(sealed)
             }
             Content::SongOfDay { song: Some(s) } => s.validate(),
+            Content::Devices { list } => list.validate(),
+            Content::DeviceSync { envelope } => crate::devices::validate_sync(envelope),
+            Content::Handover { to, .. } | Content::HandoverCancelled { to } => {
+                crate::keys::x25519_public(to).map(|_| ())
+            }
             _ => Ok(()),
         }
     }
@@ -886,6 +943,34 @@ impl Content {
                     &crate::jam_ext::SongBody { song },
                 )?,
             },
+            Content::Devices { list } => WireContent::Dm {
+                envelope: crate::devices::envelope(
+                    crate::devices::EXT_DEVICES,
+                    &crate::devices::DevicesBody { list },
+                )?,
+            },
+            Content::DeviceSync { envelope } => WireContent::Dm {
+                envelope: crate::devices::envelope(
+                    crate::devices::EXT_DEVICE_SYNC,
+                    &crate::devices::SyncBody { envelope },
+                )?,
+            },
+            Content::Handover { to, at_ms } => WireContent::Dm {
+                envelope: crate::devices::envelope(
+                    crate::devices::EXT_HANDOVER,
+                    &crate::devices::HandoverBody {
+                        version: crate::devices::DEVICES_VERSION,
+                        to,
+                        at_ms,
+                    },
+                )?,
+            },
+            Content::HandoverCancelled { to } => WireContent::Dm {
+                envelope: crate::devices::envelope(
+                    crate::devices::EXT_HANDOVER_CANCELLED,
+                    &crate::devices::CancelBody { to },
+                )?,
+            },
         })
     }
 
@@ -977,6 +1062,41 @@ impl Content {
                         group: b.group,
                         link: b.link,
                     }
+                }
+                _ => return None,
+            };
+            c.validate().ok()?;
+            return match c.to_wire() {
+                Ok(WireContent::Dm { envelope: e }) if e == envelope => Some(c),
+                _ => None,
+            };
+        }
+        // devices: explicit indices 60 to 69.
+        if let Some((index, rest)) = crate::devices::split(body) {
+            let c = match index {
+                crate::devices::EXT_DEVICES => {
+                    let b: crate::devices::DevicesBody = crate::devices::body(rest)?;
+                    Content::Devices { list: b.list }
+                }
+                crate::devices::EXT_DEVICE_SYNC => {
+                    let b: crate::devices::SyncBody = crate::devices::body(rest)?;
+                    Content::DeviceSync {
+                        envelope: b.envelope,
+                    }
+                }
+                crate::devices::EXT_HANDOVER => {
+                    let b: crate::devices::HandoverBody = crate::devices::body(rest)?;
+                    if b.version != crate::devices::DEVICES_VERSION {
+                        return None;
+                    }
+                    Content::Handover {
+                        to: b.to,
+                        at_ms: b.at_ms,
+                    }
+                }
+                crate::devices::EXT_HANDOVER_CANCELLED => {
+                    let b: crate::devices::CancelBody = crate::devices::body(rest)?;
+                    Content::HandoverCancelled { to: b.to }
                 }
                 _ => return None,
             };

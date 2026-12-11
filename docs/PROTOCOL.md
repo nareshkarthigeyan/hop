@@ -1379,3 +1379,26 @@ and notifications locally and records a tombstone (`deleted_chats`, migration
 a timestamp at or before the tombstone are not stored again when peers resend
 them; a later re-add (newer `Welcome`) brings the group back, empty. Nothing is
 sent to the network.
+
+## Multi-device (#126)
+
+Design and rationale: `MULTI_DEVICE.md`. Formats (`hop_proto::devices`, `hop_proto::device_link`):
+
+```
+Ext = …
+    | 60 Devices { list: { version: u8 (=1), sync_key, devices: [{ key, added_ms, kind }] (≤ 4),
+                           revoked: [{ key, last_seq, at_ms }] (≤ 64), caps: u32 } }
+    | 61 DeviceSync { envelope }          // group layout v1, info "hop/devsync/1/wrap"
+    | 62 Handover { version (=1), to, at_ms }
+    | 63 HandoverCancelled { to }
+SyncPlain = { account, writer, items: Vec<postcard(SyncItem)> }   // unknown items skipped
+DM envelope version 4 = 0x04 ‖ eph ‖ n ‖ slot·n ‖ nonce ‖ body,  info "hop/dm/2/wrap",
+                        body = postcard(ChatPlain)                 // sealed to devices too
+Hello.flags & 16 = HELLO_FLAG_DEVICES
+ALPN hop/link/1: LinkFrame (Hello, Waiting, Denied, Welcome, History, HistoryDone, Ack,
+                 HandoverOffer, HandoverSeed, Ready, Have, Go, Abort)
+link code "hopd1." ‖ base32(postcard({ account, code_id[8], secret[16], relay_url, expires_ms }))
+```
+
+0.9.1 keeps ext 60-69 as opaque `Dm` content and skips DM version 4
+(`tests/compat_devices.rs`).

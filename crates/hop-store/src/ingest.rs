@@ -419,6 +419,11 @@ pub(crate) fn index_content(
         }
         // jam: read on demand by kind and author (`Store::messages_of_kind`).
         Content::JamRelay { .. } | Content::JamLive { .. } | Content::SongOfDay { .. } => {}
+        // devices (#126): read on demand by kind and author, like jam records.
+        Content::Devices { .. }
+        | Content::DeviceSync { .. }
+        | Content::Handover { .. }
+        | Content::HandoverCancelled { .. } => {}
         // feed: 0.4 polls.
         Content::Poll { .. } | Content::PollVote { .. } => crate::polls::index(tx, msg)?,
         // feed: photo posts. Only the post's own author can mark it.
