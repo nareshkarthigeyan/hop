@@ -137,8 +137,19 @@ class Device:
 
     CONSENT_TAGS = ["consent-responsible", "consent-decent", "consent-deleting", "consent-words", "consent-warranty"]
 
+    def pass_theme(self, timeout=30, palette=None, mode=None):
+        """The theme step after "Get started": skip the tour, then keep the theme as it is
+        (or tap palette-<palette> and theme-<mode> first) and continue."""
+        self.tap(tag="theme-tour-choose", timeout=timeout)
+        self.wait(tag="theme-pick", timeout=timeout)
+        if palette:
+            self.tap(tag=f"palette-{palette}")
+        if mode:
+            self.tap(tag=f"theme-{mode}")
+        self.tap(tag="theme-continue")
+
     def agree_consent(self, timeout=10):
-        """The consent step after "Get started" (or the interstitial): tick all five, agree.
+        """The consent step after the theme (or the interstitial): tick all five, agree.
         Does nothing if this phone already agreed to the current version."""
         try:
             self.wait(tag="consent-agree", timeout=timeout)

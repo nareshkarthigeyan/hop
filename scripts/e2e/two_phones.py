@@ -138,12 +138,13 @@ def finish_onboarding(dev, shot=None):
 
 
 def onboard(dev, accept_code=None, invite_instead=False, shot=None):
-    """0.6 onboarding: welcome → consent → name and photo → first friend → permissions → guidelines.
+    """Onboarding: welcome → theme → consent → name and photo → first friend → permissions → guidelines.
 
     With invite_instead, "Show my code" is opened and the code is kept in dev.invite_code.
     Returns the generated name."""
     dev.launch()
     dev.tap(tag="create-identity", timeout=60)
+    dev.pass_theme()
     dev.agree_consent()
     name = dev.wait(tag="reveal-name", timeout=30).get("text").strip()
     dev.tap(tag="onboard-profile-continue")

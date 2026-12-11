@@ -98,8 +98,11 @@ import social.hop.ui.components.PillButton
 import social.hop.ui.settings.AvatarCrop
 import social.hop.ui.settings.notificationsAllowed
 import social.hop.ui.settings.requestBatteryExemption
+import social.hop.ui.theme.HopPalette
 import social.hop.ui.theme.HopTheme
 import social.hop.ui.theme.Space
+import social.hop.ui.theme.ThemeLook
+import social.hop.ui.theme.ThemeMode
 import social.hop.ui.mascot.Mascot
 import social.hop.ui.mascot.MascotPose
 import social.hop.ui.mascot.MascotProgress
@@ -140,8 +143,11 @@ data class OnboardingState(
     val me: Profile? = null,
     val busy: Boolean = false,
     val error: String? = null,
-    /** Where agreeing on the Consent step leads: Profile (a new account) or Restore. */
-    val afterConsent: OnboardingStep = OnboardingStep.Profile,
+    // Theme tour
+    /** The theme the tour is showing: an index into [HopPalette.entries]. */
+    val tourPage: Int = 0,
+    /** Light or dark for the tour's themes that have both; System follows the phone. */
+    val tourMode: ThemeMode = ThemeMode.System,
     // Restore
     val words: String = "",
     // Profile
@@ -194,7 +200,8 @@ class OnboardingViewModel(
     private fun inviteArrived(code: String) {
         val s = _state.value
         when (s.step) {
-            OnboardingStep.Welcome, OnboardingStep.Consent, OnboardingStep.Restore, OnboardingStep.Profile -> {
+            OnboardingStep.Welcome, OnboardingStep.ThemeTour, OnboardingStep.ThemePick, OnboardingStep.Consent,
+            OnboardingStep.Restore, OnboardingStep.Profile -> {
                 if (s.ctx.friendMade || s.invite == code) return
                 _state.update { it.copy(invite = code, invitePrefilled = true, inviteError = null, ctx = it.ctx.copy(hasInvite = true)) }
                 viewModelScope.launch { runCatching { container.starter.setPendingInvite(code) } }
@@ -219,7 +226,12 @@ class OnboardingViewModel(
             return
         }
         _state.update { it.copy(step = to, forward = forward, error = null) }
-        if (to == OnboardingStep.FirstFriend) enterFirstFriend()
+        showTourTheme()
+        when (to) {
+            OnboardingStep.Profile -> if (_state.value.me == null) create()
+            OnboardingStep.FirstFriend -> enterFirstFriend()
+            else -> Unit
+        }
     }
 
     /** The next step, or the end. */
@@ -254,6 +266,7 @@ class OnboardingViewModel(
         )
     }
 
+    /** Makes the key; Profile shows it being made, then the person behind it. Also "Try again". */
     fun create() {
         if (_state.value.busy) return
         _state.update { it.copy(busy = true, error = null) }
@@ -261,9 +274,8 @@ class OnboardingViewModel(
             runCatching { container.session.create() }
                 .onSuccess { me ->
                     startNode()
-                    val ctx = permissionContext(_state.value.ctx.copy(restored = false))
+                    val ctx = permissionContext(_state.value.ctx)
                     _state.update { it.copy(busy = false, me = me, ctx = ctx) }
-                    advance()
                     // From an invite: start connecting while the person picks a name.
                     if (ctx.hasInvite) accept(_state.value.invite)
                 }
@@ -271,28 +283,20 @@ class OnboardingViewModel(
         }
     }
 
-    /** "Get started": agree first (if this phone hasn't), then make the account. */
-    fun getStarted() {
+    /** "Get started": a theme, then the agreement (if this phone hasn't agreed), then the account. */
+    fun getStarted() = start(restoring = false)
+
+    /** "I have backup words": a theme, then the agreement (if needed), then the words. */
+    fun openRestore() = start(restoring = true)
+
+    private fun start(restoring: Boolean) {
         if (_state.value.busy) return
         viewModelScope.launch {
-            if (Consent.needed(container.prefs.current().consentVersion)) {
-                _state.update { it.copy(afterConsent = OnboardingStep.Profile) }
-                move(OnboardingStep.Consent)
-            } else {
-                create()
-            }
-        }
-    }
-
-    /** "I have backup words": agree first (if this phone hasn't), then enter the words. */
-    fun openRestore() {
-        viewModelScope.launch {
-            if (Consent.needed(container.prefs.current().consentVersion)) {
-                _state.update { it.copy(afterConsent = OnboardingStep.Restore) }
-                move(OnboardingStep.Consent)
-            } else {
-                move(OnboardingStep.Restore)
-            }
+            val needsConsent = Consent.needed(container.prefs.current().consentVersion)
+            // A second tap while the first was reading the agreement: already on our way.
+            if (_state.value.step != OnboardingStep.Welcome) return@launch
+            _state.update { it.copy(ctx = it.ctx.copy(restoring = restoring, needsConsent = needsConsent)) }
+            advance()
         }
     }
 
@@ -300,14 +304,43 @@ class OnboardingViewModel(
     fun agree() {
         viewModelScope.launch {
             container.prefs.setConsent(Consent.VERSION, container.clock())
-            if (_state.value.afterConsent == OnboardingStep.Restore) {
-                move(OnboardingStep.Restore)
-            } else {
-                // Back on Welcome, which shows the key being made, then on to Profile.
-                move(OnboardingStep.Welcome)
-                create()
-            }
+            val to = OnboardingFlow.next(OnboardingStep.Consent, _state.value.ctx)
+            // Agreed: Back from the words goes to the theme, not to the agreement again.
+            _state.update { it.copy(ctx = it.ctx.copy(needsConsent = false)) }
+            move(to)
         }
+    }
+
+    // ---- Theme ------------------------------------------------------------------------------
+
+    /** The tour swiped to [page]: the whole app wears that theme for now. */
+    fun onTourPage(page: Int) {
+        _state.update { it.copy(tourPage = page.coerceIn(HopPalette.entries.indices)) }
+        showTourTheme()
+    }
+
+    /** Light or dark for the tour, without choosing anything yet. */
+    fun onTourMode(mode: ThemeMode) {
+        _state.update { it.copy(tourMode = mode) }
+        showTourTheme()
+    }
+
+    /** The saved theme: what the pick shows as chosen (Hop and System on a new phone). */
+    val savedTheme = container.feedLocal.state
+
+    /** The choice itself, saved where Settings → Appearance keeps it. */
+    fun pickPalette(palette: HopPalette) = container.feedLocal.setPalette(palette)
+
+    fun pickMode(mode: ThemeMode) = container.feedLocal.setThemeMode(mode)
+
+    /** The tour's theme while the tour is up; the saved one everywhere else. */
+    private fun showTourTheme() {
+        val s = _state.value
+        container.themePreview.value = if (s.step == OnboardingStep.ThemeTour && !s.done) ThemeLook(HopPalette.entries[s.tourPage], s.tourMode) else null
+    }
+
+    override fun onCleared() {
+        container.themePreview.value = null
     }
 
     fun onWords(text: String) = _state.update { it.copy(words = text, error = null) }
@@ -321,7 +354,7 @@ class OnboardingViewModel(
                 .onSuccess { me ->
                     startNode()
                     container.toast("Welcome back, ${me.name}")
-                    val ctx = permissionContext(_state.value.ctx.copy(restored = true))
+                    val ctx = permissionContext(_state.value.ctx)
                     _state.update { it.copy(busy = false, me = me, ctx = ctx, words = "") }
                     advance()
                     if (ctx.hasInvite) accept(_state.value.invite)
@@ -489,6 +522,7 @@ class OnboardingViewModel(
             if (container.pendingInvite.value == null) runCatching { container.starter.setPendingInvite(null) }
             runCatching { container.backend.start() }
             _state.update { it.copy(done = true) }
+            showTourTheme()
         }
     }
 }
@@ -535,6 +569,8 @@ internal fun OnboardingContent(vm: OnboardingViewModel) {
             ) { step ->
                 when (step) {
                     OnboardingStep.Welcome -> Welcome(state, onCreate = vm::getStarted, onRestore = vm::openRestore)
+                    OnboardingStep.ThemeTour -> ThemeTourStep(state, vm)
+                    OnboardingStep.ThemePick -> ThemePickStep(vm)
                     OnboardingStep.Consent -> ConsentScreen(onAgree = vm::agree, onBack = { vm.back() })
                     OnboardingStep.Restore -> Restore(state, vm::onWords, vm::restore, onBack = { vm.back() })
                     OnboardingStep.Profile -> ProfileStep(state, vm)
@@ -614,10 +650,8 @@ private fun Welcome(state: OnboardingState, onCreate: () -> Unit, onRestore: () 
         centered = true,
         content = {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                // Two friends sharing headphones; while the key is made they look around for it.
-                Crossfade(state.busy, animationSpec = tween(if (HopTheme.reducedMotion) 0 else 300), label = "welcome-mascot") { busy ->
-                    Mascot(if (busy) MascotPose.LookingAround else MascotPose.Headphones, width = 300.dp, height = 220.dp, modifier = Modifier.testTag("welcome-mascot"))
-                }
+                // Two friends sharing headphones.
+                Mascot(MascotPose.Headphones, width = 300.dp, height = 220.dp, modifier = Modifier.testTag("welcome-mascot"))
                 Spacer(Modifier.height(Space.xl))
                 Text(
                     "Hop is a social network that runs on your friends' phones.",
@@ -626,12 +660,6 @@ private fun Welcome(state: OnboardingState, onCreate: () -> Unit, onRestore: () 
                     textAlign = TextAlign.Center,
                     modifier = Modifier.semantics { heading() }.testTag("welcome-line"),
                 )
-                if (state.busy) {
-                    Spacer(Modifier.height(Space.m))
-                    Text("Making your key. It stays on this phone.", style = HopTheme.type.callout, color = c.secondary, textAlign = TextAlign.Center)
-                    Spacer(Modifier.height(Space.m))
-                    social.hop.ui.components.HopLoader(Modifier.testTag("making-key-progress"))
-                }
                 if (state.ctx.hasInvite) {
                     Spacer(Modifier.height(Space.l))
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.testTag("invite-found")) {
@@ -640,16 +668,12 @@ private fun Welcome(state: OnboardingState, onCreate: () -> Unit, onRestore: () 
                         Text("You have an invite. It's accepted as soon as you start.", style = HopTheme.type.callout, color = c.text)
                     }
                 }
-                if (state.error != null) {
-                    Spacer(Modifier.height(Space.xl))
-                    Text(state.error, style = HopTheme.type.callout, color = c.danger, textAlign = TextAlign.Center)
-                }
             }
         },
         bottom = {
-            PillButton("Get started", onCreate, style = ButtonStyle.Accent, enabled = !state.busy, modifier = Modifier.fillMaxWidth().testTag("create-identity"))
+            PillButton("Get started", onCreate, style = ButtonStyle.Accent, modifier = Modifier.fillMaxWidth().testTag("create-identity"))
             Spacer(Modifier.height(Space.s))
-            PillButton("I have backup words", onRestore, style = ButtonStyle.Quiet, enabled = !state.busy, modifier = Modifier.fillMaxWidth().testTag("restore-identity"))
+            PillButton("I have backup words", onRestore, style = ButtonStyle.Quiet, modifier = Modifier.fillMaxWidth().testTag("restore-identity"))
         },
     )
 }
@@ -721,9 +745,41 @@ private fun Restore(state: OnboardingState, onWords: (String) -> Unit, onRestore
  */
 @Composable
 private fun ProfileStep(state: OnboardingState, vm: OnboardingViewModel) {
+    val me = state.preview
+    Crossfade(me == null, animationSpec = tween(if (HopTheme.reducedMotion) 0 else 300), label = "making-key") { making ->
+        if (making || me == null) MakingKey(state.error, onRetry = vm::create) else ProfileForm(state, me, vm)
+    }
+}
+
+/** While the key is made (well under a second), the friends look around for it. */
+@Composable
+private fun MakingKey(error: String?, onRetry: () -> Unit) {
+    val c = HopTheme.colors
+    Page(
+        centered = true,
+        content = {
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Mascot(if (error == null) MascotPose.LookingAround else MascotPose.Worried, width = 240.dp, height = 168.dp)
+                Spacer(Modifier.height(Space.l))
+                if (error == null) {
+                    Text("Making your key. It stays on this phone.", style = HopTheme.type.callout, color = c.secondary, textAlign = TextAlign.Center)
+                    Spacer(Modifier.height(Space.m))
+                    HopLoader(Modifier.testTag("making-key-progress"))
+                } else {
+                    Text(error, style = HopTheme.type.callout, color = c.danger, textAlign = TextAlign.Center)
+                }
+            }
+        },
+        bottom = {
+            if (error != null) PillButton("Try again", onRetry, style = ButtonStyle.Accent, modifier = Modifier.fillMaxWidth().testTag("making-key-retry"))
+        },
+    )
+}
+
+@Composable
+private fun ProfileForm(state: OnboardingState, me: Profile, vm: OnboardingViewModel) {
     val c = HopTheme.colors
     val reduced = HopTheme.reducedMotion
-    val me = state.preview ?: return
     val assemble = remember { Animatable(if (reduced) 1f else 0f) }
     LaunchedEffect(me.feed) { if (!reduced) assemble.animateTo(1f, tween(1300, easing = FastOutSlowInEasing)) }
     val pickers = rememberImagePickers(maxEdge = 1024, onImages = { it.firstOrNull()?.let(vm::cropPhoto) }, onError = vm::toast)

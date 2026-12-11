@@ -27,6 +27,10 @@ import social.hop.ui.onboarding.OnboardingContent
 import social.hop.ui.onboarding.OnboardingState
 import social.hop.ui.onboarding.OnboardingStep
 import social.hop.ui.onboarding.OnboardingViewModel
+import social.hop.ui.onboarding.PermissionProbe
+import social.hop.ui.theme.HopPalette
+import social.hop.ui.theme.ThemeLook
+import social.hop.ui.theme.ThemeMode
 
 /** Every onboarding step and the mascot empty states in the free screens, light and dark, with made-up people. */
 class OnboardingShots : ScreenshotTest() {
@@ -48,22 +52,63 @@ class OnboardingShots : ScreenshotTest() {
     private val everyStep = FlowContext(needsNotifications = true, needsBattery = true)
 
     @Composable
-    private fun WithApp(onboarded: Boolean = false, content: @Composable (AppContainer) -> Unit) {
-        val container = remember { AppContainer(null, FakeBackend({ now }, startOnboarded = onboarded), MemoryPrefs(), isDemo = true, clock = { now }) }
+    private fun WithApp(onboarded: Boolean = false, theme: ThemeLook? = null, content: @Composable (AppContainer) -> Unit) {
+        val container = remember {
+            AppContainer(null, FakeBackend({ now }, startOnboarded = onboarded), MemoryPrefs(), isDemo = true, clock = { now }).also { c ->
+                theme?.let { c.feedLocal.setPalette(it.palette); c.feedLocal.setThemeMode(it.mode) }
+            }
+        }
         val nav = Navigator(rememberNavController())
         CompositionLocalProvider(LocalAppContainer provides container, LocalNavigator provides nav) { content(container) }
     }
 
-    private fun step(name: String, state: OnboardingState) = shots("onboarding-$name") {
+    private fun step(name: String, state: OnboardingState, probe: PermissionProbe = PermissionProbe.None) = shots("onboarding-$name") {
         WithApp { container ->
-            val vm = remember { OnboardingViewModel(container).also { it.showForTest(state) } }
+            val vm = remember { OnboardingViewModel(container, probe).also { it.showForTest(state) } }
             OnboardingContent(vm)
         }
     }
 
     @Test fun welcome() = step("1-welcome", OnboardingState(OnboardingStep.Welcome, ctx = everyStep))
 
-    @Test fun makingKey() = step("2-making-key", OnboardingState(OnboardingStep.Welcome, ctx = everyStep, busy = true))
+    /**
+     * Four tour pages (two themes with both modes, one dark only, one light only), each in
+     * light and dark as the tour's Light and Dark show them. The app wears the page's theme,
+     * as HopRoot does with [social.hop.AppContainer.themePreview].
+     */
+    @Test
+    fun themeTour() {
+        for (p in listOf(HopPalette.Hop, HopPalette.Ocean, HopPalette.Blaze, HopPalette.GameBoy)) for (dark in listOf(false, true)) {
+            val mode = if (dark) ThemeMode.Dark else ThemeMode.Light
+            val state = OnboardingState(OnboardingStep.ThemeTour, ctx = everyStep, tourPage = p.ordinal, tourMode = mode)
+            shot("onboarding-2-tour-${p.name.lowercase()}-${if (dark) "dark" else "light"}", dark = dark, palette = p) {
+                WithApp { container ->
+                    val vm = remember { OnboardingViewModel(container).also { it.showForTest(state) } }
+                    OnboardingContent(vm)
+                }
+            }
+        }
+    }
+
+    /** The pick with nothing changed (Hop, System), and with Blaze, which only comes in dark. */
+    @Test
+    fun themePick() {
+        val state = OnboardingState(OnboardingStep.ThemePick, ctx = everyStep)
+        for ((name, look, dark) in listOf(
+            Triple("light", ThemeLook(HopPalette.Hop, ThemeMode.Light), false),
+            Triple("dark", ThemeLook(HopPalette.Hop, ThemeMode.Dark), true),
+            Triple("blaze", ThemeLook(HopPalette.Blaze, ThemeMode.Dark), true),
+        )) {
+            shot("onboarding-3-pick-$name", dark = dark, palette = look.palette) {
+                WithApp(theme = look) { container ->
+                    val vm = remember { OnboardingViewModel(container).also { it.showForTest(state) } }
+                    OnboardingContent(vm)
+                }
+            }
+        }
+    }
+
+    @Test fun makingKey() = step("3-making-key", OnboardingState(OnboardingStep.Profile, ctx = everyStep, busy = true))
 
     @Test fun profile() = step("3-profile", OnboardingState(OnboardingStep.Profile, ctx = everyStep, me = me, name = "Ana"))
 
@@ -77,7 +122,7 @@ class OnboardingShots : ScreenshotTest() {
 
     @Test fun done() = step("8-done", OnboardingState(OnboardingStep.Guidelines, ctx = everyStep, me = me))
 
-    @Test fun restore() = step("0-restore", OnboardingState(OnboardingStep.Restore, ctx = FlowContext(restored = true)))
+    @Test fun restore() = step("0-restore", OnboardingState(OnboardingStep.Restore, ctx = FlowContext(restoring = true)))
 
     @Test
     fun notificationsEmpty() = shots("empty-notifications") {

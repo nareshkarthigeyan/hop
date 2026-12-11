@@ -7,12 +7,15 @@ import social.hop.ui.onboarding.FlowContext
 import social.hop.ui.onboarding.OnboardingFlow
 import social.hop.ui.onboarding.OnboardingStep
 import social.hop.ui.onboarding.OnboardingStep.Battery
+import social.hop.ui.onboarding.OnboardingStep.Consent
 import social.hop.ui.onboarding.OnboardingStep.FirstFriend
 import social.hop.ui.onboarding.OnboardingStep.FriendMade
 import social.hop.ui.onboarding.OnboardingStep.Guidelines
 import social.hop.ui.onboarding.OnboardingStep.Notifications
 import social.hop.ui.onboarding.OnboardingStep.Profile
 import social.hop.ui.onboarding.OnboardingStep.Restore
+import social.hop.ui.onboarding.OnboardingStep.ThemePick
+import social.hop.ui.onboarding.OnboardingStep.ThemeTour
 import social.hop.ui.onboarding.OnboardingStep.Welcome
 
 class OnboardingFlowTest {
@@ -29,36 +32,44 @@ class OnboardingFlowTest {
         return out
     }
 
+    /** A new phone with nothing granted yet. */
+    private val fresh = FlowContext(needsConsent = true, needsNotifications = true, needsBattery = true)
+
     @Test
-    fun withoutAnInviteTheFriendStepOffersOptions() {
-        val ctx = FlowContext(needsNotifications = true, needsBattery = true)
-        assertEquals(listOf(Profile, FirstFriend, Notifications, Battery, Guidelines), walk(ctx))
+    fun aNewAccountPicksAThemeFirstThenAgreesThenMakesItsProfile() {
+        assertEquals(
+            listOf(ThemeTour, ThemePick, Consent, Profile, FirstFriend, Notifications, Battery, Guidelines),
+            walk(fresh),
+        )
+    }
+
+    @Test
+    fun aPhoneThatAlreadyAgreedSkipsConsent() {
+        assertEquals(listOf(ThemeTour, ThemePick, Profile, FirstFriend, Guidelines), walk(FlowContext()))
     }
 
     @Test
     fun anInviteTurnsTheFriendStepIntoTheCelebration() {
-        val ctx = FlowContext(hasInvite = true, needsNotifications = true, needsBattery = true)
-        assertEquals(listOf(Profile, FriendMade, Notifications, Battery, Guidelines), walk(ctx))
+        assertEquals(
+            listOf(ThemeTour, ThemePick, Consent, Profile, FriendMade, Notifications, Battery, Guidelines),
+            walk(fresh.copy(hasInvite = true)),
+        )
     }
 
     @Test
     fun permissionsAlreadyGrantedOrAskedAreLeftOut() {
-        assertEquals(listOf(Profile, FirstFriend, Guidelines), walk(FlowContext()))
-        assertEquals(listOf(Profile, FirstFriend, Battery, Guidelines), walk(FlowContext(needsBattery = true)))
-        assertEquals(listOf(Profile, FirstFriend, Notifications, Guidelines), walk(FlowContext(needsNotifications = true)))
+        assertEquals(listOf(ThemeTour, ThemePick, Profile, FirstFriend, Battery, Guidelines), walk(FlowContext(needsBattery = true)))
+        assertEquals(listOf(ThemeTour, ThemePick, Profile, FirstFriend, Notifications, Guidelines), walk(FlowContext(needsNotifications = true)))
     }
 
     @Test
     fun skippingTheFriendStepGoesStraightOn() {
-        // Skip = next() from FirstFriend without a friend made.
-        val ctx = FlowContext(needsNotifications = true)
-        assertEquals(Notifications, OnboardingFlow.next(FirstFriend, ctx))
+        assertEquals(Notifications, OnboardingFlow.next(FirstFriend, FlowContext(needsNotifications = true)))
         assertEquals(Guidelines, OnboardingFlow.next(FirstFriend, FlowContext()))
     }
 
     @Test
     fun aFriendMadeOnTheFriendStepContinuesFromTheSameSlot() {
-        // Accepting a pasted or scanned invite (or someone accepting mine) mid-step.
         val made = FlowContext(friendMade = true, needsBattery = true)
         assertEquals(Battery, OnboardingFlow.next(FriendMade, made))
         assertEquals(Battery, OnboardingFlow.next(FirstFriend, made))
@@ -70,47 +81,61 @@ class OnboardingFlowTest {
     }
 
     @Test
-    fun restoringSkipsProfileFriendAndGuidelines() {
-        val ctx = FlowContext(restored = true, needsNotifications = true, needsBattery = true)
-        assertEquals(listOf(Restore, Notifications, Battery), OnboardingFlow.steps(ctx))
-        assertEquals(Notifications, OnboardingFlow.next(Restore, ctx))
-        assertNull(OnboardingFlow.next(Battery, ctx))
+    fun restoringPicksAThemeThenSkipsProfileFriendAndGuidelines() {
+        val ctx = fresh.copy(restoring = true)
+        assertEquals(listOf(ThemeTour, ThemePick, Consent, Restore, Notifications, Battery), walk(ctx))
+        // Already agreed on this phone: straight from the theme to the words.
+        assertEquals(Restore, OnboardingFlow.next(ThemePick, ctx.copy(needsConsent = false)))
         // Restored with nothing to ask: done right away.
-        assertNull(OnboardingFlow.next(Restore, FlowContext(restored = true)))
+        assertNull(OnboardingFlow.next(Restore, FlowContext(restoring = true)))
     }
 
     @Test
     fun restoringWithAnInviteStillCelebratesTheFriend() {
-        val ctx = FlowContext(restored = true, hasInvite = true)
+        val ctx = FlowContext(restoring = true, hasInvite = true)
         assertEquals(FriendMade, OnboardingFlow.next(Restore, ctx))
         assertNull(OnboardingFlow.next(FriendMade, ctx))
     }
 
     @Test
-    fun backGoesToThePreviousStepButNeverUndoesTheIdentityOrAFriend() {
-        val ctx = FlowContext(needsNotifications = true, needsBattery = true)
-        assertEquals(Welcome, OnboardingFlow.back(Restore, ctx))
-        assertNull(OnboardingFlow.back(Welcome, ctx))
+    fun beforeTheIdentityBackWalksToWelcome() {
+        assertNull(OnboardingFlow.back(Welcome, fresh))
+        assertEquals(Welcome, OnboardingFlow.back(ThemeTour, fresh))
+        assertEquals(ThemeTour, OnboardingFlow.back(ThemePick, fresh))
+        assertEquals(ThemePick, OnboardingFlow.back(Consent, fresh))
+        val restoring = fresh.copy(restoring = true)
+        assertEquals(Consent, OnboardingFlow.back(Restore, restoring))
+        // Once agreed, Back from the words goes to the theme, not to the agreement again.
+        assertEquals(ThemePick, OnboardingFlow.back(Restore, restoring.copy(needsConsent = false)))
+    }
+
+    @Test
+    fun afterTheIdentityBackNeverUndoesItOrAFriend() {
+        val ctx = fresh.copy(needsConsent = false)
         assertNull(OnboardingFlow.back(Profile, ctx))
         assertEquals(Profile, OnboardingFlow.back(FirstFriend, ctx))
         assertEquals(FirstFriend, OnboardingFlow.back(Notifications, ctx))
         assertEquals(Notifications, OnboardingFlow.back(Battery, ctx))
         assertEquals(Battery, OnboardingFlow.back(Guidelines, ctx))
-        val made = ctx.copy(friendMade = true)
-        assertNull(OnboardingFlow.back(Notifications, made))
-        assertNull(OnboardingFlow.back(Notifications, FlowContext(restored = true, needsNotifications = true)))
+        assertNull(OnboardingFlow.back(Notifications, ctx.copy(friendMade = true)))
+        assertNull(OnboardingFlow.back(Notifications, FlowContext(restoring = true, needsNotifications = true)))
     }
 
     @Test
-    fun progressDotsCountTheStepsAfterWelcome() {
-        val ctx = FlowContext(needsNotifications = true, needsBattery = true)
-        assertNull(OnboardingFlow.progress(Welcome, ctx))
-        assertNull(OnboardingFlow.progress(Restore, ctx))
-        assertEquals(0 to 5, OnboardingFlow.progress(Profile, ctx))
-        assertEquals(1 to 5, OnboardingFlow.progress(FirstFriend, ctx))
-        assertEquals(4 to 5, OnboardingFlow.progress(Guidelines, ctx))
+    fun progressCountsStepsNotTheConsentGate() {
+        // Theme, profile, friend, notifications, battery, guidelines.
+        assertNull(OnboardingFlow.progress(Welcome, fresh))
+        assertNull(OnboardingFlow.progress(Consent, fresh))
+        assertEquals(0 to 6, OnboardingFlow.progress(ThemeTour, fresh))
+        // The tour and the pick are one step.
+        assertEquals(0 to 6, OnboardingFlow.progress(ThemePick, fresh))
+        assertEquals(1 to 6, OnboardingFlow.progress(Profile, fresh))
+        assertEquals(5 to 6, OnboardingFlow.progress(Guidelines, fresh))
+        // Agreeing doesn't change the count.
+        assertEquals(1 to 6, OnboardingFlow.progress(Profile, fresh.copy(needsConsent = false)))
         // Same slot, same dot, before and after the friend is made.
-        assertEquals(1 to 5, OnboardingFlow.progress(FriendMade, ctx.copy(friendMade = true)))
-        assertEquals(1 to 3, OnboardingFlow.progress(FriendMade, FlowContext(hasInvite = true)))
+        assertEquals(2 to 6, OnboardingFlow.progress(FriendMade, fresh.copy(friendMade = true)))
+        // Restoring: theme, words, notifications, battery.
+        assertEquals(1 to 4, OnboardingFlow.progress(Restore, fresh.copy(restoring = true)))
     }
 }
