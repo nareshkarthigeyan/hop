@@ -62,6 +62,8 @@ class HopService : LifecycleService() {
             }
             while (true) {
                 delay(60_000)
+                // reconnect (#124): the app's own check runs while it is on screen.
+                if (container.sync?.appInForeground != true) container.watchdog.check()
                 refresh()
             }
         }

@@ -39,6 +39,7 @@ class SyncController(private val context: Context, private val container: AppCon
     @Volatile var appInForeground: Boolean = false
         private set
     private var stopJob: Job? = null
+    private var watchJob: Job? = null
 
     fun start() {
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
@@ -91,8 +92,13 @@ class SyncController(private val context: Context, private val container: AppCon
     private fun onForeground() {
         appInForeground = true
         stopJob?.cancel()
+        watchWhileOnScreen()
         container.scope.launch {
-            if (container.session.ensureOpen() != null) runCatching { container.backend.start() }
+            if (container.session.ensureOpen() != null) {
+                runCatching { container.backend.start() }
+                // reconnect (#124): after a long sleep the node may hold dead paths.
+                container.watchdog.networkEvent("resume")
+            }
             val s = container.prefs.current()
             if (s.onboardingDone && (s.syncMode == SyncMode.AlwaysOn || (s.syncMode == SyncMode.FullRelay && relayConditionsMet(context)))) {
                 withContext(Dispatchers.Main) { startService(s.syncMode) }
@@ -100,8 +106,20 @@ class SyncController(private val context: Context, private val container: AppCon
         }
     }
 
+    /** reconnect (#124): checks the node every few seconds while the app is on screen. */
+    private fun watchWhileOnScreen() {
+        watchJob?.cancel()
+        watchJob = container.scope.launch {
+            while (appInForeground) {
+                delay(NetworkWatchdog.FOREGROUND_EVERY_MS)
+                if (appInForeground && container.session.opened) container.watchdog.check()
+            }
+        }
+    }
+
     private fun onBackground() {
         appInForeground = false
+        watchJob?.cancel()
         stopJob = container.scope.launch {
             // A short grace period keeps quick app switches from dropping connections.
             delay(30_000)
