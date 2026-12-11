@@ -466,74 +466,82 @@ data class ChessGame(
         fun card(creatorWhite: Boolean, perMove: Long): org.json.JSONObject =
             org.json.JSONObject().put("g", GameType.CHESS.id).put("cw", creatorWhite).put("tc", perMove)
 
-        /** Plays [moves] (author, data, ts). */
-        fun play(creator: FeedId, creatorWhite: Boolean, perMove: Long, startAt: Long, moves: List<Triple<FeedId, org.json.JSONObject, Long>>): ChessGame {
-            var g = ChessGame(
+        /** Plays [moves] (author, data, ts) in the order given. */
+        fun play(creator: FeedId, creatorWhite: Boolean, perMove: Long, startAt: Long, moves: List<Triple<FeedId, org.json.JSONObject, Long>>): ChessGame =
+            play(creator, creatorWhite, perMove, startAt, moves.mapIndexed { i, (a, m, ts) -> GameRec(a, i.toLong(), ts, m) })
+
+        /** fix091: plays a card's records ([GameOrder.records]); a move waits for its ply. */
+        @JvmName("playRecords")
+        fun play(creator: FeedId, creatorWhite: Boolean, perMove: Long, startAt: Long, recs: List<GameRec>): ChessGame {
+            val g = ChessGame(
                 Chess.Position.start(), if (creatorWhite) creator else null, if (creatorWhite) null else creator,
                 emptyList(), emptyList(), null, null, null, startAt, perMove.coerceAtLeast(0), creatorWhite,
             )
             val seen = HashMap<String, Int>()
             seen[g.position.key()] = 1
-            for ((author, m, ts) in moves) {
-                if (g.over) break
-                val mine = g.colorOf(author)
-                when {
-                    m.optBoolean("resign") || (GameRecords.isLeave(m) && mine != 0) -> if (mine != 0) {
-                        g = g.copy(end = End(g.playerOf(-mine), -mine, Reason.RESIGN, by = author), drawOffer = null)
-                    }
-                    // #124: someone not seated leaves while a seat is open (a private chat's other person).
-                    GameRecords.isLeave(m) -> if ((g.white == null || g.black == null) && author != g.white && author != g.black) {
-                        g = g.copy(end = End(null, 0, Reason.LEFT, by = author), drawOffer = null)
-                    }
-                    m.optString("claim") == "time" -> if (mine != 0 && mine != g.position.side && g.flagged(ts)) {
-                        g = g.copy(end = End(author, mine, Reason.TIME), drawOffer = null)
-                    }
-                    m.optString("draw") == "offer" -> if (mine != 0 && g.drawOffer == null) g = g.copy(drawOffer = author)
-                    m.optString("draw") == "accept" -> if (mine != 0 && g.drawOffer != null && g.drawOffer != author) {
-                        g = g.copy(end = End(null, 0, Reason.AGREED), drawOffer = null)
-                    }
-                    m.optString("draw") == "decline" -> if (mine != 0 && g.drawOffer != null && g.drawOffer != author) g = g.copy(drawOffer = null)
-                    m.has("m") -> {
-                        if (!g.canMove(author) || m.optInt("ply", -1) != g.ucis.size) continue
-                        val mv = Chess.Move.parse(m.optString("m")) ?: continue
-                        val legal = g.position.find(mv) ?: continue
-                        val color = g.position.side
-                        // Too slow: the clock ran out before this move.
-                        if (g.perMove > 0 && g.ucis.isNotEmpty() && ts - g.lastAt > g.perMove) {
-                            g = g.copy(end = End(g.playerOf(-color), -color, Reason.TIME))
-                            continue
-                        }
-                        val san = g.position.san(legal)
-                        val next = g.position.play(legal)
-                        val key = next.key()
-                        val count = (seen[key] ?: 0) + 1
-                        seen[key] = count
-                        g = g.copy(
-                            position = next,
-                            white = if (color > 0 && g.white == null) author else g.white,
-                            black = if (color < 0 && g.black == null) author else g.black,
-                            sans = g.sans + san,
-                            ucis = g.ucis + legal.uci,
-                            last = legal,
-                            // A move answers a draw offer by declining it.
-                            drawOffer = if (g.drawOffer != null && g.drawOffer != author) null else g.drawOffer,
-                            lastAt = ts,
-                        )
-                        val noMoves = next.legal().isEmpty()
-                        val end = when {
-                            noMoves && next.inCheck() -> End(g.playerOf(color), color, Reason.MATE)
-                            noMoves -> End(null, 0, Reason.STALEMATE)
-                            count >= 3 -> End(null, 0, Reason.REPETITION)
-                            next.halfmove >= 100 -> End(null, 0, Reason.FIFTY)
-                            next.insufficient() -> End(null, 0, Reason.MATERIAL)
-                            else -> null
-                        }
-                        if (end != null) g = g.copy(end = end, drawOffer = null)
-                    }
-                }
-            }
-            return g
+            return GameOrder.fold(recs, g, { it.ucis.size }, { it.m.has("m") }, { s, r -> s.canMove(r.author) }) { s, r -> s.step(r.author, r.m, r.ts, seen) }
         }
+    }
+
+    /** One record, checked ([seen]: positions so far, for repetition). */
+    private fun step(author: FeedId, m: org.json.JSONObject, ts: Long, seen: HashMap<String, Int>): ChessGame {
+        var g = this
+        if (g.over) return g
+        val mine = g.colorOf(author)
+        when {
+            m.optBoolean("resign") || (GameRecords.isLeave(m) && mine != 0) -> if (mine != 0) {
+                g = g.copy(end = End(g.playerOf(-mine), -mine, Reason.RESIGN, by = author), drawOffer = null)
+            }
+            // #124: someone not seated leaves while a seat is open (a private chat's other person).
+            GameRecords.isLeave(m) -> if ((g.white == null || g.black == null) && author != g.white && author != g.black) {
+                g = g.copy(end = End(null, 0, Reason.LEFT, by = author), drawOffer = null)
+            }
+            m.optString("claim") == "time" -> if (mine != 0 && mine != g.position.side && g.flagged(ts)) {
+                g = g.copy(end = End(author, mine, Reason.TIME), drawOffer = null)
+            }
+            m.optString("draw") == "offer" -> if (mine != 0 && g.drawOffer == null) g = g.copy(drawOffer = author)
+            m.optString("draw") == "accept" -> if (mine != 0 && g.drawOffer != null && g.drawOffer != author) {
+                g = g.copy(end = End(null, 0, Reason.AGREED), drawOffer = null)
+            }
+            m.optString("draw") == "decline" -> if (mine != 0 && g.drawOffer != null && g.drawOffer != author) g = g.copy(drawOffer = null)
+            m.has("m") -> {
+                if (!g.canMove(author) || m.optInt("ply", -1) != g.ucis.size) return g
+                val mv = Chess.Move.parse(m.optString("m")) ?: return g
+                val legal = g.position.find(mv) ?: return g
+                val color = g.position.side
+                // Too slow: the clock ran out before this move.
+                if (g.perMove > 0 && g.ucis.isNotEmpty() && ts - g.lastAt > g.perMove) {
+                    return g.copy(end = End(g.playerOf(-color), -color, Reason.TIME))
+                }
+                val san = g.position.san(legal)
+                val next = g.position.play(legal)
+                val key = next.key()
+                val count = (seen[key] ?: 0) + 1
+                seen[key] = count
+                g = g.copy(
+                    position = next,
+                    white = if (color > 0 && g.white == null) author else g.white,
+                    black = if (color < 0 && g.black == null) author else g.black,
+                    sans = g.sans + san,
+                    ucis = g.ucis + legal.uci,
+                    last = legal,
+                    // A move answers a draw offer by declining it.
+                    drawOffer = if (g.drawOffer != null && g.drawOffer != author) null else g.drawOffer,
+                    lastAt = ts,
+                )
+                val noMoves = next.legal().isEmpty()
+                val end = when {
+                    noMoves && next.inCheck() -> End(g.playerOf(color), color, Reason.MATE)
+                    noMoves -> End(null, 0, Reason.STALEMATE)
+                    count >= 3 -> End(null, 0, Reason.REPETITION)
+                    next.halfmove >= 100 -> End(null, 0, Reason.FIFTY)
+                    next.insufficient() -> End(null, 0, Reason.MATERIAL)
+                    else -> null
+                }
+                if (end != null) g = g.copy(end = end, drawOffer = null)
+            }
+        }
+        return g
     }
 
     /** With a time control: has the side to move run out of time by [now] (shown, and settled by the next move)? */

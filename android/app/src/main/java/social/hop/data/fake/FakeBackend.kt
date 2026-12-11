@@ -784,6 +784,8 @@ class FakeBackend(
     }
 
     override suspend fun chatAppSend(chat: String, target: String, kind: Int, data: String) {
+        chatAppGate?.await()
+        chatAppFailure?.let { throw it }
         if (!social.hop.data.model.ChatAppKind.isApp(kind)) throw HopException.Invalid("Unknown app record kind")
         if (data.toByteArray().size > social.hop.data.model.ChatAppKind.MAX_DATA) throw HopException.Invalid("That's too large to send in a chat")
         io {
@@ -792,6 +794,28 @@ class FakeBackend(
             addChatEntryLocked(chat, requireMe(), social.hop.data.ChatResolver.Body.App(target, kind, data))
         }
         emitChat(chat)
+    }
+
+    /**
+     * fix091: test hooks for game moves. [appDelivery] pins a record's tick and who holds it (by
+     * its seq); [chatAppGate], when set, holds every [chatAppSend] until it completes (a slow
+     * network); [chatAppFailure], when set, makes it throw.
+     */
+    val appDelivery = java.util.concurrent.ConcurrentHashMap<Long, Pair<social.hop.data.model.ChatTick, List<FeedId>>>()
+    @Volatile var chatAppGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+    @Volatile var chatAppFailure: HopException? = null
+
+    /** The seq of my newest app record in [chat] (tests pin its delivery with [appDelivery]). */
+    fun lastAppSeq(chat: String): Long? = synchronized(lock) { chatEntriesLocked(chat).filter { it.author == me && it.body is social.hop.data.ChatResolver.Body.App }.maxOfOrNull { it.seq } }
+
+    /** Demo: like a message's tick, by age; everyone has it once delivered. */
+    private fun fakeAppDelivery(ts: Long, others: List<FeedId>): Pair<social.hop.data.model.ChatTick, List<FeedId>> {
+        val age = clock() - ts
+        return when {
+            age < 800 -> social.hop.data.model.ChatTick.Pending to emptyList()
+            age < 2_500 -> social.hop.data.model.ChatTick.Sent to emptyList()
+            else -> social.hop.data.model.ChatTick.Delivered to others
+        }
     }
 
     /** Test and demo hook: someone in [chat] sends an app record about [target]. */
@@ -2304,7 +2328,12 @@ class FakeBackend(
                 forwarded = r.forwarded,
                 appCard = r.appCard,
                 apps = r.apps.filter { it.author !in blocked && it.author !in chatHidden }
-                    .map { social.hop.data.model.ChatApp(it.author, it.author == me, it.ts, it.seq, it.kind, it.data) },
+                    .map { a ->
+                        val mine = a.author == me
+                        val others = if (mine) chatRecipientsLocked(chat) else emptyList()
+                        val d = if (mine) appDelivery[a.seq] ?: fakeAppDelivery(a.ts, others) else null
+                        social.hop.data.model.ChatApp(a.author, mine, a.ts, a.seq, a.kind, a.data, d?.first, d?.second.orEmpty(), others.size)
+                    },
             )
         }
     }

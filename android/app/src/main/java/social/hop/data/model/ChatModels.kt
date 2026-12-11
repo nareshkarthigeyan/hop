@@ -113,7 +113,20 @@ data class ChatItem(
  * chat lane: one app record on a chat item. [data] is the feature's JSON; [seq] orders one
  * person's records. Every phone checks records against the feature's own rules when it draws them.
  */
-data class ChatApp(val author: FeedId, val fromMe: Boolean, val ts: Long, val seq: Long, val kind: Int, val data: String)
+data class ChatApp(
+    val author: FeedId,
+    val fromMe: Boolean,
+    val ts: Long,
+    val seq: Long,
+    val kind: Int,
+    val data: String,
+    /** fix091: my records only: how far it got, like a message's tick (null for others' records). */
+    val tick: ChatTick? = null,
+    /** fix091: my records only: who in the chat has it on their phone. */
+    val deliveredTo: List<FeedId> = emptyList(),
+    /** fix091: my records only: how many people it is for (1 in a private chat). */
+    val recipients: Int = 0,
+)
 
 /** chat lane: app record kinds (hop-proto `chat.rs`, "App records"). 30-39 are cards. */
 object ChatAppKind {
