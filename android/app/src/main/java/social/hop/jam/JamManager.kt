@@ -173,6 +173,9 @@ class JamManager(
     /** Zen: the Jam screen shows only the player, big, with its controls. */
     val zen = MutableStateFlow(false)
 
+    /** Full screen: the video alone, sideways, the system bars hidden (video mode only). */
+    val fullscreen = MutableStateFlow(false)
+
     /** A start or join in progress: the chat it is for. */
     private val _busy = MutableStateFlow<String?>(null)
     val busy: StateFlow<String?> = _busy.asStateFlow()
@@ -309,6 +312,7 @@ class JamManager(
         resetPanels()
         expanded.value = false
         zen.value = false
+        fullscreen.value = false
         when (reason) {
             "ended" -> if (!j.amHost) messages.tryEmit("${j.host.name} ended the Jam")
             "lost" -> messages.tryEmit("Lost the Jam: nobody could be reached")

@@ -131,6 +131,7 @@ object HopIcons {
     val Replay = icon("replay", "M5.2 12a6.8 6.8 0 1 0 2-4.8", "M5 4.6v3.6h3.6")
     val Muted = icon("muted", "M4.5 9.5h3l4.5-4v13l-4.5-4h-3z", "M15.5 9.5l5 5", "M20.5 9.5l-5 5")
     val Fullscreen = icon("fullscreen", "M4.5 9V4.5H9", "M15 4.5h4.5V9", "M19.5 15v4.5H15", "M9 19.5H4.5V15")
+    val FullscreenExit = icon("fullscreen.exit", "M9 4.5V9H4.5", "M19.5 9H15V4.5", "M15 19.5V15h4.5", "M4.5 15H9v4.5")
     /** profile: birthdays. */
     val Cake = icon("cake", "M5 20h14", "M6 20v-6.5A1.5 1.5 0 0 1 7.5 12h9a1.5 1.5 0 0 1 1.5 1.5V20", "M6 16c1.5 1 3 1 4 0s3-1 4 0 3 1 4 0", "M12 12V9", "M12 6.8c-.8-.8-.8-1.8 0-2.8.8 1 .8 2 0 2.8z")
     val Shield = icon("shield", "M12 3.8 18.8 6.5v5c0 4.2-2.9 7.3-6.8 8.7-3.9-1.4-6.8-4.5-6.8-8.7v-5z")
