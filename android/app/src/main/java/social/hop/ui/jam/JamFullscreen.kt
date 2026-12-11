@@ -293,7 +293,9 @@ internal fun JamFullscreenRotation(m: JamManager, eligible: Boolean, pip: Boolea
         if (landscape && was == false && phone && eligible && !pip && !st.holdUpright) m.fullscreen.value = true
     }
     DisposableEffect(fullscreen) {
-        if (fullscreen) {
+        // This effect's own value (the delegate would read the newest one in onDispose).
+        val on = fullscreen
+        if (on) {
             st.holdUpright = false
             if (activity.requestedOrientation != ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE &&
                 activity.requestedOrientation != ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
@@ -301,7 +303,7 @@ internal fun JamFullscreenRotation(m: JamManager, eligible: Boolean, pip: Boolea
             activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         }
         onDispose {
-            if (fullscreen) {
+            if (on) {
                 if (st.sideways && autoRotate(activity)) {
                     // Still held sideways: upright until the phone is.
                     st.holdUpright = true
