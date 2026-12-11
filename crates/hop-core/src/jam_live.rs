@@ -82,9 +82,16 @@ struct Live {
 }
 
 impl HopNode {
-    /// Posts the announcement of my room to my friends (sealed, in batches).
+    /// Posts the announcement of my room to my friends (sealed, in batches;
+    /// every batch opens for me too). With no friends yet it is sealed to me
+    /// alone, so my own Jam is still listed on my phone.
     fn announce_live(&self, body: &LiveBody) -> Result<(), HopError> {
         let friends = self.my_friends()?;
+        if friends.is_empty() {
+            let sealed = jam_room::seal_live(&self.inner.identity, &[], body)?;
+            self.publish_raw(Content::JamLive { sealed })?;
+            return Ok(());
+        }
         for chunk in friends.chunks(MAX_LIVE_RECIPIENTS) {
             let sealed = jam_room::seal_live(&self.inner.identity, chunk, body)?;
             self.publish_raw(Content::JamLive { sealed })?;

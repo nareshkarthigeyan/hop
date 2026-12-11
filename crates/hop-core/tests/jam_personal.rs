@@ -323,3 +323,13 @@ fn my_jam_i_dropped_out_of_alone_is_not_listed() {
     assert!(own(&a).is_none());
     assert!(a.jam_join_friend(a.feed_id()).is_err());
 }
+
+#[test]
+fn my_own_jam_is_listed_before_i_have_friends() {
+    let mut net = Net::new();
+    let a = node(&mut net);
+    a.jam_start_personal("First".into(), true, true).unwrap();
+    assert!(wait_until(T, || own(&a).is_some_and(|j| j.joined)).is_some());
+    a.jam_leave(false);
+    assert!(wait_until(T, || own(&a).is_none()).is_some());
+}
