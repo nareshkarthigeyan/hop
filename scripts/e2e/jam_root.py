@@ -181,8 +181,9 @@ def keep_going_on(dev):
     raise TimeoutError("no Keep it going switch")
 
 
-def watch(b, seconds, every=4, on=None):
-    """Samples B for [seconds]; [on] runs each at its second."""
+def watch(b, seconds, every=4, on=None, after=25):
+    """Samples B for [seconds]; [on] runs each at its second. A loaded host can take a minute over
+    one, so the samples go on [after] seconds past the last."""
     end = time.time() + seconds
     start = time.time()
     done = set()
@@ -193,6 +194,7 @@ def watch(b, seconds, every=4, on=None):
             if at not in done and time.time() - start >= at:
                 done.add(at)
                 fn()
+                end = max(end, time.time() + after)
         time.sleep(every)
     return out
 
