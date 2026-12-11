@@ -109,14 +109,14 @@ object SettingsIndex {
         SettingsEntry("pubs", "Pubs", SettingsSection.Network, listOf("server", "relay", "invite", "add pub", "always on")),
         SettingsEntry("auto-pubs", "Use community pubs automatically", SettingsSection.Network, listOf("pubs", "auto")),
         SettingsEntry("reach", "How reachable am I", SettingsSection.Network, listOf("network", "peers", "reach", "health")),
-        SettingsEntry("jam-show-friends", "Show my Jams to friends", SettingsSection.Network, listOf("jam", "music", "friends", "listening", "presence", "live")),
+        SettingsEntry("jam-show-friends", "Show my Jams to friends", SettingsSection.Network, listOf("jam", "music", "video", "friends", "watching", "presence", "live")),
         SettingsEntry("jam-continue", "Offer to Jam what I'm playing", SettingsSection.Network, listOf("jam", "music", "spotify", "youtube", "now playing", "continue", "notification access")),
         SettingsEntry("jam-background", "Keep playing in the background", SettingsSection.Network, listOf("jam", "music", "lock screen", "screen off", "youtube", "play", "notification"), gates = setOf(SettingsGate.JamBackground)),
         SettingsEntry("storage", "Storage", SettingsSection.Network, listOf("cache", "images", "space", "download", "wi-fi", "data")),
         // Rows on the top-level screen itself ([section] only groups them for search).
         SettingsEntry("bookmarks", "Bookmarks", SettingsSection.Privacy, listOf("saved", "posts"), route = social.hop.ui.Routes.BOOKMARKS),
         SettingsEntry("drafts", "Drafts", SettingsSection.Privacy, listOf("unsent", "posts"), route = social.hop.ui.Routes.DRAFTS),
-        SettingsEntry("music", "Music", SettingsSection.Privacy, listOf("songs", "playlists", "library", "saved", "jam", "recently played"), route = social.hop.ui.jam.MusicRoutes.LIBRARY),
+        SettingsEntry("music", "Jam library", SettingsSection.Privacy, listOf("music", "songs", "videos", "playlists", "library", "saved", "jam", "recently played"), route = social.hop.ui.jam.MusicRoutes.LIBRARY),
         // About & support
         SettingsEntry("guidelines", "How Hop works", SettingsSection.About, listOf("guidelines", "rules", "community", "help")),
         SettingsEntry("support", "Get support", SettingsSection.About, listOf("help", "issues", "bug", "report", "problem", "contact", "feedback")),

@@ -367,7 +367,7 @@ fun ContinueJamSetting() {
     social.hop.ui.settings.SettingsSwitchRow(
         "Offer to Jam what I'm playing",
         if (access) {
-            "When music or a video plays in another app and you open Hop, offer to carry on with it in a Jam. Only when Hop finds the same song."
+            "When music or a video plays in another app and you open Hop, offer to carry on with it in a Jam. Only when Hop finds the same one on YouTube."
         } else {
             "Needs notification access, so Hop can see what's playing in other apps. Hop never reads your notifications."
         },
@@ -383,7 +383,7 @@ fun ContinueJamSetting() {
             Text("Continue in a Jam", style = HopTheme.type.title, color = c.text)
             Spacer(Modifier.height(8.dp))
             Text(
-                "Hop reads what's playing in other apps to offer a Jam with the same song. Nothing leaves your phone unless you start one. " +
+                "Hop reads what's playing in other apps to offer it in a Jam. Nothing leaves your phone unless you start one. " +
                     "Android calls this notification access: turn on Hop on the next screen. Hop never reads your notifications.",
                 style = HopTheme.type.body,
                 color = c.secondary,

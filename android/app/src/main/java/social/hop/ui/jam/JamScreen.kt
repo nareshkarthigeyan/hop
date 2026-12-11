@@ -821,7 +821,7 @@ private fun PersonRow(m: JamManager, j: Jam, p: Profile, onMakeHost: () -> Unit)
                 when {
                     isHost -> "Host"
                     controls -> "Can control"
-                    else -> "Listening"
+                    else -> "Joined"
                 },
                 style = HopTheme.type.caption,
                 color = if (isHost || controls) c.accentText else c.secondary,
@@ -915,7 +915,7 @@ internal fun QueuePane(m: JamManager, j: Jam, onAdd: () -> Unit) {
                 }
                 Spacer(Modifier.width(12.dp))
                 // Just the title here; what can be added is said in the add sheet.
-                Text("Add songs", style = HopTheme.type.label, color = c.text, modifier = Modifier.weight(1f))
+                Text("Add videos", style = HopTheme.type.label, color = c.text, modifier = Modifier.weight(1f))
             }
         }
         import?.let { im -> item(key = "import") { ImportCard(m, im) } }
@@ -1139,7 +1139,7 @@ private fun ImportCard(m: JamManager, im: JamImport) {
                     modifier = Modifier.testTag("jam-import-line"),
                 )
                 if (!im.finished && im.title.isNotBlank()) {
-                    Text("From “${im.title}” · you can keep listening", style = HopTheme.type.caption, color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("From “${im.title}” · the Jam keeps playing", style = HopTheme.type.caption, color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             HopIconButton(
@@ -1467,7 +1467,7 @@ internal fun ColumnScope.AddSheetContent(
     if (search == null && !showHome) {
         Spacer(Modifier.height(4.dp))
         Text(
-            "YouTube, YouTube Music, Spotify, Apple Music, or search. Spotify and Apple Music songs are matched to YouTube.",
+            "YouTube, YouTube Music, Spotify, Apple Music, or search. Spotify and Apple Music links are matched to YouTube.",
             style = HopTheme.type.caption,
             color = c.secondary,
             modifier = Modifier.testTag("jam-add-description"),

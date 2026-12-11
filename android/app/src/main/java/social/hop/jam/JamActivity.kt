@@ -16,7 +16,7 @@ object JamActivity {
     data class Entry(val by: Profile, val fromMe: Boolean, val text: String, val kind: String, val count: Int = 0, val title: String? = null)
 
     private fun who(p: Profile, me: Boolean) = if (me) "You" else p.name
-    private fun q(t: String?) = t?.let { "“$it”" } ?: "a song"
+    private fun q(t: String?) = t?.let { "“$it”" } ?: "a video"
 
     fun of(a: JamAction): Entry {
         val n = who(a.by, a.fromMe)
@@ -43,11 +43,11 @@ object JamActivity {
     }
 
     private fun added(n: String, count: Int, title: String?, next: Boolean): String {
-        val what = if (count == 1) q(title) else "$count songs"
+        val what = if (count == 1) q(title) else "$count videos"
         return "$n added $what" + if (next) " to play next" else ""
     }
 
-    /** A playlist comes in as several adds: one line, "Alex added 37 songs". Null if [b] doesn't continue [a]. */
+    /** A playlist comes in as several adds: one line, "Alex added 37 videos". Null if [b] doesn't continue [a]. */
     fun merge(a: Entry, b: Entry): Entry? {
         if (a.by.feed != b.by.feed || a.kind != b.kind || a.kind !in setOf("added", "added_next")) return null
         val count = a.count + b.count

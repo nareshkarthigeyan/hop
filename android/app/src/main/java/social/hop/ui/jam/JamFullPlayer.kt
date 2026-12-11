@@ -109,7 +109,7 @@ import social.hop.util.rememberHaptics
  * The Jam player, in two states that one gesture moves between ([JamSplitMotion]):
  *
  * - Split (the default when it opens, as in 0.8.0): the player in about the top 40%, compact:
- *   the stage or the video, the title with "Add songs" and "…", the progress bar and one
+ *   the stage or the video, the title with "Add videos" and "…", the progress bar and one
  *   transport row; under it Up next, Chat and People fill the rest, under labelled tabs.
  * - Full: the same pieces grown into place: a big stage or video, a big title, the big
  *   transport row and this phone's volume; Up next, Chat and People shrink to a peek bar (the
@@ -384,7 +384,7 @@ private fun Header(m: JamManager, j: Jam, bpm: Int, onPeople: () -> Unit, modifi
                 max = 3,
                 modifier = Modifier
                     .clip(CircleShape)
-                    .clickable(onClickLabel = "People listening") { onPeople() }
+                    .clickable(onClickLabel = "People in the Jam") { onPeople() }
                     .padding(6.dp)
                     .testTag("jam-members"),
             )
@@ -455,7 +455,7 @@ private fun TitleRow(m: JamManager, j: Jam, t: Float, onAdd: () -> Unit, menu: B
     }
 }
 
-/** "+ Add songs": the one way in to adding, said in words rather than a bare plus. */
+/** "+ Add videos": the one way in to adding, said in words rather than a bare plus. */
 @Composable
 private fun AddPill(onClick: () -> Unit, height: Dp, modifier: Modifier = Modifier) {
     val c = HopTheme.colors
@@ -464,17 +464,17 @@ private fun AddPill(onClick: () -> Unit, height: Dp, modifier: Modifier = Modifi
             .height(height)
             .clip(CircleShape)
             .background(c.text)
-            .clickable(onClickLabel = "Add songs to the queue", onClick = onClick)
+            .clickable(onClickLabel = "Add to the queue", onClick = onClick)
             .padding(start = 12.dp, end = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(HopIcons.Plus, null, Modifier.size(18.dp), tint = c.background)
         Spacer(Modifier.width(6.dp))
-        Text("Add songs", style = HopTheme.type.label, color = c.background, maxLines = 1)
+        Text("Add videos", style = HopTheme.type.label, color = c.background, maxLines = 1)
     }
 }
 
-/** "Add songs" as a round plus, where the words don't fit. */
+/** "Add videos" as a round plus, where the words don't fit. */
 @Composable
 private fun AddRound(onClick: () -> Unit, size: Dp, modifier: Modifier = Modifier) {
     val c = HopTheme.colors
@@ -483,8 +483,8 @@ private fun AddRound(onClick: () -> Unit, size: Dp, modifier: Modifier = Modifie
             .size(size)
             .clip(CircleShape)
             .background(c.text)
-            .clickable(onClickLabel = "Add songs to the queue", onClick = onClick)
-            .semantics { contentDescription = "Add songs" },
+            .clickable(onClickLabel = "Add to the queue", onClick = onClick)
+            .semantics { contentDescription = "Add videos" },
         contentAlignment = Alignment.Center,
     ) { Icon(HopIcons.Plus, null, Modifier.size(20.dp), tint = c.background) }
 }
@@ -831,7 +831,7 @@ private fun PeekPreview(m: JamManager, j: Jam, tab: JamSheet, onOpen: () -> Unit
         when (tab) {
             JamSheet.Queue -> {
                 val next = j.upNext.firstOrNull { it.id != j.current && it.id !in removing }
-                PeekLine(if (next != null) "Next: ${next.title}" else "Nothing up next. Add songs")
+                PeekLine(if (next != null) "Next: ${next.title}" else "Nothing up next. Add videos")
             }
             JamSheet.Chat -> {
                 val last = lines.lastOrNull { !it.system }

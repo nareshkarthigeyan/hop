@@ -99,7 +99,7 @@ object FriendJamCopy {
 
     /** What's playing: "Song · Artist", or a word for between songs. */
     fun playing(f: FriendJam): String {
-        val t = f.track ?: return "Picking the first song"
+        val t = f.track ?: return "Picking what plays first"
         val line = if (t.artist.isBlank()) t.title else "${t.title} · ${t.artist}"
         return if (f.playing) line else "Paused · $line"
     }

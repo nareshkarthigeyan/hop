@@ -467,7 +467,7 @@ fun ProfileScreen(feed: String?, sharedKey: String?, isTab: Boolean = false) {
             actions = {
                 if (p?.isMe == true) {
                     // jam (#125): my music library.
-                    HopIconButton(HopIcons.Note, "Music", { nav.go(social.hop.ui.jam.MusicRoutes.LIBRARY) }, modifier = Modifier.testTag("profile-music"))
+                    HopIconButton(HopIcons.Note, "Jam library", { nav.go(social.hop.ui.jam.MusicRoutes.LIBRARY) }, modifier = Modifier.testTag("profile-music"))
                     HopIconButton(HopIcons.PersonAdd, "Invite a friend", { nav.go(Routes.INVITE) }, modifier = Modifier.testTag("profile-invite"))
                     Box {
                         HopIconButton(HopIcons.Settings, "Settings", { nav.go(Routes.SETTINGS) }, modifier = Modifier.testTag("open-settings"))

@@ -218,13 +218,13 @@ class JamResolver(
 
         /** How many search results the Add sheet offers. */
         const val SEARCH_CHOICES = 4
-        const val SPOTIFY_NOTE = "Added the first 100 songs. Spotify only shares 100 without signing in."
+        const val SPOTIFY_NOTE = "Added the first 100. Spotify only shares 100 without signing in."
         /** A playlist page holds ~100 videos: enough pages for a full queue, and a stop if YouTube loops. */
         const val MAX_PAGES = JamLimits.QUEUE_MAX / 50
         const val CONTINUATION_URL = "https://www.youtube.com/youtubei/v1/browse?prettyPrint=false"
         /** Used when the page doesn't name its version (YouTube accepts older ones). */
         const val FALLBACK_CLIENT_VERSION = "2.20251201.00.00"
-        val FULL = "The queue is full: it holds ${String.format(java.util.Locale.US, "%,d", JamLimits.QUEUE_MAX)} songs"
+        val FULL = "The queue is full: it holds ${String.format(java.util.Locale.US, "%,d", JamLimits.QUEUE_MAX)} videos"
 
         fun query(t: FoundTrack): String = listOf(t.title, t.artist.substringBefore(',')).filter { it.isNotBlank() }.joinToString(" ")
 

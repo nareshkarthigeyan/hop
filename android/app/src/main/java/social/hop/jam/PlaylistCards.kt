@@ -17,7 +17,7 @@ data class PlaylistCard(
     /** The card carries every song. */
     val complete: Boolean get() = songs.size >= count
 
-    /** "Road trip · 24 songs". */
+    /** "Road trip · 24 videos". */
     val summary: String get() = "$name · ${songCount(count)}"
 }
 

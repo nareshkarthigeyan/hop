@@ -157,7 +157,7 @@ internal fun MusicLibraryContent(
 ) {
     val c = HopTheme.colors
     Column(Modifier.fillMaxSize().background(c.background).testTag("music-library")) {
-        HopTopBar("Music", onBack = onBack, showDivider = false)
+        HopTopBar("Jam library", onBack = onBack, showDivider = false)
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Space.page, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -184,7 +184,7 @@ internal fun MusicLibraryContent(
             when (tab) {
                 MusicTab.Saved -> {
                     if (lib.saved.isEmpty()) {
-                        item("empty") { LibraryEmpty("Nothing saved yet", "Tap the bookmark on the song playing in a Jam, or long-press any song and pick Save.") }
+                        item("empty") { LibraryEmpty("Nothing saved yet", "Tap the bookmark on what's playing in a Jam, or long-press any video and pick Save.") }
                     } else {
                         item("count") { SongsHeader(songCount(lib.saved.size)) }
                         itemsIndexed(lib.saved, key = { i, s -> "s-$i-${s.videoId}" }) { _, s -> LibrarySong(s, lib, actions) }
@@ -194,7 +194,7 @@ internal fun MusicLibraryContent(
                     item("import") { Box(Modifier.padding(top = 12.dp, end = 8.dp)) { importRow() } }
                     item("head") { SongsHeader("Your playlists", action = "New playlist", onAction = onNew) }
                     if (lib.playlists.isEmpty()) {
-                        item("empty") { SongsEmpty("No playlists yet. Make one, import one, or add songs from any song's menu.") }
+                        item("empty") { SongsEmpty("No playlists yet. Make one, import one, or add videos from any video's menu.") }
                     }
                     items(lib.playlists, key = { it.id }) { p ->
                         PlaylistRow(p, { onOpen(p) }, Modifier.testTag("music-playlist")) {
@@ -204,7 +204,7 @@ internal fun MusicLibraryContent(
                 }
                 MusicTab.Recent -> {
                     if (lib.recent.isEmpty()) {
-                        item("empty") { LibraryEmpty("Nothing played yet", "Songs your Jams play show up here, the last ${MusicLibrary.MAX_RECENT}.") }
+                        item("empty") { LibraryEmpty("Nothing played yet", "What your Jams play shows up here, the last ${MusicLibrary.MAX_RECENT}.") }
                     } else {
                         item("head") { SongsHeader(songCount(lib.recent.size), action = "Clear", onAction = onClearRecent) }
                         itemsIndexed(lib.recent, key = { i, p -> "r-$i-${p.song.videoId}" }) { _, p -> LibrarySong(p.song, lib, actions, playedBy(p)) }
@@ -411,7 +411,7 @@ internal fun PlaylistContent(
                 }
             }
             if (p.songs.isEmpty()) {
-                item("empty") { SongsEmpty("No songs yet. Long-press any song in a Jam and pick Add to playlist.", Modifier.padding(horizontal = Space.page)) }
+                item("empty") { SongsEmpty("Nothing here yet. Long-press any video in a Jam and pick Add to playlist.", Modifier.padding(horizontal = Space.page)) }
             }
             itemsIndexed(p.songs, key = { i, s -> "$i-${s.videoId}" }) { i, s ->
                 val shift = when {

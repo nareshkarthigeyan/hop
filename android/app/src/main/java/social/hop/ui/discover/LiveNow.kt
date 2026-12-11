@@ -35,9 +35,9 @@ object LiveNowCopy {
     fun kind(c: OngoingGroupCall): String = if (c.video) "Video call" else "Call"
 
     /** "♪ Dreams · Fleetwood Mac", or, before the first song, what's going on. */
-    fun nowPlaying(j: LiveJam): String = j.nowPlaying?.takeIf { it.isNotBlank() }?.let { "♪ $it" } ?: "Picking the first song"
+    fun nowPlaying(j: LiveJam): String = j.nowPlaying?.takeIf { it.isNotBlank() }?.let { "♪ $it" } ?: "Picking what plays first"
 
-    fun listening(n: Int): String = if (n == 1) "1 listening" else "$n listening"
+    fun listening(n: Int): String = "$n here"
 
     /** A Jam card's name: a group Jam goes by its group; a personal one by whose it is ("Your Jam"). */
     fun jamTitle(j: LiveJam): String = when (j.kind) {

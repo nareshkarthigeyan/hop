@@ -117,7 +117,7 @@ class PersonalJamTest {
         assertEquals("are in a Jam", FriendJamCopy.verb(jam(listOf(maya, sam))))
         assertEquals("Maya and 2 others", FriendJamCopy.who(jam(listOf(maya, sam, kai, me))))
         assertEquals("is in a Jam with you", FriendJamCopy.verb(jam(listOf(maya, me), joined = true)))
-        assertEquals("Picking the first song", FriendJamCopy.playing(jam(listOf(maya))))
+        assertEquals("Picking what plays first", FriendJamCopy.playing(jam(listOf(maya))))
         assertEquals("Get Lucky · Daft Punk", FriendJamCopy.playing(jam(listOf(maya), t)))
         assertEquals("Paused · Get Lucky · Daft Punk", FriendJamCopy.playing(jam(listOf(maya), t, playing = false)))
         assertEquals("Join", FriendJamCopy.action(jam(listOf(maya))))
