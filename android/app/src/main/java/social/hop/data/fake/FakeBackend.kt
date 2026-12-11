@@ -2323,7 +2323,7 @@ class FakeBackend(
                 seenBy = seenByLocked(chat, r),
                 nudge = r.nudge,
                 jam = r.jam?.let { j ->
-                    social.hop.data.model.JamInvite(chat, j.room, j.title, profileLocked(j.host), j.ended || j.room in jamEnded, jam?.room == j.room)
+                    social.hop.data.model.JamInvite(chat, j.room, j.title, profileLocked(j.host), j.ended || j.room in jamEnded || (jam?.room != j.room && jamQuietLocked(j.room, r.ts)), jam?.room == j.room)
                 },
                 forwarded = r.forwarded,
                 appCard = r.appCard,
@@ -2614,6 +2614,28 @@ class FakeBackend(
 
     private val friendJams = LinkedHashMap<FeedId, FriendJamRec>()
     private val jamEnded = HashSet<String>()
+    /** When something last happened in a chat Jam's room, as this phone sees it (as the core: events and "still here"). */
+    private val jamActive = HashMap<String, Long>()
+
+    /** As the core: a chat Jam invite older than the quiet window with nothing in its room within it has ended. */
+    private fun jamQuietLocked(room: String, postedMs: Long): Boolean {
+        val now = clock()
+        return now - postedMs >= JAM_QUIET_MS && now - (jamActive[room] ?: Long.MIN_VALUE / 2) >= JAM_QUIET_MS
+    }
+
+    /** Tests: someone in the chat Jam [room] said "still here" (or did something) now. */
+    fun simulateJamActivity(room: String) {
+        synchronized(lock) { jamActive[room] = clock() }
+    }
+
+    /** Tests: the app is killed in its Jam: no Leave, no "ended" posted. */
+    fun simulateJamKilled() {
+        synchronized(lock) {
+            val j = jam ?: return
+            jamActive[j.room] = clock()
+            jam = null
+        }
+    }
     private var jamLineId = 0L
 
     private fun jamViewLocked(j: JamRec): social.hop.data.model.Jam {
@@ -2710,6 +2732,7 @@ class FakeBackend(
             val room = FakeIds.base32(FakeIds.sha256("jam:${++chatSeq}:${clock()}")).take(32)
             if (chat.isNotEmpty()) addChatEntryLocked(chat, m, social.hop.data.ChatResolver.Body.JamInvite(room, clean, m))
             jam = JamRec(room, chat, clean, m, mutableListOf(m))
+            jamActive[room] = clock()
             jamViewLocked(jam!!)
         }
         if (chat.isNotEmpty()) emitChat(chat)
@@ -2749,6 +2772,7 @@ class FakeBackend(
             )
             j.chat_ += social.hop.data.model.JamChatLine(++jamLineId, profileLocked(host), false, "hiii welcome 🎧", clock())
             jam = j
+            jamActive[j.room] = clock()
             jamViewLocked(j)
         }
         emitChat(chat)
@@ -2806,6 +2830,7 @@ class FakeBackend(
             val j = jam ?: return@io null
             val m = requireMe()
             jam = null
+            jamActive[j.room] = clock()
             val over = j.host == m && (endForEveryone || j.members.none { it != m })
             // 0.9.1: my own personal Jam stays listed while others are still in it.
             friendJams[m]?.takeIf { it.room == j.room }?.let { f ->
@@ -3032,5 +3057,7 @@ class FakeBackend(
         const val LOOPBACK_FRAMES = 10
         /** growth: how long the demo pub takes to pick up a new post. */
         const val FAKE_PUB_DELAY_MS = 4_000L
+        /** As the core's `QUIET_MS`: a chat Jam with nothing in its room this long has ended. */
+        const val JAM_QUIET_MS = 20 * MINUTE
     }
 }
