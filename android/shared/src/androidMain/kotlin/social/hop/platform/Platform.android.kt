@@ -83,3 +83,4 @@ actual typealias PlatformActivity = android.app.Activity
 actual val LocalPlatformActivity: androidx.compose.runtime.CompositionLocal<PlatformActivity?> get() = androidx.activity.compose.LocalActivity
 
 actual fun finishActivity(activity: PlatformActivity) = activity.finish()
+internal actual val deviceNoun: String = "phone"
