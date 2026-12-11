@@ -29,7 +29,7 @@ object InviteCodes {
      * installed and offers the download if not. The code rides in the fragment,
      * so it never reaches a server.
      */
-    fun webLink(code: String): String = "$WEB/i/#$code"
+    fun webLink(code: String): String = "$NEW_WEB/i#$code"
 
     /** profile (#105): the invite page on Hop's own domain (the old one redirects there once the site moves). */
     const val NEW_WEB = HandleLinks.SITE

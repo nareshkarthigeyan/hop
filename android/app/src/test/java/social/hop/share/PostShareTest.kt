@@ -33,6 +33,6 @@ class PostShareTest {
     }
 
     @Test fun webLinkKeepsTheCodeOutOfTheServerRequest() {
-        assertEquals("https://nareshkarthigeyan.github.io/hop/i/#$code", InviteCodes.webLink(code))
+        assertEquals("https://hop.nareshkarthigeyan.com/i#$code", InviteCodes.webLink(code))
     }
 }
