@@ -28,6 +28,8 @@ class NetworkMeter(context: Context) {
     @Volatile private var current: Network? = null
     /** The network that last reported working internet (VALIDATED). */
     @Volatile private var validated: Network? = null
+    /** Android blocks Hop's traffic on the default network right now. */
+    @Volatile private var blocked = false
 
     private val callback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
@@ -47,11 +49,21 @@ class NetworkMeter(context: Context) {
             }
         }
 
+        override fun onBlockedStatusChanged(network: Network, blocked: Boolean) {
+            // Doze, Data Saver or background limits can cut Hop off while the
+            // network itself works: no use fixing the node then, and the moment
+            // it lifts is a network change for Hop.
+            val was = this@NetworkMeter.blocked
+            this@NetworkMeter.blocked = blocked
+            if (was && !blocked) _changes.tryEmit("unblocked")
+        }
+
         override fun onLost(network: Network) {
             _metered.value = cm?.isActiveNetworkMetered ?: true
             if (validated == network) validated = null
             if (current == network) {
                 current = null
+                blocked = false
                 _changes.tryEmit("lost")
             }
         }
@@ -61,8 +73,9 @@ class NetworkMeter(context: Context) {
         runCatching { cm?.registerDefaultNetworkCallback(callback) }
     }
 
-    /** The phone has a default network that reaches the internet (Android validated it). */
+    /** The phone has a default network that reaches the internet (Android validated it) and Hop may use it. */
     fun hasValidatedNetwork(): Boolean {
+        if (blocked) return false
         val c = cm ?: return true
         val caps = runCatching { c.getNetworkCapabilities(c.activeNetwork) }.getOrNull() ?: return false
         return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
