@@ -51,6 +51,8 @@ class JamPlayerState {
     fun showsPicture(id: String?): Boolean = id != null && id.isNotEmpty() && framed == id && videoId == id
     /** Which load ([JamPlayer]'s count) the latest report is about. */
     var load = 0
+    /** The page was told to pause or to load another video since the video last played. */
+    var asked = false
     /** (YouTube error code, video id), e.g. 101/150 when the owner doesn't allow embedding. */
     var error by mutableStateOf<Pair<Int, String>?>(null)
     /**
@@ -318,20 +320,20 @@ class JamPlayer(context: Context) {
     var heldByPlayer = false
         private set
 
-    /** When this code last paused the player (elapsedRealtime), to tell its own pauses from the player's. */
-    private var ownPauseAt = Long.MIN_VALUE / 2
+    /** When the web view last moved between windows (elapsedRealtime). */
+    private var movedAt = Long.MIN_VALUE / 2
 
     /**
      * The web view is moving between windows: the page pauses the video when it leaves one.
      * That pause is ours, not the web view giving the sound up, so the sync plays it again.
      */
     private fun moving() {
-        ownPauseAt = SystemClock.elapsedRealtime()
+        movedAt = SystemClock.elapsedRealtime()
     }
 
+    /** Paused by Hop: the page marks it asked for, so it never counts as the player's own. */
     private fun pauseOwn() {
-        ownPauseAt = SystemClock.elapsedRealtime()
-        js("player.pauseVideo()")
+        js("hopPause()")
     }
 
     /** After a report from the page that the state went from [before] to [JamPlayerState.state]. */
@@ -342,8 +344,8 @@ class JamPlayer(context: Context) {
             before = before,
             after = after,
             roomPlaying = roomPlaying,
-            asked = false,
-            sinceOwnPauseMs = SystemClock.elapsedRealtime() - ownPauseAt,
+            asked = state.asked,
+            sinceMoveMs = SystemClock.elapsedRealtime() - movedAt,
         )
     }
 
@@ -524,11 +526,12 @@ class JamPlayer(context: Context) {
             }
 
             @JavascriptInterface
-            fun state(s: Int, pos: Double, dur: Double, id: String, load: Int) {
+            fun state(s: Int, pos: Double, dur: Double, id: String, load: Int, asked: Boolean) {
                 val clean = id.takeIf { social.hop.jam.JamLinks.isVideoId(it) }.orEmpty()
                 main.post {
                     val before = state.state
                     state.load = load
+                    state.asked = asked
                     state.state = s
                     state.position = pos.toFloat()
                     if (dur > 0) state.duration = dur.toFloat()
@@ -587,15 +590,17 @@ class JamPlayer(context: Context) {
 <style>html,body{margin:0;height:100%;background:#000;overflow:hidden}#p,iframe{border:0;width:100%;height:100%}</style></head>
 <body><div id="p"></div>
 <script>
-var player,seq=0,fresh=false;
+var player,seq=0,fresh=false,asked=false;
 function vid(){try{return (player.getVideoData&&player.getVideoData().video_id)||''}catch(e){return ''}}
-function report(){try{var s=player.getPlayerState();if(fresh){if(s===0)s=-1;else fresh=false}HopJam.state(s,player.getCurrentTime()||0,player.getDuration()||0,vid(),seq)}catch(e){}}
-function hopLoad(n,id,s,play){seq=n;fresh=true;var v={videoId:id,startSeconds:s};if(play)player.loadVideoById(v);else player.cueVideoById(v);report()}
+function report(){try{var s=player.getPlayerState();if(fresh){if(s===0)s=-1;else fresh=false}HopJam.state(s,player.getCurrentTime()||0,player.getDuration()||0,vid(),seq,asked)}catch(e){}}
+function hopLoad(n,id,s,play){seq=n;fresh=true;asked=true;var v={videoId:id,startSeconds:s};if(play)player.loadVideoById(v);else player.cueVideoById(v);report()}
+function hopPause(){asked=true;player.pauseVideo()}
+function changed(e){if(e.data===1)asked=false;report()}
 function onYouTubeIframeAPIReady(){
  player=new YT.Player('p',{host:'https://www.youtube-nocookie.com',
   playerVars:{autoplay:0,controls:0,playsinline:1,rel:0,iv_load_policy:3,fs:0,disablekb:1,modestbranding:1},
   events:{onReady:function(){HopJam.ready();setInterval(report,400)},
-          onStateChange:report,
+          onStateChange:changed,
           onError:function(e){HopJam.error(e.data,vid())}}});
 }
 </script>

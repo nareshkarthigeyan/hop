@@ -49,8 +49,8 @@ class JamSessionTest {
         assertFalse(JamSession.hold(background = false, visible = true))
     }
 
-    private fun held(held: Boolean = false, before: Int = 1, after: Int = 2, roomPlaying: Boolean = true, asked: Boolean = false, sinceOwnPauseMs: Long = 60_000) =
-        JamSession.heldByPlayer(held, before, after, roomPlaying, asked, sinceOwnPauseMs)
+    private fun held(held: Boolean = false, before: Int = 1, after: Int = 2, roomPlaying: Boolean = true, asked: Boolean = false, sinceMoveMs: Long = 60_000) =
+        JamSession.heldByPlayer(held, before, after, roomPlaying, asked, sinceMoveMs)
 
     @Test
     fun thePlayerPausingItselfWhileTheRoomPlaysHoldsItBack() {
@@ -61,7 +61,7 @@ class JamSessionTest {
 
     @Test
     fun pausesThatArentTheWebViewsDontHold() {
-        assertFalse("this code paused it a moment ago", held(sinceOwnPauseMs = 300))
+        assertFalse("the web view moved between windows a moment ago", held(sinceMoveMs = 300))
         assertFalse("the room paused", held(roomPlaying = false))
         assertFalse("still cued, never played", held(before = 5))
         assertFalse("the track ended", held(after = 0))
