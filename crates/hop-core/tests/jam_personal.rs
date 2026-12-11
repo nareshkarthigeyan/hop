@@ -306,3 +306,20 @@ fn a_room_its_opener_left_goes_quiet_when_its_last_member_vanishes() {
     b.jam_vanish();
     assert!(wait_until(T, || own(&a).is_none()).is_some());
 }
+
+#[test]
+fn my_jam_i_dropped_out_of_alone_is_not_listed() {
+    // My phone left the room without a word (killed, restarted) and nobody
+    // else was in it: no Rejoin that can't work.
+    let mut net = Net::new();
+    let a = node(&mut net);
+    let b = node(&mut net);
+    friends(&a, &b);
+    a.jam_start_personal("Alone".into(), true, true).unwrap();
+    assert!(wait_until(T, || own(&a).is_some_and(|j| j.joined)).is_some());
+    // Its events reach my feed first (the relay flushes after a moment).
+    std::thread::sleep(Duration::from_secs(3));
+    a.jam_vanish();
+    assert!(own(&a).is_none());
+    assert!(a.jam_join_friend(a.feed_id()).is_err());
+}

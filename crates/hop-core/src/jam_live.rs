@@ -175,12 +175,19 @@ impl HopNode {
     /// Is `live` still going, as far as this phone can tell? Not when it
     /// ended, when everyone in it has left (once its log is here: an
     /// announcement can arrive before the room's first events), or when
-    /// nothing happened in it for the quiet window.
+    /// nothing happened in it for the quiet window. Nor when the only one
+    /// it says is in is me, though I'm not (my phone dropped out of it
+    /// without a word: closed, killed, restarted): nobody holds it.
     fn is_live(&self, live: &Live, now: i64) -> bool {
         let quiet = self.live_times().0;
         let v = live.log.view();
+        let present = v.present();
+        let me = self.inner.me.0;
+        let only_me_gone = !present.is_empty()
+            && present.iter().all(|k| *k == me)
+            && lock(&self.inner.jam).current.as_ref().map(|c| c.room) != Some(live.body.room);
         !v.ended
-            && !(v.opened && v.present().is_empty())
+            && !(v.opened && (present.is_empty() || only_me_gone))
             && now.saturating_sub(Self::active_ms(live)) < quiet
     }
 
