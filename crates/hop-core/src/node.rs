@@ -47,6 +47,10 @@ pub struct NodeOptions {
     pub image_cache_limit: Option<u64>,
     /// How often pub maintenance runs (directory, automatic pubs); 10 min.
     pub pub_maintenance_every: Option<Duration>,
+    /// jam (#92): how long a friend's quiet personal Jam still counts as on
+    /// (20 min), and how often I tell my friends again that mine is (8 min).
+    /// Tests shorten them.
+    pub jam_live_times: Option<(Duration, Duration)>,
 }
 
 type Listener = Arc<Mutex<Option<Arc<dyn HopListener>>>>;

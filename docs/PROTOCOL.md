@@ -1240,9 +1240,12 @@ The envelope is the group-chat layout with its own HKDF info
 friend (last 12 hours), folds the room's `JamRelay` records from the host's,
 its own and its friends' feeds (a *viewer* log when there is no token: roles
 and signatures are checked, joins taken as they come), and shows the Jam
-unless it has ended or nothing happened in it for 20 minutes. Only friends
-can open it, so only friends of the host can join. "Show my Jams to friends"
-off: nothing is posted.
+unless it has ended or nothing happened in it for 20 minutes. The newest
+announcement's own timestamp counts as something happening: from 0.9.1 the
+host posts the same announcement again every 8 minutes while it is in the
+room, so a quiet Jam (no song yet, paused, one long video) stays on. Only
+friends can open it, so only friends of the host can join. "Show my Jams to
+friends" off: nothing is posted.
 
 **Old phones (0.8 and 0.6).** A 0.9 phone serves `hop/jam/2` and `hop/jam/1`
 too, and dials `hop/jam/3` first:

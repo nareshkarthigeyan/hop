@@ -4,9 +4,10 @@
 mod common;
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use common::*;
-use hop_core::{HopNode, JamCommand, JamTrackInput};
+use hop_core::{HopNode, JamCommand, JamTrackInput, NodeConfig};
 
 fn node(net: &mut Net) -> Arc<HopNode> {
     let n = net.node();
@@ -128,5 +129,68 @@ fn a_hidden_jam_is_not_announced_and_an_ended_one_goes_away() {
     a.jam_start_personal("Loud".into(), true, true).unwrap();
     assert!(wait_until(T, || !b.friends_jams().unwrap().is_empty()).is_some());
     a.jam_leave(true);
+    assert!(wait_until(T, || b.friends_jams().unwrap().is_empty()).is_some());
+}
+
+/// A node whose friends' quiet Jams count as on for `quiet`, and which tells
+/// its friends again that its own is on every `again`.
+fn node_timed(net: &mut Net, quiet: Duration, again: Duration) -> Arc<HopNode> {
+    let dir = net.dir();
+    let mut opts = net.opts(false);
+    opts.jam_live_times = Some((quiet, again));
+    let n = HopNode::open_with(&dir, NodeConfig::default(), opts).unwrap();
+    n.start().unwrap();
+    n.post("hello".into(), None, None).unwrap();
+    n
+}
+
+/// Holds for the whole of `d`, checked every 200 ms.
+fn holds_for(d: Duration, mut f: impl FnMut() -> bool) -> bool {
+    let end = std::time::Instant::now() + d;
+    while std::time::Instant::now() < end {
+        if !f() {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    true
+}
+
+#[test]
+fn a_quiet_jam_stays_on_while_its_host_is_in_it() {
+    // #124: a Jam with nothing happening in it (no song yet, paused, one long
+    // video) dropped off friends' Discover after the quiet window, though its
+    // host was still in it. Now the host tells friends again while it's on.
+    let quiet = Duration::from_secs(4);
+    let mut net = Net::new();
+    let a = node_timed(&mut net, quiet, Duration::from_secs(1));
+    let b = node_timed(&mut net, quiet, Duration::from_secs(1));
+    friends(&a, &b);
+    a.jam_start_personal("Waiting for you".into(), true, true)
+        .unwrap();
+    assert!(wait_until(T, || !b.friends_jams().unwrap().is_empty()).is_some());
+    // Well past the quiet window with nothing happening in the room: still on.
+    assert!(
+        holds_for(quiet * 2, || b.friends_jams().unwrap().len() == 1),
+        "B lost A's quiet Jam"
+    );
+    assert!(
+        b.jam_join_friend(a.feed_id()).is_ok(),
+        "and B can still join it"
+    );
+}
+
+#[test]
+fn a_quiet_jam_nobody_vouches_for_drops_off() {
+    // The other side: a host that doesn't say it again (a 0.9.0 phone, or one
+    // that went away without ending it) drops off after the quiet window.
+    let quiet = Duration::from_secs(3);
+    let mut net = Net::new();
+    let a = node_timed(&mut net, quiet, Duration::from_secs(3600));
+    let b = node_timed(&mut net, quiet, Duration::from_secs(3600));
+    friends(&a, &b);
+    a.jam_start_personal("Gone quiet".into(), true, true)
+        .unwrap();
+    assert!(wait_until(T, || !b.friends_jams().unwrap().is_empty()).is_some());
     assert!(wait_until(T, || b.friends_jams().unwrap().is_empty()).is_some());
 }

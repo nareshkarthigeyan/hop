@@ -10,6 +10,11 @@
 //! has ended, or nothing happened in it for [`QUIET_MS`]. Only friends can
 //! read the announcement, so only friends can join: membership is "friends of
 //! the host".
+//!
+//! While I'm in my own room I post the announcement again every
+//! [`REANNOUNCE_MS`], so a Jam that is just quiet (paused, one long video,
+//! nobody's picked a song yet) doesn't drop off my friends' screens: the
+//! newest announcement's time counts as activity.
 
 use std::collections::HashSet;
 
@@ -32,6 +37,9 @@ fn parse_feed(s: &str) -> Result<PublicKey, HopError> {
 const LIVE_HORIZON_MS: i64 = 12 * 60 * 60 * 1000;
 /// A room with nothing happening this long is not shown as live.
 pub(crate) const QUIET_MS: i64 = 20 * 60 * 1000;
+/// While I'm in my personal Jam, my friends are told again this often
+/// (well inside [`QUIET_MS`], so one missed turn doesn't hide it).
+pub(crate) const REANNOUNCE_MS: i64 = 8 * 60 * 1000;
 /// Announcements read per friend (the newest that opens wins).
 const LIVE_READ: u32 = 6;
 /// Relay records read per author for a friend's room.
@@ -62,6 +70,8 @@ pub struct FriendJamView {
 struct Live {
     body: LiveBody,
     log: RoomLog,
+    /// When the newest announcement of this room was posted (its record's time).
+    announced_ms: i64,
 }
 
 impl HopNode {
@@ -110,14 +120,14 @@ impl HopNode {
     /// from the relay records here.
     fn live_of(&self, friend: &PublicKey, friends: &[PublicKey]) -> Option<Live> {
         let since = hop_proto::now_ms() - LIVE_HORIZON_MS;
-        let body = self
+        let (body, announced_ms) = self
             .store()
             .messages_of_kind(friend, ContentKind::JamLive, since, LIVE_READ)
             .ok()?
             .into_iter()
             .find_map(|m| match m.content {
                 Content::JamLive { sealed } => {
-                    jam_room::open_live(&self.inner.identity, friend, &sealed)
+                    jam_room::open_live(&self.inner.identity, friend, &sealed).map(|b| (b, m.ts))
                 }
                 _ => None,
             })?;
@@ -130,14 +140,71 @@ impl HopNode {
         for e in self.relay_events_with(&body.relay_key, &body.relay_tag, &authors, RELAY_READ) {
             let _ = log.insert(e);
         }
-        Some(Live { body, log })
+        Some(Live {
+            body,
+            log,
+            announced_ms,
+        })
+    }
+
+    /// When something last happened in `live`: an event in the room, or its
+    /// host saying again that it's on.
+    fn active_ms(live: &Live) -> i64 {
+        live.log
+            .view()
+            .last_ts
+            .max(live.body.started_ms)
+            .max(live.announced_ms)
+    }
+
+    /// [`QUIET_MS`] and [`REANNOUNCE_MS`], or what the tests set.
+    fn live_times(&self) -> (i64, i64) {
+        match self.inner.opts.jam_live_times {
+            Some((quiet, again)) => (quiet.as_millis() as i64, again.as_millis() as i64),
+            None => (QUIET_MS, REANNOUNCE_MS),
+        }
     }
 
     /// Is `live` still going, as far as this phone can tell?
-    fn is_live(live: &Live, now: i64) -> bool {
-        let v = live.log.view();
-        let active = v.last_ts.max(live.body.started_ms);
-        !v.ended && now.saturating_sub(active) < QUIET_MS
+    fn is_live(&self, live: &Live, now: i64) -> bool {
+        let quiet = self.live_times().0;
+        !live.log.view().ended && now.saturating_sub(Self::active_ms(live)) < quiet
+    }
+
+    /// Tells my friends again, every [`REANNOUNCE_MS`], that my personal
+    /// Jam `room` is on, for as long as I'm in it.
+    fn keep_announcing(&self, body: LiveBody) {
+        let every = std::time::Duration::from_millis(self.live_times().1.max(1) as u64);
+        let weak = std::sync::Arc::downgrade(&self.inner);
+        self.inner.handle.spawn(async move {
+            loop {
+                tokio::time::sleep(every).await;
+                let Some(inner) = weak.upgrade() else {
+                    return;
+                };
+                let node = HopNode { inner };
+                let mine = lock(&node.inner.jam).current.as_ref().map(|c| c.room);
+                let here = node
+                    .with_net(|n| n.jam_snapshot())
+                    .flatten()
+                    .is_some_and(|s| s.room == body.room);
+                if mine != Some(body.room) || !here {
+                    return;
+                }
+                let n = HopNode {
+                    inner: node.inner.clone(),
+                };
+                drop(node);
+                let b = body.clone();
+                // Sealing and posting block: off the runtime's worker.
+                let _ = tokio::task::spawn_blocking(move || {
+                    if let Err(e) = n.announce_live(&b) {
+                        tracing::debug!("jam: could not tell friends again: {e}");
+                    }
+                })
+                .await;
+            }
+        });
     }
 
     fn friend_jam_view(
@@ -173,7 +240,7 @@ impl HopNode {
             can_join: live.body.token.is_some(),
             joined,
             started_ms: live.body.started_ms,
-            active_ms: v.last_ts.max(live.body.started_ms),
+            active_ms: Self::active_ms(live),
         })
     }
 }
@@ -243,6 +310,7 @@ impl HopNode {
             if let Err(e) = self.announce_live(&body) {
                 tracing::debug!("jam: could not tell friends: {e}");
             }
+            self.keep_announcing(body);
         }
         self.current_view()?
             .ok_or_else(|| HopError::invalid("the Jam closed"))
@@ -257,7 +325,7 @@ impl HopNode {
         let lives: Vec<Live> = friends
             .iter()
             .filter_map(|f| self.live_of(f, &friends))
-            .filter(|l| Self::is_live(l, now))
+            .filter(|l| self.is_live(l, now))
             .collect();
         let store = self.store();
         let blobs = self.blobs();
@@ -280,7 +348,7 @@ impl HopNode {
         }
         let live = self
             .live_of(&host, &friends)
-            .filter(|l| Self::is_live(l, hop_proto::now_ms()))
+            .filter(|l| self.is_live(l, hop_proto::now_ms()))
             .ok_or_else(|| HopError::invalid("this Jam has ended"))?;
         let token = live
             .body

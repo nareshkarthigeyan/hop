@@ -30,6 +30,7 @@ impl Net {
             pub_name: None,
             image_cache_limit: None,
             pub_maintenance_every: Some(Duration::from_secs(1)),
+            jam_live_times: None,
         }
     }
 

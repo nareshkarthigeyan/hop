@@ -118,6 +118,7 @@ fn main() -> Result<()> {
             pub_name: Some(args.name.clone()),
             image_cache_limit: Some(args.image_cache_mb.saturating_mul(1_000_000)),
             pub_maintenance_every: Some(Duration::from_secs(60)),
+            jam_live_times: None,
         },
     )?;
     node.start()?;
