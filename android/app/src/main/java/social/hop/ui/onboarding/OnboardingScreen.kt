@@ -320,9 +320,11 @@ class OnboardingViewModel(
         if (_state.value.busy) return
         viewModelScope.launch {
             val needsConsent = Consent.needed(container.prefs.current().consentVersion)
+            // Known now, so the progress dots count every step from the theme on.
+            val ctx = permissionContext(_state.value.ctx.copy(restoring = restoring, needsConsent = needsConsent))
             // A second tap while the first was reading the agreement: already on our way.
             if (_state.value.step != OnboardingStep.Welcome) return@launch
-            _state.update { it.copy(ctx = it.ctx.copy(restoring = restoring, needsConsent = needsConsent)) }
+            _state.update { it.copy(ctx = ctx) }
             advance()
         }
     }

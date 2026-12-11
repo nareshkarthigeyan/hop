@@ -29,6 +29,7 @@ import social.hop.ui.theme.HopPalette
 import social.hop.ui.theme.ThemeLook
 import social.hop.ui.theme.ThemeMode
 import social.hop.ui.onboarding.FriendMode
+import social.hop.ui.onboarding.OnboardingFlow
 import social.hop.ui.onboarding.OnboardingStep
 import social.hop.ui.onboarding.OnboardingViewModel
 import social.hop.ui.onboarding.PermissionProbe
@@ -179,6 +180,22 @@ class OnboardingViewModelTest {
         newAccount(vm)
         assertFalse(vm.state.value.ctx.needsNotifications)
         assertFalse(vm.state.value.ctx.needsBattery)
+    }
+
+    @Test
+    fun theProgressDotsCountTheSameStepsOnTheTourAsAfterTheKeyIsMade() = runTest(dispatcher) {
+        val vm = vm(Probe(jam = true))
+        advanceUntilIdle()
+        vm.getStarted()
+        advanceUntilIdle()
+        assertEquals(OnboardingStep.ThemeTour, vm.state.value.step)
+        // Theme, profile, friend, notifications, battery, Jam, guidelines.
+        assertEquals(0 to 7, OnboardingFlow.progress(vm.state.value.step, vm.state.value.ctx))
+        vm.advance()
+        vm.advance()
+        advanceUntilIdle()
+        assertEquals(OnboardingStep.Profile, vm.state.value.step)
+        assertEquals(1 to 7, OnboardingFlow.progress(vm.state.value.step, vm.state.value.ctx))
     }
 
     @Test
