@@ -24,6 +24,7 @@ import social.hop.data.fake.FakeBackend
 import androidx.datastore.preferences.core.mutablePreferencesOf
 import social.hop.data.feed.FeedLocalCodec
 import social.hop.ui.onboarding.Consent
+import social.hop.ui.onboarding.RestrictedSettings
 import social.hop.ui.theme.HopPalette
 import social.hop.ui.theme.ThemeLook
 import social.hop.ui.theme.ThemeMode
@@ -47,9 +48,12 @@ class OnboardingViewModelTest {
     private class Probe(
         var notifications: Boolean = true,
         var battery: Boolean = true,
+        var jam: Boolean = false,
     ) : PermissionProbe {
         override fun notificationsNeeded() = notifications
         override fun batteryNeeded() = battery
+        override fun jamNeeded() = jam
+        override fun jamRestricted() = false
     }
 
     private val askBoth = Probe()
@@ -213,7 +217,8 @@ class OnboardingViewModelTest {
         val other = FakeBackend({ now }, dispatcher = dispatcher)
         other.createIdentity(social.hop.data.model.NodeConfig())
         val words = other.exportMnemonic()
-        val vm = vm(askBoth)
+        // Notification access off too: a restore still gets no Jam introduction.
+        val vm = vm(Probe(jam = true))
         vm.openRestore()
         advanceUntilIdle()
         assertEquals(OnboardingStep.ThemeTour, vm.state.value.step)
@@ -328,5 +333,50 @@ class OnboardingViewModelTest {
         val back = FeedLocalCodec.decode(disk)
         assertEquals(HopPalette.Blaze, back.palette)
         assertEquals(ThemeMode.Dark, back.themeMode)
+    }
+
+    // ---- Jam --------------------------------------------------------------------------------
+
+    @Test
+    fun theJamStepTurnsContinueInJamOnAndMovesOnOnceAccessIsGranted() = runTest(dispatcher) {
+        prefs.setJamContinue(false)
+        val probe = Probe(notifications = false, battery = false, jam = true)
+        val vm = vm(probe)
+        newAccount(vm)
+        assertTrue(vm.state.value.ctx.needsJam)
+        vm.saveProfile()
+        advanceUntilIdle()
+        vm.advance() // Skip the friend
+        assertEquals(OnboardingStep.Jam, vm.state.value.step)
+        vm.turnOnJam()
+        advanceUntilIdle()
+        assertTrue(prefs.current().jamContinue)
+        // Back from Android's page without turning it on: still here.
+        vm.jamChecked()
+        assertEquals(OnboardingStep.Jam, vm.state.value.step)
+        probe.jam = false
+        vm.jamChecked()
+        assertEquals(OnboardingStep.Guidelines, vm.state.value.step)
+    }
+
+    @Test
+    fun notNowOnTheJamStepGoesOn() = runTest(dispatcher) {
+        val vm = vm(Probe(notifications = false, battery = false, jam = true))
+        newAccount(vm)
+        vm.saveProfile()
+        advanceUntilIdle()
+        vm.advance()
+        assertEquals(OnboardingStep.Jam, vm.state.value.step)
+        vm.skipPermission()
+        assertEquals(OnboardingStep.Guidelines, vm.state.value.step)
+    }
+
+    @Test
+    fun restrictedSettingsNoteIsForAndroid13InstallsOutsideThePlayStore() {
+        assertFalse(RestrictedSettings.likely(32, null))
+        assertTrue(RestrictedSettings.likely(33, null))
+        assertTrue(RestrictedSettings.likely(35, "com.google.android.packageinstaller"))
+        assertTrue(RestrictedSettings.likely(35, "org.fdroid.fdroid"))
+        assertFalse(RestrictedSettings.likely(35, "com.android.vending"))
     }
 }

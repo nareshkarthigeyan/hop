@@ -121,18 +121,44 @@ interface PermissionProbe {
     fun notificationsNeeded(): Boolean
     fun batteryNeeded(): Boolean
 
+    /** Continue in Jam can't see other apps' players yet: notification access is off. */
+    fun jamNeeded(): Boolean
+
+    /** Android may block notification access as a "restricted setting" for this install. */
+    fun jamRestricted(): Boolean
+
     companion object {
         /** Nothing to ask (unit and UI tests without a Context). */
         val None = object : PermissionProbe {
             override fun notificationsNeeded() = false
             override fun batteryNeeded() = false
+            override fun jamNeeded() = false
+            override fun jamRestricted() = false
         }
     }
 }
 
-class AndroidPermissionProbe(private val context: Context) : PermissionProbe {
+class AndroidPermissionProbe(private val context: Context, private val nowPlaying: social.hop.jam.NowPlayingSource) : PermissionProbe {
     override fun notificationsNeeded() = NotificationAsk.needed(Build.VERSION.SDK_INT, notificationsAllowed(context))
     override fun batteryNeeded() = !SyncController.isIgnoringBatteryOptimizations(context)
+    override fun jamNeeded() = !nowPlaying.hasAccess()
+    override fun jamRestricted(): Boolean {
+        if (Build.VERSION.SDK_INT < RestrictedSettings.SINCE_SDK) return false
+        val installer = runCatching { context.packageManager.getInstallSourceInfo(context.packageName).installingPackageName }.getOrNull()
+        return RestrictedSettings.likely(Build.VERSION.SDK_INT, installer)
+    }
+}
+
+/**
+ * Android 13 and later grey out notification access for apps installed from an APK file
+ * ("restricted setting") until the person allows it in App info. Apps from the Play Store
+ * are never restricted; other stores may be, so they get the note too.
+ */
+object RestrictedSettings {
+    const val SINCE_SDK = 33
+    private const val PLAY_STORE = "com.android.vending"
+
+    fun likely(sdk: Int, installer: String?): Boolean = sdk >= SINCE_SDK && installer != PLAY_STORE
 }
 
 data class OnboardingState(
@@ -263,6 +289,7 @@ class OnboardingViewModel(
         return ctx.copy(
             needsNotifications = probe.notificationsNeeded() && flags?.notificationsAsked != true,
             needsBattery = probe.batteryNeeded() && flags?.batteryAsked != true,
+            needsJam = probe.jamNeeded(),
         )
     }
 
@@ -514,6 +541,19 @@ class OnboardingViewModel(
         advance()
     }
 
+    /** Continue in Jam: on, as in Settings; the person grants notification access on Android's page. */
+    fun turnOnJam() {
+        viewModelScope.launch { runCatching { container.prefs.setJamContinue(true) } }
+    }
+
+    /** Whether Android may call notification access a restricted setting here. */
+    val jamRestricted: Boolean get() = probe.jamRestricted()
+
+    /** Back from Android's page: with access granted, on to the next step. */
+    fun jamChecked() {
+        if (_state.value.step == OnboardingStep.Jam && !probe.jamNeeded()) advance()
+    }
+
     fun finish() {
         if (_state.value.done) return
         viewModelScope.launch {
@@ -534,7 +574,7 @@ fun acceptedMessage(p: Profile): String =
 
 @Composable
 fun OnboardingScreen() {
-    val vm = hopViewModel { OnboardingViewModel(it, it.context?.let(::AndroidPermissionProbe) ?: PermissionProbe.None) }
+    val vm = hopViewModel { c -> OnboardingViewModel(c, c.context?.let { AndroidPermissionProbe(it, c.nowPlaying) } ?: PermissionProbe.None) }
     OnboardingContent(vm)
 }
 
@@ -578,6 +618,7 @@ internal fun OnboardingContent(vm: OnboardingViewModel) {
                     OnboardingStep.FriendMade -> FriendMadeStep(state, onContinue = vm::advance)
                     OnboardingStep.Notifications -> NotificationsStep(vm)
                     OnboardingStep.Battery -> BatteryStep(vm)
+                    OnboardingStep.Jam -> JamStep(vm)
                     OnboardingStep.Guidelines -> Page(
                         content = {
                             // The last step: everyone's in, so the friends celebrate.
@@ -894,20 +935,91 @@ private fun BatteryStep(vm: OnboardingViewModel) {
     )
 }
 
+/**
+ * Jam: watch and listen together, and the optional Continue in Jam. Android shares what other
+ * apps play only with notification access, so this explains it before opening Android's page.
+ * Installs from an APK file on Android 13+ may find the switch greyed out ("restricted
+ * setting"): they get the way round it, and a button to App info.
+ */
+@Composable
+private fun JamStep(vm: OnboardingViewModel) {
+    val context = LocalContext.current
+    val restricted = remember { vm.jamRestricted }
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+        vm.jamChecked()
+        onPauseOrDispose { }
+    }
+    PermissionStep(
+        tag = "perm-jam",
+        pose = MascotPose.Headphones,
+        count = 3,
+        title = "Watch and listen together",
+        reason = "When a video or song plays in another app, Hop can offer to carry on with it in a Jam with friends. " +
+            "Android calls this notification access. Hop never reads your notifications.",
+        allow = "Turn on",
+        note = if (!restricted) null else {
+            {
+                RestrictedNote(onOpen = { social.hop.ui.invite.openAppSettings(context) })
+            }
+        },
+        onAllow = {
+            vm.turnOnJam()
+            social.hop.jam.AndroidNowPlaying.openAccessSettings(context)
+        },
+        onNotNow = vm::skipPermission,
+    )
+}
+
+/** Android 13+, installed from an APK file: how to get past "Restricted setting". */
+@Composable
+private fun RestrictedNote(onOpen: () -> Unit) {
+    val c = HopTheme.colors
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .border(1.dp, c.hairline, RoundedCornerShape(16.dp))
+            .padding(Space.m)
+            .testTag("jam-restricted-note"),
+    ) {
+        Text(
+            "Android may call this a restricted setting. Then open App info, tap the three dots at the top, " +
+                "choose Allow restricted settings, and tap Turn on again.",
+            style = HopTheme.type.callout,
+            color = c.secondary,
+        )
+        Spacer(Modifier.height(Space.s))
+        PillButton("Open App info", onOpen, small = true, style = ButtonStyle.Outline, modifier = Modifier.testTag("jam-app-info"))
+    }
+}
+
 /** One permission, one reason, two buttons; the mascot shows what it's for. */
 @Composable
-private fun PermissionStep(tag: String, pose: MascotPose, title: String, reason: String, onAllow: () -> Unit, onNotNow: () -> Unit) {
+private fun PermissionStep(
+    tag: String,
+    pose: MascotPose,
+    title: String,
+    reason: String,
+    onAllow: () -> Unit,
+    onNotNow: () -> Unit,
+    count: Int = 2,
+    allow: String = "Allow",
+    note: (@Composable () -> Unit)? = null,
+) {
     Page(
         centered = true,
         content = {
             Column(Modifier.fillMaxWidth().testTag(tag), horizontalAlignment = Alignment.CenterHorizontally) {
-                Mascot(pose, width = 240.dp, height = 168.dp)
+                Mascot(pose, width = 240.dp, height = 168.dp, count = count)
                 Spacer(Modifier.height(Space.l))
                 StepTitle(title, reason, center = true)
+                if (note != null) {
+                    Spacer(Modifier.height(Space.l))
+                    note()
+                }
             }
         },
         bottom = {
-            PillButton("Allow", onAllow, style = ButtonStyle.Accent, modifier = Modifier.fillMaxWidth().testTag("perm-allow"))
+            PillButton(allow, onAllow, style = ButtonStyle.Accent, modifier = Modifier.fillMaxWidth().testTag("perm-allow"))
             Spacer(Modifier.height(Space.s))
             PillButton("Not now", onNotNow, style = ButtonStyle.Quiet, modifier = Modifier.fillMaxWidth().testTag("perm-not-now"))
         },

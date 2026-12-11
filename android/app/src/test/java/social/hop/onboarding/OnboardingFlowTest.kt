@@ -11,6 +11,7 @@ import social.hop.ui.onboarding.OnboardingStep.Consent
 import social.hop.ui.onboarding.OnboardingStep.FirstFriend
 import social.hop.ui.onboarding.OnboardingStep.FriendMade
 import social.hop.ui.onboarding.OnboardingStep.Guidelines
+import social.hop.ui.onboarding.OnboardingStep.Jam
 import social.hop.ui.onboarding.OnboardingStep.Notifications
 import social.hop.ui.onboarding.OnboardingStep.Profile
 import social.hop.ui.onboarding.OnboardingStep.Restore
@@ -33,12 +34,12 @@ class OnboardingFlowTest {
     }
 
     /** A new phone with nothing granted yet. */
-    private val fresh = FlowContext(needsConsent = true, needsNotifications = true, needsBattery = true)
+    private val fresh = FlowContext(needsConsent = true, needsNotifications = true, needsBattery = true, needsJam = true)
 
     @Test
     fun aNewAccountPicksAThemeFirstThenAgreesThenMakesItsProfile() {
         assertEquals(
-            listOf(ThemeTour, ThemePick, Consent, Profile, FirstFriend, Notifications, Battery, Guidelines),
+            listOf(ThemeTour, ThemePick, Consent, Profile, FirstFriend, Notifications, Battery, Jam, Guidelines),
             walk(fresh),
         )
     }
@@ -51,7 +52,7 @@ class OnboardingFlowTest {
     @Test
     fun anInviteTurnsTheFriendStepIntoTheCelebration() {
         assertEquals(
-            listOf(ThemeTour, ThemePick, Consent, Profile, FriendMade, Notifications, Battery, Guidelines),
+            listOf(ThemeTour, ThemePick, Consent, Profile, FriendMade, Notifications, Battery, Jam, Guidelines),
             walk(fresh.copy(hasInvite = true)),
         )
     }
@@ -60,6 +61,13 @@ class OnboardingFlowTest {
     fun permissionsAlreadyGrantedOrAskedAreLeftOut() {
         assertEquals(listOf(ThemeTour, ThemePick, Profile, FirstFriend, Battery, Guidelines), walk(FlowContext(needsBattery = true)))
         assertEquals(listOf(ThemeTour, ThemePick, Profile, FirstFriend, Notifications, Guidelines), walk(FlowContext(needsNotifications = true)))
+        assertEquals(listOf(ThemeTour, ThemePick, Profile, FirstFriend, Jam, Guidelines), walk(FlowContext(needsJam = true)))
+    }
+
+    @Test
+    fun theJamStepComesAfterThePermissionsAndBeforeTheGuidelines() {
+        assertEquals(Jam, OnboardingFlow.next(Battery, fresh))
+        assertEquals(Guidelines, OnboardingFlow.next(Jam, fresh))
     }
 
     @Test
@@ -81,7 +89,7 @@ class OnboardingFlowTest {
     }
 
     @Test
-    fun restoringPicksAThemeThenSkipsProfileFriendAndGuidelines() {
+    fun restoringPicksAThemeThenSkipsProfileFriendAndIntroductions() {
         val ctx = fresh.copy(restoring = true)
         assertEquals(listOf(ThemeTour, ThemePick, Consent, Restore, Notifications, Battery), walk(ctx))
         // Already agreed on this phone: straight from the theme to the words.
@@ -116,25 +124,27 @@ class OnboardingFlowTest {
         assertEquals(Profile, OnboardingFlow.back(FirstFriend, ctx))
         assertEquals(FirstFriend, OnboardingFlow.back(Notifications, ctx))
         assertEquals(Notifications, OnboardingFlow.back(Battery, ctx))
-        assertEquals(Battery, OnboardingFlow.back(Guidelines, ctx))
+        assertEquals(Battery, OnboardingFlow.back(Jam, ctx))
+        assertEquals(Jam, OnboardingFlow.back(Guidelines, ctx))
         assertNull(OnboardingFlow.back(Notifications, ctx.copy(friendMade = true)))
         assertNull(OnboardingFlow.back(Notifications, FlowContext(restoring = true, needsNotifications = true)))
     }
 
     @Test
     fun progressCountsStepsNotTheConsentGate() {
-        // Theme, profile, friend, notifications, battery, guidelines.
+        // Theme, profile, friend, notifications, battery, Jam, guidelines.
         assertNull(OnboardingFlow.progress(Welcome, fresh))
         assertNull(OnboardingFlow.progress(Consent, fresh))
-        assertEquals(0 to 6, OnboardingFlow.progress(ThemeTour, fresh))
+        assertEquals(0 to 7, OnboardingFlow.progress(ThemeTour, fresh))
         // The tour and the pick are one step.
-        assertEquals(0 to 6, OnboardingFlow.progress(ThemePick, fresh))
-        assertEquals(1 to 6, OnboardingFlow.progress(Profile, fresh))
-        assertEquals(5 to 6, OnboardingFlow.progress(Guidelines, fresh))
+        assertEquals(0 to 7, OnboardingFlow.progress(ThemePick, fresh))
+        assertEquals(1 to 7, OnboardingFlow.progress(Profile, fresh))
+        assertEquals(5 to 7, OnboardingFlow.progress(Jam, fresh))
+        assertEquals(6 to 7, OnboardingFlow.progress(Guidelines, fresh))
         // Agreeing doesn't change the count.
-        assertEquals(1 to 6, OnboardingFlow.progress(Profile, fresh.copy(needsConsent = false)))
+        assertEquals(1 to 7, OnboardingFlow.progress(Profile, fresh.copy(needsConsent = false)))
         // Same slot, same dot, before and after the friend is made.
-        assertEquals(2 to 6, OnboardingFlow.progress(FriendMade, fresh.copy(friendMade = true)))
+        assertEquals(2 to 7, OnboardingFlow.progress(FriendMade, fresh.copy(friendMade = true)))
         // Restoring: theme, words, notifications, battery.
         assertEquals(1 to 4, OnboardingFlow.progress(Restore, fresh.copy(restoring = true)))
     }

@@ -5,6 +5,7 @@ import social.hop.ui.onboarding.OnboardingStep.Consent
 import social.hop.ui.onboarding.OnboardingStep.FirstFriend
 import social.hop.ui.onboarding.OnboardingStep.FriendMade
 import social.hop.ui.onboarding.OnboardingStep.Guidelines
+import social.hop.ui.onboarding.OnboardingStep.Jam
 import social.hop.ui.onboarding.OnboardingStep.Notifications
 import social.hop.ui.onboarding.OnboardingStep.Profile
 import social.hop.ui.onboarding.OnboardingStep.Restore
@@ -16,7 +17,7 @@ import social.hop.ui.onboarding.OnboardingStep.Welcome
  * The first run, aimed at "first friend within a minute":
  *
  *     Welcome → Theme tour → Theme → Consent → Profile → First friend (or Friend made)
- *             → Notifications → Battery → Guidelines → Home
+ *             → Notifications → Battery → Jam → Guidelines → Home
  *
  * - The theme comes first, before any account exists, so every later step wears it.
  * - Consent comes before any account exists, for new accounts and restores alike, and only
@@ -25,11 +26,11 @@ import social.hop.ui.onboarding.OnboardingStep.Welcome
  * - Opened from an invite: the invite is accepted on its own and the friend step is
  *   "You and Aria are now friends".
  * - Restoring from backup words: Restore instead of Profile, no friend step (unless there's
- *   an invite), and no guidelines: they've used Hop before.
+ *   an invite), and no introductions (Jam, guidelines): they've used Hop before.
  * - A permission step appears only while that permission is still needed and was never
  *   asked for on this phone.
  */
-enum class OnboardingStep { Welcome, ThemeTour, ThemePick, Consent, Restore, Profile, FirstFriend, FriendMade, Notifications, Battery, Guidelines }
+enum class OnboardingStep { Welcome, ThemeTour, ThemePick, Consent, Restore, Profile, FirstFriend, FriendMade, Notifications, Battery, Jam, Guidelines }
 
 /** What decides which steps a run shows. */
 data class FlowContext(
@@ -43,6 +44,8 @@ data class FlowContext(
     val friendMade: Boolean = false,
     val needsNotifications: Boolean = false,
     val needsBattery: Boolean = false,
+    /** Continue in Jam can't see what other apps play yet (no notification access). */
+    val needsJam: Boolean = false,
 )
 
 object OnboardingFlow {
@@ -57,6 +60,7 @@ object OnboardingFlow {
         if (!ctx.restoring || ctx.hasInvite || ctx.friendMade) add(friend)
         if (ctx.needsNotifications) add(Notifications)
         if (ctx.needsBattery) add(Battery)
+        if (!ctx.restoring && ctx.needsJam) add(Jam)
         if (!ctx.restoring) add(Guidelines)
     }
 

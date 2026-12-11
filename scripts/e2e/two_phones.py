@@ -107,8 +107,9 @@ def tab(dev, name):
 
 def finish_onboarding(dev, shot=None):
     """After the friend step: allow notifications (and the system dialog), skip the battery
-    prompt, then the guidelines card. Each permission step only shows while still needed."""
-    for _ in range(4):
+    prompt and Continue in Jam, then the guidelines card. Each permission step only shows
+    while still needed."""
+    for _ in range(5):
         root = dev.dump()
         if dev.find_all(root, tag="perm-notifications"):
             dev.tap(tag="perm-allow")
@@ -117,7 +118,7 @@ def finish_onboarding(dev, shot=None):
                 dev.tap(tag="permission_allow_button", timeout=10)
             except TimeoutError:
                 pass
-        elif dev.find_all(root, tag="perm-battery"):
+        elif dev.find_all(root, tag="perm-battery") or dev.find_all(root, tag="perm-jam"):
             dev.tap(tag="perm-not-now")
         elif dev.find_all(root, tag="guidelines-done"):
             if shot:

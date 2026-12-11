@@ -49,7 +49,7 @@ class OnboardingShots : ScreenshotTest() {
 
     private val me = person("Ana", me = true)
     private val friend = person("Bo")
-    private val everyStep = FlowContext(needsNotifications = true, needsBattery = true)
+    private val everyStep = FlowContext(needsNotifications = true, needsBattery = true, needsJam = true)
 
     @Composable
     private fun WithApp(onboarded: Boolean = false, theme: ThemeLook? = null, content: @Composable (AppContainer) -> Unit) {
@@ -119,6 +119,19 @@ class OnboardingShots : ScreenshotTest() {
     @Test fun notifications() = step("6-notifications", OnboardingState(OnboardingStep.Notifications, ctx = everyStep, me = me))
 
     @Test fun battery() = step("7-battery", OnboardingState(OnboardingStep.Battery, ctx = everyStep, me = me))
+
+    /** Notification access still off, as on any phone that sees the Jam step. */
+    private fun jamProbe(restricted: Boolean) = object : PermissionProbe {
+        override fun notificationsNeeded() = false
+        override fun batteryNeeded() = false
+        override fun jamNeeded() = true
+        override fun jamRestricted() = restricted
+    }
+
+    @Test fun jam() = step("7b-jam", OnboardingState(OnboardingStep.Jam, ctx = everyStep, me = me), jamProbe(restricted = false))
+
+    /** Android 13+, installed from an APK file: the way round "restricted setting". */
+    @Test fun jamRestricted() = step("7c-jam-restricted", OnboardingState(OnboardingStep.Jam, ctx = everyStep, me = me), jamProbe(restricted = true))
 
     @Test fun done() = step("8-done", OnboardingState(OnboardingStep.Guidelines, ctx = everyStep, me = me))
 
