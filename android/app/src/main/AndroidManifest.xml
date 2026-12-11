@@ -31,6 +31,13 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
+    <!-- jam (#116): music apps' names for "From Spotify" (they offer a media browser service). -->
+    <queries>
+        <intent>
+            <action android:name="android.media.browse.MediaBrowserService" />
+        </intent>
+    </queries>
+
     <!-- CredManMissingDal: Credential Manager only saves the backup words as a local password entry; Hop has no
          website sign-in, so there are no asset links to declare. -->
     <application
@@ -160,6 +167,19 @@
             android:name=".jam.JamPlaybackService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
+
+        <!-- jam (#116) Continue in Jam: empty on purpose. Android shares other apps' "now playing"
+             (media sessions) only with an app that has an enabled notification listener; the person
+             turns it on from Settings > Network & data > Jam. Hop never reads notifications. -->
+        <service
+            android:name=".jam.NowPlayingListener"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
 
         <receiver
             android:name=".update.InstallResultReceiver"

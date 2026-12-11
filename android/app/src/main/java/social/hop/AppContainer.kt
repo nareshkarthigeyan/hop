@@ -146,6 +146,10 @@ class AppContainer(
             scope.launch { m.mode.collect { p.edit().putString("mode", it.name).apply() } }
         }
     }
+    /** jam (#116): Continue in Jam, what another app is playing, offered on Home. */
+    val nowPlaying: social.hop.jam.NowPlayingSource = context?.let { social.hop.jam.AndroidNowPlaying(it.applicationContext) } ?: social.hop.jam.NowPlayingSource.None
+    val continueJam = social.hop.jam.ContinueJam(jam, this.backend, nowPlaying, scope, clock, enabled = { prefs.current().jamContinue })
+        .also { social.hop.jam.ContinueJam.watch(context, it) }
     /** profile: birthdays (#101): mine, friends' for the Home banner, and reminders. */
     val birthdays = social.hop.data.BirthdayRepository(
         backend,
