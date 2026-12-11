@@ -9,6 +9,14 @@
 //! pubs carry it like group messages and late joiners catch up from feeds.
 //! The room's chat lives in memory only. The host that ends a room posts
 //! `JamEnded` to the chat so invite cards can say so.
+//!
+//! A phone that drops out without a word (killed, switched off, crashed)
+//! posts no `JamEnded`, so a card can't wait for one. While I'm in a chat
+//! Jam I say "still here" in it every [`crate::jam_live::REANNOUNCE_MS`]
+//! (a `Join` while present, relayed like any event), and an invite older
+//! than the quiet window with nothing posted in its room within it, by
+//! anyone in the chat, counts as ended ([`HopNode::chat_jam_quiet`]). That
+//! also hides the stale invites of phones without the heartbeat.
 
 use std::collections::{HashMap, HashSet};
 
@@ -36,6 +44,13 @@ const RELAY_READ_LIMIT: u32 = 600;
 pub(crate) const RELAY_HORIZON_MS: i64 = 24 * 60 * 60 * 1000;
 /// Rooms whose relay keys are kept (my last events go out after I leave).
 const MAX_RELAY_KEYS: usize = 16;
+/// How long a "has this chat Jam gone quiet?" answer is reused: timelines are
+/// read often, and the answer needs a look into every member's feed.
+const QUIET_CHECK_MS: i64 = 30_000;
+/// Relay records read per author for that look (a busy Jam posts ~200 in the window).
+const QUIET_READ: u32 = 300;
+/// Answers kept.
+const MAX_QUIET_CHECKS: usize = 256;
 
 /// The room I am in, as far as the core is concerned.
 #[derive(Clone)]
@@ -57,6 +72,8 @@ pub(crate) struct JamCtx {
     /// Tokens of personal Jams I opened, so I can go back into one I left
     /// even when its announcement doesn't carry the token.
     pub(crate) opened: HashMap<RoomId, Token>,
+    /// Chat Jams looked into: when, and whether they had gone quiet.
+    quiet: HashMap<RoomId, (i64, bool)>,
 }
 
 impl JamCtx {
@@ -369,22 +386,91 @@ impl HopNode {
         Ok(Some(self.jam_view(&ctx, &snap, &chat)?))
     }
 
-    /// The invite card of a chat item (chat timeline).
+    /// The invite card of a chat item (chat timeline): `item` is the
+    /// timeline item carrying `invite`, in `key`.
     pub(crate) fn jam_invite_view(
         &self,
         ctx: &Ctx,
+        key: &ChatKey,
         invite: &JamInvite,
-        ended_in_chat: bool,
+        item: &hop_store::ResolvedItem,
     ) -> Result<JamInviteView, HopError> {
-        let jam = lock(&self.inner.jam);
-        let joined = jam.current.as_ref().is_some_and(|c| c.room == invite.room);
+        let (joined, seen_end) = {
+            let jam = lock(&self.inner.jam);
+            (
+                jam.current.as_ref().is_some_and(|c| c.room == invite.room),
+                jam.ended.contains(&invite.room),
+            )
+        };
+        let ended = !joined
+            && (item.jam_ended
+                || seen_end
+                || self.chat_jam_quiet(ctx.store, key, invite, item.ts, hop_proto::now_ms()));
         Ok(JamInviteView {
             room: hex(&invite.room),
             title: invite.title.clone(),
             host: ctx.profile(&PublicKey(invite.host))?,
-            ended: !joined && (ended_in_chat || jam.ended.contains(&invite.room)),
+            ended,
             joined,
         })
+    }
+
+    /// Has the chat Jam of `invite` (posted at `posted_ms` in `key`) gone
+    /// quiet? It is older than the quiet window and nobody in the chat (nor
+    /// its host, nor me) posted anything in its room within it: no event, no
+    /// "still here". Then nobody is in it, as far as this phone can tell: its
+    /// phones dropped out without saying so. Not when I'm in it.
+    pub(crate) fn chat_jam_quiet(
+        &self,
+        store: &hop_store::Store,
+        key: &ChatKey,
+        invite: &JamInvite,
+        posted_ms: i64,
+        now: i64,
+    ) -> bool {
+        let quiet = self.live_times().0;
+        if now.saturating_sub(posted_ms) < quiet {
+            return false;
+        }
+        let room = invite.room;
+        let ttl = QUIET_CHECK_MS.min(quiet / 10);
+        {
+            let jam = lock(&self.inner.jam);
+            if jam.current.as_ref().is_some_and(|c| c.room == room) {
+                return false;
+            }
+            if let Some((at, q)) = jam.quiet.get(&room)
+                && now.saturating_sub(*at) < ttl
+            {
+                return *q;
+            }
+        }
+        let mut authors = vec![PublicKey(invite.host), self.inner.me];
+        match key {
+            ChatKey::Direct(p) => authors.push(*p),
+            ChatKey::Group(g) => {
+                if let Ok(Some(s)) = store.group_state(g) {
+                    authors.extend(s.members);
+                }
+            }
+        }
+        let (_, tag) = jam_room::relay_keys(&room, &invite.token);
+        let since = now - quiet;
+        let mut seen = HashSet::new();
+        // The tag comes from the room's token: only someone in the chat could post it.
+        let active = authors.iter().filter(|a| seen.insert(**a)).any(|a| {
+            store
+                .messages_of_kind(a, ContentKind::JamRelay, since, QUIET_READ)
+                .unwrap_or_default()
+                .iter()
+                .any(|m| matches!(&m.content, Content::JamRelay { tag: t, .. } if *t == tag))
+        });
+        let mut jam = lock(&self.inner.jam);
+        if jam.quiet.len() >= MAX_QUIET_CHECKS {
+            jam.quiet.clear();
+        }
+        jam.quiet.insert(room, (now, !active));
+        !active
     }
 
     /// Forgets the room I was in; `over` remembers that it ended for everyone.
@@ -511,11 +597,15 @@ impl HopNode {
         key: ChatKey,
     ) -> Option<HopEvent> {
         let item = self.chat_item(&key, &id).ok()?;
-        let invite = item.jam?;
+        let invite = item.jam.clone()?;
         if item.jam_ended || lock(&self.inner.jam).ended.contains(&invite.room) {
             return None;
         }
         let store = self.store();
+        // An old invite that arrives late (synced after days) doesn't ring for a room nobody is in.
+        if self.chat_jam_quiet(&store, &key, &invite, item.ts, hop_proto::now_ms()) {
+            return None;
+        }
         let from = {
             let blobs = self.blobs();
             let ctx = Ctx::new(&store, &blobs).ok()?;
@@ -753,6 +843,7 @@ impl HopNode {
         for old in self.my_stale_rooms(&key, room) {
             self.post_ended(&key, old);
         }
+        self.keep_announcing(room, None);
         self.current_view()?
             .ok_or_else(|| HopError::invalid("the Jam closed"))
     }
@@ -774,6 +865,14 @@ impl HopNode {
                     .ok_or_else(|| HopError::invalid("the Jam closed"));
             }
             return Err(HopError::invalid("leave your Jam first"));
+        }
+        // Nobody has been in it for the quiet window: don't knock on an empty room.
+        // Not remembered as ended: the card follows the room's activity.
+        if !item.jam_ended && {
+            let store = self.store();
+            self.chat_jam_quiet(&store, &key, &invite, item.ts, hop_proto::now_ms())
+        } {
+            return Err(HopError::invalid("this Jam has ended"));
         }
         let candidates = self.jam_candidates(&key, PublicKey(invite.host))?;
         // What members posted to their feeds: the room so far, even with nobody in reach.
@@ -812,6 +911,7 @@ impl HopNode {
                 return Err(net_err(e));
             }
         }
+        self.keep_announcing(invite.room, None);
         self.current_view()?
             .ok_or_else(|| HopError::invalid("the Jam closed"))
     }
