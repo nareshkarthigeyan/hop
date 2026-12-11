@@ -238,9 +238,12 @@ class JamPlayer(context: Context) {
      * full-screen controls). A web view's picture covers anything Compose draws under it, so they
      * live in a view of their own above the web view, in the same holder: they move with it.
      */
-    private val overlays = java.util.EnumMap<JamSlot, @androidx.compose.runtime.Composable () -> Unit>(JamSlot::class.java)
-    private var overlayParent: androidx.compose.runtime.CompositionContext? = null
+    private class Overlay(val parent: androidx.compose.runtime.CompositionContext, val content: @androidx.compose.runtime.Composable () -> Unit)
+
+    private val overlays = java.util.EnumMap<JamSlot, Overlay>(JamSlot::class.java)
+    /** The view the shown slot's controls are composed in, and the composition it belongs to. */
     private var overlayView: androidx.compose.ui.platform.ComposeView? = null
+    private var overlayViewParent: androidx.compose.runtime.CompositionContext? = null
     private val shownOverlay = mutableStateOf<(@androidx.compose.runtime.Composable () -> Unit)?>(null)
 
     /** [content] over the picture while [slot] shows it, composed as part of [parent]; null takes it away. */
@@ -248,37 +251,43 @@ class JamPlayer(context: Context) {
         if (content == null) {
             if (overlays.remove(slot) == null) return
         } else {
-            overlays[slot] = content
-            if (overlayParent !== parent) {
-                // A new composition (another activity): a new view for it.
-                overlayView?.let { v -> (v.parent as? android.view.ViewGroup)?.removeView(v) }
-                overlayView = null
-                overlayParent = parent
-            }
+            overlays[slot] = Overlay(parent, content)
         }
         arrange()
     }
 
-    private fun showOverlay(content: (@androidx.compose.runtime.Composable () -> Unit)?) {
-        shownOverlay.value = content
+    private fun showOverlay(o: Overlay?) {
+        shownOverlay.value = o?.content
         val h = holder ?: return
         // Only inside an activity (its lifecycle runs the composition), never in the parking window.
-        if (content == null || h.parent !== this.content) return
-        val parent = overlayParent ?: return
+        if (o == null || h.parent !== this.content) return
+        // Each slot's controls belong to the composition that placed them: a view of its own
+        // for each (one composed under a slot that has gone would never update again).
+        if (overlayViewParent !== o.parent) removeOverlayView()
         if (overlayView?.parent === h) return
         val v = overlayView ?: androidx.compose.ui.platform.ComposeView(h.context).apply {
-            setParentCompositionContext(parent)
+            setParentCompositionContext(o.parent)
             setContent { shownOverlay.value?.invoke() }
-        }.also { overlayView = it }
+        }.also {
+            overlayView = it
+            overlayViewParent = o.parent
+        }
         h.addView(v, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+    }
+
+    private fun removeOverlayView() {
+        overlayView?.let { v ->
+            (v.parent as? android.view.ViewGroup)?.removeView(v)
+            v.disposeComposition()
+        }
+        overlayView = null
+        overlayViewParent = null
     }
 
     private fun dropOverlays() {
         overlays.clear()
         shownOverlay.value = null
-        overlayView?.let { v -> (v.parent as? android.view.ViewGroup)?.removeView(v) }
-        overlayView = null
-        overlayParent = null
+        removeOverlayView()
     }
 
     /** Not on screen: paused here (not for the room) until [resume]. */

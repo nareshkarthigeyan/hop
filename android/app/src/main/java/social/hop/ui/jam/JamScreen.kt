@@ -97,6 +97,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -525,7 +526,13 @@ internal fun JamVideoArea(
         val latest = androidx.compose.runtime.rememberUpdatedState(overlay)
         val has = overlay != null
         DisposableEffect(player, slot, has) {
-            if (has) player.overlay(slot, parent) { latest.value?.invoke() }
+            if (has) {
+                player.overlay(slot, parent) {
+                    // Its own view: export its test tags too (HopRoot does it for the app's).
+                    @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+                    Box(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) { latest.value?.invoke() }
+                }
+            }
             onDispose { player.overlay(slot, parent, null) }
         }
     }
