@@ -39,3 +39,5 @@ internal actual fun chatContentReceiver(
     if (read.isNotEmpty()) onPictures(read)
     rest
 }
+
+internal actual fun androidx.compose.ui.Modifier.chatFieldKeys(onSend: () -> Boolean, onPictures: (List<ByteArray>) -> Unit): androidx.compose.ui.Modifier = this

@@ -1476,6 +1476,8 @@ private fun ChatComposer(vm: ChatThreadViewModel, state: ChatThreadState, enable
     }
     // GIFs and stickers from the keyboard (Gboard and others) or pasted pictures: sent like photos, moving ones animated.
     val receiver = remember(vm, enabled) { chatContentReceiver(context, enabled, container::toast, vm::sendReceived) }
+    // Desktop: pictures dropped on the window while this chat is open.
+    LaunchedEffect(vm, enabled) { ChatDrops.pictures.collect { (chat, pictures) -> if (enabled && chat == vm.chat) vm.sendReceived(pictures) } }
     // Voice notes: hold the mic, release to send, slide left to cancel, slide up to lock (VoiceMic.kt).
     val mic = remember { VoiceMicState() }
     val recording = mic.recording
@@ -1629,7 +1631,20 @@ private fun ChatComposer(vm: ChatThreadViewModel, state: ChatThreadState, enable
                         cursorBrush = SolidColor(c.accent),
                         lineLimits = androidx.compose.foundation.text.input.TextFieldLineLimits.MultiLine(maxHeightInLines = 6),
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                        modifier = Modifier.fillMaxWidth().then(if (receiver != null) Modifier.contentReceiver(receiver) else Modifier).testTag("chat-field"),
+                        modifier = Modifier.fillMaxWidth().then(if (receiver != null) Modifier.contentReceiver(receiver) else Modifier)
+                            // Desktop: Enter sends (Shift+Enter: new line), pasting a picture sends it.
+                            .chatFieldKeys(
+                                onSend = {
+                                    val typed = field.text.toString()
+                                    if (!state.canSend || (typed.isBlank() && state.editing == null)) false else {
+                                        if (state.editing == null) field.clearText()
+                                        vm.send(typed)
+                                        true
+                                    }
+                                },
+                                onPictures = { if (enabled) vm.sendReceived(it) },
+                            )
+                            .testTag("chat-field"),
                     )
                 }
             }
@@ -1664,6 +1679,9 @@ private fun ChatComposer(vm: ChatThreadViewModel, state: ChatThreadState, enable
  * or that are pasted, reads them while the keyboard's read grant lasts, and hands the bytes to
  * [onPictures]. Text and anything else goes on to the field as usual.
  */
+/** Keys for the chat field on platforms with a keyboard (desktop); nothing on Android. */
+internal expect fun Modifier.chatFieldKeys(onSend: () -> Boolean, onPictures: (List<ByteArray>) -> Unit): Modifier
+
 internal expect fun chatContentReceiver(
     context: social.hop.platform.PlatformContext,
     enabled: Boolean,
