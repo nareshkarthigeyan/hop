@@ -31,6 +31,7 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) deepLink = routeFrom(intent)
         val container = (application as HopApp).container
         handleCall(intent)
+        debugHooks(intent)
         social.hop.jam.JamNotifications.handle(intent, container) // jam
         social.hop.jam.JamPlayback.handle(intent, container)
         // jam: the player is held back while this activity can't be seen, unless it plays in the background.
@@ -98,9 +99,26 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleCall(intent)
+        debugHooks(intent)
         social.hop.jam.JamNotifications.handle(intent, (application as HopApp).container) // jam
         social.hop.jam.JamPlayback.handle(intent, (application as HopApp).container)
         routeFrom(intent)?.let { deepLink = it }
+    }
+
+    /**
+     * Debug builds only, for checks on an emulator:
+     * `adb shell am start -n social.hop/.MainActivity --ez debug_restart_network true`
+     * restarts the network layer in-process, as the watchdog does when the node is stuck.
+     */
+    private fun debugHooks(intent: Intent?) {
+        if (!BuildConfig.DEBUG || intent?.getBooleanExtra(DEBUG_RESTART_NETWORK, false) != true) return
+        intent.removeExtra(DEBUG_RESTART_NETWORK)
+        val container = (application as HopApp).container
+        lifecycleScope.launch {
+            runCatching { container.backend.restartNetwork() }
+                .onSuccess { container.toast("Network restarted") }
+                .onFailure { container.toast("Network restart failed: ${it.message}") }
+        }
     }
 
     private fun handleCall(intent: Intent?) {
@@ -165,6 +183,8 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_ROUTE = "route"
         /** Opened from a call notification: show the call, or answer it. */
         const val EXTRA_CALL = "call"
+        /** Debug builds: restart the network layer (see [debugHooks]). */
+        const val DEBUG_RESTART_NETWORK = "debug_restart_network"
         const val CALL_SHOW = "show"
         const val CALL_ANSWER = "answer"
     }

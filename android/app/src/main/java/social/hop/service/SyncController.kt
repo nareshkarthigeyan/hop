@@ -20,6 +20,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -123,6 +124,10 @@ class SyncController(private val context: Context, private val container: AppCon
         stopJob = container.scope.launch {
             // A short grace period keeps quick app switches from dropping connections.
             delay(30_000)
+            // 0.9.2: a Jam lives in the node, and its player plays on in the background: stopping
+            // the node dropped the room under the app ("you're not in a Jam" on return). Stop
+            // once the Jam is over.
+            container.jam.jam.first { it == null }
             if (!appInForeground && !HopService.running) runCatching { container.backend.stop() }
         }
     }

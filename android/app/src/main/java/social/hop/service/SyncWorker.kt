@@ -25,7 +25,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                     if (news == null) break
                 }
             }
-            if (container.sync?.appInForeground != true && !HopService.running) container.backend.stop()
+            if (container.sync?.appInForeground != true && !HopService.running && container.jam.jam.value == null) container.backend.stop()
             Result.success()
         }.getOrElse { Result.retry() }
     }

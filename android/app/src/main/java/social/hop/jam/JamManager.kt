@@ -390,6 +390,7 @@ class JamManager(
         when (reason) {
             "ended" -> if (!j.amHost) messages.tryEmit("${j.host.name} ended the Jam")
             "lost" -> messages.tryEmit("Lost the Jam: nobody could be reached")
+            "gone" -> messages.tryEmit("You're not in this Jam any more. Join it again from the chat")
         }
         val said = lines.filter { !it.system }
         if (said.isNotEmpty() && chat.isNotEmpty()) ended.value = JamEndedSession(chat, j.title, startedAt, clock(), said, reason, songs = j.queue.size)
@@ -530,7 +531,25 @@ class JamManager(
                 _jam.value = j.copy(playing = c == JamCommand.Play && j.current != null, positionMs = pos, atMs = now)
             }
         }
-        scope.launch { runCatching { backend.jamCommand(c) }.onFailure { messages.tryEmit(it.friendly()) } }
+        scope.launch {
+            runCatching { backend.jamCommand(c) }.onFailure {
+                if (!closeIfGone()) messages.tryEmit(it.friendly())
+            }
+        }
+    }
+
+    /**
+     * After something failed: if the core isn't in the room this screen shows (the network
+     * dropped it under us), close the player and say so, rather than keep a Jam that can't be
+     * played. True if it did.
+     */
+    private suspend fun closeIfGone(): Boolean {
+        val j = _jam.value ?: return false
+        val current = runCatching { backend.jamCurrent() }.getOrElse { return false }
+        if (current?.room == j.room) return false
+        if (_jam.value?.room == j.room) onEnded(j.chat, "gone")
+        refreshFriends()
+        return true
     }
 
     /**
@@ -794,7 +813,7 @@ class JamManager(
     }
 
     fun say(text: String) = scope.launch {
-        runCatching { backend.jamChat(text) }.onFailure { messages.tryEmit(it.friendly()) }
+        runCatching { backend.jamChat(text) }.onFailure { if (!closeIfGone()) messages.tryEmit(it.friendly()) }
     }
 
     /** Leaves the Jam; a host hands it over unless [endForEveryone]. */
