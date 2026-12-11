@@ -244,6 +244,9 @@ data class ChatThreadState(
     /** My newest message, where a group shows "Seen by N". */
     val lastMineId: String? get() = items.lastOrNull { it.fromMe && it.event == null && !it.removed }?.id
 
+    /** My newest message they have seen: the only one that says "Seen" (#124). */
+    val lastSeenMineId: String? get() = lastSeenMine(items)
+
     val rows: List<ChatRow> get() {
         val messages = (items + pending.filter { p -> items.none { it.id == p.id } }).map { item ->
             if (item.event != null || item.nudge) ChatRow.System(item) else ChatRow.Message(item, pending = item.id.startsWith("pending-"))
@@ -265,6 +268,10 @@ data class ChatThreadState(
         return t.isNotEmpty() && t.hopLength() <= Limits.DM_MAX_CHARS
     }
 }
+
+/** My newest plain message (not a card, event or nudge) that they have seen, if any. */
+internal fun lastSeenMine(items: List<ChatItem>): String? =
+    items.lastOrNull { it.fromMe && it.tick == ChatTick.Seen && it.event == null && !it.nudge && !it.removed && it.appCard == null }?.id
 
 /** The double-tap reaction. */
 internal const val HEART = "❤️"
@@ -618,6 +625,7 @@ fun ChatThread(
     val reminderBook by rememberReminders().book.collectAsState()
     val callBack = social.hop.ui.call.rememberCallLogCallBack()
     val lastMine = state.lastMineId
+    val lastSeen = state.lastSeenMineId
     // chat lane (#99): nudge-war counts and high-five combos, from this chat's own nudges.
     val nudges = remember(state.items) { nudgeStates(state.items) }
     val gameAsk by GameOpen.pending.collectAsState()
@@ -765,6 +773,7 @@ fun ChatThread(
                                     lifted = overlay?.item?.id == m.id,
                                     query = if (state.searchOpen) state.query.trim() else "",
                                     seenBy = if (vm.isGroup && m.id == lastMine && state.receiptsOn) m.seenBy else 0,
+                                    seenLabel = m.id == lastSeen,
                                     onReply = { if (enabled && !m.removed) { haptics.threshold(); vm.reply(m) } },
                                     onLongPress = { bounds -> if (!row.pending && !m.removed) { haptics.longPress(); overlay = OverlayTarget(m, bounds) } },
                                     onDoubleTap = if (enabled && !row.pending && !m.removed) {
@@ -873,6 +882,8 @@ private fun MessageRow(
     lifted: Boolean,
     query: String,
     seenBy: Int,
+    /** The newest of my messages they have seen: it alone says "Seen". */
+    seenLabel: Boolean,
     onReply: () -> Unit,
     onLongPress: (Rect) -> Unit,
     /** Toggles ❤️; true when it was added (the heart pops). */
@@ -987,7 +998,7 @@ private fun MessageRow(
                 }
                 if (m.reactions.isNotEmpty()) ReactionChips(m.id, m.reactions, onToggle = onReact, onOpen = onReactions)
                 if (reminderAt != null) ReminderChip(reminderAt, onReminder)
-                if (m.fromMe && endsGroup) MetaLine(m, pending, seenBy)
+                if (m.fromMe && (endsGroup || seenLabel)) MetaLine(m, pending, seenBy, seenLabel)
                 else if (m.edited && endsGroup) Text("edited", style = HopTheme.type.caption, color = c.tertiary, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
             }
         }
@@ -1129,11 +1140,16 @@ private fun ReplyQuote(author: String?, text: String?, removed: Boolean, ink: Co
 }
 
 @Composable
-private fun MetaLine(m: ChatItem, pending: Boolean, seenBy: Int) {
+private fun MetaLine(m: ChatItem, pending: Boolean, seenBy: Int, seenLabel: Boolean) {
     val c = HopTheme.colors
+    val tick = if (pending) ChatTick.Pending else m.tick ?: ChatTick.Pending
+    // An older message they've seen says nothing: "Seen" sits under the newest one only (#124).
+    if (tick == ChatTick.Seen && !seenLabel) {
+        if (m.edited) Text("edited", style = HopTheme.type.caption, color = c.tertiary, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+        return
+    }
     Row(Modifier.padding(horizontal = 6.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         if (m.edited) Text("edited · ", style = HopTheme.type.caption, color = c.tertiary)
-        val tick = if (pending) ChatTick.Pending else m.tick ?: ChatTick.Pending
         Ticks(tick)
         // Groups: who has read my newest message so far.
         if (seenBy > 0 && tick != ChatTick.Seen) {
