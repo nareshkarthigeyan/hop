@@ -4,7 +4,9 @@
   A starts a Jam in their chat with B with a short song and two removed videos (which Jam
   can't read the length of and no player can play) and Keep it going on, and B joins. A goes to the home screen for 75 s while it plays: B adds a song, the songs go on,
   and B turns shuffle on, which A shows when it comes back. Then A's app is killed: B stands
-  in as host, puts a short song on, and the songs go on from it.
+  in as host, pastes a short song twice in a row and plays it: the pasted song shows its
+  length, both copies play, and the songs go on from them. All along B's player plays with
+  the room (Pause shows while the room plays): never held back.
 
 Prints what each phone shows every few seconds. At each step it also draws what both
 phones show from their UI trees (DIR/wire-*.png): headless test images (ATD) render black
@@ -30,8 +32,6 @@ ZOO = "https://youtu.be/jNQXAC9IVRw"  # 19 s
 GONE_1 = "https://youtu.be/a1Y73sPHKxw"
 GONE_2 = "https://youtu.be/FzRH3iTQPrk"
 RICK = "https://youtu.be/dQw4w9WgXcQ"
-# Not the same video twice in a row: a player that just ended it reports the second as ended
-# at once.
 T0 = time.time()
 SHOTS = "."
 
@@ -54,16 +54,21 @@ def seen(dev, root=None):
     one = lambda t: " ".join(texts_under(t, root)) or "-"  # noqa: E731
     shuffle = "on" if any("Shuffle on" in s for s in texts_under("jam-shuffle", root)) else "off"
     rows = [n.get("text") for n in root.iter("node") if (n.get("text") or "").startswith(("Me at the zoo", "Rick Astley"))]
+    bars = texts_under("jam-now-playing", root)
     return {
         "button": one("jam-play"), "song": one("jam-now-title"), "at": one("jam-elapsed"), "upnext": one("jam-peek-queue"),
         "host": one("jam-host-line"), "shuffle": shuffle, "rick": any("Rick" in (r or "") for r in rows),
+        # The room plays (the queue's now-playing bars), if the queue shows.
+        "room": bars[0] if bars else "?",
+        # The current song's row in the queue: its artist and the length the room knows.
+        "row": " ".join(texts_under("jam-track-current", root)),
         "screen": dev.find(tag="jam-screen") is not None,
     }
 
 
 def show(dev):
     s = seen(dev)
-    log(f"{dev.name}: {s['song'][:28]!r} {s['at']} | {s['upnext']} | {s['host']} | shuffle {s['shuffle']} | {s['button']}")
+    log(f"{dev.name}: {s['song'][:28]!r} {s['at']} | {s['upnext']} | {s['host']} | shuffle {s['shuffle']} | {s['button']} | room {s['room']}")
     return s
 
 
@@ -102,8 +107,20 @@ def wire(name, phones):
 
 
 def add(dev, url, next=False):
+    # A loaded host drops taps now and then: the sheet is asked for again until it shows.
     dev.tap(tag="jam-add")
-    dev.tap(tag="jam-add-field")
+    for _ in range(30):
+        root = dev.dump()
+        field = dev.find_all(root, tag="jam-add-field")
+        if field:
+            dev.tap_xy(*dev.center(field[0]))
+            break
+        again = dev.find_all(root, tag="jam-add")
+        if again:
+            dev.tap_xy(*dev.center(again[0]))
+        time.sleep(2)
+    else:
+        raise TimeoutError(f"{dev.name}: no field to add a song in")
     dev.type(url, chunk=6)
     dev.tap(tag="jam-add-next" if next else "jam-add-go")
     time.sleep(3)
@@ -129,6 +146,27 @@ def to_front(dev):
                 break
         time.sleep(2)
     raise TimeoutError(f"{dev.name}: no Jam screen")
+
+
+def queue_open(dev):
+    """Up next shows under the player (its rows say whether the room plays)."""
+    n = dev.find(tag="jam-peek-queue")
+    if n is not None and n.get("checked") != "true":
+        dev.tap_xy(*dev.center(n))
+        time.sleep(1)
+
+
+def launched(dev):
+    """Opens the app on its home tab. A loaded emulator can kill an app that starts too slowly:
+    it is opened again."""
+    for _ in range(4):
+        dev.launch()
+        try:
+            dev.wait(tag="tab-home", timeout=60)
+            return
+        except TimeoutError:
+            pass
+    raise TimeoutError(f"{dev.name}: the app won't open")
 
 
 def keep_going_on(dev):
@@ -159,10 +197,41 @@ def watch(b, seconds, every=4, on=None):
     return out
 
 
+def secs(s):
+    return sum(int(x) * 60 ** i for i, x in enumerate(reversed(s["at"].split(":")))) if ":" in s["at"] else -1
+
+
 def advanced(samples):
     """Did the song change: a new title, or the clock went back?"""
-    secs = lambda s: sum(int(x) * 60 ** i for i, x in enumerate(reversed(s["at"].split(":")))) if ":" in s["at"] else -1  # noqa: E731
     return any(secs(y) + 2 < secs(x) or y["song"] != x["song"] for x, y in zip(samples, samples[1:]))
+
+
+def held_back(samples):
+    """Samples where the room plays and B shows Play: its player held back."""
+    return [s for s in samples if s["room"] == "Playing" and s["button"] == "Play"]
+
+
+def played_twice(samples, title):
+    """[title] twice in a row: its clock went back to the start, then the second one played 8 s."""
+    for i, (x, y) in enumerate(zip(samples, samples[1:])):
+        if x["song"] == y["song"] == title and secs(y) + 2 < secs(x):
+            run = []
+            for s in samples[i + 1:]:
+                if s["song"] != title:
+                    break
+                run.append(s)
+            return max(secs(s) for s in run) >= 8
+    return False
+
+
+def went_on_from(samples, title):
+    """After [title] played, another song plays."""
+    seen_it = False
+    for s in samples:
+        seen_it |= s["song"] == title
+        if seen_it and s["song"] not in (title, "-"):
+            return True
+    return False
 
 
 def main():
@@ -173,6 +242,7 @@ def main():
     ap.add_argument("--b", default="emulator-5564")
     ap.add_argument("--shots", required=True)
     ap.add_argument("--away", type=int, default=75)
+    ap.add_argument("--reuse", default=None, help="NAME_A,NAME_B: phones set up and friends by an earlier run, in no Jam (faster)")
     args = ap.parse_args()
     os.makedirs(args.shots, exist_ok=True)
     SHOTS = tp.SHOTS = args.shots
@@ -182,10 +252,18 @@ def main():
     s = tp.Scenario(a, b, args.apk)
     results = {}
     try:
-        s.install()
-        s.a_onboards()
-        s.b_accepts()
-        s.mutual_follow()
+        if args.reuse:
+            s.name_a, s.name_b = args.reuse.split(",")
+            for d in (a, b):
+                d.force_stop()
+                d.install(args.apk)
+                d.logcat_clear()
+                launched(d)
+        else:
+            s.install()
+            s.a_onboards()
+            s.b_accepts()
+            s.mutual_follow()
         tp.tab(a, "home")
         jam.open_chat(a, s.name_b)
         a.tap(desc="Start a Jam")
@@ -202,6 +280,7 @@ def main():
         b.tap(tag="jam-chat-bar-join", timeout=120)
         b.wait(tag="jam-screen", timeout=90)
         time.sleep(3)
+        queue_open(b)
         play_pause(a, True)
         show(a)
         show(b)
@@ -212,6 +291,7 @@ def main():
 
         def b_adds():
             add(b, RICK)
+            queue_open(b)
             log(f"B added Rick; B shows it: {seen(b)['rick']}")
 
         def b_shuffles():
@@ -220,6 +300,7 @@ def main():
             log(f"B pressed shuffle: B shows shuffle {seen(b)['shuffle']}")
 
         samples = watch(b, args.away, on={15: b_adds, 30: b_shuffles})
+        away = samples
         wire("2-while-a-away", [a, b])
         results["away: songs went on"] = advanced(samples)
         results["away: B's add landed"] = any(x["rick"] for x in samples)
@@ -234,15 +315,26 @@ def main():
 
         log("---- A's app is killed ----")
         a.force_stop()
-        # A short song now, so the room has an end to move on from while A is gone.
+        # A short song, pasted twice in a row, so the room has an end to move on from while A
+        # is gone, and the second copy has to play after the first.
         add(b, ZOO, next=True)
+        add(b, ZOO, next=True)
+        queue_open(b)
         b.tap(tag="jam-next")
-        log("B put the zoo next and skipped to it")
-        samples = watch(b, 60)
+        log("B put the zoo next twice and skipped to it")
+        samples = watch(b, 75)
         sb = show(b)
         wire("4-a-killed", [a, b])
+        zoo = [s for s in samples if s["song"] == "Me at the zoo"]
+        log(f"the zoo's row: {zoo[0]['row'] if zoo else '-'!r}")
         results["killed: B hosts"] = "You're hosting" in sb["host"]
-        results["killed: songs went on"] = advanced(samples)
+        results["killed: the pasted song shows its length"] = any("0:19" in s["row"] for s in zoo)
+        results["killed: the same song twice plays twice"] = played_twice(samples, "Me at the zoo")
+        results["killed: songs went on"] = went_on_from(samples, "Me at the zoo")
+        held = held_back(away + samples)
+        for s in held:
+            log(f"B held back: {s['song'][:28]!r} {s['at']}")
+        results["B's player plays with the room"] = not held and any(s["room"] == "Playing" for s in away + samples)
     except Exception:
         traceback.print_exc()
         try:
