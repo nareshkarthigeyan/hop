@@ -51,9 +51,9 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 use crate::jam::{
-    Answer, CLOCK_SAMPLES, HANDSHAKE_TIMEOUT, JAM_UNREACHABLE, JamEndReason, JamEvent, JamSnapshot,
-    Joined, MAX_PARALLEL_DIALS, MEMBER_SILENCE, WRITE_TIMEOUT, read_frame, title_after,
-    title_before, write_frame, writer,
+    Answer, CLOCK_SAMPLES, HANDSHAKE_TIMEOUT, JAM_PRIVATE, JAM_UNREACHABLE, JamEndReason, JamEvent,
+    JamSnapshot, Joined, MAX_PARALLEL_DIALS, MEMBER_SILENCE, WRITE_TIMEOUT, read_frame,
+    title_after, title_before, write_frame, writer,
 };
 use crate::shared::{Shared, lock};
 
@@ -139,6 +139,8 @@ pub(crate) struct Mesh {
     ended_due: Option<(u32, Instant)>,
     started: Instant,
     left: bool,
+    /// #130: people I invited while the room is private: I let them in.
+    invited: HashSet<Key>,
 }
 
 /// The 0.9 room I am in, taken out of a network that is going away (an
@@ -232,6 +234,7 @@ impl Mesh {
             ended_due: None,
             started: Instant::now(),
             left: false,
+            invited: HashSet::new(),
         }
     }
 
@@ -558,6 +561,10 @@ impl Shared {
 
     /// Tells the app what changed (once per real change) and 0.8 phones the new state.
     fn mesh_changed(&self, m: &mut Mesh) {
+        // #130: invites made while private count only while it stays private.
+        if !m.log.view().modes.private {
+            m.invited.clear();
+        }
         let mut snap = m.snapshot();
         let same = m.last_snap.as_ref().is_some_and(|old| {
             let mut o = old.clone();
@@ -1418,6 +1425,8 @@ impl Shared {
                         Err(Refusal3::BadToken)
                     } else if v.ended {
                         Err(Refusal3::Ended)
+                    } else if !v.lets_in(&remote, m.invited.contains(&remote)) {
+                        Err(Refusal3::Private)
                     } else if !v.is_present(&remote) && v.present().len() >= MAX_MEMBERS {
                         Err(Refusal3::Full)
                     } else {
@@ -1584,6 +1593,7 @@ impl Shared {
         let mut ended = false;
         let mut full = false;
         let mut bad_token = false;
+        let mut private = false;
         // Phones that answered they are not in the room.
         let mut not_in: HashSet<PublicKey> = HashSet::new();
         while let Some(done) = asks.join_next().await {
@@ -1616,6 +1626,7 @@ impl Shared {
                 Answer3::Refused(Refusal3::Ended) => ended = true,
                 Answer3::Refused(Refusal3::Full) => full = true,
                 Answer3::Refused(Refusal3::BadToken) => bad_token = true,
+                Answer3::Refused(Refusal3::Private) => private = true,
                 Answer3::Failed(e) => tracing::debug!(?peer, "jam: no answer: {e}"),
                 _ => {}
             }
@@ -1640,6 +1651,9 @@ impl Shared {
         }
         if ended {
             return Err("this Jam has ended".into());
+        }
+        if private {
+            return Err(JAM_PRIVATE.into());
         }
         if bad_token {
             return Err("this invite is not valid".into());
@@ -1757,6 +1771,16 @@ impl Shared {
         self.mesh_snapshot().ok_or_else(|| "the Jam closed".into())
     }
 
+    /// #130: lets `who` in while the room is private (see [`Mesh::invited`]).
+    pub(crate) fn mesh_allow(&self, who: &[PublicKey]) {
+        let mut slot = lock(&self.jams.mesh);
+        if let Some(m) = slot.as_mut()
+            && m.log.view().modes.private
+        {
+            m.invited.extend(who.iter().map(|p| p.0));
+        }
+    }
+
     /// The token of the room I am in (to check a 0.8 phone's join).
     pub(crate) fn mesh_has(&self, room: RoomId) -> bool {
         lock(&self.jams.mesh)
@@ -1803,7 +1827,8 @@ impl Shared {
                     let v = m.log.view();
                     if m.token != token {
                         Err(Refusal::BadToken)
-                    } else if v.ended {
+                    } else if v.ended || !v.lets_in(&remote, m.invited.contains(&remote)) {
+                        // #130: a 0.8 phone can't be told "private"; it is turned away.
                         Err(Refusal::NoRoom)
                     } else if v.is_present_native(&remote) {
                         // A 0.9 phone that knocked the old way: it may only speak

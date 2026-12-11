@@ -12,6 +12,7 @@ pub mod group_link;
 pub mod invite;
 pub mod jam;
 pub mod jam_ext;
+pub mod jam_link;
 pub mod jam_room;
 pub mod keys;
 pub mod message;

@@ -66,6 +66,12 @@ pub enum Frame {
     /// never dialled for), at most every few seconds while typing, and never
     /// stored. Receivers let it lapse after a few seconds without another.
     Typing { group: Option<[u8; 16]> },
+    /// #130: the inviter's answer to an `AcceptInvite` whose nonce is one of
+    /// its Jam links that no longer lets anyone in (see `jam_link`):
+    /// `reason` is a [`crate::jam_link::LinkRefusal`] code (unknown codes read
+    /// as `Closed`). Only sent to a peer that sent such a nonce, which only
+    /// phones that read Jam links can do, so no older phone receives it.
+    InviteDeclined { nonce: [u8; 16], reason: u8 },
 }
 
 impl Frame {
@@ -128,6 +134,11 @@ mod tests {
             seq: 9,
         };
         assert_eq!(Frame::decode(&g.encode().unwrap()[4..]).unwrap(), g);
+        let d = Frame::InviteDeclined {
+            nonce: [4; 16],
+            reason: 3,
+        };
+        assert_eq!(Frame::decode(&d.encode().unwrap()[4..]).unwrap(), d);
         for t in [
             Frame::Typing { group: None },
             Frame::Typing {

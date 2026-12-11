@@ -161,6 +161,12 @@ impl HopNode {
         })
     }
 
+    /// #130: a private room is off the list for people who haven't been in it.
+    fn hidden(live: &Live, me: &PublicKey) -> bool {
+        let v = live.log.view();
+        v.modes.private && !v.has_been_in(&me.0)
+    }
+
     /// When something last happened in `live`: an event in the room, or its
     /// host saying again that it's on.
     fn active_ms(live: &Live) -> i64 {
@@ -384,7 +390,7 @@ impl HopNode {
         let lives: Vec<Live> = std::iter::once(&me)
             .chain(friends.iter().filter(|f| **f != me))
             .filter_map(|f| self.live_of(f, &friends))
-            .filter(|l| self.is_live(l, now))
+            .filter(|l| self.is_live(l, now) && !Self::hidden(l, &me))
             .map(|mut l| {
                 // My own: I can go back in with the token I opened it with.
                 if l.body.host == me.0 && l.body.token.is_none() {
@@ -418,6 +424,9 @@ impl HopNode {
             .live_of(&host, &friends)
             .filter(|l| self.is_live(l, hop_proto::now_ms()))
             .ok_or_else(|| HopError::invalid("this Jam has ended"))?;
+        if Self::hidden(&live, &self.inner.me) {
+            return Err(HopError::invalid(hop_net::jam::JAM_PRIVATE));
+        }
         let token = live
             .body
             .token

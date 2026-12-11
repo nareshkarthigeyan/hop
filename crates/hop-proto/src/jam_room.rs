@@ -375,6 +375,18 @@ impl RoomView {
         self.member(k).is_some_and(|m| m.present)
     }
 
+    /// #130: `k` has been in the room (it may be back while the room is private).
+    pub fn has_been_in(&self, k: &Key) -> bool {
+        self.member(k).is_some()
+    }
+
+    /// #130: may `k` come in? Anyone while the room is public; while it is
+    /// private, people who have been in it, and people `invited` (by the
+    /// phone that answers) while it is.
+    pub fn lets_in(&self, k: &Key, invited: bool) -> bool {
+        !self.modes.private || invited || self.has_been_in(k)
+    }
+
     /// The host now: the designated host while present, else the
     /// earliest-joined member present (0.8 phones never host a 0.9 room).
     pub fn host(&self) -> Option<Key> {
@@ -888,6 +900,10 @@ pub enum Refusal3 {
     Full,
     /// The room is over (its host ended it).
     Ended,
+    /// #130: the room is private and the asker was neither in it nor invited
+    /// while it is. A phone without private Jams can't decode it and takes it
+    /// as no answer: it doesn't get in, and never takes the room for ended.
+    Private,
 }
 
 /// `hop/jam/3` frames: `u32 BE length ‖ postcard(Frame3)`, each ≤ [`MAX_FRAME`],

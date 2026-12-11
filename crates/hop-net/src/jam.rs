@@ -48,6 +48,8 @@ use crate::shared::{Shared, lock};
 
 /// A join that nobody answered (as opposed to one refused because the room ended).
 pub(crate) const JAM_UNREACHABLE: &str = "couldn't reach this Jam. Try again in a moment";
+/// #130: what a join refused by a private room says.
+pub const JAM_PRIVATE: &str = "this Jam is private now";
 /// The join handshake (stream, Join, first answer) is given this long.
 pub(crate) const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 /// Members ping the host this often (clock offset and liveness).
@@ -1097,7 +1099,7 @@ impl Shared {
                 Ok(Answer3::Refused(r)) => Answer::Refused(match r {
                     Refusal3::BadToken => Refusal::BadToken,
                     Refusal3::Full => Refusal::Full,
-                    Refusal3::NoRoom | Refusal3::Ended => Refusal::NoRoom,
+                    Refusal3::NoRoom | Refusal3::Ended | Refusal3::Private => Refusal::NoRoom,
                 }),
                 Ok(_) => Answer::Failed("unexpected answer".into()),
                 Err(e) => Answer::Failed(e),

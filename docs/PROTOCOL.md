@@ -123,6 +123,7 @@ Frame = 0 Hello { version: u16 (=1), heads: Vec<([u8;32], u64)>, flags: u32 }  /
       | 7 Seen { seq }                // 0.4, only to peers with Hello flags & 2
       | 8 SeenGroup { group: [u8;16], seq }  // 0.6, only to peers with Hello flags & 4
       | 9 Typing { group: Option<[u8;16]> }  // 0.7, only to peers with Hello flags & 8
+      | 10 InviteDeclined { nonce, reason: u8 }  // #130, only to a peer that knocked with a Jam link
 ```
 
 Both sides run the same symmetric state machine with **independent reader and
@@ -1190,6 +1191,22 @@ RoomKind  = 0 Chat | 1 Personal { friends_can_join }
 - **Size.** An encoded event is at most 10 KiB; long `Add`s and shuffles go
   out as several events.
 
+- **Modes (#129, #130).** Shuffle, Keep it going and Private are set on the
+  room, the same on every phone, by a `Cmd(Shuffle { order })` that carries
+  ids no track has (track ids stay below 2^30), one per mode, after the order
+  (if any): `u32::MAX − 5 + n` with n = 0 Private off, 1 Private on, 2 Shuffle
+  off, 3 Shuffle on, 4 Keep it going off, 5 Keep it going on. They count only
+  from someone with control, like any command. 0.9.0 and 0.9.1 phones apply
+  `Shuffle` by skipping ids no track has, so their queue comes out the same;
+  phones that know only Shuffle and Keep it going skip Private the same way.
+- **Private (#130).** A private room is left off friends' Live now and
+  Discover (a phone that hasn't been in it drops it once a relay record says
+  so), its chat cards lose Join, and a member admits a `Hello` only from
+  someone the log says has been in the room, or whom this member's own phone
+  invited while it was private (`Refused(Private)` otherwise; a 0.8 joiner is
+  told `NoRoom`). People already in stay. Older members don't know the mode
+  and still admit anyone with the token.
+
 **Links.** Members keep a full mesh of `hop/jam/3` connections (≤ 32 people),
 one bi-stream of length-prefixed postcard `Frame3`s:
 
@@ -1197,6 +1214,7 @@ one bi-stream of length-prefixed postcard `Frame3`s:
 Frame3 = 0 Hello { room, proof, have: Vec<u64> }   // first frame of the dialer
        | 1 Hi { have: Vec<u64>, chat }             // answer
        | 2 Refused(Refusal3)                       // 0 NoRoom | 1 BadToken | 2 Full | 3 Ended
+                                                   // | 4 Private (#130)
        | 3 Events(Vec<Event>)                      // whatever the other side lacks; new events
        | 4 Chat(SignedChat)                        // room chat, never stored
        | 5 Ping { t_ms } | 6 Pong { t_ms, room_ms } | 7 Bye
@@ -1249,6 +1267,36 @@ host posts the same announcement again every 8 minutes while it is in the
 room, so a quiet Jam (no song yet, paused, one long video) stays on. Only
 friends can open it, so only friends of the host can join. "Show my Jams to
 friends" off: nothing is posted.
+
+**Jam links (#130).** Someone in a Jam can share it as a link:
+
+```
+code    = "hopj1." ‖ base32_lower(token)     // shared as https://hop.nareshkarthigeyan.com/j#<code>
+token   = postcard(JamLink) ‖ sig[64]        // ≤ 600 bytes, code ≤ 1024 chars
+sig     = ed25519_sign(from, "hop/jam-link/1" ‖ postcard(JamLink))
+JamLink = { from: [u8;32], room: [u8;16], id: [u8;16], title (≤ 64 chars),
+            name (≤ 50 chars, the sharer's name), relay_url: Option<String> }
+```
+
+The link carries no room token and no IP address (`relay_url` is the
+sharer's home relay, a dialing hint; a URL whose host is an IP address is
+refused). It grants nothing by itself: the phone that opens it follows nobody
+yet, stores `(from, id)` as a pending accept and sends `AcceptInvite { nonce:
+id }` to `from`. `id` is not one of `from`'s recorded invites, so `from`'s
+phone looks it up in its own links (the last 16 it made, kept on the phone):
+it lets the opener in only if `id` is its newest link for that room, it is in
+the room now, the room is not private, and it may still share it (it has
+control, or the room is a personal Jam that lets friends join). Then it
+follows the opener and replies `InviteAccepted { nonce }` as for an invite,
+and sends the room's invite card (ChatBody `JamInvite`) in their private chat;
+the opener follows back and joins with that card. Otherwise it replies
+`InviteDeclined { nonce, reason }` (1 ended, 2 the link no longer works, 3
+private; unknown codes read as 2) and the opener drops the pending accept.
+A nonce that is not a link gets no answer, as before. So a link stops working
+when the Jam ends, when its sharer makes a new one, leaves the room, loses
+control, or the room goes private (for good: once it is public again, sharing
+makes a new link). Phones without Jam links never send a link's
+id, so they never see `InviteDeclined`.
 
 **Old phones (0.8 and 0.6).** A 0.9 phone serves `hop/jam/2` and `hop/jam/1`
 too, and dials `hop/jam/3` first:
