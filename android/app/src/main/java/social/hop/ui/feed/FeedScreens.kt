@@ -144,6 +144,7 @@ class FeedListsViewModel(private val container: AppContainer) : ViewModel() {
 
     fun deleteDraft(d: Draft) {
         container.feedLocal.deleteDraft(d.id)
+        if (d.doodle) container.doodleDrafts.delete(d.id)
         container.toast("Draft deleted")
     }
 
@@ -195,6 +196,7 @@ fun DraftsScreen() {
                         Text(
                             listOfNotNull(
                                 d.poll?.let { "Poll · ${it.options.size} options" },
+                                "Doodle".takeIf { d.doodle },
                                 "Reply".takeIf { d.replyTo != null },
                                 "Quote".takeIf { d.quote != null },
                                 Format.relative(d.updatedAt, now),
