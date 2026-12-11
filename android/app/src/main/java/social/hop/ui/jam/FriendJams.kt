@@ -233,9 +233,13 @@ fun JamPersonalSheetContent(onDismiss: () -> Unit) = Column(Modifier.fillMaxWidt
     val haptics = rememberHaptics()
     var title by rememberSaveable { mutableStateOf("") }
     var canJoin by rememberSaveable { mutableStateOf(true) }
+    // #125: start with one of my playlists.
+    val library by container.music.state.collectAsStateWithLifecycle()
+    var picked by rememberSaveable { mutableStateOf<String?>(null) }
+    val playlist = picked?.let { library.playlist(it) }
     val go = {
         haptics.tick()
-        m.startPersonal(title.ifBlank { "Jam" }, canJoin)
+        m.startPersonal(title.ifBlank { playlist?.name?.take(JamLimits.TITLE_MAX_CHARS) ?: "Jam" }, canJoin, playlist?.songs?.inputs().orEmpty())
         onDismiss()
     }
     run {
@@ -302,9 +306,10 @@ fun JamPersonalSheetContent(onDismiss: () -> Unit) = Column(Modifier.fillMaxWidt
             style = HopTheme.type.caption,
             color = c.secondary,
         )
+        StartWithPlaylist(library.playlists, picked, { picked = it }, Modifier.padding(top = 14.dp))
         Spacer(Modifier.height(16.dp))
         PillButton(
-            if (busy == JamManager.PERSONAL) "Starting…" else "Start",
+            if (busy == JamManager.PERSONAL) "Starting…" else if (playlist != null) "Start with ${songCountShort(playlist.songs.size)}" else "Start",
             go,
             Modifier.fillMaxWidth().testTag("jam-personal-go"),
             style = ButtonStyle.Accent,

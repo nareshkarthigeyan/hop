@@ -163,7 +163,7 @@ fun ShareToChatScreen(postId: String) {
 
 /** A chat to send to: face, name, handle or size, and something on the right. */
 @Composable
-private fun ChatTargetRow(t: ChatTarget, enabled: Boolean, tag: String, onClick: () -> Unit, trailing: @Composable () -> Unit) {
+internal fun ChatTargetRow(t: ChatTarget, enabled: Boolean, tag: String, onClick: () -> Unit, trailing: @Composable () -> Unit) {
     val c = HopTheme.colors
     Row(
         Modifier

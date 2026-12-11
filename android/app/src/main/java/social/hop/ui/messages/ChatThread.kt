@@ -817,6 +817,9 @@ fun ChatThread(
                                     CardRow(m, vm.isGroup && !m.fromMe, cardLongPress) {
                                         ViewOnceCardFor(vm.chat, m, once, myFeed, names, if (vm.isGroup) members.count { !it.isMe } else 1)
                                     }
+                                } else if (social.hop.jam.PlaylistCards.of(m) != null) { // jam (#125): a shared playlist
+                                    val card = social.hop.jam.PlaylistCards.of(m)!!
+                                    CardRow(m, vm.isGroup && !m.fromMe, cardLongPress) { social.hop.ui.jam.PlaylistCardFor(vm.chat, m, card) }
                                 } else if (canvas != null) {
                                     CardRow(m, vm.isGroup && !m.fromMe, cardLongPress) { CanvasCard(canvas) { canvasFor = m.id } }
                                 } else if (game != null) {
@@ -874,7 +877,8 @@ fun ChatThread(
         // chat lane (#121): a view-once photo is never quoted, copied, forwarded or drawn on.
         val viewOnce = social.hop.data.ViewOnce.isViewOnce(item)
         val cardMoney = social.hop.ui.money.moneyCardReads(item) // money lane (#95)
-        val isCard = cardList != null || cardCountdown != null || cardGame != null || cardCanvas != null || viewOnce || cardMoney
+        val cardPlaylist = social.hop.jam.PlaylistCards.of(item) != null // jam (#125)
+        val isCard = cardList != null || cardCountdown != null || cardGame != null || cardCanvas != null || viewOnce || cardMoney || cardPlaylist
         MessageOverlay(
             target.copy(item = item),
             OverlayActions(

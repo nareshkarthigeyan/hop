@@ -1,0 +1,252 @@
+package social.hop.jam
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import social.hop.data.fake.FakeBackend
+import social.hop.data.model.Jam
+import social.hop.data.model.JamChatLine
+import social.hop.data.model.JamCommand
+import social.hop.data.model.JamControlMode
+import social.hop.data.model.JamTrack
+import social.hop.data.model.JamTrackInput
+import social.hop.data.model.Profile
+import social.hop.ui.TestData
+
+/** #125: Keep it going: who adds, when, never while paused; the switch in the room's chat. */
+class JamKeepGoingTest {
+    private val me = TestData.person("me", "You", hop = 0)
+    private val maya = TestData.person("maya", "Maya", hop = 1)
+
+    private fun track(id: Int, by: Profile = me) = JamTrack(id, "video%06d".format(id), "Song $id", "Artist", 200_000, by)
+
+    private fun jam(
+        tracks: Int = 3,
+        current: Int? = 3,
+        playing: Boolean = true,
+        amHost: Boolean = true,
+        members: List<Profile> = listOf(me, maya),
+        connected: Boolean = true,
+    ) = Jam(
+        room = "room1", chat = "", title = "Jam", host = if (amHost) me else maya, amHost = amHost,
+        members = members, queue = (1..tracks).map { track(it) }, current = current, playing = playing,
+        positionMs = 0, atMs = 0, rev = 1, connected = connected,
+    )
+
+    @Test
+    fun onlyTheActingPhoneAddsWhenTheLastSongPlays() {
+        assertTrue(JamKeepGoing.shouldAdd(jam(), on = true, removing = emptySet(), listeningHere = true))
+        // Off, or not the room's acting phone (the host): never.
+        assertFalse(JamKeepGoing.shouldAdd(jam(), on = false, removing = emptySet(), listeningHere = true))
+        assertFalse(JamKeepGoing.shouldAdd(jam(amHost = false), on = true, removing = emptySet(), listeningHere = true))
+        // More than one song left: not yet.
+        assertFalse(JamKeepGoing.shouldAdd(jam(current = 2), on = true, removing = emptySet(), listeningHere = true))
+        // ...unless the one after it was swiped away here.
+        assertTrue(JamKeepGoing.shouldAdd(jam(current = 2), on = true, removing = setOf(3), listeningHere = true))
+    }
+
+    @Test
+    fun neverWhilePausedStoppedOrUnheard() {
+        assertFalse(JamKeepGoing.shouldAdd(jam(playing = false), on = true, removing = emptySet(), listeningHere = true))
+        assertFalse(JamKeepGoing.shouldAdd(jam(current = null), on = true, removing = emptySet(), listeningHere = true))
+        assertFalse(JamKeepGoing.shouldAdd(jam(tracks = 0, current = null), on = true, removing = emptySet(), listeningHere = true))
+        assertFalse(JamKeepGoing.shouldAdd(jam(connected = false), on = true, removing = emptySet(), listeningHere = true))
+        // Alone in the room with the player held back here: nobody listens.
+        assertFalse(JamKeepGoing.shouldAdd(jam(members = listOf(me)), on = true, removing = emptySet(), listeningHere = false))
+        assertTrue(JamKeepGoing.shouldAdd(jam(members = listOf(me)), on = true, removing = emptySet(), listeningHere = true))
+        // Someone else is in: they may be listening.
+        assertTrue(JamKeepGoing.shouldAdd(jam(), on = true, removing = emptySet(), listeningHere = false))
+        // Played to the end: stopped.
+        val finished = jam(playing = false).copy(positionMs = 200_000)
+        assertTrue(finished.finished)
+        assertFalse(JamKeepGoing.shouldAdd(finished, on = true, removing = emptySet(), listeningHere = true))
+    }
+
+    @Test
+    fun theSwitchFollowsTheControlRules() {
+        val line = { by: Profile, on: Boolean, id: Long -> JamChatLine(id, by, by.isMe, JamKeepGoing.line(on), id) }
+        val open = jam(amHost = false)
+        // Everyone may control: Maya's switch counts.
+        assertTrue(JamKeepGoing.state(open, listOf(line(maya, true, 1))))
+        // The latest switch wins.
+        assertFalse(JamKeepGoing.state(open, listOf(line(maya, true, 1), line(maya, false, 2))))
+        // Host only (Maya hosts): my switch doesn't count, hers does.
+        val hostOnly = open.copy(control = JamControlMode.HostOnly, canControl = false)
+        assertFalse(JamKeepGoing.state(hostOnly, listOf(line(me, true, 1))))
+        assertTrue(JamKeepGoing.state(hostOnly, listOf(line(me, false, 1), line(maya, true, 2))))
+        // Chosen: only the chosen.
+        val kenji = TestData.person("kenji", "Kenji", hop = 1)
+        val chosen = open.copy(control = JamControlMode.Chosen, controllers = listOf(kenji.feed), canControl = false)
+        assertFalse(JamKeepGoing.state(chosen, listOf(line(me, true, 1))))
+        assertTrue(JamKeepGoing.state(chosen, listOf(line(kenji, true, 1))))
+        // Anything else said is just chat.
+        assertFalse(JamKeepGoing.state(open, listOf(JamChatLine(1, maya, false, "Turned on Keep it going", 1))))
+    }
+
+    @Test
+    fun suggestionsCarryAnInvisibleMark() {
+        val t = JamKeepGoing.mark(JamTrackInput("kJQP7kiw5Fk", "Despacito", "A".repeat(60), 1))
+        assertEquals(60, t.artist.length)
+        assertTrue(JamKeepGoing.isSuggested(JamTrack(1, t.videoId, t.title, t.artist, 1, me)))
+        assertEquals("A".repeat(59), JamKeepGoing.clean(t.artist))
+        assertFalse(JamKeepGoing.isSuggested(track(1)))
+        assertEquals(null, JamKeepGoing.switchOf("Keep it going"))
+    }
+
+    // ---- with the demo network ----
+
+    private class Setup(val b: FakeBackend, val m: JamManager, val asked: MutableList<String>, val job: Job)
+
+    /** I host a Jam with [tracks]; YouTube's radio answers with [radio] for any seed. */
+    private fun TestScope.setup(tracks: Int, radio: List<JamTrackInput>?, listening: Boolean = true): Setup {
+        val d = StandardTestDispatcher(testScheduler)
+        val b = FakeBackend({ 1_000_000L }, dispatcher = d, startOnboarded = true, activityDispatcher = d)
+        val job = Job()
+        val scope = CoroutineScope(d + job)
+        val m = JamManager(b, scope, clock = { 1_000_000L })
+        val asked = ArrayList<String>()
+        val answers = object {
+            fun post(url: String, body: String): String? {
+                asked += org.json.JSONObject(body).getString("videoId")
+                return radio?.let { r -> radioJson(org.json.JSONObject(body).getString("videoId"), r) }
+            }
+        }
+        val auto = JamAutoplay(m, JamRadio(answers::post, clock = { 1_000_000L }, io = d), scope) { listening }
+        scope.launch {
+            b.jamStart(b.feedOf("maya"), "Friday")
+            if (tracks > 0) b.jamCommand(JamCommand.Add((1..tracks).map { JamTrackInput("video%06d".format(it), "Song $it", "", 200_000) }))
+            m.start()
+            auto.start()
+        }
+        advanceTimeBy(1_000)
+        return Setup(b, m, asked, job)
+    }
+
+    /** A YouTube Music radio answer: the seed (a song), then [rows]. */
+    private fun radioJson(seed: String, rows: List<JamTrackInput>): String {
+        fun row(id: String, title: String) = org.json.JSONObject()
+            .put("playlistPanelVideoRenderer", org.json.JSONObject()
+                .put("videoId", id)
+                .put("title", org.json.JSONObject().put("runs", org.json.JSONArray().put(org.json.JSONObject().put("text", title))))
+                .put("longBylineText", org.json.JSONObject().put("runs", org.json.JSONArray().put(org.json.JSONObject().put("text", "Radio Artist"))))
+                .put("lengthText", org.json.JSONObject().put("runs", org.json.JSONArray().put(org.json.JSONObject().put("text", "3:00"))))
+                .put("navigationEndpoint", org.json.JSONObject().put("watchEndpoint", org.json.JSONObject()
+                    .put("watchEndpointMusicSupportedConfigs", org.json.JSONObject().put("watchEndpointMusicConfig", org.json.JSONObject().put("musicVideoType", "MUSIC_VIDEO_TYPE_ATV"))))))
+        val list = org.json.JSONArray().put(row(seed, "Seed"))
+        rows.forEach { list.put(row(it.videoId, it.title)) }
+        return org.json.JSONObject().put("contents", list).toString()
+    }
+
+    private val radio = (1..6).map { JamTrackInput("radio%06d".format(it), "Radio $it", "Radio Artist") }
+
+    @Test
+    fun whenOneSongIsLeftThreeSuggestionsGoIn() = runTest {
+        val s = setup(tracks = 1, radio = radio)
+        assertTrue(s.b.jamCurrent()!!.playing)
+        assertTrue(s.asked.isEmpty())
+        s.m.setKeepGoing(true)
+        advanceTimeBy(1_000)
+        val q = s.b.jamCurrent()!!.queue
+        assertEquals(listOf("video000001", "radio000001", "radio000002", "radio000003"), q.map { it.videoId })
+        assertTrue(q.drop(1).all(JamKeepGoing::isSuggested))
+        assertEquals("Radio Artist", JamKeepGoing.clean(q[1].artist))
+        // Asked once, for the last song.
+        assertEquals(listOf("video000001"), s.asked)
+        // The switch shows in the chat as what I did, and stays on.
+        assertTrue(s.m.keepGoing.value)
+        assertTrue(s.m.lines.value.any { it.system && it.text == "You turned on Keep it going" })
+        s.job.cancel()
+    }
+
+    @Test
+    fun aJamStartedWithAPlaylistQueuesAllOfItInOrder() = runTest {
+        val d = StandardTestDispatcher(testScheduler)
+        val b = FakeBackend({ 1_000_000L }, dispatcher = d, startOnboarded = true, activityDispatcher = d)
+        val job = Job()
+        val m = JamManager(b, CoroutineScope(d + job), clock = { 1_000_000L })
+        m.start()
+        val songs = (1..3).map { JamTrackInput("video%06d".format(it), "Song $it", "Artist", 200_000) }
+        m.startPersonal("Road trip", friendsCanJoin = true, tracks = songs)
+        advanceTimeBy(2_000)
+        val j = b.jamCurrent()!!
+        assertEquals(songs.map { it.videoId }, j.queue.map { it.videoId })
+        assertEquals("video000001", j.currentTrack!!.videoId)
+        job.cancel()
+    }
+
+    @Test
+    fun nothingIsAddedWhilePaused() = runTest {
+        val s = setup(tracks = 1, radio = radio)
+        s.b.jamCommand(JamCommand.Pause)
+        advanceTimeBy(500)
+        s.m.setKeepGoing(true)
+        advanceTimeBy(1_000)
+        assertEquals(1, s.b.jamCurrent()!!.queue.size)
+        assertTrue(s.asked.isEmpty())
+        // Playing again: now it does.
+        s.b.jamCommand(JamCommand.Play)
+        advanceTimeBy(1_000)
+        assertEquals(4, s.b.jamCurrent()!!.queue.size)
+        s.job.cancel()
+    }
+
+    @Test
+    fun withSongsLeftOrSwitchedOffNothingHappens() = runTest {
+        val s = setup(tracks = 3, radio = radio)
+        s.m.setKeepGoing(true)
+        advanceTimeBy(1_000)
+        assertEquals(3, s.b.jamCurrent()!!.queue.size)
+        assertTrue(s.asked.isEmpty())
+        s.m.setKeepGoing(false)
+        advanceTimeBy(500)
+        s.b.jamCommand(JamCommand.Next)
+        s.b.jamCommand(JamCommand.Next)
+        advanceTimeBy(1_000)
+        assertEquals(3, s.b.jamCurrent()!!.queue.size)
+        assertTrue(s.asked.isEmpty())
+        assertTrue(s.m.lines.value.any { it.system && it.text == "You turned off Keep it going" })
+        s.job.cancel()
+    }
+
+    @Test
+    fun aFailedLookupIsNotRetriedInALoop() = runTest {
+        val s = setup(tracks = 1, radio = null)
+        s.m.setKeepGoing(true)
+        advanceTimeBy(60_000)
+        assertEquals(1, s.b.jamCurrent()!!.queue.size)
+        // One for YouTube Music, one for youtube.com; then it waits for the queue to change.
+        assertEquals(2, s.asked.size)
+        s.job.cancel()
+    }
+
+    @Test
+    fun suggestionsSkipWhatWasAlreadyQueued() = runTest {
+        val s = setup(tracks = 1, radio = listOf(JamTrackInput("video000001", "Seed again", "")) + radio)
+        s.m.setKeepGoing(true)
+        advanceTimeBy(1_000)
+        assertEquals(listOf("video000001", "radio000001", "radio000002", "radio000003"), s.b.jamCurrent()!!.queue.map { it.videoId })
+        s.job.cancel()
+    }
+
+    @Test
+    fun aListenerWithoutControlCantSwitchIt() = runTest {
+        val s = setup(tracks = 1, radio = radio)
+        s.m.preview(s.m.jam.value!!.copy(canControl = false, amHost = false, control = JamControlMode.HostOnly))
+        val said = ArrayList<String>()
+        backgroundScope.launch(StandardTestDispatcher(testScheduler)) { s.m.messages.collect { said += it } }
+        advanceTimeBy(10)
+        s.m.setKeepGoing(true)
+        advanceTimeBy(1_000)
+        assertFalse(s.m.keepGoing.value)
+        assertTrue(said.toString(), said.any { it.startsWith("Only ") })
+        s.job.cancel()
+    }
+}

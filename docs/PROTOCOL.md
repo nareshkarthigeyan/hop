@@ -1296,7 +1296,7 @@ ChatBody = … | 30..=49 App { target: MsgId, data: bytes ≤ 4096 }   // the va
   (0.3 format) written for apps without the card ("Ana started a game of tic-tac-toe" /
   "Update Hop to play"); newer apps show only its first line in the inbox and in quotes.
   Kinds 40-49 are moves and edits on a card, or a nudge's kind on a nudge.
-- In use: 30 shared list, 31 countdown, 32 game, 33 live canvas; 40 nudge kind, 41 list edit,
+- In use: 30 shared list, 31 countdown, 32 game, 33 live canvas, 34 view once, 35 playlist; 40 nudge kind, 41 list edit,
   42 countdown edit, 43 game move, 44 canvas strokes. `data` is the app's JSON; the core only
   checks the kind and size. Every phone checks records against the feature's rules when it
   draws them (a move that breaks the game's rules is ignored), so editing one app can't cheat.
@@ -1325,6 +1325,13 @@ ChatBody = … | 30..=49 App { target: MsgId, data: bytes ≤ 4096 }   // the va
   ciphertext is a chat-media blob (same cipher and AAD as attachments). Stores keep the record
   with the key zeroed; the app gets it once from the arrival event. `45` and `46` carry `{}`.
   Older apps show the card's text and never learn the key. See docs/SECURITY.md.
+- **Playlist** (card 35, since 0.10, #125): `{"v": 1, "t": name, "n": song count, "s": [[videoId,
+  title, artist, seconds], ...], "src": YouTube playlist id or absent}`. `s` holds as many songs as
+  fit in 4096 bytes, in order; `n` is the playlist's full size. A phone saving
+  an incomplete card with `src` reads the whole playlist from YouTube itself. There are no records
+  on it. The message text is "Ana shared a playlist: Road trip · 24 songs" and a link that opens
+  the songs on YouTube (`music.youtube.com/playlist?list=` or `watch_videos?video_ids=`), so older
+  apps show something usable.
 - **Money lane kinds (60-79)**: a second block with exactly the same rules: 60-69 are cards,
   70-79 records. 59 and 80+ stay unknown. Apps that only know 30-49 skip these quietly. In use:
   60 expense, 61 settle-up payment, 70 expense or payment edit/delete, 71 my UPI ID (see

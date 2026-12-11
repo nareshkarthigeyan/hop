@@ -11,6 +11,13 @@ data class FoundTrack(
     val videoId: String? = null,
 )
 
+/**
+ * A row of a watch queue (YouTube's radio for a video). [type] is YouTube Music's
+ * `musicVideoType`: `MUSIC_VIDEO_TYPE_ATV` (a song), `_OMV` (its official video), `_UGC` (any
+ * other upload); null from youtube.com, which doesn't say.
+ */
+data class RadioRow(val track: FoundTrack, val type: String?)
+
 /** A page's list of tracks: a playlist, an album or one song. */
 data class FoundList(val title: String, val tracks: List<FoundTrack>)
 
@@ -96,23 +103,91 @@ object JamParsers {
                     videoId = id,
                 )
             }
-            o.optJSONObject("lockupViewModel")?.let { v ->
-                if (v.optString("contentType") != "LOCKUP_CONTENT_TYPE_VIDEO") return@let
-                val id = v.optString("contentId").takeIf(JamLinks::isVideoId) ?: return@let
-                val meta = v.optJSONObject("metadata")?.optJSONObject("lockupMetadataViewModel") ?: return@let
-                val name = meta.optJSONObject("title")?.optString("content")?.takeIf { it.isNotBlank() } ?: return@let
-                val channel = meta.optJSONObject("metadata")?.optJSONObject("contentMetadataViewModel")
-                    ?.optJSONArray("metadataRows")?.optJSONObject(0)?.optJSONArray("metadataParts")
-                    ?.optJSONObject(0)?.optJSONObject("text")?.optString("content").orEmpty()
-                var dur = 0L
-                walk(v.optJSONObject("contentImage") ?: JSONObject()) { b ->
-                    val t = b.optJSONObject("thumbnailBadgeViewModel")?.optString("text")
-                    if (dur == 0L && t != null) dur = clock(t)
-                }
-                out += FoundTrack(name, channel, dur, id)
-            }
+            o.optJSONObject("lockupViewModel")?.let { v -> lockupVideo(v)?.let { out += it } }
         }
         return out.distinctBy { it.videoId }
+    }
+
+    /** A video in the new lockup layout (playlists, related videos); null for anything else. */
+    private fun lockupVideo(v: JSONObject): FoundTrack? {
+        if (v.optString("contentType") != "LOCKUP_CONTENT_TYPE_VIDEO") return null
+        val id = v.optString("contentId").takeIf(JamLinks::isVideoId) ?: return null
+        val meta = v.optJSONObject("metadata")?.optJSONObject("lockupMetadataViewModel") ?: return null
+        val name = meta.optJSONObject("title")?.optString("content")?.takeIf { it.isNotBlank() } ?: return null
+        val channel = meta.optJSONObject("metadata")?.optJSONObject("contentMetadataViewModel")
+            ?.optJSONArray("metadataRows")?.optJSONObject(0)?.optJSONArray("metadataParts")
+            ?.optJSONObject(0)?.optJSONObject("text")?.optString("content").orEmpty()
+        var dur = 0L
+        walk(v.optJSONObject("contentImage") ?: JSONObject()) { b ->
+            val t = b.optJSONObject("thumbnailBadgeViewModel")?.optString("text")
+            if (dur == 0L && t != null) dur = clock(t)
+        }
+        return FoundTrack(name, channel, dur, id)
+    }
+
+    /**
+     * The rows of a watch queue: the answer to `youtubei/v1/next` with a radio playlist
+     * (`RDAMVM<id>` on YouTube Music, `RD<id>` on youtube.com), the seed first. YouTube Music
+     * says what each row is ([RadioRow.type]); youtube.com doesn't. Null when [json] isn't JSON.
+     */
+    fun watchQueue(json: String): List<RadioRow>? {
+        val root = runCatching { JSONObject(json) }.getOrNull() ?: return null
+        val out = ArrayList<RadioRow>()
+        walk(root) { o ->
+            val v = o.optJSONObject("playlistPanelVideoRenderer") ?: return@walk
+            if (v.has("unplayableText")) return@walk
+            val id = v.optString("videoId").takeIf(JamLinks::isVideoId) ?: return@walk
+            val title = runs(v.optJSONObject("title")) ?: return@walk
+            // YouTube Music packs "Artist • Album • Year" (or "• 9B views") into the byline: the
+            // runs before the first bullet are the credit. youtube.com's is the channel alone.
+            val byline = (v.optJSONObject("longBylineText") ?: v.optJSONObject("shortBylineText"))?.let { b ->
+                b.optString("simpleText").takeIf { it.isNotBlank() }
+                    ?: b.optJSONArray("runs")?.let { r -> objects(r).map { it.optString("text") }.takeWhile { "•" !in it }.joinToString("") }
+            }.orEmpty().trim()
+            val type = v.optJSONObject("navigationEndpoint")?.optJSONObject("watchEndpoint")
+                ?.optJSONObject("watchEndpointMusicSupportedConfigs")?.optJSONObject("watchEndpointMusicConfig")
+                ?.optString("musicVideoType")?.takeIf { it.isNotBlank() }
+            val length = v.optJSONObject("lengthText")?.let { runs(it) }
+            out += RadioRow(FoundTrack(title, byline, clock(length), id), type)
+        }
+        return out.distinctBy { it.track.videoId }
+    }
+
+    /**
+     * The videos youtube.com suggests beside a video (a `youtubei/v1/next` answer's side column),
+     * in order. Empty when there are none or the layout is unknown.
+     */
+    fun relatedVideos(json: String): List<FoundTrack> {
+        val root = runCatching { JSONObject(json) }.getOrNull() ?: return emptyList()
+        val side = root.optJSONObject("contents")?.optJSONObject("twoColumnWatchNextResults")?.optJSONObject("secondaryResults")
+            ?: return emptyList()
+        val out = ArrayList<FoundTrack>()
+        walk(side) { o -> o.optJSONObject("lockupViewModel")?.let { v -> lockupVideo(v)?.let { out += it } } }
+        return out.distinctBy { it.videoId }
+    }
+
+    /** What YouTube Music's search box offers for a half-typed query (`music/get_search_suggestions`). */
+    fun searchSuggestions(json: String): List<String> {
+        val root = runCatching { JSONObject(json) }.getOrNull() ?: return emptyList()
+        val out = ArrayList<String>()
+        walk(root) { o ->
+            val r = o.optJSONObject("searchSuggestionRenderer") ?: return@walk
+            val q = r.optJSONObject("navigationEndpoint")?.optJSONObject("searchEndpoint")?.optString("query")?.takeIf { it.isNotBlank() }
+                ?: runs(r.optJSONObject("suggestion"))
+            if (q != null && q.length <= 200) out += q
+        }
+        return out.distinct()
+    }
+
+    /**
+     * A playlist as `youtubei/v1/browse` with `VL<id>` answers it: the same data as the page's
+     * `ytInitialData`, as JSON. Null if unreadable.
+     */
+    fun youtubePlaylistBrowse(json: String): PlaylistPage? {
+        val data = runCatching { JSONObject(json) }.getOrNull() ?: return null
+        val title = data.optJSONObject("metadata")?.optJSONObject("playlistMetadataRenderer")?.optString("title")
+            ?.takeIf { it.isNotBlank() } ?: "YouTube playlist"
+        return PlaylistPage(title, playlistVideos(data), listContinuation(data))
     }
 
     /** A video entry of a playlist (either layout). */

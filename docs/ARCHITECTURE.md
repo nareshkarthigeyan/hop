@@ -531,6 +531,23 @@ song's BPM on Deezer's public API (`search?q=`, then `track/{id}`), sending
 only its title and artist, for the head-bob; only while in a Jam, once per
 track. Jam needs no store migration and no Hello flag.
 
+Suggestions and the music library (0.10, #125; after BitChord's radio and
+autoplay, GPL-3.0): `JamRadio` asks YouTube's watch-next for a seed's radio
+(`youtubei/v1/next`, `RDAMVM<id>` on music.youtube.com for songs, `RD<id>` plus
+related videos on www.youtube.com for videos), on the phone that shows the
+list, kept 30 minutes per seed; a failure or an unreadable answer hides the
+section. Keep it going (`JamKeepGoing`, `JamAutoplay`) needs nothing new on the
+wire: the switch is a Jam chat line starting with U+2063 (older apps show it as
+chat; a line from someone without control is ignored), and the phone acting
+for the room (`amHost`, which every phone agrees on, hostless Jams included)
+adds three radio songs when one is left, while playing and someone listens.
+Those tracks' artist ends with U+2063, which draws the spark. `MusicLibrary`
+keeps saved songs, playlists and the last 200 songs played in a JSON file in
+app storage (`music_library.json`), like `JamLog`: hop-store isn't in any
+backup (backup words rebuild from feeds), so a store table would add a
+migration and nothing else. Imports read `browse VL<id>` and its continuations.
+A playlist goes into a chat as card 35 (PROTOCOL.md, App records).
+
 ### Photo posts and the photo archive
 
 ```

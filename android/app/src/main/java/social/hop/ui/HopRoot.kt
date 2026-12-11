@@ -387,6 +387,10 @@ private fun NavGraphBuilder.graph() {
     screen(Routes.BACKUP_WORDS) { social.hop.ui.backup.BackupWordsScreen() }
     screen(Routes.STORAGE) { social.hop.ui.settings.StorageScreen() }
     screen(Routes.MONEY) { social.hop.ui.money.MoneyScreen() } // money lane (#95)
+    // jam (#125): the music library.
+    screen(social.hop.ui.jam.MusicRoutes.LIBRARY) { social.hop.ui.jam.MusicLibraryScreen() }
+    screen(social.hop.ui.jam.MusicRoutes.PLAYLIST, listOf(navArgument("id") { type = NavType.StringType })) { social.hop.ui.jam.PlaylistScreen(it.arguments!!.getString("id")!!) }
+    screen(social.hop.ui.jam.MusicRoutes.SEND, listOf(navArgument("id") { type = NavType.StringType })) { social.hop.ui.jam.SendPlaylistScreen(it.arguments!!.getString("id")!!) }
     screen(Routes.NEW_GROUP) { social.hop.ui.messages.NewGroupScreen() }
     screen(Routes.GROUP, listOf(navArgument("id") { type = NavType.StringType })) { social.hop.ui.messages.GroupChatScreen(it.arguments!!.getString("id")!!) }
     screen(Routes.GROUP_INFO, listOf(navArgument("id") { type = NavType.StringType })) { social.hop.ui.messages.GroupInfoScreen(it.arguments!!.getString("id")!!) }

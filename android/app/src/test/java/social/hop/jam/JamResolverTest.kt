@@ -39,7 +39,7 @@ class JamResolverTest {
 
     @Test
     fun youtubePlaylistNeedsNoSearch() = runBlocking {
-        val r = JamResolver(fetch = { url -> if (url.contains("/playlist?list=")) page("yt_playlist.html") else error("no search: $url") })
+        val r = JamResolver(fetch = { url -> if (url.contains("/playlist?list=")) page("yt_playlist.html") else error("no search: $url") }, post = { _, _ -> null })
         val out = r.resolve(JamSource.YouTubePlaylist("PL6NdkXsPL07KN01gH2vucrHCEyyNmVEx4"))
         assertEquals(5, out.tracks.size)
         assertTrue(out.unmatched.isEmpty())
@@ -50,6 +50,8 @@ class JamResolverTest {
         fetch = { url -> if (url.contains("/playlist?list=")) page("yt_playlist_long.html") else error("no fetch: $url") },
         post = { url, body ->
             assertEquals(JamResolver.CONTINUATION_URL, url)
+            // The browse request for the whole list goes unanswered here: the page is read instead.
+            if (!org.json.JSONObject(body).has("continuation")) return@JamResolver null
             posted += body
             val token = org.json.JSONObject(body).getString("continuation")
             when {
