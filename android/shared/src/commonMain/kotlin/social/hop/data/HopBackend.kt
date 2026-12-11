@@ -558,6 +558,19 @@ interface HopBackend {
     suspend fun fileAccept(chat: FeedId, card: String, fd: Int): FileTransfer =
         throw social.hop.data.model.HopException.Unavailable("Receiving files needs a newer Hop core.")
 
+    /**
+     * [fileOffer], [fileAccept] and [fileReopen] with a path instead of an open file (the
+     * desktop: Windows has no file descriptors to hand over). Android uses the fd versions.
+     */
+    suspend fun fileOfferPath(chat: FeedId, path: String, name: String, mime: String): FileTransfer =
+        throw social.hop.data.model.HopException.Unavailable("Sending files needs a newer Hop core.")
+
+    suspend fun fileAcceptPath(chat: FeedId, card: String, path: String): FileTransfer =
+        throw social.hop.data.model.HopException.Unavailable("Receiving files needs a newer Hop core.")
+
+    suspend fun fileReopenPath(id: String, path: String): FileTransfer =
+        throw social.hop.data.model.HopException.Unavailable("This needs a newer Hop core.")
+
     suspend fun fileDecline(chat: FeedId, card: String): Unit =
         throw social.hop.data.model.HopException.Unavailable("This needs a newer Hop core.")
 

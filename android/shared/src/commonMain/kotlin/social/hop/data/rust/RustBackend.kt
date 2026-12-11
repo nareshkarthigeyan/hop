@@ -334,6 +334,12 @@ class RustBackend(
         if (RustFiles.AVAILABLE) call { RustFiles.peek(this, chat, card) } else super.filePeek(chat, card)
     override suspend fun fileAccept(chat: FeedId, card: String, fd: Int) =
         if (RustFiles.AVAILABLE) call { RustFiles.accept(this, chat, card, fd) } else super.fileAccept(chat, card, fd)
+    override suspend fun fileOfferPath(chat: FeedId, path: String, name: String, mime: String) =
+        if (RustFiles.AVAILABLE) call { RustFiles.offerPath(this, chat, path, name, mime) } else super.fileOfferPath(chat, path, name, mime)
+    override suspend fun fileAcceptPath(chat: FeedId, card: String, path: String) =
+        if (RustFiles.AVAILABLE) call { RustFiles.acceptPath(this, chat, card, path) } else super.fileAcceptPath(chat, card, path)
+    override suspend fun fileReopenPath(id: String, path: String) =
+        if (RustFiles.AVAILABLE) call { RustFiles.reopenPath(this, id, path) } else super.fileReopenPath(id, path)
     override suspend fun fileDecline(chat: FeedId, card: String) =
         if (RustFiles.AVAILABLE) call { RustFiles.decline(this, chat, card) } else super.fileDecline(chat, card)
     override suspend fun fileReopen(id: String, fd: Int) =

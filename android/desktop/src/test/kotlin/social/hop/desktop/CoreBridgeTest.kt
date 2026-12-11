@@ -39,4 +39,20 @@ class CoreBridgeTest {
         assertEquals(me.feed, restored.feed)
         b.close()
     }
+
+    /** Files go by path on the desktop (Windows has no descriptors): the call reaches the core. */
+    @Test fun filesByPathReachTheCore() = runBlocking {
+        assumeTrue("libhop_core not on jna.library.path", coreAvailable())
+        val a = RustBackend(Files.createTempDirectory("hop-core-f").toFile())
+        a.createIdentity(NodeConfig())
+        val stranger = RustBackend(Files.createTempDirectory("hop-core-g").toFile())
+        val them = stranger.createIdentity(NodeConfig()).feed
+        val f = Files.createTempFile("hop", ".txt").toFile().apply { writeText("hello") }
+        val e = runCatching { a.fileOfferPath(them, f.absolutePath, f.name, "text/plain") }.exceptionOrNull()
+        // Not friends: the core says so (an old core or a missing binding would say "newer Hop core").
+        assertTrue("got $e", e != null && e.message.orEmpty().contains("friends"))
+        assertTrue(runCatching { a.fileReopenPath("00".repeat(32), f.absolutePath) }.isFailure)
+        a.close()
+        stranger.close()
+    }
 }

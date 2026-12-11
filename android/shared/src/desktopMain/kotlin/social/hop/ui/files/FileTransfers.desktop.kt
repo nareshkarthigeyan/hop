@@ -1,7 +1,5 @@
 package social.hop.ui.files
 
-import com.sun.jna.Library
-import com.sun.jna.Native
 import java.io.File
 import java.nio.file.Files
 import kotlinx.coroutines.Dispatchers
@@ -63,8 +61,8 @@ class FileTransfers private constructor(private val container: AppContainer) {
         for (f in files) {
             if (!f.isFile) continue
             val mime = withContext(Dispatchers.IO) { runCatching { Files.probeContentType(f.toPath()) }.getOrNull() } ?: mimeOf(f.name)
-            val fd = withContext(Dispatchers.IO) { openFd(f, write = false) } ?: continue
-            val t = container.backend.fileOffer(chat, fd, f.name, mime)
+            // By path, on every system (Windows has no descriptors to hand over).
+            val t = container.backend.fileOfferPath(chat, f.absolutePath, f.name, mime)
             remember(t.id, JSONObject().put("s", f.path))
             sent++
         }
@@ -84,11 +82,9 @@ class FileTransfers private constructor(private val container: AppContainer) {
 
     suspend fun accept(chat: FeedId, card: String, offer: FileOfferCard) {
         val part = withContext(Dispatchers.IO) { createDestination(offer.name) }
-        val fd = withContext(Dispatchers.IO) { openFd(part, write = true) }
-            ?: throw social.hop.data.model.HopException.Unavailable("Couldn't create the file")
         remember(offer.id, JSONObject().put("d", part.path).put("p", true).put("w", saveFolderLabel()))
         try {
-            container.backend.fileAccept(chat, card, fd)
+            container.backend.fileAcceptPath(chat, card, part.absolutePath)
         } catch (e: Exception) {
             discard(offer.id, record(offer.id) ?: JSONObject())
             throw e
@@ -152,13 +148,9 @@ class FileTransfers private constructor(private val container: AppContainer) {
     private suspend fun reopen(t: FileTransfer, saved: JSONObject) {
         remember(t.id, JSONObject().put("tried", true))
         val f = (if (t.incoming) saved.optString("d") else saved.optString("s")).takeIf { it.isNotEmpty() }?.let(::File) ?: return
-        val fd = withContext(Dispatchers.IO) { openFd(f, write = t.incoming) } ?: return
-        runCatching { container.backend.fileReopen(t.id, fd) }
+        if (!f.isFile) return
+        runCatching { container.backend.fileReopenPath(t.id, f.absolutePath) }
         remember(t.id, JSONObject().put("tried", false))
-    }
-
-    private interface LibC : Library {
-        fun open(path: String, flags: Int, mode: Int): Int
     }
 
     companion object {
@@ -170,19 +162,6 @@ class FileTransfers private constructor(private val container: AppContainer) {
             instance?.takeIf { it.container === container } ?: synchronized(this) {
                 instance?.takeIf { it.container === container } ?: FileTransfers(container).also { instance = it }
             }
-
-        private val libc: LibC? by lazy {
-            if (System.getProperty("os.name").startsWith("Windows")) null else runCatching { Native.load("c", LibC::class.java) }.getOrNull()
-        }
-
-        /** A file descriptor the core takes over (and closes). Null on Windows for now. */
-        fun openFd(f: File, write: Boolean): Int? {
-            val c = libc ?: return null
-            val mac = System.getProperty("os.name").startsWith("Mac")
-            // O_RDONLY 0, O_RDWR 2, O_CLOEXEC: 0x1000000 on macOS, 0x80000 on Linux.
-            val flags = (if (write) 2 else 0) or (if (mac) 0x1000000 else 0x80000)
-            return c.open(f.path, flags, 420).takeIf { it >= 0 }
-        }
 
         fun safeName(name: String): String =
             name.replace('/', '_').replace('\\', '_').replace('\u0000', '_').trim().trimStart('.').take(120).ifBlank { "file" }

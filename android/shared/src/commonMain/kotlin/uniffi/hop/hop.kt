@@ -921,6 +921,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_file_reopen(
     ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_file_reopen_path(
+    ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_file_resume(
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_file_transfers(
@@ -1339,6 +1341,8 @@ internal object UniffiLib {
     external fun uniffi_hop_core_fn_method_hopnode_file_peek(`ptr`: Long,`chat`: RustBuffer.ByValue,`card`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_hop_core_fn_method_hopnode_file_reopen(`ptr`: Long,`id`: RustBuffer.ByValue,`fd`: Int,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_hop_core_fn_method_hopnode_file_reopen_path(`ptr`: Long,`id`: RustBuffer.ByValue,`path`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_hop_core_fn_method_hopnode_file_resume(`ptr`: Long,`id`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Unit
@@ -1914,6 +1918,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_file_reopen() and 0xFFFF) != 10529) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_file_reopen_path() and 0xFFFF) != 48611) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_file_resume() and 0xFFFF) != 60716) {
@@ -3206,6 +3213,12 @@ public interface HopNodeInterface {
      * offer, the destination for a download), and resumes it unless it was paused.
      */
     fun `fileReopen`(`id`: kotlin.String, `fd`: kotlin.Int): FileTransferView
+    
+    /**
+     * money lane: [Self::file_reopen] with the file at `path` (desktop): the original for an
+     * offer (read), the destination for a download (read and write).
+     */
+    fun `fileReopenPath`(`id`: kotlin.String, `path`: kotlin.String): FileTransferView
     
     /**
      * money lane: resumes a paused transfer.
@@ -5057,6 +5070,26 @@ open class HopNode: Disposable, AutoCloseable, HopNodeInterface
         
         FfiConverterString.lower(`id`),
         FfiConverterInt.lower(`fd`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * money lane: [Self::file_reopen] with the file at `path` (desktop): the original for an
+     * offer (read), the destination for a download (read and write).
+     */
+    @Throws(HopException::class)override fun `fileReopenPath`(`id`: kotlin.String, `path`: kotlin.String): FileTransferView {
+            return FfiConverterTypeFileTransferView.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_file_reopen_path(
+        it,
+        
+        FfiConverterString.lower(`id`),
+        FfiConverterString.lower(`path`),_status)
 }
     }
     )
