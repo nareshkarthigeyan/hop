@@ -60,6 +60,17 @@ class DesktopShots {
     @Test fun messages() = screen("messages", Routes.MESSAGES)
     @Test fun me() = screen("me", Routes.ME)
     @Test fun settings() = screen("settings", Routes.SETTINGS)
+
+    // ---- Themes (#98): the picker, and the shell in a few of them ----
+
+    @Test fun appearance() = screen("settings-appearance", "settings/appearance")
+
+    private fun themed(p: social.hop.ui.theme.HopPalette, route: String?, screen: String) = screen("theme-${p.name.lowercase()}-$screen", route, then = { c, _ -> c.feedLocal.setPalette(p) })
+
+    @Test fun themeBlazeHome() = themed(social.hop.ui.theme.HopPalette.Blaze, null, "home")
+    @Test fun themeDesktopMessages() = themed(social.hop.ui.theme.HopPalette.Desktop, Routes.MESSAGES, "messages")
+    @Test fun themeTerminalHome() = themed(social.hop.ui.theme.HopPalette.Terminal, null, "home")
+    @Test fun themeNewsprintSettings() = themed(social.hop.ui.theme.HopPalette.Newsprint, Routes.SETTINGS, "settings")
     @Test fun editProfile() = screen("edit-profile", Routes.EDIT_PROFILE)
     @Test fun invite() = screen("invite", Routes.INVITE)
     @Test fun compose() = screen("compose", Routes.compose())
