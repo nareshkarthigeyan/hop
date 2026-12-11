@@ -40,13 +40,13 @@ class DesktopShots {
         return container to backend
     }
 
-    private fun screen(name: String, route: String? = null, width: Int = W, onboarded: Boolean = true, consented: Boolean = onboarded, pick: ((FakeBackend) -> String)? = null) {
+    private fun screen(name: String, route: String? = null, width: Int = W, onboarded: Boolean = true, consented: Boolean = onboarded, then: ((AppContainer, FakeBackend) -> Unit)? = null, pick: ((FakeBackend) -> String)? = null) {
         for (dark in listOf(false, true)) {
             val (container, backend) = app(dark, onboarded, consented)
             val link = pick?.invoke(backend) ?: route
             // Deep links to Invite open only with an invite pending (an empty one: no code typed).
             if (link == Routes.INVITE) container.pendingInvite.value = ""
-            Headless.shot("desktop-$name-${if (dark) "dark" else "light"}", width, H) {
+            Headless.shot("desktop-$name-${if (dark) "dark" else "light"}", width, H, then = then?.let { t -> { t(container, backend) } }) {
                 CompositionLocalProvider(LocalPlatformContext provides container.context!!) {
                     HopRoot(container, deepLink = link, reducedMotion = true, frame = RootFrame.Desktop)
                 }
@@ -81,6 +81,13 @@ class DesktopShots {
         repeat(2) { b.simulateChatApp(group, maya, chess, social.hop.data.model.ChatAppKind.GAME_MOVE, social.hop.data.GameRecords.ping(social.hop.data.GameType.CHESS, myFeed).toString()) }
         social.hop.ui.Routes.group(group)
     }
+
+    @Test fun callIncoming() = screen("call-incoming", then = { _, b -> b.simulateIncomingCall("maya", video = true, skipFollowCheck = true) })
+    @Test fun callActive() = screen("call-active", then = { c, b ->
+        b.simulateIncomingCall("maya", skipFollowCheck = true)
+        Thread.sleep(600)
+        c.calls.accept(false)
+    })
 
     /** The real hop-core (no pubs): a brand-new account's Home, Messages and profile, with their empty states. */
     @Test fun realCore() {

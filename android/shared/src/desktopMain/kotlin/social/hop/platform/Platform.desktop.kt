@@ -114,3 +114,4 @@ private val NoActivity = androidx.compose.runtime.staticCompositionLocalOf<Platf
 actual val LocalPlatformActivity: androidx.compose.runtime.CompositionLocal<PlatformActivity?> get() = NoActivity
 
 actual fun finishActivity(activity: PlatformActivity) {}
+internal actual val deviceNoun: String = "computer"
