@@ -1,5 +1,6 @@
 package social.hop.ui.feed
 
+import social.hop.platform.DeviceWords
 import social.hop.ui.mascot.MascotPose
 import social.hop.ui.mascot.MascotEmptyState
 import androidx.compose.foundation.background
@@ -118,7 +119,7 @@ fun BookmarksScreen() {
                 MascotEmptyState(
                     MascotPose.LookingAround,
                     title = "No bookmarks yet",
-                    body = "Tap the bookmark on a post to keep it here. Bookmarks stay on this phone; nobody is told.",
+                    body = "Tap the bookmark on a post to keep it here. Bookmarks stay on ${DeviceWords.thisDevice}; nobody is told.",
                 )
             },
         )
@@ -172,7 +173,7 @@ fun DraftsScreen() {
     Column(Modifier.fillMaxSize().background(c.background)) {
         HopTopBar("Drafts", onBack = nav::back)
         if (local.drafts.isEmpty()) {
-            MascotEmptyState(MascotPose.Sleeping, "No drafts", "When you leave a post unsent, it waits here. Drafts stay on this phone.")
+            MascotEmptyState(MascotPose.Sleeping, "No drafts", "When you leave a post unsent, it waits here. Drafts stay on ${DeviceWords.thisDevice}.")
             return@Column
         }
         LazyColumn(Modifier.fillMaxSize().navigationBarsPadding().testTag("drafts-list")) {
@@ -233,7 +234,7 @@ fun MutedWordsScreen() {
         LazyColumn(Modifier.fillMaxSize().navigationBarsPadding().testTag("muted-list")) {
             item("intro") {
                 Text(
-                    "Posts with these words or phrases are hidden from your feeds, threads and notifications. Case doesn't matter and only whole words match. Your own posts are never hidden. The list stays on this phone.",
+                    "Posts with these words or phrases are hidden from your feeds, threads and notifications. Case doesn't matter and only whole words match. Your own posts are never hidden. The list stays on ${DeviceWords.thisDevice}.",
                     style = HopTheme.type.callout,
                     color = c.secondary,
                     modifier = Modifier.padding(Space.page),
@@ -289,7 +290,7 @@ fun BlockedScreen() {
         LazyColumn(Modifier.fillMaxSize().navigationBarsPadding().testTag("blocked-list")) {
             item("intro") {
                 Text(
-                    "You don't see their posts, replies or notifications, and their messages and calls don't reach you. Blocking is kept on this phone and nobody is told.",
+                    "You don't see their posts, replies or notifications, and their messages and calls don't reach you. Blocking is kept on ${DeviceWords.thisDevice} and nobody is told.",
                     style = HopTheme.type.callout,
                     color = c.secondary,
                     modifier = Modifier.padding(Space.page),

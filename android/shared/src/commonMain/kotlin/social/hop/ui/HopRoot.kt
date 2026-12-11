@@ -1,5 +1,6 @@
 package social.hop.ui
 
+import social.hop.platform.DeviceWords
 import social.hop.ui.messages.nudgeShake
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedVisibility
@@ -617,7 +618,7 @@ private fun BlockConfirm(p: social.hop.data.model.Profile, onDismiss: () -> Unit
         title = { Text("Block ${p.name}?", style = HopTheme.type.title, color = c.text) },
         text = {
             Text(
-                "They'll no longer be your friend, and you won't see their posts, replies or notifications. Their messages and calls won't reach you. This stays on your phone; they aren't told.",
+                "They'll no longer be your friend, and you won't see their posts, replies or notifications. Their messages and calls won't reach you. This stays on ${DeviceWords.yourDevice}; they aren't told.",
                 style = HopTheme.type.callout, color = c.secondary,
             )
         },

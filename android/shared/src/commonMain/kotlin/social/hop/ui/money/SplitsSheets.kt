@@ -1,5 +1,6 @@
 package social.hop.ui.money
 
+import social.hop.platform.DeviceWords
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -733,7 +734,7 @@ fun SettleUpBody(
                     if (social.hop.platform.openUri(context, uri, browsable = false)) {
                         paidWithUpi = true
                     } else {
-                        container.toast("No UPI app on this phone")
+                        container.toast("No UPI app on ${DeviceWords.thisDevice}")
                     }
                 }, style = if (paidWithUpi) ButtonStyle.Outline else ButtonStyle.Ink, modifier = Modifier.fillMaxWidth().testTag("settle-upi"))
                 Text(

@@ -1,5 +1,6 @@
 package social.hop.ui.onboarding
 
+import social.hop.platform.DeviceWords
 import social.hop.media.Bitmap
 import social.hop.media.asImageBitmap
 import social.hop.media.height
@@ -625,7 +626,7 @@ private fun Welcome(state: OnboardingState, onCreate: () -> Unit, onRestore: () 
                 )
                 if (state.busy) {
                     Spacer(Modifier.height(Space.m))
-                    Text("Making your key. It stays on this phone.", style = HopTheme.type.callout, color = c.secondary, textAlign = TextAlign.Center)
+                    Text("Making your key. It stays on ${DeviceWords.thisDevice}.", style = HopTheme.type.callout, color = c.secondary, textAlign = TextAlign.Center)
                     Spacer(Modifier.height(Space.m))
                     social.hop.ui.components.HopLoader(Modifier.testTag("making-key-progress"))
                 }

@@ -1,5 +1,6 @@
 package social.hop.ui.network
 
+import social.hop.platform.DeviceWords
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -132,7 +133,7 @@ fun NetworkScreen() {
             }
 
             Section("Pubs")
-            Explain("A pub is an always-on Hop peer that keeps a copy of your posts, so friends get them even while your phone sleeps. Anyone can run one, and you can use several.")
+            Explain("A pub is an always-on Hop peer that keeps a copy of your posts, so friends get them even while ${DeviceWords.yourDevice} sleeps. Anyone can run one, and you can use several.")
             if (h.pubs.isEmpty()) {
                 Text("You're not using any pubs.", style = HopTheme.type.callout, color = c.text, modifier = Modifier.padding(horizontal = Space.page, vertical = Space.s))
                 PillButton(
@@ -168,8 +169,8 @@ fun NetworkScreen() {
             Section("Right now")
             Stat("Connected peers", h.peers.toString(), dot = if (h.peers > 0) c.accent else c.tertiary, tag = "network-peers")
             Explain(
-                if (h.peers == 0) "${ReachText.peers(0)}. Your phone connects directly to friends' phones and pubs whenever both sides are online."
-                else "Phones and pubs your phone is talking to directly, with no server in between. Each one can pass posts along.",
+                if (h.peers == 0) "${ReachText.peers(0)}. ${DeviceWords.yourDeviceCap} connects directly to friends' phones and pubs whenever both sides are online."
+                else "Phones and pubs ${DeviceWords.yourDevice} is talking to directly, with no server in between. Each one can pass posts along.",
             )
 
             Section("Your network")

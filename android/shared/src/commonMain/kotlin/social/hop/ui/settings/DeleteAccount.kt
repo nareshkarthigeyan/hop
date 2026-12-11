@@ -1,5 +1,6 @@
 package social.hop.ui.settings
 
+import social.hop.platform.DeviceWords
 import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -169,7 +170,7 @@ fun DeleteAccountScreen() {
             DeleteStep.Explain -> {
                 SettingsHeader("What happens", first = true)
                 SettingsFootnote(
-                    "Hop has no server holding your account. Your account is a key on this phone, and your posts live on " +
+                    "Hop has no server holding your account. Your account is a key on ${DeviceWords.thisDevice}, and your posts live on " +
                         "your friends' phones and the pubs you use. Deleting it does this:",
                 )
                 Bullets(
@@ -178,7 +179,7 @@ fun DeleteAccountScreen() {
                         "Your name, bio and photo are cleared.",
                         "You leave every friendship, so you are no one's friend any more.",
                         "Hop sends all of this to the phones and pubs it can reach, for a few seconds.",
-                        "Then your key, your messages and everything else Hop keeps on this phone are erased, and Hop starts over.",
+                        "Then your key, your messages and everything else Hop keeps on ${DeviceWords.thisDevice} are erased, and Hop starts over.",
                     ),
                 )
                 SettingsWarningCard(
@@ -197,7 +198,7 @@ fun DeleteAccountScreen() {
             }
             DeleteStep.Words -> {
                 SettingsHeader("Your backup words", first = true)
-                SettingsFootnote("Enter your 24 backup words to show this is your account. They are checked on this phone only.")
+                SettingsFootnote("Enter your 24 backup words to show this is your account. They are checked on ${DeviceWords.thisDevice} only.")
                 Box(
                     Modifier
                         .padding(horizontal = Space.page, vertical = Space.s)

@@ -1,5 +1,6 @@
 package social.hop.ui.settings
 
+import social.hop.platform.DeviceWords
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -112,7 +113,7 @@ fun StorageScreen() {
             val total = feeds + friends + own
             Column(Modifier.padding(horizontal = Space.page, vertical = Space.xl)) {
                 Text(Format.bytes(total), style = HopTheme.type.display, color = c.text, modifier = Modifier.testTag("storage-total"))
-                Text("used by Hop on this phone", style = HopTheme.type.callout, color = c.secondary)
+                Text("used by Hop on ${DeviceWords.thisDevice}", style = HopTheme.type.callout, color = c.secondary)
                 Spacer(Modifier.height(Space.l))
                 val parts = listOf(feeds to c.text, own to c.accent, friends to c.secondary.copy(alpha = 0.55f))
                 UsageBar(parts, total)

@@ -1,5 +1,6 @@
 package social.hop.ui.jam
 
+import social.hop.platform.DeviceWords
 import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -240,7 +241,7 @@ fun JamOverlay() {
             Text("Save chat?", style = HopTheme.type.title, color = HopTheme.colors.text)
             Spacer(Modifier.height(6.dp))
             Text(
-                "Keep this Jam's ${s.lines.size} ${if (s.lines.size == 1) "message" else "messages"} in the chat, as one entry. Only on this phone; nobody else gets a copy.",
+                "Keep this Jam's ${s.lines.size} ${if (s.lines.size == 1) "message" else "messages"} in the chat, as one entry. Only on ${DeviceWords.thisDevice}; nobody else gets a copy.",
                 style = HopTheme.type.body,
                 color = HopTheme.colors.secondary,
             )

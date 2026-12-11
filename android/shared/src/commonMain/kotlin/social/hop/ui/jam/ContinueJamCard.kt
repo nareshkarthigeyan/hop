@@ -1,5 +1,6 @@
 package social.hop.ui.jam
 
+import social.hop.platform.DeviceWords
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -383,7 +384,7 @@ fun ContinueJamSetting() {
             Text("Continue in a Jam", style = HopTheme.type.title, color = c.text)
             Spacer(Modifier.height(8.dp))
             Text(
-                "Hop reads what's playing in other apps to offer a Jam with the same song. Nothing leaves your phone unless you start one. " +
+                "Hop reads what's playing in other apps to offer a Jam with the same song. Nothing leaves ${DeviceWords.yourDevice} unless you start one. " +
                     "Android calls this notification access: turn on Hop on the next screen. Hop never reads your notifications.",
                 style = HopTheme.type.body,
                 color = c.secondary,

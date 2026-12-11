@@ -1,5 +1,6 @@
 package social.hop.ui.jam
 
+import social.hop.platform.DeviceWords
 import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -644,7 +645,7 @@ private fun VolumeRow() {
                 .weight(1f)
                 .height(28.dp)
                 .semantics {
-                    contentDescription = "Volume on this phone"
+                    contentDescription = "Volume on ${DeviceWords.thisDevice}"
                     stateDescription = "${(v.fraction * 100).roundToInt()}%"
                 }
                 .testTag("jam-volume"),

@@ -1,5 +1,6 @@
 package social.hop.ui.settings
 
+import social.hop.platform.DeviceWords
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -104,7 +105,7 @@ private fun AccountSettings() {
         SettingsNavRow("Edit profile", "Name, photo, bio, privacy and layout", tag = "settings-edit-profile") { nav.go(Routes.EDIT_PROFILE) }
 
         SettingsHeader("Backup words")
-        SettingsFootnote("You are a key pair on this phone. There's no password and no account to recover: these 24 words are the only backup.")
+        SettingsFootnote("You are a key pair on ${DeviceWords.thisDevice}. There's no password and no account to recover: these 24 words are the only backup.")
         BackupWarning()
         val words = state.words
         if (words == null) {
@@ -162,7 +163,7 @@ private fun AccountSettings() {
         SettingsHeader("Delete account")
         SettingsDestructiveRow(
             "Delete account",
-            "Deletes your posts, removes all your friends and erases Hop from this phone",
+            "Deletes your posts, removes all your friends and erases Hop from ${DeviceWords.thisDevice}",
             tag = "settings-delete-account",
         ) { nav.go(SettingsRoutes.DELETE_ACCOUNT) }
     }
@@ -259,7 +260,7 @@ private fun PrivacySettings() {
             checked = local.showDeleted,
             tag = "show-deleted",
         ) { v -> feedLocal.setShowDeleted(v) }
-        SettingsFootnote("These lists are kept on this phone.")
+        SettingsFootnote("These lists are kept on ${DeviceWords.thisDevice}.")
     }
 }
 
@@ -280,7 +281,7 @@ private fun NotificationSettings() {
     val notifLauncher = social.hop.platform.rememberPermissionRequest() { notifOk = it }
 
     SettingsPage("Notifications", "settings-notifications") {
-        SettingsHeader("On this phone", first = true)
+        SettingsHeader("On ${DeviceWords.thisDevice}", first = true)
         if (social.hop.platform.sdkInt >= 33) {
             SettingsActionRow("Notifications", "Messages, replies and mentions while Hop is closed.") {
                 if (notifOk) SettingsStatus("On") else PillButton("Turn on", { notifLauncher.launch(social.hop.platform.Permissions.POST_NOTIFICATIONS) }, small = true, style = ButtonStyle.Outline)
@@ -294,8 +295,8 @@ private fun NotificationSettings() {
             // ui/call go in this group.
             SettingsActionRow(
                 "Incoming calls",
-                if (fullScreenOk) "Calls ring full screen, even when your phone is locked."
-                else "Let calls ring full screen when your phone is locked. Otherwise they show as a notification.",
+                if (fullScreenOk) "Calls ring full screen, even when ${DeviceWords.yourDevice} is locked."
+                else "Let calls ring full screen when ${DeviceWords.yourDevice} is locked. Otherwise they show as a notification.",
             ) {
                 if (fullScreenOk) SettingsStatus("On") else PillButton("Allow", { openFullScreenIntentSettings(context) }, small = true, style = ButtonStyle.Outline, modifier = Modifier.testTag("allow-full-screen"))
             }
@@ -352,7 +353,7 @@ private fun NetworkSettings() {
             val jamScope = jamPrefsScope
             SettingsSwitchRow(
                 "Keep playing in the background",
-                "A Jam goes on with Hop in the background or the screen locked, with its controls in the notification and on the lock screen. Off: it pauses on this phone when Hop is hidden, unless it's in a picture-in-picture window.",
+                "A Jam goes on with Hop in the background or the screen locked, with its controls in the notification and on the lock screen. Off: it pauses on ${DeviceWords.thisDevice} when Hop is hidden, unless it's in a picture-in-picture window.",
                 checked = settings.jamBackground,
                 tag = "jam-background",
             ) { v -> jamScope.launch { container.prefs.setJamBackground(v) } }
@@ -457,7 +458,7 @@ private fun AboutSettings() {
 
         SettingsHeader("Licences")
         SettingsNavRow("Licence", "Hop is free software under the GNU GPL v3", tag = "settings-licence") { openLink(context, LICENCE_URL) }
-        SettingsFootnote("Hop has no servers. Posts are signed on your phone and carried friend to friend. Set in Inter, licensed under the SIL Open Font License.")
+        SettingsFootnote("Hop has no servers. Posts are signed on ${DeviceWords.yourDevice} and carried friend to friend. Set in Inter, licensed under the SIL Open Font License.")
     }
 }
 
@@ -521,7 +522,7 @@ private fun AdvancedSettings() {
     }
 
     SettingsPage("Advanced", "settings-advanced") {
-        SettingsFootnote("Technical details about this phone's node. Handy when you report a problem.", Modifier.padding(top = Space.m))
+        SettingsFootnote("Technical details about ${DeviceWords.thisDevice}'s node. Handy when you report a problem.", Modifier.padding(top = Space.m))
 
         SettingsHeader("This node")
         val st = state.status
@@ -549,7 +550,7 @@ private fun AdvancedSettings() {
                 tag = null,
             ) { vm.setDemo(it, context) }
             if (vm.isDemo) {
-                SettingsActionRow("Incoming call", "Have Maya call you in a few seconds. Lock the phone to see it ring.") {
+                SettingsActionRow("Incoming call", "Have Maya call you in a few seconds. Lock the ${DeviceWords.noun} to see it ring.") {
                     PillButton("Ring me", { vm.simulateCall() }, small = true, style = ButtonStyle.Outline, modifier = Modifier.testTag("demo-ring"))
                 }
             }

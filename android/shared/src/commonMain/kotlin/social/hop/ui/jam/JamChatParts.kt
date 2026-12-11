@@ -1,5 +1,6 @@
 package social.hop.ui.jam
 
+import social.hop.platform.DeviceWords
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -399,7 +400,7 @@ fun JamLogRow(log: JamLog) {
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "Remove from this phone",
+                    "Remove from ${DeviceWords.thisDevice}",
                     style = HopTheme.type.caption,
                     color = c.danger,
                     modifier = Modifier.clickable { m.logs.remove(log.id) }.padding(vertical = 4.dp),

@@ -1,5 +1,6 @@
 package social.hop.ui.home
 
+import social.hop.platform.DeviceWords
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -352,7 +353,7 @@ private fun BackupCard(onStart: () -> Unit, onDismiss: () -> Unit) {
         Column(Modifier.weight(1f)) {
             Text("Save your backup words", style = HopTheme.type.label, color = c.text, modifier = Modifier.semantics { heading() })
             Spacer(Modifier.height(2.dp))
-            Text("They're the only way back into your account if you lose this phone.", style = HopTheme.type.callout, color = c.secondary)
+            Text("They're the only way back into your account if you lose ${DeviceWords.thisDevice}.", style = HopTheme.type.callout, color = c.secondary)
             Spacer(Modifier.height(Space.m))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
                 PillButton("Save now", onStart, style = ButtonStyle.Ink, small = true, modifier = Modifier.weight(1f).testTag("backup-card-start"))

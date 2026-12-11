@@ -1,5 +1,6 @@
 package social.hop.ui.profile
 
+import social.hop.platform.DeviceWords
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -112,7 +113,7 @@ fun BirthdaySheet(onDismiss: () -> Unit) {
                         when {
                             value == null -> "Birthday removed"
                             value.shown -> "Saved. Friends will see ${value.date.label()}."
-                            else -> "Saved on this phone only"
+                            else -> "Saved on ${DeviceWords.thisDevice} only"
                         },
                     )
                 }
@@ -152,7 +153,7 @@ fun BirthdaySheet(onDismiss: () -> Unit) {
             )
         }
         Text(
-            if (yearOk) "The year stays on this phone. Nobody sees it." else "That year doesn't look right",
+            if (yearOk) "The year stays on ${DeviceWords.thisDevice}. Nobody sees it." else "That year doesn't look right",
             style = HopTheme.type.caption,
             color = if (yearOk) c.secondary else c.danger,
             modifier = Modifier.padding(top = Space.xs),
@@ -160,7 +161,7 @@ fun BirthdaySheet(onDismiss: () -> Unit) {
         Spacer(Modifier.height(Space.l))
         Choice("Friends", "Your friends see the day and month, and get a reminder. Nobody else can read it.", shown, "birthday-shown") { shown = true }
         Hairline()
-        Choice("Only me", "Kept on this phone. Nobody sees it or gets reminded.", !shown, "birthday-private") { shown = false }
+        Choice("Only me", "Kept on ${DeviceWords.thisDevice}. Nobody sees it or gets reminded.", !shown, "birthday-private") { shown = false }
         Hairline()
         Row(
             Modifier.fillMaxWidth().clickable { reminders = !reminders; repo.store.remindersOn = reminders }.padding(vertical = Space.m),

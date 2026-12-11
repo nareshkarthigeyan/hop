@@ -1,5 +1,6 @@
 package social.hop.ui.settings
 
+import social.hop.platform.DeviceWords
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -71,7 +72,7 @@ fun AppearanceSettings() {
         when (fixed) {
             true -> "${local.palette.title} only comes in dark. Your choice here comes back with other themes."
             false -> "${local.palette.title} only comes in light. Your choice here comes back with other themes."
-            null -> "System follows your phone's light or dark setting."
+            null -> "System follows ${DeviceWords.yourDevice}'s light or dark setting."
         },
         Modifier.padding(top = Space.s).testTag("theme-mode-note"),
     )

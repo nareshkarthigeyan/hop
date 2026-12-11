@@ -1,5 +1,6 @@
 package social.hop.ui.messages
 
+import social.hop.platform.DeviceWords
 import social.hop.media.Bitmap
 import social.hop.media.asImageBitmap
 import social.hop.media.height
@@ -1209,7 +1210,7 @@ private fun ReplyQuote(author: String?, text: String?, removed: Boolean, ink: Co
         Column {
             Text(author ?: "Earlier message", style = HopTheme.type.caption.copy(fontWeight = FontWeight.Medium), color = ink, maxLines = 1)
             Text(
-                if (removed) "Message removed" else text ?: "Not on this phone",
+                if (removed) "Message removed" else text ?: "Not on ${DeviceWords.thisDevice}",
                 style = HopTheme.type.caption,
                 color = ink.copy(alpha = 0.75f),
                 maxLines = 1,
@@ -1431,7 +1432,7 @@ private fun SharedPostCard(post: SharedPost, ink: Color, onOpen: () -> Unit, onA
             .padding(2.dp)
             .clip(RoundedCornerShape(14.dp))
             .border(1.dp, ink.copy(alpha = 0.18f), RoundedCornerShape(14.dp))
-            .clickable(enabled = clickable) { if (post.held) onOpen() else container.toast("This post hasn't reached your phone yet") }
+            .clickable(enabled = clickable) { if (post.held) onOpen() else container.toast("This post hasn't reached ${DeviceWords.yourDevice} yet") }
             .padding(10.dp)
             .testTag(if (post.inNetwork) "shared-post" else "shared-post-outside"),
     ) {

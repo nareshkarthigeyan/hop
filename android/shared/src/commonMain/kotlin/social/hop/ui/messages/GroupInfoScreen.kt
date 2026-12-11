@@ -1,5 +1,6 @@
 package social.hop.ui.messages
 
+import social.hop.platform.DeviceWords
 import social.hop.media.Bitmap
 import social.hop.media.asImageBitmap
 import social.hop.media.height
@@ -218,7 +219,7 @@ fun GroupInfoScreen(id: String) {
         val g = state.group
         if (g == null) {
             if (state.loaded) {
-                Text("This group isn't on this phone.", style = HopTheme.type.callout, color = c.secondary, modifier = Modifier.padding(Space.page))
+                Text("This group isn't on ${DeviceWords.thisDevice}.", style = HopTheme.type.callout, color = c.secondary, modifier = Modifier.padding(Space.page))
             } else {
                 CenteredLoader()
             }
@@ -557,7 +558,7 @@ internal fun DeleteChatSheet(name: String, onDismiss: () -> Unit, onDelete: () -
     HopSheet(onDismiss = onDismiss, tag = "delete-chat-sheet") {
         Text("Delete “$name”?", style = HopTheme.type.headline, color = c.text)
         Text(
-            "Its messages, photos and voice messages are removed from this phone. This can't be undone. Others in the group keep theirs.",
+            "Its messages, photos and voice messages are removed from ${DeviceWords.thisDevice}. This can't be undone. Others in the group keep theirs.",
             style = HopTheme.type.callout,
             color = c.secondary,
             modifier = Modifier.padding(top = Space.xs, bottom = Space.m),

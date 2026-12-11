@@ -1,5 +1,6 @@
 package social.hop.ui.network
 
+import social.hop.platform.DeviceWords
 import social.hop.data.model.NetworkHealth
 import social.hop.data.model.PubHealth
 
@@ -30,7 +31,7 @@ object ReachText {
         p.connected && p.lastSyncMs != null -> "Connected now · synced ${ago(p.lastSyncMs, now)}"
         p.connected -> "Connected now"
         p.lastSyncMs != null -> "Not reachable right now · last synced ${ago(p.lastSyncMs, now)}"
-        else -> "Not reachable right now · hasn't synced with this phone yet"
+        else -> "Not reachable right now · hasn't synced with ${DeviceWords.thisDevice} yet"
     }
 
     /** The headline at the top of the screen. */
@@ -39,13 +40,13 @@ object ReachText {
         return when {
             !h.online && h.peers == 0 -> Explained(
                 "You're offline",
-                "Nothing can reach this phone right now. Anything you post is kept here and goes out when you're back online.",
+                "Nothing can reach ${DeviceWords.thisDevice} right now. Anything you post is kept here and goes out when you're back online.",
             )
             pubsUp > 0 -> Explained(
                 "You're reachable",
-                "Your phone is talking to ${plural(pubsUp, "pub")}" +
+                "${DeviceWords.yourDeviceCap} is talking to ${plural(pubsUp, "pub")}" +
                     (if (h.peers > pubsUp) " and ${plural(h.peers - pubsUp, "other peer")}" else "") +
-                    ". New posts go out right away, and friends can get them even after your phone sleeps.",
+                    ". New posts go out right away, and friends can get them even after ${DeviceWords.yourDevice} sleeps.",
             )
             h.peers > 0 -> Explained(
                 "You're reachable through friends",
@@ -53,7 +54,7 @@ object ReachText {
             )
             else -> Explained(
                 "Online, waiting for peers",
-                "Your phone is connected to the internet and looking for friends and pubs. That can take a moment.",
+                "${DeviceWords.yourDeviceCap} is connected to the internet and looking for friends and pubs. That can take a moment.",
             )
         }
     }
@@ -73,7 +74,7 @@ object ReachText {
         }
         return Explained(
             "${plural(following, "person", "people")} you've added, ${plural(friendsOfFriends, "friend of a friend", "friends of friends")}",
-            "Your phone keeps a copy of their posts, and their phones keep copies of each other's. " +
+            "${DeviceWords.yourDeviceCap} keeps a copy of their posts, and their phones keep copies of each other's. " +
                 "A post can hop from phone to phone through friends, so nobody needs a central server to see it.",
         )
     }
@@ -89,15 +90,15 @@ object ReachText {
             )
             h.latestPostPubs > 0 -> Explained(
                 "Your latest post reached ${if (h.latestPostPubs == 1) "a pub" else plural(h.latestPostPubs, "pub")}$age",
-                "Friends can get it from there even while your phone is off.",
+                "Friends can get it from there even while ${DeviceWords.yourDevice} is off.",
             )
             h.pubs.isEmpty() -> Explained(
                 "You're not using a pub$age",
-                "Your latest post reaches friends only while your phone and theirs are online at the same time. Add a pub in Settings to fix that.",
+                "Your latest post reaches friends only while ${DeviceWords.yourDevice} and theirs are online at the same time. Add a pub in Settings to fix that.",
             )
             else -> Explained(
                 "Your latest post hasn't reached a pub yet$age",
-                "It's saved on this phone and goes out as soon as a pub or a friend is reachable.",
+                "It's saved on ${DeviceWords.thisDevice} and goes out as soon as a pub or a friend is reachable.",
             )
         }
     }

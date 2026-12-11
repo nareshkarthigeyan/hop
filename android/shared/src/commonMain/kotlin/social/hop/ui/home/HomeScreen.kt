@@ -1,5 +1,6 @@
 package social.hop.ui.home
 
+import social.hop.platform.DeviceWords
 import social.hop.ui.common.LocalAppContainer
 import social.hop.ui.tabSwipe
 import androidx.compose.foundation.background
@@ -289,7 +290,7 @@ fun ComposeFab(onClick: () -> Unit, modifier: Modifier = Modifier) {
 fun ReachBanner(reach: Reach, onInvite: () -> Unit) {
     val c = HopTheme.colors
     val (title, body) = when (reach) {
-        Reach.Offline -> "You're offline" to "Anything you post is saved on this phone and goes out when you're back online."
+        Reach.Offline -> "You're offline" to "Anything you post is saved on ${DeviceWords.thisDevice} and goes out when you're back online."
         Reach.Alone -> "Nobody to sync with yet" to "Hop connects phone to phone. Invite a friend and you'll see each other's posts."
         Reach.Waiting -> "Your friends' phones aren't reachable right now" to "That's normal when they're asleep or offline. Your posts are saved and reach them when one comes online."
     }

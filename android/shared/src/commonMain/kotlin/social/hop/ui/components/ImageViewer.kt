@@ -1,5 +1,6 @@
 package social.hop.ui.components
 
+import social.hop.platform.DeviceWords
 import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
@@ -149,7 +150,7 @@ fun ImageViewer(request: ViewerRequest, onDismiss: () -> Unit) {
                             scope.launch {
                                 val bytes = container.images.bytes(image.hash)
                                 val ok = bytes != null && GallerySaver.save(context, bytes, "hop-${image.hash.take(12)}")
-                                container.toast(if (ok) "Saved to Pictures/Hop" else "Couldn't save. The photo may not be on this phone yet.")
+                                container.toast(if (ok) "Saved to Pictures/Hop" else "Couldn't save. The photo may not be on ${DeviceWords.thisDevice} yet.")
                             }
                         },
                         tint = HopTheme.colors.onStage, modifier = Modifier.testTag("viewer-save"),

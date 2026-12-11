@@ -1,5 +1,6 @@
 package social.hop.ui.thread
 
+import social.hop.platform.DeviceWords
 import social.hop.ui.mascot.MascotPose
 import social.hop.ui.mascot.MascotEmptyState
 import androidx.compose.foundation.background
@@ -135,7 +136,7 @@ fun ThreadScreen(id: String, sharedKey: String?) {
             val t = state.thread
             when {
                 state.loading -> CenteredLoader()
-                t == null -> MascotEmptyState(MascotPose.Worried, "Couldn't load this", state.error ?: "This post isn't on your phone.", action = "Try again", onAction = { vm.load() })
+                t == null -> MascotEmptyState(MascotPose.Worried, "Couldn't load this", state.error ?: "This post isn't on ${DeviceWords.yourDevice}.", action = "Try again", onAction = { vm.load() })
                 else -> LazyColumn(Modifier.fillMaxSize().testTag("thread"), state = listState) {
                     items(t.ancestors, key = { "a-" + it.id }) { p ->
                         PostRow(p, actions, connectBelow = true, connectAbove = p != t.ancestors.first(), divider = false, showReplyContext = false)

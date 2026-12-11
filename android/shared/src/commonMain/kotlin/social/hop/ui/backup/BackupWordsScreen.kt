@@ -1,5 +1,6 @@
 package social.hop.ui.backup
 
+import social.hop.platform.DeviceWords
 import social.hop.ui.mascot.MascotPose
 import social.hop.ui.mascot.Mascot
 import androidx.compose.animation.AnimatedContent
@@ -212,7 +213,7 @@ fun BackupWordsScreen() {
                             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                                 Mascot(MascotPose.Worried, width = 200.dp, height = 120.dp)
                             }
-                            Title("Save your backup words", "24 words are the only way back into your account if you lose this phone. There's no password and no one to reset it.")
+                            Title("Save your backup words", "24 words are the only way back into your account if you lose ${DeviceWords.thisDevice}. There's no password and no one to reset it.")
                             Spacer(Modifier.height(Space.l))
                             BackupWarning()
                             Spacer(Modifier.height(Space.l))

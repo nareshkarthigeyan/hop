@@ -1,5 +1,6 @@
 package social.hop.ui.profile
 
+import social.hop.platform.DeviceWords
 import social.hop.ui.tabSwipe
 import social.hop.ui.awaitSidewaysSwipe
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -624,9 +625,9 @@ fun ProfileScreen(feed: String?, sharedKey: String?, isTab: Boolean = false) {
                         body = when (tab) {
                             MEDIA_TAB -> when {
                                 p.isMe -> "Your photos show up here as a grid: what you share as media, and the pictures in your posts."
-                                else -> "$who shared any media that has reached your phone."
+                                else -> "$who shared any media that has reached ${DeviceWords.yourDevice}."
                             }
-                            POSTS_TAB -> if (p.isMe) "Your first post reaches your friends the next time their phones meet yours." else "$who posted anything that has reached your phone."
+                            POSTS_TAB -> if (p.isMe) "Your first post reaches your friends the next time their phones meet yours." else "$who posted anything that has reached ${DeviceWords.yourDevice}."
                             2 -> "$who replied to anyone yet."
                             else -> "$who liked anything yet."
                         },
@@ -696,7 +697,7 @@ fun ProfileScreen(feed: String?, sharedKey: String?, isTab: Boolean = false) {
             title = { Text("Block ${p?.name}?", style = HopTheme.type.title, color = c.text) },
             text = {
                 Text(
-                    "They'll stop being your friend, and you won't see their posts, replies or notifications. Their messages and calls won't reach you. This stays on your phone; they aren't told.",
+                    "They'll stop being your friend, and you won't see their posts, replies or notifications. Their messages and calls won't reach you. This stays on ${DeviceWords.yourDevice}; they aren't told.",
                     style = HopTheme.type.callout, color = c.secondary,
                 )
             },

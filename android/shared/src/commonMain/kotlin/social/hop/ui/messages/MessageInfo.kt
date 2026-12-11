@@ -1,5 +1,6 @@
 package social.hop.ui.messages
 
+import social.hop.platform.DeviceWords
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -123,7 +124,7 @@ private fun InfoRow(label: String, value: String, tag: String) {
 private fun Footnote(receiptsOn: Boolean) {
     Text(
         if (receiptsOn) {
-            "Times are when this phone learnt them. People who turned read receipts off, or use an older Hop, never show as read."
+            "Times are when ${DeviceWords.thisDevice} learnt them. People who turned read receipts off, or use an older Hop, never show as read."
         } else {
             "Your read receipts are off, so you don't see who has read your messages either. Turn them on in Settings › Privacy & safety."
         },

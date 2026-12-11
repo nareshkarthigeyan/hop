@@ -1,5 +1,6 @@
 package social.hop.ui.discover.graph
 
+import social.hop.platform.DeviceWords
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -101,7 +102,7 @@ private fun ViaLine(p: Profile, via: List<Profile>, loaded: Boolean, onOpen: (Pr
     val first = p.name.substringBefore(' ')
     val plain = when {
         p.isMe -> "You in the middle, your friends around you, and theirs further out."
-        p.hop == 1 -> "You're friends: $first's posts come straight to your phone."
+        p.hop == 1 -> "You're friends: $first's posts come straight to ${DeviceWords.yourDevice}."
         !loaded -> " "
         via.isEmpty() -> "A friend's phone carries $first's posts to yours."
         else -> null

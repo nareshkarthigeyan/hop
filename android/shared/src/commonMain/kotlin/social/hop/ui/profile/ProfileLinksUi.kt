@@ -1,5 +1,6 @@
 package social.hop.ui.profile
 
+import social.hop.platform.DeviceWords
 import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -194,8 +195,8 @@ fun rememberLinkOpener(): (ProfileLink) -> Unit {
             }
             when (val t = ProfileLinks.target(link.url)) {
                 is LinkTarget.Browser -> nav.browser(t.url)
-                is LinkTarget.Email -> external(t.uri, "No email app on this phone")
-                is LinkTarget.Upi -> external(t.uri, "No UPI app on this phone")
+                is LinkTarget.Email -> external(t.uri, "No email app on ${DeviceWords.thisDevice}")
+                is LinkTarget.Upi -> external(t.uri, "No UPI app on ${DeviceWords.thisDevice}")
                 LinkTarget.Refused -> container.toast("Hop won't open this link")
             }
         }

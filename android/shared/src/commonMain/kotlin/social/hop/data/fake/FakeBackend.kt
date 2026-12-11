@@ -1,5 +1,6 @@
 package social.hop.data.fake
 
+import social.hop.platform.DeviceWords
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -615,7 +616,7 @@ class FakeBackend(
     }
 
     override suspend fun thread(id: MsgId): Thread = io {
-        val p = postsById[id] ?: throw HopException.NotFound("This post hasn't reached your phone")
+        val p = postsById[id] ?: throw HopException.NotFound("This post hasn't reached ${DeviceWords.yourDevice}")
         val ancestors = ArrayList<Post>()
         var cursor = p.replyTo?.let { postsById[it] }
         var guard = 0
@@ -1201,7 +1202,7 @@ class FakeBackend(
         ts = msg.ts,
     )
 
-    private fun requireGroup(id: String): GroupRec = groupRecs[id] ?: throw HopException.NotFound("This group isn't on this phone")
+    private fun requireGroup(id: String): GroupRec = groupRecs[id] ?: throw HopException.NotFound("This group isn't on ${DeviceWords.thisDevice}")
 
     private fun requireAdmin(g: GroupRec) {
         if (!g.isAdmin(requireMe())) throw HopException.Invalid("Only admins can do that")
@@ -2387,7 +2388,7 @@ class FakeBackend(
                 social.hop.data.model.ChatMedia(hash, mi.kind, mi.mime, mi.width, mi.height, mi.durationMs.coerceAtMost(social.hop.data.model.ChatLimits.VOICE_MAX_MS), mi.data.size + 16, mi.preview, true)
             }
             val shared = input.sharedPostId?.let { pid ->
-                val p = postsById[pid] ?: throw HopException.NotFound("That post isn't on this phone")
+                val p = postsById[pid] ?: throw HopException.NotFound("That post isn't on ${DeviceWords.thisDevice}")
                 social.hop.data.model.SharedPost(p.id, profileLocked(p.author), p.text.orEmpty(), p.ts, p.images.size, inNetwork = true, held = true)
             }
             if (text.isEmpty() && media.isEmpty() && shared == null) throw HopException.Invalid("Write something first")

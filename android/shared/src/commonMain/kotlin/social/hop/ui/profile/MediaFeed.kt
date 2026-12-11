@@ -1,5 +1,6 @@
 package social.hop.ui.profile
 
+import social.hop.platform.DeviceWords
 import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
@@ -52,7 +53,7 @@ fun ProfileMediaFeed(
             listState = list,
             contentPadding = PaddingValues(bottom = 24.dp),
             testTag = "media-feed",
-            empty = { EmptyState(title = "No media yet", body = "Nothing here has reached your phone yet.") },
+            empty = { EmptyState(title = "No media yet", body = "Nothing here has reached ${DeviceWords.yourDevice} yet.") },
         )
     }
 }

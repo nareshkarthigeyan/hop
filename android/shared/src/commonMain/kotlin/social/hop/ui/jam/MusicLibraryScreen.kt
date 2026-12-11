@@ -1,5 +1,6 @@
 package social.hop.ui.jam
 
+import social.hop.platform.DeviceWords
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -302,7 +303,7 @@ fun PlaylistScreen(id: String) {
     if (p == null) {
         Column(Modifier.fillMaxSize().background(HopTheme.colors.background)) {
             HopTopBar("Playlist", onBack = nav::back)
-            EmptyState("That playlist is gone", "It was removed on this phone.")
+            EmptyState("That playlist is gone", "It was removed on ${DeviceWords.thisDevice}.")
         }
         return
     }
@@ -492,7 +493,7 @@ fun SendPlaylistScreen(id: String) {
         }
         val t = targets
         when {
-            p == null -> EmptyState("That playlist is gone", "It was removed on this phone.")
+            p == null -> EmptyState("That playlist is gone", "It was removed on ${DeviceWords.thisDevice}.")
             t == null -> CenteredLoader()
             t.isEmpty() -> EmptyState("No chats yet", "Add a friend or start a group first.")
             else -> LazyColumn(Modifier.fillMaxSize().navigationBarsPadding()) {

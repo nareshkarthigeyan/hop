@@ -1,5 +1,6 @@
 package social.hop.ui.call
 
+import social.hop.platform.DeviceWords
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -121,7 +122,7 @@ fun rememberCallLogCallBack(): (CallLogEntry) -> Unit {
                 val groupId = e.groupId
                 if (groupId != null) {
                     val group = runCatching { container.backend.groups() }.getOrNull()?.firstOrNull { it.id == groupId }
-                    if (group == null) container.toast("This group isn't on this phone") else callGroup(group, e.video)
+                    if (group == null) container.toast("This group isn't on ${DeviceWords.thisDevice}") else callGroup(group, e.video)
                 } else {
                     val peer = e.peer?.let { f -> runCatching { container.backend.profile(f) }.getOrNull() }
                     if (peer == null) container.toast("Couldn't find who that was") else callPerson(peer, e.video)

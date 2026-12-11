@@ -1,5 +1,6 @@
 package social.hop.ui.messages
 
+import social.hop.platform.DeviceWords
 import social.hop.media.asImageBitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -481,7 +482,7 @@ fun GroupChatScreen(id: String) {
         if (state.group?.iAmMember == true) social.hop.ui.call.OngoingGroupCallBanner(id)
         when {
             state.loading || (ts.loading && state.group != null) -> Box(Modifier.weight(1f)) { CenteredLoader() }
-            state.group == null -> Box(Modifier.weight(1f)) { EmptyState("Group not found", state.error ?: "It may have been left on this phone.") }
+            state.group == null -> Box(Modifier.weight(1f)) { EmptyState("Group not found", state.error ?: "It may have been left on ${DeviceWords.thisDevice}.") }
             else -> ChatThread(
                 thread,
                 ts,

@@ -1,5 +1,6 @@
 package social.hop.ui.messages
 
+import social.hop.platform.DeviceWords
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -106,5 +107,5 @@ fun ChatWallpaperSettings() {
         withDefault = false,
         modifier = Modifier.fillMaxWidth().padding(horizontal = Space.page, vertical = Space.s).testTag("chat-wallpaper-default"),
     )
-    social.hop.ui.settings.SettingsFootnote("For every chat without its own. Pick one for a single chat from its ⋯ menu. Only on this phone.", Modifier.padding(top = Space.s))
+    social.hop.ui.settings.SettingsFootnote("For every chat without its own. Pick one for a single chat from its ⋯ menu. Only on ${DeviceWords.thisDevice}.", Modifier.padding(top = Space.s))
 }

@@ -1,5 +1,6 @@
 package social.hop.ui.compose
 
+import social.hop.platform.DeviceWords
 import social.hop.media.Bitmap
 import social.hop.media.asImageBitmap
 import social.hop.media.height
@@ -897,7 +898,7 @@ private fun audienceLine(me: Profile?, replyTo: Post?): String {
     if (replyTo != null) return "Your reply travels with the post, friend to friend."
     val n = me.followersCount
     return when (n) {
-        0 -> "Signed on this phone. It travels when a friend's phone syncs with yours."
+        0 -> "Signed on ${DeviceWords.thisDevice}. It travels when a friend's phone syncs with yours."
         1 -> "Goes to your 1 friend first, then to their friends."
         else -> "Goes to your $n friends first, then to their friends."
     }

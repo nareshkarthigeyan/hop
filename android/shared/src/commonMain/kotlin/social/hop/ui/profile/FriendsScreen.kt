@@ -1,5 +1,6 @@
 package social.hop.ui.profile
 
+import social.hop.platform.DeviceWords
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -166,7 +167,7 @@ fun FriendsScreen(feed: String, which: String) {
                     item("empty") {
                         when (list) {
                             FriendsList.Friends -> EmptyState(
-                                if (state.unknown) "Not on your phone" else "No friends yet",
+                                if (state.unknown) "Not on ${DeviceWords.yourDevice}" else "No friends yet",
                                 if (state.unknown) "You can see the friends of people you're friends with, or have asked to be."
                                 else "Friends are people who added each other. Invite someone, or add a friend of a friend.",
                             )

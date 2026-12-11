@@ -1,5 +1,6 @@
 package social.hop.ui.components
 
+import social.hop.platform.DeviceWords
 import social.hop.platform.openUrl
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.animation.core.Animatable
@@ -291,7 +292,7 @@ fun LinkPreviewSetting() {
         Column(Modifier.weight(1f)) {
             Text("Link previews", style = HopTheme.type.headline, color = c.text)
             Text(
-                "Show a title and picture for links. Your phone fetches them, so the site sees your IP address.",
+                "Show a title and picture for links. ${DeviceWords.yourDeviceCap} fetches them, so the site sees your IP address.",
                 style = HopTheme.type.callout,
                 color = c.secondary,
                 modifier = Modifier.padding(top = 2.dp),

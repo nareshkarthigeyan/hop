@@ -1,5 +1,6 @@
 package social.hop.ui.discover
 
+import social.hop.platform.DeviceWords
 import social.hop.ui.tabSwipe
 import social.hop.ui.Routes
 import androidx.compose.foundation.background
@@ -291,7 +292,7 @@ fun DiscoverScreen(initialQuery: String? = null, showBack: Boolean = false) {
         androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().then(if (showBack) Modifier else Modifier.tabSwipe(Routes.DISCOVER))) {
         when {
             state.query.isNotBlank() -> SearchResultsList(state, results, actions, onPerson = { nav.profile(it.feed) }, onFollow = vm::follow)
-            searchOpen -> EmptyState("Search around you", "People and posts within two hops of you: what your phone already holds.")
+            searchOpen -> EmptyState("Search around you", "People and posts within two hops of you: what ${DeviceWords.yourDevice} already holds.")
             state.loading -> CenteredLoader()
             state.error != null -> ErrorState(state.error!!, onRetry = { vm.load() })
             else -> MascotRefreshBox(refreshing = state.refreshing, onRefresh = { vm.load(refreshing = true) }) {
@@ -518,7 +519,7 @@ private fun SearchResultsList(
     if (results.people.isEmpty() && results.posts.isEmpty()) {
         EmptyState(
             "Nothing for “${state.query}”",
-            "Search covers everyone within two hops of you: the posts and people your phone already holds.",
+            "Search covers everyone within two hops of you: the posts and people ${DeviceWords.yourDevice} already holds.",
         )
         return
     }

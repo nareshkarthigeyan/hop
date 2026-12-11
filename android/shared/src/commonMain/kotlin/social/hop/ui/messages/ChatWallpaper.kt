@@ -1,5 +1,6 @@
 package social.hop.ui.messages
 
+import social.hop.platform.DeviceWords
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -195,7 +196,7 @@ fun WallpaperSheet(chat: String, onDismiss: () -> Unit) {
     HopSheet(onDismiss, tag = "wallpaper-sheet") {
         Text("Wallpaper", style = HopTheme.type.title, color = HopTheme.colors.text)
         Text(
-            "Only on this phone. \"Auto\" follows the default in Settings → Chats.",
+            "Only on ${DeviceWords.thisDevice}. \"Auto\" follows the default in Settings → Chats.",
             style = HopTheme.type.callout,
             color = HopTheme.colors.secondary,
             modifier = Modifier.padding(top = 2.dp, bottom = Space.l),

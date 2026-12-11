@@ -1,5 +1,6 @@
 package social.hop.ui.onboarding
 
+import social.hop.platform.DeviceWords
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -75,7 +76,7 @@ object Consent {
         Point(
             "consent-words",
             "Losing your backup words means losing your account",
-            "If you lose this phone and your 24 backup words, nobody can recover your account, and nobody can delete it either. Your posts stay on friends' phones and pubs. If you want it gone, use Delete account in Settings while you still can.",
+            "If you lose ${DeviceWords.thisDevice} and your 24 backup words, nobody can recover your account, and nobody can delete it either. Your posts stay on friends' phones and pubs. If you want it gone, use Delete account in Settings while you still can.",
         ),
         Point(
             "consent-warranty",
