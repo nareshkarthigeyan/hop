@@ -79,7 +79,12 @@ class AppContainer(
     /** Karma totals for what is on screen, and my tier-ups. */
     val karma = social.hop.data.KarmaRepository(this.backend, scope).also { it.start() }
 
-    val session = Session(backend, prefs) { applyMediaSettings(); syncDefaultPubs() }
+    /** fix091: game moves on their way, kept on disk until the core has them. */
+    val gameOutbox = social.hop.data.GameOutbox(
+        this.backend, scope, context?.filesDir?.let { java.io.File(it, "game-outbox.json") }, clock,
+    ) { chat -> social.hop.ui.messages.ChatApps.touched(chat) }
+
+    val session = Session(backend, prefs) { applyMediaSettings(); syncDefaultPubs(); gameOutbox.resume() }
 
     /** Default pubs (baked list, refreshed daily from GitHub). Not in demo mode. */
     val defaultPubs = social.hop.data.DefaultPubs(
