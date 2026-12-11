@@ -765,8 +765,9 @@ class FakeBackend(
             clock() to id
         }
         emitChat(feed)
-        if (kind != 0) emit(HopEvent.ChatApp(feed, feed, kind, id, data))
+        // The core's order: the nudge, then the kind record that follows it in the feed.
         emit(HopEvent.Nudged(feed, ts))
+        if (kind != 0) emit(HopEvent.ChatApp(feed, feed, kind, id, data))
     }
 
     override suspend fun chatCardSend(chat: String, kind: Int, text: String, data: String): social.hop.data.model.ChatItem {

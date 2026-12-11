@@ -6,6 +6,10 @@ import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -13,6 +17,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import social.hop.AppContainer
 import social.hop.data.NudgeKind
@@ -69,6 +74,15 @@ class NudgeCenter(private val context: Context?, private val container: AppConta
     fun dismiss() {
         _incoming.value = null
     }
+
+    /**
+     * Watches [events] for kind records on a collector of its own. The core reports a nudge
+     * ([HopEvent.Nudged]) before the kind record that follows it in the feed, so a caller that
+     * waits in [received] from inside its own event loop would never see the kind (#124: a Wave
+     * popped up as a poke).
+     */
+    fun listen(scope: CoroutineScope, events: Flow<HopEvent>): Job =
+        scope.launch(start = CoroutineStart.UNDISPATCHED) { events.collect { runCatching { onEvent(it) } } }
 
     /** Events: a kind record ahead of (or just after) its nudge. */
     fun onEvent(event: HopEvent) {

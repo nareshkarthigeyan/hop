@@ -70,22 +70,27 @@ object Trivia {
         }
     }
 
-    data class Player(val feed: FeedId, val answers: List<Int>) {
-        val done: Boolean get() = answers.none { it < 0 }
+    data class Player(val feed: FeedId, val answers: List<Int>, val left: Boolean = false) {
+        val done: Boolean get() = left || answers.none { it < 0 }
         fun score(round: List<Question>): Int = answers.indices.count { answers[it] == round[it].answer }
         /** The next question to answer, or -1 when done. */
-        val next: Int get() = answers.indexOfFirst { it < 0 }
+        val next: Int get() = if (left) -1 else answers.indexOfFirst { it < 0 }
     }
 
     /** Each player's answers ({"q": 0-4, "a": 0-3}); a question's first answer counts. */
     fun play(moves: List<Pair<FeedId, JSONObject>>): Map<FeedId, Player> {
         val out = LinkedHashMap<FeedId, Player>()
         for ((who, m) in moves) {
+            if (GameRecords.isLeave(m)) { // #124: stops their round
+                val p = out[who] ?: Player(who, List(ROUND) { -1 })
+                if (!p.done) out[who] = p.copy(left = true)
+                continue
+            }
             val q = m.optInt("q", -1)
             val a = m.optInt("a", -1)
             if (q !in 0 until ROUND || a !in 0..3) continue
             val p = out[who] ?: Player(who, List(ROUND) { -1 })
-            if (p.answers[q] >= 0) continue
+            if (p.left || p.answers[q] >= 0) continue
             out[who] = p.copy(answers = p.answers.toMutableList().also { it[q] = a })
         }
         return out

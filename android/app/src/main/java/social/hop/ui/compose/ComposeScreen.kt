@@ -139,7 +139,14 @@ data class ComposeState(
     val quiet: Boolean = false,
     /** profile: my profile is private (#76), so media goes to friends only. */
     val privateProfile: Boolean = false,
+    /** #124: the doodle canvas is open. */
+    val doodling: Boolean = false,
 ) {
+    /** #124: the doodle attached to the post, if any (one at a time). */
+    val doodle: Attachment? get() = images.firstOrNull { it.doodle }
+    /** A doodle goes on a new post, a reply or a quote, as one of its pictures (not with a poll). */
+    val canDoodle: Boolean get() = !isMedia && poll == null && (roomForImages > 0 || doodle != null)
+
     val parts: List<String> get() = listOf(text) + more
     val isMedia: Boolean get() = mode == ComposeMode.Media
     /** Threads are for plain posts and replies; a poll stays one post, and a caption is one post. */
@@ -174,7 +181,13 @@ data class ComposeState(
 }
 
 /** An image in the composer: shown at once, encoded to WebP in the background. */
-data class Attachment(val key: Long, val thumb: Bitmap, val input: ImageInput? = null)
+data class Attachment(
+    val key: Long,
+    val thumb: Bitmap,
+    val input: ImageInput? = null,
+    /** #124: drawn in the composer; tapping it opens the canvas again. */
+    val doodle: Boolean = false,
+)
 
 class ComposeViewModel(
     private val container: AppContainer,
@@ -203,6 +216,14 @@ class ComposeViewModel(
     init {
         // growth: a share from another app ("Share to Hop → New post") fills a new post.
         if (replyToId == null && quoteId == null) social.hop.ui.share.ShareDraft.applyTo(container, viewModelScope, ::onText, ::addImages)
+        // #124: a saved draft's doodle comes back as its picture.
+        if (draft?.doodle == true) {
+            viewModelScope.launch {
+                val bmp = withContext(Dispatchers.IO) { container.doodleDrafts.load(draft.id) } ?: return@launch
+                doodleBase = bmp
+                setDoodle(bmp, fromDraft = true)
+            }
+        }
         viewModelScope.launch {
             val me = runCatching { container.backend.me() }.getOrNull()
             val reply = replyToId?.let { id -> runCatching { container.backend.thread(id).post }.getOrNull() }
@@ -387,7 +408,58 @@ class ComposeViewModel(
         }
     }
 
-    fun removeImage(key: Long) = _state.update { s -> s.copy(images = s.images.filterNot { it.key == key }) }
+    fun removeImage(key: Long) {
+        if (_state.value.doodle?.key == key) {
+            doodleHistory.clear()
+            doodleBase = null
+            doodleFull = null
+        }
+        _state.update { s -> s.copy(images = s.images.filterNot { it.key == key }) }
+    }
+
+    // ---- Doodles (#124) -------------------------------------------------------
+
+    /** The strokes of this post's doodle, so it can be opened again and changed. */
+    val doodleHistory = social.hop.data.DoodleHistory()
+    /** A doodle from a saved draft: its strokes are gone, so it comes back as the canvas's picture. */
+    var doodleBase: Bitmap? = null
+        private set
+    /** The doodle at full size, kept for a saved draft. */
+    private var doodleFull: Bitmap? = null
+
+    /** Steps in [doodleHistory] when the canvas opened: closing it without Done takes back what came after. */
+    private var doodleSteps = 0
+
+    fun openDoodle() {
+        doodleSteps = doodleHistory.size
+        _state.update { s -> if (s.canDoodle) s.copy(doodling = true) else s }
+    }
+
+    fun closeDoodle() {
+        while (doodleHistory.size > doodleSteps && doodleHistory.undo()) Unit
+        _state.update { it.copy(doodling = false) }
+    }
+
+    /** The canvas is done: [bitmap] replaces the post's doodle (or is added as a new picture). */
+    fun setDoodle(bitmap: Bitmap, fromDraft: Boolean = false) {
+        if (!fromDraft) doodleFull = bitmap
+        val old = _state.value.doodle
+        val a = Attachment(old?.key ?: nextKey++, ImageCodec.scaleToFit(bitmap, 360), null, doodle = true)
+        _state.update { s ->
+            s.copy(
+                doodling = false,
+                images = if (old != null) s.images.map { if (it.key == old.key) a else it } else s.images + a,
+            )
+        }
+        viewModelScope.launch {
+            runCatching { withContext(Dispatchers.Default) { ImageCodec.postImage(bitmap) } }
+                .onSuccess { input -> _state.update { s -> s.copy(images = s.images.map { if (it.key == a.key && it.thumb === a.thumb) it.copy(input = input) else it }) } }
+                .onFailure {
+                    _state.update { s -> s.copy(images = s.images.filterNot { it.key == a.key }) }
+                    container.toast("Couldn't prepare the doodle")
+                }
+        }
+    }
 
     fun toast(msg: String) = container.toast(msg)
 
@@ -435,15 +507,27 @@ class ComposeViewModel(
             poll = s.poll,
             updatedAt = container.clock(),
             more = s.more.filter { it.isNotBlank() },
+            doodle = s.doodle != null,
         )
         if (d.isEmpty) {
             s.draftId?.let(container.feedLocal::deleteDraft)
+            s.draftId?.let(container.doodleDrafts::delete)
             return if (s.draftId != null) "Draft deleted" else null
         }
-        val unchanged = draft != null && draft.text == d.text && draft.poll == d.poll && draft.more == d.more
+        // #124: the doodle stays with the draft (other pictures don't).
+        val full = doodleFull
+        val doodleChanged = full != null || (draft?.doodle == true && !d.doodle)
+        val unchanged = draft != null && draft.text == d.text && draft.poll == d.poll && draft.more == d.more && !doodleChanged
         if (unchanged) return null
+        if (full != null) {
+            val keep = container.feedLocal.state.value.drafts.map { it.id }
+            container.scope.launch { container.doodleDrafts.save(d.id, full, keep) }
+        } else if (!d.doodle) {
+            container.doodleDrafts.delete(d.id)
+        }
         container.feedLocal.saveDraft(d)
-        return if (s.images.isNotEmpty() || s.media.isNotEmpty()) "Saved to drafts. Pictures aren't kept in drafts." else "Saved to drafts"
+        val photos = s.images.count { !it.doodle } + s.media.size
+        return if (photos > 0) "Saved to drafts. Only doodles are kept with drafts, not photos." else "Saved to drafts"
     }
 
     fun send() {
@@ -468,6 +552,7 @@ class ComposeViewModel(
             }
                 .onSuccess { post ->
                     s.draftId?.let(container.feedLocal::deleteDraft)
+                    s.draftId?.let(container.doodleDrafts::delete)
                     container.justPosted.value = post.id
                     val extra = s.more.count { it.isNotBlank() }
                     if (extra > 0) container.toast("Thread of ${extra + 1} posted")
@@ -667,7 +752,7 @@ fun ComposeScreen(replyTo: String?, quote: String?, draft: String? = null, start
                     }
                     if (state.images.isNotEmpty()) {
                         Spacer(Modifier.height(Space.m))
-                        Attachments(state.images, vm::removeImage)
+                        Attachments(state.images, vm::removeImage, onDoodle = vm::openDoodle)
                     }
                     state.quote?.let { q ->
                         Spacer(Modifier.height(Space.m))
@@ -745,6 +830,28 @@ fun ComposeScreen(replyTo: String?, quote: String?, draft: String? = null, start
                     )
                 }
             }
+            if (!state.isMedia) {
+                // #124: draw something; it goes on the post as one of its pictures.
+                Box(
+                    Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .clickable(enabled = state.canDoodle) { haptics.select(); keyboard?.hide(); vm.openDoodle() }
+                        .testTag("add-doodle"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        social.hop.ui.messages.ChatIcons.Brush,
+                        if (state.doodle != null) "Change the doodle" else "Add a doodle",
+                        Modifier.size(22.dp),
+                        tint = when {
+                            state.doodle != null -> c.accentText
+                            state.canDoodle -> c.text
+                            else -> c.tertiary
+                        },
+                    )
+                }
+            }
             if (state.canThread) {
                 Box(
                     Modifier
@@ -769,6 +876,16 @@ fun ComposeScreen(replyTo: String?, quote: String?, draft: String? = null, start
             CharacterRing(state.length, state.limit)
         }
         }
+    }
+    // #124: the chat's doodle canvas, for a picture on the post.
+    if (state.doodling) {
+        social.hop.ui.messages.DoodleEditor(
+            vm.doodleBase,
+            onSend = { vm.setDoodle(it) },
+            onDismiss = vm::closeDoodle,
+            history = vm.doodleHistory,
+            doneLabel = "Done",
+        )
     }
 }
 
@@ -828,22 +945,34 @@ private fun ReplyContext(post: Post) {
 }
 
 @Composable
-private fun Attachments(images: List<Attachment>, onRemove: (Long) -> Unit) {
+private fun Attachments(images: List<Attachment>, onRemove: (Long) -> Unit, onDoodle: () -> Unit = {}) {
     val c = HopTheme.colors
     Row(Modifier.horizontalScroll(rememberScrollState()).testTag("attachments"), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
         images.forEach { a ->
             key(a.key) {
                 val bmp = remember(a.thumb) { a.thumb.asImageBitmap() }
-                Box(Modifier.size(96.dp).testTag("attachment")) {
+                Box(Modifier.size(96.dp).testTag(if (a.doodle) "attachment-doodle" else "attachment")) {
                     Image(
                         bmp,
-                        null,
+                        if (a.doodle) "Doodle. Tap to change it" else null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .fillMaxSize()
                             .clip(ImageShape)
-                            .border(1.dp, c.hairline, ImageShape),
+                            .border(1.dp, c.hairline, ImageShape)
+                            .then(if (a.doodle) Modifier.clickable(onClick = onDoodle) else Modifier),
                     )
+                    if (a.doodle) {
+                        // #124: a doodle can be opened again and changed.
+                        Box(
+                            Modifier
+                                .align(Alignment.BottomStart)
+                                .padding(5.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.55f))
+                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                        ) { Text("Edit", style = HopTheme.type.caption, color = Color.White) }
+                    }
                     if (a.input == null) {
                         Box(Modifier.fillMaxSize().clip(ImageShape).background(c.background.copy(alpha = 0.35f)), contentAlignment = Alignment.Center) {
                             ThinSpinner(18.dp, c.text)

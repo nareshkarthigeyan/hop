@@ -84,10 +84,10 @@ object HopWords {
         return out
     }
 
-    data class Player(val feed: FeedId, val guesses: List<String>, val solved: Boolean) {
-        val done: Boolean get() = solved || guesses.size >= TRIES
-        /** "3/6", or "X/6" when out of tries. */
-        val result: String get() = if (solved) "${guesses.size}/$TRIES" else if (done) "X/$TRIES" else "${guesses.size}/$TRIES"
+    data class Player(val feed: FeedId, val guesses: List<String>, val solved: Boolean, val left: Boolean = false) {
+        val done: Boolean get() = solved || left || guesses.size >= TRIES
+        /** "3/6", "X/6" when out of tries, "left" when they left the game. */
+        val result: String get() = if (solved) "${guesses.size}/$TRIES" else if (left) "left" else if (done) "X/$TRIES" else "${guesses.size}/$TRIES"
     }
 
     /** Each player's guesses ({"w": word}), up to six, stopping once solved. Bad guesses are ignored. */
@@ -95,6 +95,11 @@ object HopWords {
         val answer = wordFor(day)
         val out = LinkedHashMap<FeedId, Player>()
         for ((who, m) in moves) {
+            if (GameRecords.isLeave(m)) { // #124: stops their round
+                val p = out[who] ?: Player(who, emptyList(), false)
+                if (!p.done) out[who] = p.copy(left = true)
+                continue
+            }
             val w = clean(m.optString("w")) ?: continue
             val p = out[who] ?: Player(who, emptyList(), false)
             if (p.done) continue
@@ -112,5 +117,5 @@ object HopWords {
 
     /** The board: solved first, fewest guesses first, then the rest by progress. */
     fun ranking(players: Collection<Player>): List<Player> =
-        players.sortedWith(compareBy<Player>({ !it.solved }, { if (it.solved) it.guesses.size else -it.guesses.size }, { it.feed }))
+        players.sortedWith(compareBy<Player>({ !it.solved }, { it.left }, { if (it.solved) it.guesses.size else -it.guesses.size }, { it.feed }))
 }

@@ -1311,6 +1311,11 @@ ChatBody = … | 30..=49 App { target: MsgId, data: bytes ≤ 4096 }   // the va
   `next` (whose turn it becomes) for the "your move" notification; it is never trusted for
   the rules. Chess follows full FIDE rules; threefold repetition and the 50-move rule end the
   game as a draw automatically.
+  Since 0.9.1 any game also takes `{"leave": true}`: a grid player (or, while the second side
+  is open, anyone but the starter) ends the game with no winner; in Hop Words and trivia it ends
+  only the author's round; a seated chess player resigns, and while a chess seat is open anyone
+  unseated ends the game with no winner. `{"ping": true, "next": feed or "*"}` asks someone (or
+  anyone, `*`) to play; it is not a move. Apps before 0.9.1 ignore both when playing the moves.
 - **Live canvas** (card 33, strokes 44): strokes stream as `{"id", "i" piece index, "c" ARGB,
   "w" width in 1/10000 of the canvas, "p": [x, y, ...] in 0..10000, "e" eraser}`; pieces of one
   stroke repeat their joining point. `{"undo": id}` takes back the author's stroke; `{"clear":
