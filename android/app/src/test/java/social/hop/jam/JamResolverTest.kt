@@ -140,9 +140,32 @@ class JamResolverTest {
 
     @Test
     fun aSingleVideoUsesItsTitle() = runBlocking {
-        val r = JamResolver(fetch = { null }, videoTitle = { "Get Lucky" to "Daft Punk" })
+        val r = JamResolver(fetch = { null }, post = { _, _ -> null }, videoTitle = { "Get Lucky" to "Daft Punk" })
         val out = r.resolve(JamSource.YouTubeVideo("CCHdMIEGaaM"))
+        // YouTube couldn't be asked for its length: unknown (0).
         assertEquals(listOf(social.hop.data.model.JamTrackInput("CCHdMIEGaaM", "Get Lucky", "Daft Punk", 0)), out.tracks)
+    }
+
+    @Test
+    fun aPastedVideoGetsItsLengthFromYouTube() = runBlocking {
+        val asked = ArrayList<String>()
+        val r = JamResolver(
+            fetch = { null },
+            post = { url, body ->
+                asked += body
+                if (url.startsWith("https://www.youtube.com/youtubei/v1/player")) page("yt_player.json") else null
+            },
+            videoTitle = { "Me at the zoo" to "jawed" },
+        )
+        val out = r.resolve(JamSource.YouTubeVideo("jNQXAC9IVRw"))
+        assertEquals(listOf(social.hop.data.model.JamTrackInput("jNQXAC9IVRw", "Me at the zoo", "jawed", 19_000)), out.tracks)
+        assertTrue(asked.single().contains("\"videoId\":\"jNQXAC9IVRw\""))
+    }
+
+    @Test
+    fun aRemovedVideoStaysOfUnknownLength() = runBlocking {
+        val r = JamResolver(fetch = { null }, post = { _, _ -> page("yt_player_removed.json") }, videoTitle = { null })
+        assertEquals(0L, r.resolve(JamSource.YouTubeVideo("a1Y73sPHKxw")).tracks.single().durationMs)
     }
 
     @Test(expected = JamResolveException::class)
