@@ -22,130 +22,14 @@
 
 mod common;
 
-use std::io::{Read, Write};
-use std::net::{SocketAddr, TcpListener, TcpStream};
-use std::process::{Child, Command};
+use std::io::Write;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::mpsc::sync_channel;
 use std::time::{Duration, Instant};
 
+use common::link::{Link, Relay, env, phone_like, test_file};
 use common::*;
 use hop_core::{HopNode, NetConfig, NodeConfig, NodeOptions, RelayChoice};
-
-fn env<T: std::str::FromStr>(k: &str, d: T) -> T {
-    std::env::var(k)
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(d)
-}
-
-/// One direction of a link: bytes leave at `bw` bytes/s and arrive `one_way` later; the link
-/// holds at most `cap` bytes (in flight plus queued), then the writer is pushed back on.
-#[derive(Clone, Copy, Debug)]
-struct Link {
-    one_way: Duration,
-    bw: f64,
-    cap: usize,
-}
-
-fn pump(mut from: TcpStream, mut to: TcpStream, link: Link) {
-    const PIECE: usize = 16 * 1024;
-    let (tx, rx) = sync_channel::<(Instant, Vec<u8>)>((link.cap / PIECE).max(4));
-    std::thread::spawn(move || {
-        let mut buf = vec![0u8; PIECE];
-        while let Ok(n) = from.read(&mut buf) {
-            if n == 0 || tx.send((Instant::now(), buf[..n].to_vec())).is_err() {
-                break;
-            }
-        }
-    });
-    std::thread::spawn(move || {
-        let mut free = Instant::now();
-        while let Ok((arrived, bytes)) = rx.recv() {
-            free = free.max(arrived) + Duration::from_secs_f64(bytes.len() as f64 / link.bw);
-            let due = free + link.one_way;
-            let now = Instant::now();
-            if due > now {
-                std::thread::sleep(due - now);
-            }
-            if to.write_all(&bytes).is_err() {
-                break;
-            }
-        }
-        let _ = to.shutdown(std::net::Shutdown::Write);
-    });
-}
-
-/// A TCP proxy on `l` to `target` that puts `link` on both directions of every connection.
-fn link_proxy(l: TcpListener, target: SocketAddr, link: Link) {
-    std::thread::spawn(move || {
-        for c in l.incoming().flatten() {
-            let Ok(s) = TcpStream::connect(target) else {
-                continue;
-            };
-            let _ = c.set_nodelay(true);
-            let _ = s.set_nodelay(true);
-            pump(c.try_clone().unwrap(), s.try_clone().unwrap(), link);
-            pump(s, c, link);
-        }
-    });
-}
-
-fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
-}
-
-/// A real `iroh-relay` (HTTP only, no QUIC address discovery: like Hop's own relay).
-struct Relay {
-    child: Child,
-    _dir: tempfile::TempDir,
-    port: u16,
-}
-
-impl Relay {
-    fn start(bin: &str, public_url: &str) -> Relay {
-        let dir = tempfile::tempdir().unwrap();
-        let port = free_port();
-        let cfg = dir.path().join("relay.toml");
-        std::fs::write(
-            &cfg,
-            format!(
-                "enable_relay = true\nhttp_bind_addr = \"127.0.0.1:{port}\"\n\
-                 enable_quic_addr_discovery = false\nenable_metrics = false\n\
-                 relay_urls = [\"{public_url}\"]\n"
-            ),
-        )
-        .unwrap();
-        let child = Command::new(bin)
-            .arg("-c")
-            .arg(&cfg)
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-            .expect("HOP_RELAY_BIN runs");
-        assert!(
-            wait_until(T, || TcpStream::connect(("127.0.0.1", port)).is_ok()).is_some(),
-            "the relay listens"
-        );
-        Relay {
-            child,
-            _dir: dir,
-            port,
-        }
-    }
-}
-
-impl Drop for Relay {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
-}
 
 /// Counts the core's "will retry" lines (each is one failed attempt: a reconnect and a back-off).
 struct Retries;
@@ -184,20 +68,6 @@ fn init_tracing() {
         .try_init();
 }
 
-fn test_file(len: usize, seed: u32) -> Vec<u8> {
-    // Incompressible (xorshift), like a PDF's or a video's compressed streams.
-    let mut out = Vec::with_capacity(len);
-    let mut x = seed.wrapping_mul(2_654_435_761).max(1);
-    while out.len() < len {
-        x ^= x << 13;
-        x ^= x >> 17;
-        x ^= x << 5;
-        out.extend_from_slice(&x.to_le_bytes());
-    }
-    out.truncate(len);
-    out
-}
-
 fn friends(a: &HopNode, b: &HopNode) {
     a.follow(b.feed_id()).unwrap();
     b.follow(a.feed_id()).unwrap();
@@ -224,19 +94,6 @@ fn view(n: &HopNode, id: &str) -> Option<hop_core::FileTransferView> {
     n.file_transfers().into_iter().find(|t| t.id == id)
 }
 
-/// Offline discovery (the shared lookup) and a quick peer manager, but a phone's handshake and
-/// write timeouts: a slow link must meet the same deadlines it meets on a phone.
-fn phone_like(net: &Net, bind: &str) -> NetConfig {
-    let phone = NetConfig::default();
-    NetConfig {
-        bind_addr: Some(bind.parse().unwrap()),
-        dial_timeout: phone.dial_timeout,
-        hello_timeout: phone.hello_timeout,
-        write_timeout: phone.write_timeout,
-        ..NetConfig::local_test(net.lookup.clone())
-    }
-}
-
 struct Pair {
     a: Arc<HopNode>,
     b: Arc<HopNode>,
@@ -254,20 +111,8 @@ fn pair(path: &str) -> Pair {
             NetConfig::local_test(net.lookup.clone()),
         ),
         "relay" => {
-            let bin = std::env::var("HOP_RELAY_BIN").expect("HOP_RELAY_BIN: an iroh-relay 1.6");
-            let one_way = Duration::from_millis(env("HOP_BENCH_ONE_WAY_MS", 40));
-            let bw: f64 = env("HOP_BENCH_BW", 1_250_000.0);
-            let queue: usize = env("HOP_BENCH_QUEUE", 256 * 1024);
-            let link = Link {
-                one_way,
-                bw,
-                cap: (bw * one_way.as_secs_f64()) as usize + queue,
-            };
-            // The proxy is the relay's public URL (what clients dial, and what it signs for).
-            let front = TcpListener::bind("127.0.0.1:0").unwrap();
-            let url = format!("http://{}/", front.local_addr().unwrap());
-            let relay = Relay::start(&bin, &url);
-            link_proxy(front, ([127, 0, 0, 1], relay.port).into(), link);
+            let link = Link::from_env();
+            let (relay, url) = Relay::behind(&link);
             let cfg = |bind: &str| NetConfig {
                 relay: RelayChoice::Custom(vec![url.clone()]),
                 ..phone_like(&net, bind)

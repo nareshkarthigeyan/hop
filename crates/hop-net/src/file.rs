@@ -55,14 +55,16 @@ impl Pulse {
             .saturating_sub(Duration::from_millis(self.last.load(Ordering::Relaxed)))
     }
 
-    /// `f`, unless the connection goes [`FILE_IDLE_TIMEOUT`] without moving a byte first.
+    /// `f`, unless it waits [`FILE_IDLE_TIMEOUT`] while the connection moves nothing.
     async fn moving<T, E: ToString>(
         &self,
         f: impl std::future::Future<Output = Result<T, E>>,
     ) -> Result<T, String> {
         tokio::pin!(f);
+        let since = Instant::now();
         loop {
-            let left = FILE_IDLE_TIMEOUT.saturating_sub(self.quiet_for());
+            let quiet = since.elapsed().min(self.quiet_for());
+            let left = FILE_IDLE_TIMEOUT.saturating_sub(quiet);
             if left.is_zero() {
                 return Err("stalled".into());
             }
@@ -147,6 +149,7 @@ impl Shared {
             let Ok((mut send, mut recv)) = streams else {
                 break;
             };
+            pulse.beat();
             let me = self.clone();
             let source = source.clone();
             let pulse = pulse.clone();
@@ -199,6 +202,7 @@ impl Shared {
                     _ = me.cancel.cancelled() => false,
                 };
                 if acked && len > 0 {
+                    pulse.beat();
                     source.delivered(&remote, &req.offer, req.part, len);
                 }
             });
