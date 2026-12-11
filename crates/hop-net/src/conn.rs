@@ -321,8 +321,13 @@ async fn reader(
                 }
                 add(&shared.stats.bytes_recv, 8 + heads.len() as u64 * 36);
                 *peer.wants() = heads.into_iter().collect();
-                peer.is_pub
-                    .store(flags & HELLO_FLAG_PUB != 0, Ordering::Relaxed);
+                let is_pub = flags & HELLO_FLAG_PUB != 0;
+                if is_pub && !peer.is_pub.swap(true, Ordering::Relaxed) {
+                    // reconnect (#124): one line, so reconnects can be timed from logcat.
+                    tracing::info!(pub_ = ?peer.remote, "pub connected");
+                } else if !is_pub {
+                    peer.is_pub.store(false, Ordering::Relaxed);
+                }
                 peer.receipts
                     .store(flags & HELLO_FLAG_RECEIPTS != 0, Ordering::Relaxed);
                 peer.group_receipts

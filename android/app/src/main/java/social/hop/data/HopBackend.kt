@@ -7,6 +7,7 @@ import social.hop.data.model.ChatMessage
 import social.hop.data.model.Group
 import social.hop.data.model.GroupMessage
 import social.hop.data.model.ImageInput
+import social.hop.data.model.LinkHealth
 import social.hop.data.model.NotificationGroup
 import social.hop.data.model.ReplySummary
 import social.hop.data.model.StorageUsage
@@ -54,6 +55,20 @@ interface HopBackend {
 
     /** `stop()`: stop networking (the store stays open). */
     suspend fun stop()
+
+    // ---- reconnect (#124): self-healing networking --------------------------
+
+    /** Android saw a network change, or the app came back: re-check paths and redial pubs now. */
+    suspend fun networkChanged() {}
+
+    /** Whether the running node reaches anything; null when the node is not running. */
+    suspend fun linkHealth(): LinkHealth? = null
+
+    /** Rebuilds the networking layer in-process, as a cold start does (identity and data stay). */
+    suspend fun restartNetwork() {
+        stop()
+        start()
+    }
 
     suspend fun me(): Profile
 

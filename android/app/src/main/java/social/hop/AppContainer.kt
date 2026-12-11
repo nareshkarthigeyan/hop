@@ -106,10 +106,21 @@ class AppContainer(
     /** Metered or not, reported to the core whenever it changes. */
     val network: NetworkMeter? = context?.let { NetworkMeter(it).also { m -> m.start() } }
 
+    /** reconnect (#124): un-sticks the node's networking (driven by [SyncController] and [HopService]). */
+    val watchdog = social.hop.service.NetworkWatchdog(
+        backend = this.backend,
+        hasNetwork = { network?.hasValidatedNetwork() ?: true },
+        clock = clock,
+    )
+
     init {
         network?.let { meter ->
             scope.launch {
                 meter.metered.collect { m -> if (session.opened) runCatching { backend.setNetworkMetered(m) } }
+            }
+            // reconnect (#124): the core cannot see network changes on Android.
+            scope.launch {
+                meter.changes.collect { why -> if (session.opened) watchdog.networkEvent(why) }
             }
         }
         // money lane (#94): finishes downloads and resumes transfers after a restart.
