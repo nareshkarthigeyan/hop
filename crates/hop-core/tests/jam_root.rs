@@ -220,6 +220,72 @@ fn a_host_that_goes_silent_mid_song_stops_nothing() {
     assert_eq!(playing_title(&a).as_deref(), Some("Two"));
 }
 
+#[test]
+fn a_song_no_player_finishes_ends_on_the_rooms_timeline() {
+    // The host's app is hidden (its player is held back, its node kept on) and
+    // the members' players stall at the very end: no player says the song
+    // ended. The room's timeline still moves on to the next song.
+    let mut net = Net::new();
+    let (a, b, c) = (node(&mut net), node(&mut net), node(&mut net));
+    group_jam(&[&a, &b, &c]);
+    a.jam_command(JamCommand::Add {
+        tracks: vec![
+            song("aaaaaaaaaaa", "One", 4),
+            song("bbbbbbbbbbb", "Two", 240),
+            song("ccccccccccc", "Three", 240),
+        ],
+        play_next: false,
+    })
+    .unwrap();
+    assert!(
+        wait_until(T, || all_same(&[&a, &b, &c])
+            && jam(&c).is_some_and(|v| v.queue.len() == 3 && v.playing))
+        .is_some()
+    );
+    a.jam_command(JamCommand::Seek { position_ms: 0 }).unwrap();
+    let from = std::time::Instant::now();
+    assert!(
+        wait_until(Duration::from_secs(20), || [&a, &b, &c]
+            .iter()
+            .all(|n| playing_title(n).as_deref() == Some("Two")))
+        .is_some(),
+        "One ends with nobody saying so: {:?}",
+        playing_title(&b)
+    );
+    // Not before a player a few seconds behind the room has played it out.
+    assert!(
+        from.elapsed() > Duration::from_secs(8),
+        "{:?}",
+        from.elapsed()
+    );
+
+    // And with the host gone quiet as well: the members move on without it.
+    a.jam_command(JamCommand::Seek {
+        position_ms: 236_000,
+    })
+    .unwrap();
+    assert!(
+        wait_until(T, || all_same(&[&a, &b, &c])
+            && jam(&c).unwrap().position_ms == 236_000)
+        .is_some()
+    );
+    a.jam_freeze(true);
+    let frozen_at = std::time::Instant::now();
+    assert!(
+        wait_until(Duration::from_secs(20), || [&b, &c]
+            .iter()
+            .all(|n| playing_title(n).as_deref() == Some("Three")))
+        .is_some(),
+        "Two ends without the host: {:?}",
+        playing_title(&b)
+    );
+    assert!(
+        frozen_at.elapsed() < Duration::from_secs(20),
+        "before A was given up on"
+    );
+    a.jam_freeze(false);
+}
+
 /// Up next on `n` (track ids).
 fn up_next(n: &HopNode) -> Vec<u32> {
     let v = jam(n).unwrap();
