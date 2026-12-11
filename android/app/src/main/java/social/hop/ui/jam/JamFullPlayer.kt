@@ -355,7 +355,10 @@ private fun Header(m: JamManager, j: Jam, bpm: Int, onPeople: () -> Unit, modifi
         JamLogo(30.dp, bobbing = j.playing, bpm = bpm, modifier = Modifier.testTag("jam-logo"))
         Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f)) {
-            Text(j.title, style = HopTheme.type.headline, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(j.title, style = HopTheme.type.headline, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                if (j.isPrivate) JamPrivateLock(Modifier.padding(start = 4.dp)) // #130
+            }
             Text(
                 if (!j.connected) "Finding the new host…" else if (j.amHost) "You're hosting" else "Hosted by ${j.host.name}",
                 style = HopTheme.type.caption,

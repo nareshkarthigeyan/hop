@@ -7,7 +7,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import social.hop.data.HopBackend
-import social.hop.data.JamInviteLinks
 import social.hop.data.model.Conversation
 import social.hop.data.model.Group
 import social.hop.data.model.Jam
@@ -107,8 +106,11 @@ class JamInviter(
         return JamInviteModel.targets(friends, chats, groups)
     }
 
-    /** Sends the Jam's invite card to each of [chats] (a person's feed, or a group id), once each. */
-    fun send(chats: List<String>) {
+    /**
+     * Sends the Jam's invite card to each of [chats] (a person's feed, or a group id), once each.
+     * [done] gets the line the snackbar gets too.
+     */
+    fun send(chats: List<String>, done: (String) -> Unit = {}) {
         val j = jam.value ?: return
         if (chats.isEmpty() || _sending.value) return
         _sending.value = true
@@ -125,16 +127,19 @@ class JamInviter(
             }
             _sending.value = false
             val error = failed
-            say(
-                when {
-                    error == null -> if (sent == 1) "Invite sent" else "$sent invites sent"
-                    sent == 0 -> error.friendly()
-                    else -> "$sent sent. ${error.friendly()}"
-                },
-            )
+            val line = when {
+                error == null -> if (sent == 1) "Invite sent" else "$sent invites sent"
+                sent == 0 -> error.friendly()
+                else -> "$sent sent. ${error.friendly()}"
+            }
+            say(line)
+            done(line)
         }
     }
 
-    /** The Jam's link to share; [fresh] makes a new one, and the old one stops working. */
-    suspend fun link(fresh: Boolean): String = JamInviteLinks.link(backend.jamShareLink(fresh))
+    /**
+     * The code of the Jam's link ([social.hop.data.JamInviteLinks.link] wraps it): the same each time, until [fresh]
+     * makes a new one and the old one stops working.
+     */
+    suspend fun linkCode(fresh: Boolean): String = backend.jamShareLink(fresh)
 }

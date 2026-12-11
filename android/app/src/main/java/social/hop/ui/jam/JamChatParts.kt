@@ -300,6 +300,7 @@ fun JamInviteCard(item: ChatItem, invite: JamInvite, interactive: Boolean = true
             when {
                 invite.ended || !interactive -> Unit
                 joined -> PillButton("Open", { m.expanded.value = true }, small = true, style = ButtonStyle.Outline, modifier = Modifier.testTag("jam-open"))
+                invite.isPrivate -> JamCardPrivate() // #130
                 busy == invite.chat -> ThinSpinner(18.dp, c.accent)
                 else -> PillButton(
                     if (busy != null) "Joining…" else "Join",
