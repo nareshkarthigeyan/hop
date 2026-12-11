@@ -75,7 +75,7 @@ tasks.test {
 // default avatar exactly as the phone does (docs/avatar-test-vectors.json).
 val avatarTests by tasks.registering(Sync::class) {
     from(rootProject.file("app/src/test/java/social/hop/ui")) {
-        include("MascotAvatarSpecTest.kt", "AvatarSpecTest.kt", "MascotColorsTest.kt")
+        include("MascotAvatarSpecTest.kt", "AvatarSpecTest.kt", "MascotColorsTest.kt", "TestData.kt")
         into("social/hop/ui")
     }
     into(layout.buildDirectory.dir("generated/avatarTests"))
