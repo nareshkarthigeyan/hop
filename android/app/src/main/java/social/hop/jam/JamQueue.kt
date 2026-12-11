@@ -153,7 +153,17 @@ object JamClock {
         return if (durationMs > 0) p.coerceIn(0, durationMs) else p.coerceAtLeast(0)
     }
 
-    /** The position to seek to, or null when [playerMs] is close enough to [expectedMs]. */
-    fun correction(playerMs: Long, expectedMs: Long, thresholdMs: Long = JamLimits.DRIFT_MS, endMs: Long = 0): Long? =
-        if (kotlin.math.abs(playerMs - expectedMs) > thresholdMs) expectedMs else null
+    /** How far before the end the player found a seek stops, so the song plays out and ends. */
+    const val END_LEAD_MS = 1_000L
+
+    /**
+     * The position to seek to, or null when [playerMs] is close enough to [expectedMs]. Never past
+     * [endMs] (the video's length as the player found it, 0 when unknown) less [END_LEAD_MS]:
+     * YouTube starts a video over when sent past its end, and the room's clock runs on past the
+     * end of a song whose length it doesn't know.
+     */
+    fun correction(playerMs: Long, expectedMs: Long, thresholdMs: Long = JamLimits.DRIFT_MS, endMs: Long = 0): Long? {
+        val target = if (endMs > END_LEAD_MS) expectedMs.coerceAtMost(endMs - END_LEAD_MS) else expectedMs
+        return if (kotlin.math.abs(playerMs - target) > thresholdMs) target else null
+    }
 }

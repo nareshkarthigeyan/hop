@@ -51,6 +51,8 @@ class JamPlayerState {
     fun showsPicture(id: String?): Boolean = id != null && id.isNotEmpty() && framed == id && videoId == id
     /** Which load ([JamPlayer]'s count) the latest report is about. */
     var load = 0
+    /** The video's length in seconds as the latest report says, 0 while the player doesn't know. */
+    var length = 0f
     /** The page was told to pause or to load another video since the video last played. */
     var asked = false
     /** (YouTube error code, video id), e.g. 101/150 when the owner doesn't allow embedding. */
@@ -501,7 +503,7 @@ class JamPlayer(context: Context) {
             !j.playing && (state.state == 1 || state.state == 3) -> pauseOwn()
         }
         if (state.state == 3) return
-        JamClock.correction((state.position * 1000).toLong(), expected)?.let { at ->
+        JamClock.correction((state.position * 1000).toLong(), expected, endMs = (state.length * 1000).toLong())?.let { at ->
             js("player.seekTo(${at / 1000.0},true)")
         }
     }
@@ -534,6 +536,7 @@ class JamPlayer(context: Context) {
                     state.asked = asked
                     state.state = s
                     state.position = pos.toFloat()
+                    state.length = dur.toFloat()
                     if (dur > 0) state.duration = dur.toFloat()
                     if (clean.isNotEmpty() && clean != state.videoId) {
                         state.videoId = clean
