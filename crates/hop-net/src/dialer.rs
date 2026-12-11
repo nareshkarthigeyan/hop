@@ -479,4 +479,67 @@ mod tests {
         );
         net.shutdown().await;
     }
+
+    async fn lone_net() -> (crate::Net, Arc<Mutex<Store>>) {
+        let id = Identity::generate();
+        let store = Arc::new(Mutex::new(Store::open_in_memory(id.clone()).unwrap()));
+        let dir = tempfile::tempdir().unwrap();
+        let blobs = Arc::new(Mutex::new(BlobStore::open(dir.path(), 1 << 20).unwrap()));
+        let cfg = NetConfig::local_test(MemoryLookup::new());
+        let net = crate::Net::start(store.clone(), blobs, &id, cfg)
+            .await
+            .unwrap();
+        (net, store)
+    }
+
+    /// reconnect (#124): back-offs earned while there was no network go with
+    /// a network change, so the pub (and friends) are dialed at once.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn network_change_forgets_dial_failures() {
+        let (net, store) = lone_net().await;
+        let shared = net.shared.clone();
+        let pubk = Identity::generate().public();
+        let friend = Identity::generate().public();
+        lock(&store).add_pub(&pubk, None).unwrap();
+        for _ in 0..8 {
+            shared.record_failure(pubk);
+            shared.record_failure(friend);
+        }
+        let now = Instant::now();
+        assert!(!shared.ready(&pubk, now));
+        assert!(!shared.ready(&friend, now));
+        net.network_changed();
+        assert!(
+            shared.ready(&pubk, Instant::now()),
+            "the pub is dialable again"
+        );
+        assert!(shared.ready(&friend, Instant::now()), "so is the friend");
+        net.shutdown().await;
+    }
+
+    /// reconnect (#124): a flapping network (10 changes in a row) redials at
+    /// most twice: once at once, once after it settles.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn flapping_network_redials_at_most_twice() {
+        let (net, _store) = lone_net().await;
+        for _ in 0..10 {
+            net.network_changed();
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert_eq!(
+            net.shared.net_redials.load(Ordering::Relaxed),
+            1,
+            "one redial at once"
+        );
+        tokio::time::sleep(crate::shared::NET_CHANGE_QUIET + Duration::from_secs(3)).await;
+        assert_eq!(
+            net.shared.net_redials.load(Ordering::Relaxed),
+            2,
+            "one more once settled"
+        );
+        // A later change is a new burst: redialed at once again.
+        net.network_changed();
+        assert_eq!(net.shared.net_redials.load(Ordering::Relaxed), 3);
+        net.shutdown().await;
+    }
 }

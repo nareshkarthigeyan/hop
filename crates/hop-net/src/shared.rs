@@ -123,6 +123,17 @@ pub(crate) struct Backoff {
     pub next: Instant,
 }
 
+/// reconnect (#124): a flapping network sends many changes in a row. The
+/// first redials at once, the rest fold into one more redial once the network
+/// has been quiet for [`NET_CHANGE_QUIET`] and iroh has re-checked its paths.
+#[derive(Default)]
+pub(crate) struct NetChange {
+    quiet_until: Option<Instant>,
+    trailing: bool,
+}
+
+pub(crate) const NET_CHANGE_QUIET: std::time::Duration = std::time::Duration::from_millis(1500);
+
 pub(crate) struct Shared {
     pub me: PublicKey,
     pub cfg: NetConfig,
@@ -140,6 +151,10 @@ pub(crate) struct Shared {
     /// 0.6: group members behind on my group messages (dialer; shorter back-off).
     pub(crate) group_behind: Mutex<HashSet<PublicKey>>,
     pub dial_notify: Notify,
+    /// reconnect (#124): debounce for network changes (see `network_changed`).
+    pub(crate) net_change: Mutex<NetChange>,
+    /// reconnect (#124): redials started by network changes (tests check the debounce).
+    pub(crate) net_redials: AtomicU64,
     pub cancel: CancellationToken,
     pub next_conn_id: AtomicU64,
     blobs: Arc<Mutex<BlobStore>>,
@@ -216,6 +231,8 @@ impl Shared {
             urgent: Mutex::new(Vec::new()),
             group_behind: Mutex::new(HashSet::new()),
             dial_notify: Notify::new(),
+            net_change: Mutex::new(NetChange::default()),
+            net_redials: AtomicU64::new(0),
             cancel: CancellationToken::new(),
             next_conn_id: AtomicU64::new(1),
             blobs,
@@ -379,8 +396,14 @@ impl Shared {
     pub fn unregister(&self, remote: &PublicKey, id: u64) {
         let mut conns = lock(&self.conns);
         if conns.get(remote).is_some_and(|p| p.id == id) {
-            conns.remove(remote);
+            let was_pub = conns
+                .remove(remote)
+                .is_some_and(|p| p.is_pub.load(std::sync::atomic::Ordering::Relaxed));
             drop(conns);
+            if was_pub && !self.cancel.is_cancelled() {
+                // reconnect (#124): one line, so reconnects can be timed from logcat.
+                tracing::info!(pub_ = ?remote, "pub lost");
+            }
             lock(&self.disconnected_at).insert(*remote, Instant::now());
             self.emit(NetEvent::PeersChanged);
         }
@@ -412,10 +435,103 @@ impl Shared {
             .next()
             .map(|u| u.to_string());
         NetStatus {
-            online: peers > 0 || relay_url.is_some(),
+            // reconnect (#124): a known home relay is not a live one; the
+            // phone that looked online while nobody could reach it had one.
+            online: peers > 0 || self.relay_connected(),
             peers,
             relay_url,
         }
+    }
+
+    /// reconnect (#124): connected to a home relay right now.
+    pub fn relay_connected(&self) -> bool {
+        use iroh::Watcher as _;
+        self.endpoint
+            .home_relay_status()
+            .get()
+            .iter()
+            .any(|s| s.is_connected())
+    }
+
+    /// reconnect (#124): what this node reaches right now.
+    pub fn link_health(&self) -> crate::LinkHealth {
+        let pubs = self.pinned();
+        let (peers, pub_connected) = {
+            let conns = lock(&self.conns);
+            (
+                conns.len() as u32,
+                pubs.iter().any(|p| conns.contains_key(p)),
+            )
+        };
+        crate::LinkHealth {
+            relay_connected: self.relay_connected(),
+            peers,
+            pubs: pubs.len() as u32,
+            pub_connected,
+        }
+    }
+
+    /// reconnect (#124): the phone's network changed (Android cannot tell iroh
+    /// itself). Redials now, and once more after the network has settled and
+    /// iroh has re-checked its paths; any number of changes in between add
+    /// nothing (at most two redials per burst).
+    pub(crate) fn network_changed(self: &Arc<Self>) {
+        if self.cancel.is_cancelled() {
+            return;
+        }
+        let now = Instant::now();
+        let mut nc = lock(&self.net_change);
+        let in_burst = nc.quiet_until.is_some_and(|t| now < t);
+        nc.quiet_until = Some(now + NET_CHANGE_QUIET);
+        let spawn_trailing = !nc.trailing;
+        nc.trailing = true;
+        drop(nc);
+        if !in_burst {
+            tracing::info!("network changed: redialing");
+            let shared = self.clone();
+            self.rt
+                .spawn(async move { shared.endpoint.network_change().await });
+            self.redial_after_network_change();
+        }
+        if spawn_trailing {
+            let shared = self.clone();
+            self.rt.spawn(async move {
+                loop {
+                    let until = lock(&shared.net_change).quiet_until;
+                    let Some(until) = until else { break };
+                    tokio::time::sleep_until(until.into()).await;
+                    let mut nc = lock(&shared.net_change);
+                    if nc.quiet_until.is_none_or(|t| Instant::now() >= t) {
+                        nc.trailing = false;
+                        break;
+                    }
+                }
+                if shared.cancel.is_cancelled() {
+                    return;
+                }
+                let t = Instant::now();
+                shared.endpoint.network_change().await;
+                tracing::info!(
+                    took_ms = t.elapsed().as_millis() as u64,
+                    "network settled: paths re-checked, redialing"
+                );
+                shared.redial_after_network_change();
+            });
+        }
+    }
+
+    fn redial_after_network_change(&self) {
+        add(&self.net_redials, 1);
+        self.forget_dial_failures();
+        self.dial_notify.notify_one();
+    }
+
+    /// reconnect (#124): dial failures from before a network change say
+    /// nothing about the peers (most were "no network"), so their back-off
+    /// goes: pubs (at most 30 s away) and friends (up to 10 min) are dialed
+    /// at once, as on a cold start.
+    pub(crate) fn forget_dial_failures(&self) {
+        lock(&self.backoff).clear();
     }
 
     // ------------------------------------------------------------- addresses

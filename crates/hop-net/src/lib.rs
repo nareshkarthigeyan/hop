@@ -196,6 +196,19 @@ pub enum NetEvent {
     Jam(jam::JamEvent),
 }
 
+/// reconnect (#124): what a running node reaches right now.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LinkHealth {
+    /// Connected to a home relay (reachable by anyone who knows our id).
+    pub relay_connected: bool,
+    /// Live sync connections.
+    pub peers: u32,
+    /// Pubs in use (pinned).
+    pub pubs: u32,
+    /// At least one of them is connected.
+    pub pub_connected: bool,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct NetStatus {
     pub online: bool,
@@ -297,6 +310,19 @@ impl Net {
     /// Call after publishing a local message.
     pub fn announce(&self, msg: &Message, graph_changed: bool) {
         self.shared.on_local_message(msg, graph_changed);
+    }
+
+    /// reconnect (#124): the phone's network changed, or the app came back
+    /// after a long sleep (iroh cannot watch the network itself on Android):
+    /// re-check paths now, forget back-offs earned while there was no network
+    /// and redial at once. Bursts are debounced.
+    pub fn network_changed(&self) {
+        self.shared.network_changed();
+    }
+
+    /// reconnect (#124): relay and peer connections right now.
+    pub fn link_health(&self) -> LinkHealth {
+        self.shared.link_health()
     }
 
     /// Recompute the replication set (after local changes such as adding a pub).
