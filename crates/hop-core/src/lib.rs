@@ -17,6 +17,7 @@ mod health; // growth
 mod jam; // jam
 mod jam_live; // jam: personal Jams (#92)
 mod karma;
+mod link; // reconnect (#124): network changes, link health, in-process restart
 mod logging;
 mod node;
 mod polls; // feed
@@ -56,6 +57,7 @@ pub use types::*;
 
 pub use health::{NetworkHealth, PubHealth}; // growth
 pub use karma::{KarmaBrief, KarmaKind, KarmaLine, KarmaTier, KarmaView};
+pub use link::LinkHealth; // reconnect (#124)
 
 pub use hop_net::{self, NetConfig, RelayChoice, StatsSnapshot};
 pub use hop_proto;

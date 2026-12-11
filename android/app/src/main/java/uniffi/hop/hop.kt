@@ -995,6 +995,12 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_karma_many(
     ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_link_health(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_network_changed(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_restart_network(
+    ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_accept_invite(
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_block(
@@ -1408,6 +1414,12 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_hop_core_fn_method_hopnode_karma_many(`ptr`: Long,`feeds`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_hop_core_fn_method_hopnode_link_health(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_hop_core_fn_method_hopnode_network_changed(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_hop_core_fn_method_hopnode_restart_network(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): Unit
     external fun uniffi_hop_core_fn_method_hopnode_accept_invite(`ptr`: Long,`code`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_hop_core_fn_method_hopnode_block(`ptr`: Long,`feed`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -2013,6 +2025,15 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_karma_many() and 0xFFFF) != 25254) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_link_health() and 0xFFFF) != 18989) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_network_changed() and 0xFFFF) != 22736) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_restart_network() and 0xFFFF) != 8582) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_accept_invite() and 0xFFFF) != 49382) {
@@ -3394,6 +3415,26 @@ public interface HopNodeInterface {
      * parse are skipped.
      */
     fun `karmaMany`(`feeds`: List<kotlin.String>): List<KarmaBrief>
+    
+    /**
+     * Relay and peer connections right now; None when networking is stopped.
+     */
+    fun `linkHealth`(): LinkHealth?
+    
+    /**
+     * The phone's network changed, or the app came back after a long sleep:
+     * paths are re-checked, dial back-offs earned without a network are
+     * forgotten and pubs redialed at once. Cheap; bursts are debounced.
+     */
+    fun `networkChanged`()
+    
+    /**
+     * Rebuilds the networking layer in-process exactly as a cold start does
+     * (a new endpoint, sockets, relay connection and dialer), keeping the
+     * identity, the store and the listener. Does nothing if networking is
+     * stopped (it was stopped on purpose).
+     */
+    fun `restartNetwork`()
     
     /**
      * Accepts an invite: follows the inviter (or adds it as a pub), dials
@@ -5694,6 +5735,58 @@ open class HopNode: Disposable, AutoCloseable, HopNodeInterface
     }
     )
     }
+    
+
+    
+    /**
+     * Relay and peer connections right now; None when networking is stopped.
+     */override fun `linkHealth`(): LinkHealth? {
+            return FfiConverterOptionalTypeLinkHealth.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_link_health(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * The phone's network changed, or the app came back after a long sleep:
+     * paths are re-checked, dial back-offs earned without a network are
+     * forgotten and pubs redialed at once. Cheap; bursts are debounced.
+     */override fun `networkChanged`()
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_network_changed(
+        it,
+        _status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Rebuilds the networking layer in-process exactly as a cold start does
+     * (a new endpoint, sockets, relay connection and dialer), keeping the
+     * identity, the store and the listener. Does nothing if networking is
+     * stopped (it was stopped on purpose).
+     */
+    @Throws(HopException::class)override fun `restartNetwork`()
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_restart_network(
+        it,
+        _status)
+}
+    }
+    
     
 
     
@@ -10046,6 +10139,69 @@ public object FfiConverterTypeKarmaView: FfiConverterRustBuffer<KarmaView> {
 
 
 
+/**
+ * What the running node reaches right now.
+ */
+data class LinkHealth (
+    /**
+     * Connected to a home relay: anyone who knows my id can reach me.
+     */
+    var `relayConnected`: kotlin.Boolean
+    , 
+    /**
+     * Live sync connections (friends, pubs, anyone).
+     */
+    var `peers`: kotlin.UInt
+    , 
+    /**
+     * Pubs this node uses.
+     */
+    var `pubs`: kotlin.UInt
+    , 
+    /**
+     * At least one of them is connected.
+     */
+    var `pubConnected`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeLinkHealth: FfiConverterRustBuffer<LinkHealth> {
+    override fun read(buf: ByteBuffer): LinkHealth {
+        return LinkHealth(
+            FfiConverterBoolean.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: LinkHealth) = (
+            FfiConverterBoolean.allocationSize(value.`relayConnected`) +
+            FfiConverterUInt.allocationSize(value.`peers`) +
+            FfiConverterUInt.allocationSize(value.`pubs`) +
+            FfiConverterBoolean.allocationSize(value.`pubConnected`)
+    )
+
+    override fun write(value: LinkHealth, buf: ByteBuffer) {
+            FfiConverterBoolean.write(value.`relayConnected`, buf)
+            FfiConverterUInt.write(value.`peers`, buf)
+            FfiConverterUInt.write(value.`pubs`, buf)
+            FfiConverterBoolean.write(value.`pubConnected`, buf)
+    }
+}
+
+
+
 data class LiveGroupCall (
     /**
      * The call's session (24 hex); dial members with `call_start_session` to join.
@@ -13755,6 +13911,38 @@ public object FfiConverterOptionalTypeJamView: FfiConverterRustBuffer<JamView?> 
         } else {
             buf.put(1)
             FfiConverterTypeJamView.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeLinkHealth: FfiConverterRustBuffer<LinkHealth?> {
+    override fun read(buf: ByteBuffer): LinkHealth? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeLinkHealth.read(buf)
+    }
+
+    override fun allocationSize(value: LinkHealth?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeLinkHealth.allocationSize(value)
+        }
+    }
+
+    override fun write(value: LinkHealth?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeLinkHealth.write(value, buf)
         }
     }
 }
