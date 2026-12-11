@@ -1316,6 +1316,21 @@ ChatBody = … | 30..=49 App { target: MsgId, data: bytes ≤ 4096 }   // the va
   only the author's round; a seated chess player resigns, and while a chess seat is open anyone
   unseated ends the game with no winner. `{"ping": true, "next": feed or "*"}` asks someone (or
   anyone, `*`) to play; it is not a move. Apps before 0.9.1 ignore both when playing the moves.
+  **Play order (0.9.1).** The core lists a card's records by (author's clock, author, seq).
+  Clocks on two phones disagree, so that order can put my reply before the move it answers
+  (0.9.0 then dropped the reply as out of turn, on every phone). From 0.9.1 every record the app
+  sends carries `"mid"` (16 random hex chars) and, for tic-tac-toe, Connect Four and chess,
+  `"ply"` (moves played when it was made; chess moves always had it). Apps play: each author's
+  records in feed-seq order; a second record with the same author and `mid` is ignored; a
+  record whose `ply` is ahead of the game waits until the game reaches it; a move whose `ply`
+  has passed is dropped. Records without `ply` (0.9.0) play where their time puts them, as
+  before. Older apps ignore both fields.
+  **One game per chat (0.9.1).** Cards are taken oldest first (card time, then id). A card is a
+  duplicate of an earlier one of the same game (Hop Words: the same `day`) that was going and
+  not stale when the later card was started, provided nobody but the later card's creator has
+  played in it. Duplicates show as a note opening the earlier game; Hop Words duplicates' guesses
+  count in the earlier card. Stale: nothing played for 3 days (chess 7; Hop Words never).
+  Abandoning a stale game is the usual `leave` (or `resign`) record. Nothing on the wire changes.
 - **Live canvas** (card 33, strokes 44): strokes stream as `{"id", "i" piece index, "c" ARGB,
   "w" width in 1/10000 of the canvas, "p": [x, y, ...] in 0..10000, "e" eraser}`; pieces of one
   stroke repeat their joining point. `{"undo": id}` takes back the author's stroke; `{"clear":
