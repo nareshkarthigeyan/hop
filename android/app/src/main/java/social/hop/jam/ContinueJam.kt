@@ -42,32 +42,55 @@ data class ContinueOffer(val playing: NowPlaying, val video: FoundTrack, val tar
 
 /** The card's words (unit-tested): short and plain, no exclamation marks. */
 object ContinueCopy {
-    fun lead(o: ContinueOffer): String = when (val t = o.target) {
-        ContinueOffer.Target.Start -> "Continue with friends"
-        is ContinueOffer.Target.Mine -> "Add to your Jam"
-        is ContinueOffer.Target.Join -> "${t.jam.host.name.substringBefore(' ')}'s Jam is on"
+    /**
+     * The card's first line in three parts, the middle one bold: "Noticed you're playing **Get
+     * Lucky**", or "**Easy's** Jam is on". The song comes last so it's what gets cut short.
+     */
+    fun headline(o: ContinueOffer): Triple<String, String, String> = when (val t = o.target) {
+        is ContinueOffer.Target.Join -> Triple("", "${host(t)}'s", " Jam is on")
+        else -> Triple("Noticed you're playing ", o.playing.title, "")
     }
 
-    /** Under the song: who sings it, then what will play (so what you see is what plays). */
+    /** The second line: the question. */
+    fun nudge(o: ContinueOffer): String = when (o.target) {
+        ContinueOffer.Target.Start -> "Keep it going on Hop with friends?"
+        is ContinueOffer.Target.Join -> "Add ${short(o.playing.title)} and join?"
+        is ContinueOffer.Target.Mine -> "Add it to your Jam?"
+    }
+
+    /** The one button on the card. */
+    fun primary(o: ContinueOffer): String = when (o.target) {
+        ContinueOffer.Target.Start -> "Jam it"
+        is ContinueOffer.Target.Join -> "Join"
+        is ContinueOffer.Target.Mine -> "Add"
+    }
+
+    /** "Bohemian Rhapsody - Remastered 2011 (Live…)" → "Bohemian Rhapsody", for inside a sentence. */
+    fun short(title: String): String {
+        val t = title.substringBefore(" (").substringBefore(" [").substringBefore(" - ").trim().ifEmpty { title.trim() }
+        return if (t.length > SHORT_MAX) t.take(SHORT_MAX - 1).trimEnd() + "…" else t
+    }
+
+    private fun host(t: ContinueOffer.Target.Join) = t.jam.host.name.substringBefore(' ')
+
+    /** Under the song in the sheet: who sings it. */
     fun artist(o: ContinueOffer): String = o.playing.artist.ifBlank { o.video.artist }
 
+    /** What will play, so what you see is what plays. */
     fun source(o: ContinueOffer): String {
         val len = if (o.video.durationMs > 0) " · ${clock(o.video.durationMs)}" else ""
         return "From ${o.playing.appLabel} · plays from YouTube$len"
     }
 
     /** The whole card in one sentence, for TalkBack. */
-    fun spoken(o: ContinueOffer): String = when (o.target) {
-        ContinueOffer.Target.Start -> "Continue ${o.playing.title} with friends"
-        is ContinueOffer.Target.Mine -> "Add ${o.playing.title} to your Jam"
-        is ContinueOffer.Target.Join -> "${lead(o)}. Add ${o.playing.title} to it"
-    }
+    fun spoken(o: ContinueOffer): String = headline(o).let { (a, b, c) -> "$a$b$c. ${nudge(o)}" }
 
     fun clock(ms: Long): String {
         val s = ms / 1000
         return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
     }
 
+    const val SHORT_MAX = 28
     const val START_WITH_SONG = "Start a Jam with this song"
     const val START_EMPTY = "Start an empty Jam"
     const val JOIN_ADD = "Join and add to queue"
@@ -75,6 +98,7 @@ object ContinueCopy {
     const val JUST_JOIN = "Just join"
     const val ADD = "Add to queue"
     const val PLAY_NOW = "Play now"
+    const val NOT_NOW = "Not now"
 }
 
 /**
