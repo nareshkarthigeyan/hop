@@ -9,6 +9,7 @@ kotlin { jvmToolchain(17) }
 
 dependencies {
     implementation(project(":shared"))
+    testImplementation(libs.kotlinx.coroutines.swing)
     implementation(compose.desktop.currentOs)
     testImplementation(libs.junit)
 }
@@ -28,3 +29,33 @@ compose.desktop {
         }
     }
 }
+
+// Development runs load hop-core from the Rust build (cargo build -p hop-core --release).
+val coreLibDir = providers.environmentVariable("CARGO_TARGET_DIR")
+    .orElse(rootProject.layout.projectDirectory.dir("../target").asFile.path)
+    .map { "$it/release" }
+
+tasks.withType<JavaExec>().configureEach {
+    systemProperty("jna.library.path", coreLibDir.get())
+}
+
+tasks.test {
+    // Headless: screenshots render offscreen (ImageComposeScene), no window ever opens.
+    systemProperty("java.awt.headless", "true")
+    systemProperty("hop.shots", providers.gradleProperty("hop.shots").orElse(layout.buildDirectory.dir("shots").get().asFile.path).get())
+    systemProperty("jna.library.path", coreLibDir.get())
+    systemProperty("hop.shots.run", providers.gradleProperty("hop.shotsRun").orElse("false").get())
+    outputs.upToDateWhen { false }
+    maxHeapSize = "2g"
+}
+
+// The mascot avatar known-answer tests run here too, unchanged: the desktop must draw every
+// default avatar exactly as the phone does (docs/avatar-test-vectors.json).
+val avatarTests by tasks.registering(Sync::class) {
+    from(rootProject.file("app/src/test/java/social/hop/ui")) {
+        include("MascotAvatarSpecTest.kt", "AvatarSpecTest.kt", "MascotColorsTest.kt")
+        into("social/hop/ui")
+    }
+    into(layout.buildDirectory.dir("generated/avatarTests"))
+}
+kotlin.sourceSets.named("test") { kotlin.srcDir(avatarTests) }
