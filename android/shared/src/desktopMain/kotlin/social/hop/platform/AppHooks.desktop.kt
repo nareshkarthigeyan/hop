@@ -83,8 +83,9 @@ actual fun isAnimatedPicture(bytes: ByteArray): Boolean = false
  * Deletes this computer's Hop data folder and quits; the next start is onboarding. (Carried over
  * from the Tauri desktop app's sign-out, by Swaroop, #18.)
  */
+/** Sign out / delete account: marks the data folder for wiping, then restarts; the next start wipes it before the core opens it. */
 actual fun appDataWiper(context: PlatformContext): social.hop.data.AccountWiper = social.hop.data.AccountWiper {
-    context.dataDir.listFiles()?.forEach { runCatching { it.deleteRecursively() } }
+    DesktopExit.markSignOut(context.dataDir)
     DesktopExit.restart()
 }
 

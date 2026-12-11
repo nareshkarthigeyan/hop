@@ -54,6 +54,7 @@ object Edition {
         updatesFrom = when (store) {
             STORE_PLAY -> "Google Play"
             STORE_FDROID -> "F-Droid"
+            STORE_DESKTOP -> "Hop's GitHub releases (download the new installer)"
             else -> null
         },
     )
@@ -61,4 +62,7 @@ object Edition {
     const val STORE_GITHUB = "github"
     const val STORE_FDROID = "fdroid"
     const val STORE_PLAY = "play"
+
+    /** The desktop app (docs/DESKTOP.md): installers from GitHub Releases, no self-update yet. */
+    const val STORE_DESKTOP = "desktop"
 }

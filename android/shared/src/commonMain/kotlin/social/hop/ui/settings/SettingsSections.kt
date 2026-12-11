@@ -156,6 +156,8 @@ private fun AccountSettings() {
         }
         SettingsFootnote("Your node id and other technical details are in Advanced.", Modifier.padding(top = Space.m))
 
+        if (social.hop.Edition.store == social.hop.Edition.STORE_DESKTOP) ThisComputer()
+
         // account: delete account.
         SettingsHeader("Delete account")
         SettingsDestructiveRow(
@@ -552,5 +554,46 @@ private fun AdvancedSettings() {
                 }
             }
         }
+    }
+}
+
+/**
+ * Desktop only: one account per device until multi-device (#126) lands, and Sign out. From
+ * Swaroop's desktop app (#18): its warning and its sign-out, which erases this computer's copy
+ * (the account lives on in the backup words and on friends' devices) and starts over.
+ */
+@Composable
+private fun ThisComputer() {
+    val context = LocalPlatformContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val c = HopTheme.colors
+    var confirm by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    SettingsHeader("This computer")
+    SettingsWarningCard(
+        title = "Use this account on one device at a time",
+        body = "An account's key is also its network address, so a phone and a computer online with the same account " +
+            "keep knocking each other offline. Until Hop can link devices, give this computer its own account and " +
+            "connect the two with an invite.",
+        modifier = Modifier.padding(horizontal = Space.page).testTag("same-account-warning"),
+    )
+    SettingsDestructiveRow(
+        "Sign out",
+        "Removes the account, feeds and messages from this computer. Nothing is deleted from the network: your backup words bring it all back.",
+        tag = "settings-sign-out",
+    ) { confirm = true }
+    if (confirm) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirm = false },
+            containerColor = c.surface,
+            title = { Text("Sign out of this computer?", style = HopTheme.type.title, color = c.text) },
+            text = { Text("Make sure your backup words are saved first: they are the only way back in.", style = HopTheme.type.callout, color = c.secondary) },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = { confirm = false; scope.launch { social.hop.platform.appDataWiper(context).wipeAndRestart() } },
+                    modifier = Modifier.testTag("sign-out-confirm"),
+                ) { Text("Sign out", color = c.danger, style = HopTheme.type.label) }
+            },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { confirm = false }) { Text("Cancel", color = c.text, style = HopTheme.type.label) } },
+        )
     }
 }
