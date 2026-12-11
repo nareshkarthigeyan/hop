@@ -216,6 +216,23 @@ class ViewModelTest {
     }
 
     @Test
+    fun chatSendsWhatWasTypedEvenIfTheDraftLagged() = runTest(dispatcher) {
+        val maya = backend.feedOf("maya")
+        val vm = ChatThreadViewModel(container, maya)
+        advanceUntilIdle()
+        vm.onDraft("See you Sund")
+        vm.send("See you Sunday")
+        val version = vm.state.value.draftVersion
+        // The next message, typed before the first one is back from the store, is never overwritten.
+        vm.onDraft("Bring snacks")
+        advanceUntilIdle()
+        assertEquals("Bring snacks", vm.state.value.draft)
+        assertEquals(version, vm.state.value.draftVersion)
+        val last = (vm.state.value.rows.last() as social.hop.ui.messages.ChatRow.Message).item
+        assertEquals("See you Sunday", last.text)
+    }
+
+    @Test
     fun profileFollowToggle() = runTest(dispatcher) {
         val kenji = backend.feedOf("kenji")
         val vm = ProfileViewModel(container, kenji)

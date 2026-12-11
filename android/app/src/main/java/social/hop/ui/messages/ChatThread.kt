@@ -43,6 +43,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.content.consume
 import androidx.compose.foundation.content.contentReceiver
 import androidx.compose.foundation.content.hasMediaType
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -422,7 +423,12 @@ class ChatThreadViewModel(private val container: AppContainer, val chat: String)
 
     fun cancelStrip() = _state.update { s -> s.copy(replyTo = null, editing = null, draft = if (s.editing != null) "" else s.draft, draftVersion = s.draftVersion + 1) }
 
-    fun send() {
+    /**
+     * Sends what's in the box. [typed] is the field's own text at the moment Send was tapped: the draft
+     * copy can lag a keystroke behind, and the last letters must not be lost.
+     */
+    fun send(typed: String? = null) {
+        if (typed != null && typed != _state.value.draft) _state.update { it.copy(draft = typed) }
         val s = _state.value
         if (!s.canSend) return
         val text = s.draft.trim()
@@ -452,7 +458,7 @@ class ChatThreadViewModel(private val container: AppContainer, val chat: String)
                 tick = ChatTick.Pending,
             )
         }
-        _state.update { it.copy(draft = if (restoreDraft != null) "" else it.draft, draftVersion = it.draftVersion + 1, replyTo = null, pending = it.pending + listOfNotNull(temp)) }
+        _state.update { it.copy(draft = if (restoreDraft != null) "" else it.draft, draftVersion = if (restoreDraft != null) it.draftVersion else it.draftVersion + 1, replyTo = null, pending = it.pending + listOfNotNull(temp)) }
         viewModelScope.launch {
             runCatching { container.backend.chatSend(chat, input) }
                 .onSuccess { sent ->
@@ -461,7 +467,11 @@ class ChatThreadViewModel(private val container: AppContainer, val chat: String)
                     }
                 }
                 .onFailure { e ->
-                    _state.update { it.copy(pending = it.pending - listOfNotNull(temp).toSet(), draft = restoreDraft ?: it.draft, draftVersion = it.draftVersion + 1, replyTo = reply) }
+                    // Put the failed text back only if nothing new has been typed since; never overwrite it.
+                    _state.update {
+                        val restore = restoreDraft != null && it.draft.isBlank()
+                        it.copy(pending = it.pending - listOfNotNull(temp).toSet(), draft = if (restore) restoreDraft!! else it.draft, draftVersion = if (restore) it.draftVersion + 1 else it.draftVersion, replyTo = reply)
+                    }
                     container.toast(e.friendly())
                 }
         }
@@ -1627,7 +1637,12 @@ private fun ChatComposer(vm: ChatThreadViewModel, state: ChatThreadState, enable
                     Modifier
                         .size(40.dp)
                         .background(if (state.canSend) c.accent else c.raised, CircleShape)
-                        .clickable(remember { MutableInteractionSource() }, ripple(bounded = false, radius = 20.dp), enabled = state.canSend) { haptics.send(); vm.send() }
+                        .clickable(remember { MutableInteractionSource() }, ripple(bounded = false, radius = 20.dp), enabled = state.canSend) {
+                            haptics.send()
+                            val typed = field.text.toString()
+                            if (state.editing == null && typed.isNotBlank()) field.clearText()
+                            vm.send(typed)
+                        }
                         .semantics { contentDescription = if (state.editing != null) "Save" else "Send" }
                         .testTag("chat-send"),
                     contentAlignment = Alignment.Center,
