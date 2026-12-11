@@ -35,6 +35,8 @@ class JamActivityTest {
         assertEquals("Maya shuffled up next", act("shuffled").text)
         assertEquals("Maya cleared the queue", act("cleared").text)
         assertEquals("Maya jumped to 1:05", act("seeked", pos = 65_000).text)
+        assertEquals("Maya made this Jam private", act("private_on").text)
+        assertEquals("You made this Jam public", act("private_off", me).text)
     }
 
     @Test

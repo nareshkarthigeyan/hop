@@ -2323,7 +2323,7 @@ class FakeBackend(
                 seenBy = seenByLocked(chat, r),
                 nudge = r.nudge,
                 jam = r.jam?.let { j ->
-                    social.hop.data.model.JamInvite(chat, j.room, j.title, profileLocked(j.host), j.ended || j.room in jamEnded || (jam?.room != j.room && jamQuietLocked(j.room, r.ts)), jam?.room == j.room)
+                    social.hop.data.model.JamInvite(chat, j.room, j.title, profileLocked(j.host), j.ended || j.room in jamEnded || (jam?.room != j.room && jamQuietLocked(j.room, r.ts)), jam?.room == j.room, isPrivate = jam?.room != j.room && jamLinks.closed(j.room, r.ts))
                 },
                 forwarded = r.forwarded,
                 appCard = r.appCard,
@@ -2614,6 +2614,8 @@ class FakeBackend(
 
     private val friendJams = LinkedHashMap<FeedId, FriendJamRec>()
     private val jamEnded = HashSet<String>()
+    /** #130: Jam links and private rooms. */
+    private val jamLinks = FakeJamLinks()
     /** When something last happened in a chat Jam's room, as this phone sees it (as the core: events and "still here"). */
     private val jamActive = HashMap<String, Long>()
 
@@ -2649,6 +2651,8 @@ class FakeBackend(
             canControl = social.hop.data.model.JamControl.canControl(j.control, j.controllers, me ?: "", j.host),
             personal = j.personal,
             shuffle = q.shuffle, unshuffled = q.unshuffled, keepGoing = q.keepGoing,
+            isPrivate = jamLinks.isPrivate(j.room),
+            canShare = !jamLinks.isPrivate(j.room) && (j.personal || social.hop.data.model.JamControl.canControl(j.control, j.controllers, me ?: "", j.host)),
         )
     }
 
@@ -2758,6 +2762,7 @@ class FakeBackend(
             val inv = item.jam ?: throw HopException.NotFound("That isn't a Jam invite")
             jam?.let { if (it.room == inv.room) return@io jamViewLocked(it) else throw HopException.Invalid("Leave your Jam first") }
             if (inv.ended) throw HopException.Invalid("That Jam has ended")
+            if (inv.isPrivate) throw HopException.Invalid("this Jam is private now")
             val m = requireMe()
             val host = inv.host.feed
             val j = JamRec(inv.room, chat, inv.title, host, mutableListOf(host, m))
@@ -2791,7 +2796,7 @@ class FakeBackend(
     }
 
     override suspend fun jamCommand(command: social.hop.data.model.JamCommand) {
-        io {
+        val changed = io {
             val j = jam ?: throw HopException.Invalid("You're not in a Jam")
             val m = requireMe()
             val controls = social.hop.data.model.JamControl.canControl(j.control, j.controllers, m, j.host)
@@ -2799,8 +2804,10 @@ class FakeBackend(
                 social.hop.data.model.JamControl.allowedWithoutControl(command, j.queue.current) { id -> j.queue.tracks.any { it.id == id && it.addedBy == m } }
             if (!ok) throw HopException.Invalid("Only people with control can do that")
             j.queue = j.queue.apply(command, m, clock(), controls)
+            (command as? social.hop.data.model.JamCommand.SetPrivate)?.let { jamLinks.setPrivate(j.room, it.on, clock()) } == true
         }
         synchronized(lock) { emitJamLocked() }
+        if (changed) emitPrivateAction((command as social.hop.data.model.JamCommand.SetPrivate).on)
     }
 
     override suspend fun jamChat(text: String) {
@@ -2897,6 +2904,74 @@ class FakeBackend(
         emitChat(chat)
         emit(HopEvent.JamInvited(chat, id, profile, title))
         return id
+    }
+
+    // #130: Jam links and private Jams (FakeJamLinks keeps them).
+
+    override suspend fun jamShareLink(fresh: Boolean): String = io {
+        val j = jam ?: throw HopException.Invalid("you're not in a Jam")
+        if (jamLinks.isPrivate(j.room)) throw HopException.Invalid("make the Jam public to share a link")
+        if (!jamViewLocked(j).canShare) throw HopException.Invalid("only people who can control the Jam can share a link")
+        jamLinks.link(j.room, requireMe(), j.title, fresh)
+    }
+
+    override suspend fun jamLinkPreview(code: String): social.hop.data.model.JamLinkPreview = io {
+        val m = requireMe()
+        val l = jamLinks.read(code)
+        social.hop.data.model.JamLinkPreview(l.room, l.title, profileLocked(l.from), l.from == m || isFriendLocked(m, l.from), jam?.room == l.room)
+    }
+
+    override suspend fun jamJoinLink(code: String): social.hop.data.model.Jam {
+        if (simulateActivity) delay(1_500) // the demo's sharer takes a moment to answer
+        val view = io {
+            val m = requireMe()
+            val l = jamLinks.read(code)
+            jam?.let { if (it.room == l.room) return@io jamViewLocked(it) else throw HopException.Invalid("Leave your Jam first") }
+            jamLinks.refusal(code, ended = l.room in jamEnded)?.let { throw HopException.Invalid(it) }
+            // Not friends yet: the link makes us friends (as an invite does), then they let me in.
+            if (l.from != m && !isFriendLocked(m, l.from)) {
+                if (follows.getValue(m).add(l.from)) followTs[m to l.from] = clock()
+                if (follows.getValue(l.from).add(m)) followTs[l.from to m] = clock()
+                blocked.remove(l.from)
+            }
+            val j = JamRec(l.room, "", l.title, l.from, mutableListOf(l.from, m), personal = true)
+            j.queue = j.queue.apply(
+                social.hop.data.model.JamCommand.Add(listOf(social.hop.data.model.JamTrackInput("jfKfPfyJRdk", "lofi hip hop radio", "Lofi Girl", 0))),
+                l.from, clock(),
+            )
+            jam = j
+            jamViewLocked(j)
+        }
+        emit(HopEvent.TimelineChanged)
+        emit(HopEvent.JamChanged(view))
+        return view
+    }
+
+    private fun emitPrivateAction(on: Boolean) {
+        val me = synchronized(lock) { profileLocked(requireMe()) }
+        emit(HopEvent.JamAction(social.hop.data.model.JamAction(me, true, if (on) "private_on" else "private_off", null, 0, 0)))
+    }
+
+    /** Tests and demo: [slug] is in a Jam called [title] and shares its link. Returns the code. */
+    fun simulateJamLink(slug: String, title: String = "Friday night"): String = synchronized(lock) {
+        val room = FakeIds.base32(FakeIds.sha256("jam:${++chatSeq}:link:$slug")).take(32)
+        jamLinks.link(room, feed(slug), title, fresh = false)
+    }
+
+    /** Tests: the host of the Jam [room] (one I'm not in) made it private ([on]) or public. */
+    fun simulateJamPrivate(room: String, on: Boolean) {
+        synchronized(lock) { jamLinks.setPrivate(room, on, clock()) }
+    }
+
+    /** Tests: what happens to the Jam [code] is for. Returns the link that works now (a new one after [FakeJamLinkChange.NewLink]). */
+    fun simulateJamLinkChange(code: String, change: FakeJamLinkChange): String = synchronized(lock) {
+        val l = jamLinks.read(code)
+        when (change) {
+            FakeJamLinkChange.Ended -> jamEnded += l.room
+            FakeJamLinkChange.Unreachable -> jamLinks.unreachable += l.room
+            FakeJamLinkChange.NewLink -> return@synchronized jamLinks.link(l.room, l.from, l.title, fresh = true)
+        }
+        code
     }
 
     // ---- growth: network health -----------------------------------------------------------
