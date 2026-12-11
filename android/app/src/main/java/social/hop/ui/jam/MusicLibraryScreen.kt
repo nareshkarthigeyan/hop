@@ -398,7 +398,7 @@ internal fun PlaylistContent(
                             onPlayed()
                         }
                         PillButton(
-                            if (actions.inJam) "Add to the Jam" else "Play in a Jam",
+                            if (actions.inJam) "Add" else "Play",
                             play,
                             Modifier.weight(1f).testTag("music-playlist-play"),
                             style = ButtonStyle.Accent,

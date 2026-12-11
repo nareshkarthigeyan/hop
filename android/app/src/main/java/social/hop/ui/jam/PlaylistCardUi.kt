@@ -163,12 +163,13 @@ internal fun PlaylistCardView(
                 leading = if (saved) HopIcons.Check else HopIcons.Bookmark,
             )
             PillButton(
-                if (inJam) "Add to Jam" else "Play in a Jam",
+                if (inJam) "Add" else "Play",
                 onPlay,
                 Modifier.weight(1f).testTag("playlist-card-play"),
                 style = ButtonStyle.Accent,
                 small = true,
                 enabled = card.songs.isNotEmpty(),
+                leading = if (inJam) HopIcons.Plus else HopIcons.Jam,
             )
         }
     }

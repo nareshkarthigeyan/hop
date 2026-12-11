@@ -184,7 +184,7 @@ internal fun ColumnScope.JamAddHome(
                                 if (data.canControl) {
                                     PillButton("Play all", { actions.add(p.songs.inputs(), true) }, Modifier.weight(1f).testTag("jam-playlist-play"), style = ButtonStyle.Accent, small = true, enabled = p.songs.isNotEmpty())
                                 }
-                                PillButton("Shuffle", { actions.add(p.songs.shuffled().inputs(), data.canControl) }, Modifier.weight(1f), style = ButtonStyle.Outline, small = true, enabled = p.songs.size > 1, leading = HopIcons.Shuffle)
+                                PillButton("Shuffle", { actions.add(p.songs.shuffled().inputs(), data.canControl) }, Modifier.weight(1f), style = ButtonStyle.Outline, small = true, enabled = p.songs.size > 1)
                                 PillButton("Add all", { actions.add(p.songs.inputs(), false) }, Modifier.weight(1f).testTag("jam-playlist-add-all"), style = ButtonStyle.Outline, small = true, enabled = p.songs.isNotEmpty())
                             }
                         }
