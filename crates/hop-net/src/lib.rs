@@ -603,6 +603,12 @@ impl Net {
         self.shared.jam_make_host(to)
     }
 
+    /// Says "still here" in the 0.9 room I am in (see `jam_mesh`); false
+    /// when there is nothing to say it in.
+    pub fn jam_touch(&self) -> bool {
+        self.shared.mesh_touch()
+    }
+
     /// Leaves; a host hands the room over, or with `end` ends it for everyone.
     pub fn jam_leave(&self, end: bool) {
         self.shared.jam_leave(end)

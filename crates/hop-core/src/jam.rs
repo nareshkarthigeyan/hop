@@ -54,6 +54,9 @@ pub(crate) struct JamCtx {
     ended: HashSet<RoomId>,
     /// Relay key and tag of rooms I have been in.
     relay: HashMap<RoomId, ([u8; 32], [u8; 16])>,
+    /// Tokens of personal Jams I opened, so I can go back into one I left
+    /// even when its announcement doesn't carry the token.
+    pub(crate) opened: HashMap<RoomId, Token>,
 }
 
 impl JamCtx {
@@ -62,6 +65,13 @@ impl JamCtx {
             self.relay.clear();
         }
         self.relay.insert(room, jam_room::relay_keys(&room, token));
+    }
+
+    pub(crate) fn remember_opened(&mut self, room: RoomId, token: Token) {
+        if self.opened.len() >= MAX_RELAY_KEYS && !self.opened.contains_key(&room) {
+            self.opened.clear();
+        }
+        self.opened.insert(room, token);
     }
 }
 

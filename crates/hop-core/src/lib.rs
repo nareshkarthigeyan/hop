@@ -45,6 +45,7 @@ pub use group_links::{
 pub use jam::{
     JamChatLine, JamCommand, JamControlMode, JamInviteView, JamTrackInput, JamTrackView, JamView,
 }; // jam
+pub use jam_live::FriendJamView; // jam (#92)
 pub use node::{HopNode, InviteInfo, NodeOptions, has_identity, parse_invite};
 pub use profile_lane::{BirthdayView, FriendBirthdayView, ProfileLinkView}; // profile
 pub use public_groups::{PopularPostView, PublicGroupView}; // profile (#97)
