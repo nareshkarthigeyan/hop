@@ -112,6 +112,7 @@ object SettingsIndex {
         // Rows on the top-level screen itself ([section] only groups them for search).
         SettingsEntry("bookmarks", "Bookmarks", SettingsSection.Privacy, listOf("saved", "posts"), route = social.hop.ui.Routes.BOOKMARKS),
         SettingsEntry("drafts", "Drafts", SettingsSection.Privacy, listOf("unsent", "posts"), route = social.hop.ui.Routes.DRAFTS),
+        SettingsEntry("music", "Music", SettingsSection.Privacy, listOf("songs", "playlists", "library", "saved", "jam", "recently played"), route = social.hop.ui.jam.MusicRoutes.LIBRARY),
         // About & support
         SettingsEntry("guidelines", "How Hop works", SettingsSection.About, listOf("guidelines", "rules", "community", "help")),
         SettingsEntry("support", "Get support", SettingsSection.About, listOf("help", "issues", "bug", "report", "problem", "contact", "feedback")),
