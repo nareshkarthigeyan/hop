@@ -83,8 +83,17 @@ pub(crate) struct Peer {
     pub outbound: bool,
     pub conn: Connection,
     pub since: Instant,
-    /// Feeds the peer asked for and the seq we believe it has.
+    /// Feeds the peer asked for and the seq we believe it has (counting what we
+    /// have written to it: that is what we don't send again).
     pub wants: Mutex<HashMap<PublicKey, u64>>,
+    /// What the peer is known to hold: its Hello, what it sent us, and what we
+    /// wrote to it once its QUIC stack acknowledged packets sent after that
+    /// write. Delivery ticks read this, never `wants`: a dead link (the phone
+    /// in airplane mode, its connection not timed out yet) takes our writes
+    /// without a word, and those must not count as delivered.
+    pub held: Mutex<HashMap<PublicKey, u64>>,
+    /// Writes waiting for that proof: `(feed, seq, acks received when written)`.
+    pub unconfirmed: Mutex<Vec<(PublicKey, u64, u64)>>,
     pub got_hello: AtomicBool,
     pub is_pub: AtomicBool,
     /// chat: the peer's Hello set `HELLO_FLAG_RECEIPTS` (it decodes `Seen`).
@@ -114,6 +123,50 @@ pub(crate) struct Peer {
 impl Peer {
     pub fn wants(&self) -> MutexGuard<'_, HashMap<PublicKey, u64>> {
         self.wants.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn held(&self) -> MutexGuard<'_, HashMap<PublicKey, u64>> {
+        self.held.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The peer holds `feed` up to `seq` (only ever goes up).
+    pub fn confirm(&self, feed: PublicKey, seq: u64) {
+        let mut h = self.held();
+        let e = h.entry(feed).or_insert(0);
+        *e = (*e).max(seq);
+    }
+
+    /// ACK frames received on the connection so far.
+    pub fn acks_received(&self) -> u64 {
+        let s = self.conn.stats();
+        s.frame_rx.acks + s.frame_rx.path_acks
+    }
+
+    /// We wrote `feed` up to `seq`: it counts once the peer acknowledges a packet sent after.
+    pub fn wrote(&self, feed: PublicKey, seq: u64) {
+        let at = self.acks_received();
+        let mut u = self.unconfirmed.lock().unwrap_or_else(|e| e.into_inner());
+        u.retain(|(f, s, _)| !(*f == feed && *s <= seq));
+        u.push((feed, seq, at));
+    }
+
+    /// What the peer is known to hold of `feed`, after promoting acknowledged writes.
+    pub fn holds(&self, feed: &PublicKey) -> Option<u64> {
+        let now = self.acks_received();
+        let done: Vec<(PublicKey, u64)> = {
+            let mut u = self.unconfirmed.lock().unwrap_or_else(|e| e.into_inner());
+            let done = u
+                .iter()
+                .filter(|(_, _, at)| now > *at)
+                .map(|(f, s, _)| (*f, *s))
+                .collect();
+            u.retain(|(_, _, at)| now <= *at);
+            done
+        };
+        for (f, s) in done {
+            self.confirm(f, s);
+        }
+        self.held().get(feed).copied()
     }
 }
 
@@ -617,6 +670,7 @@ impl Shared {
                         if let Some(w) = wants.get_mut(&i.author) {
                             *w = (*w).max(i.seq);
                         }
+                        from.confirm(i.author, i.seq);
                         graph |= i.graph_changed;
                         new.push(i);
                     }
@@ -625,6 +679,7 @@ impl Shared {
                         if let Some(w) = wants.get_mut(&i.author) {
                             *w = (*w).max(i.seq);
                         }
+                        from.confirm(i.author, i.seq);
                     }
                     Err(hop_store::StoreError::Rejected(hop_store::Reject::Gap { .. })) => {
                         add(&self.stats.msgs_rejected, 1);

@@ -389,7 +389,11 @@ ChatItemView { id, author, from_me, ts, text?, event?, reply: Option<ChatReplyVi
                seen_by: u32 /* 0.6: my group messages, members who read it */,
                forwarded: bool /* 0.7 */,
                app_card: Option<u8> /* chat lane: a card of this kind (30-39) */,
-               apps: Vec<ChatAppView { author_feed, from_me, ts, seq, kind, data }> /* its app records */ }
+               apps: Vec<ChatAppView { author_feed, from_me, ts, seq, kind, data,
+                                       tick: Option<ChatTick>, delivered_to: Vec<String>, recipients: u32 }> /* its app records */ }
+    // 0.9.1: my records (game moves) carry a tick like a message at the same seq, the
+    // recipients whose phones hold them, and how many recipients there are (None/empty/0 for
+    // others' records). Nothing on the wire changes.
 fn chat_card_send(chat, kind: u8 /* 30-39, 60-69 */, text: String, data: Vec<u8>) -> ChatItemView
     // chat lane: plain text for older apps (0.3 format), then a card record naming it
 fn chat_app_send(chat, target: String, kind: u8 /* 30-49, 60-79 */, data: Vec<u8>)   // a move, an edit

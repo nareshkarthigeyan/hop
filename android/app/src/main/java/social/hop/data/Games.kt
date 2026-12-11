@@ -74,18 +74,22 @@ object GameRecords {
 
     fun leave(type: GameType): JSONObject = JSONObject().put("g", type.id).put("leave", true)
 
+    /** fix091: what every record I send carries: a "mid", and for turn games the "ply" it was made at. */
+    fun stamp(m: JSONObject, ply: Int?): JSONObject = m.apply {
+        if (!has("mid")) put("mid", GameOrder.newMid())
+        if (ply != null && !has("ply")) put("ply", ply)
+    }
+
     fun isPing(m: JSONObject): Boolean = m.optBoolean("ping")
 
     fun isLeave(m: JSONObject): Boolean = m.optBoolean("leave")
 }
 
-/** A chess game's moves with their times. */
-internal fun chessMoves(apps: List<ChatApp>): List<Triple<FeedId, JSONObject, Long>> =
-    apps.filter { it.kind == ChatAppKind.GAME_MOVE }.mapNotNull { r -> runCatching { JSONObject(r.data) }.getOrNull()?.let { Triple(r.author, it, r.ts) } }
+/** A chess game's records with their times, in play order ([GameOrder]). */
+internal fun chessMoves(apps: List<ChatApp>): List<GameRec> = GameOrder.records(apps)
 
-/** The moves of a game (its [ChatAppKind.GAME_MOVE] records), in the order every phone sees them. */
-internal fun gameMoves(apps: List<ChatApp>): List<Pair<FeedId, JSONObject>> =
-    apps.filter { it.kind == ChatAppKind.GAME_MOVE }.mapNotNull { r -> runCatching { JSONObject(r.data) }.getOrNull()?.let { r.author to it } }
+/** The records of a game (its [ChatAppKind.GAME_MOVE] records), in the order every phone plays them ([GameOrder]). */
+internal fun gameMoves(apps: List<ChatApp>): List<Pair<FeedId, JSONObject>> = GameOrder.records(apps).map { it.author to it.m }
 
 /**
  * A board game on a grid (tic-tac-toe, Connect Four). The one who starts it plays first (1);
@@ -153,23 +157,23 @@ data class GridState(
 
         private fun need(type: GameType) = if (type == GameType.TTT) 3 else 4
 
-        /** Plays [moves] ({"at": cell or column}) from [creator]'s start. */
-        fun play(type: GameType, creator: FeedId, moves: List<Pair<FeedId, JSONObject>>): GridState {
-            var s = start(type, creator)
-            for ((author, m) in moves) {
-                if (GameRecords.isLeave(m)) {
-                    if (s.canLeave(author)) s = s.copy(leftBy = author)
-                    continue
-                }
-                if (!m.has("at")) continue
-                val at = m.optInt("at", -1)
-                if (!s.canMove(author)) continue
-                val cell = s.target(at)
-                if (cell < 0) continue
-                s = s.apply(author, cell)
-            }
-            return s
-        }
+        /** Plays [moves] ({"at": cell or column}) from [creator]'s start, in the order given. */
+        fun play(type: GameType, creator: FeedId, moves: List<Pair<FeedId, JSONObject>>): GridState =
+            play(type, creator, moves.mapIndexed { i, (a, m) -> GameRec(a, i.toLong(), i.toLong(), m) })
+
+        /** fix091: plays a card's records ([GameOrder.records]); a move waits for the ply it was made at. */
+        @JvmName("playRecords")
+        fun play(type: GameType, creator: FeedId, recs: List<GameRec>): GridState =
+            GameOrder.fold(recs, start(type, creator), { it.moves }, { it.m.has("at") }, { s, r -> s.canMove(r.author) }) { s, r -> s.step(r.author, r.m) }
+    }
+
+    /** One record: a leave, or a move if it's its author's turn on a free cell (anything else changes nothing). */
+    private fun step(author: FeedId, m: JSONObject): GridState {
+        if (GameRecords.isLeave(m)) return if (canLeave(author)) copy(leftBy = author) else this
+        if (!m.has("at")) return this
+        if (!canMove(author)) return this
+        val cell = target(m.optInt("at", -1))
+        return if (cell < 0) this else apply(author, cell)
     }
 
     /** [author] plays [cell] (already checked). */

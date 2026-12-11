@@ -7619,6 +7619,24 @@ data class ChatAppView (
     var `kind`: kotlin.UByte
     , 
     var `data`: kotlin.ByteArray
+    , 
+    /**
+     * My records only: delivery state, worked out like a chat message's tick from what each
+     * recipient's phone has acknowledged of my feed (`None` for others' records).
+     */
+    var `tick`: ChatTick?
+    , 
+    /**
+     * My records only: the recipients whose phones hold it (feed ids; in a group, out of
+     * `recipients`).
+     */
+    var `deliveredTo`: List<kotlin.String>
+    , 
+    /**
+     * My records only: how many people it is for (1 in a private chat, the other members in a
+     * group).
+     */
+    var `recipients`: kotlin.UInt
     
 ){
     
@@ -7641,6 +7659,9 @@ public object FfiConverterTypeChatAppView: FfiConverterRustBuffer<ChatAppView> {
             FfiConverterULong.read(buf),
             FfiConverterUByte.read(buf),
             FfiConverterByteArray.read(buf),
+            FfiConverterOptionalTypeChatTick.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterUInt.read(buf),
         )
     }
 
@@ -7650,7 +7671,10 @@ public object FfiConverterTypeChatAppView: FfiConverterRustBuffer<ChatAppView> {
             FfiConverterLong.allocationSize(value.`ts`) +
             FfiConverterULong.allocationSize(value.`seq`) +
             FfiConverterUByte.allocationSize(value.`kind`) +
-            FfiConverterByteArray.allocationSize(value.`data`)
+            FfiConverterByteArray.allocationSize(value.`data`) +
+            FfiConverterOptionalTypeChatTick.allocationSize(value.`tick`) +
+            FfiConverterSequenceString.allocationSize(value.`deliveredTo`) +
+            FfiConverterUInt.allocationSize(value.`recipients`)
     )
 
     override fun write(value: ChatAppView, buf: ByteBuffer) {
@@ -7660,6 +7684,9 @@ public object FfiConverterTypeChatAppView: FfiConverterRustBuffer<ChatAppView> {
             FfiConverterULong.write(value.`seq`, buf)
             FfiConverterUByte.write(value.`kind`, buf)
             FfiConverterByteArray.write(value.`data`, buf)
+            FfiConverterOptionalTypeChatTick.write(value.`tick`, buf)
+            FfiConverterSequenceString.write(value.`deliveredTo`, buf)
+            FfiConverterUInt.write(value.`recipients`, buf)
     }
 }
 

@@ -211,6 +211,26 @@ Not scripted yet. A, B: phones on 0.6; C: `target/debug/hop run --control`
 5. Leave as owner: A → Leave group → pick an heir → "Hand over and leave";
    the heir shows as Owner on every phone.
 
+## 0.9.1 games (`scripts/e2e/games.py`, debug APK, headless pair, throwaway pub)
+
+`python3 scripts/e2e/games.py --apk … --a SERIAL --b SERIAL --shots DIR --pub-bin target/debug/hop-pub`
+(`--only kill,restart,offline,back_online,race,stale`; `--only skew` on phones already set up with
+`--reuse "NAME_A,NAME_B"`). 2026-12-11, emulator-5562/5564:
+
+| Phase | Result | Detail |
+|---|---|---|
+| kill | PASS | A plays, backs out and is force-stopped at once; after A relaunches, B has the move in 17 s |
+| restart | PASS | B answers; both apps restarted; cells 4 and 0 on both |
+| offline | PASS | B in airplane mode: A's move "Move sent", turn "Waiting for B to get your move" |
+| back_online | PASS | "Move delivered" 11 s after B came back, then "B's turn"; B has the move |
+| race | PASS | both start Connect Four at once: both show one "Started twice" note and open the same game (converged in 40 s); starting it again opens that game |
+| stale | PASS | `setprop debug.hop.games_days_ahead 4`: opening the game asks "This game has gone quiet"; Continue opens it; from the picker, Abandon leaves it and starts a new one; B sees the left game and the new one, no note |
+| skew | PASS | B's clock 2 min ahead (B's move stamped 120 s after A received it); A answers at once; the answer stays on both phones after reopening (0.9.0 dropped it) |
+
+The offline phase first failed: the move showed Delivered while B was in airplane mode. The writer
+counted anything written to the connection as held, and a dead link takes writes until it times
+out. Fixed in hop-net: a write counts once the peer's QUIC stack acknowledges a later packet.
+
 ## Not covered by the emulators
 
 The two emulators share one Mac and one uplink, so this suite proves the relay path works but not NAT traversal between different carriers. See the risk list in the hand-off notes. In short:
