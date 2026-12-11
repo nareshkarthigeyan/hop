@@ -21,6 +21,19 @@ import jam as jm  # noqa: E402  (its Device.dump that answers "isn't responding"
 from hopui import Device  # noqa: E402
 
 
+def start(dev):
+    """Taps Start until the Jam opens (a tap can land while the keyboard is still moving the sheet)."""
+    for _ in range(3):
+        if dev.find(tag="discover-jam-start") is not None:
+            dev.tap(tag="discover-jam-start")
+        try:
+            dev.wait(tag="jam-screen", timeout=30)
+            return
+        except TimeoutError:
+            pass
+    dev.wait(tag="jam-screen", timeout=5)
+
+
 class JamLive:
     def __init__(self, a, b, apk):
         self.a, self.b, self.apk = a, b, apk
@@ -40,8 +53,7 @@ class JamLive:
         self.a.tap(tag="jam-just-me")
         self.a.tap(tag="discover-jam-title")
         self.a.type("Friday")
-        self.a.tap(tag="discover-jam-start")
-        self.a.wait(tag="jam-screen", timeout=30)
+        start(self.a)
         self.t0 = time.time()
         tp.shot(self.a, "live-01-a-started")
         return "started"
@@ -59,7 +71,11 @@ class JamLive:
         tp.tab(self.b, "home")
         self.b.wait(tag="friend-jams", timeout=60)
         tp.shot(self.b, "live-03-b-home")
-        tp.open_profile_from_following(self.b, self.s.name_a or "")
+        # Me > "1 friend" > A (open_profile_from_following's "friend" also hits "Invite a friend").
+        tp.tab(self.b, "me")
+        self.b.tap(text="1 friend")
+        self.b.tap(contains=self.s.name_a or "", timeout=30)
+        self.b.wait(tag="message-button", timeout=30)
         self.b.wait(tag="friend-jam-bar", timeout=30)
         tp.shot(self.b, "live-04-b-profile")
         return "ok"

@@ -25,7 +25,7 @@ import jam as jm  # noqa: E402,F401  (its Device.dump that answers "isn't respon
 from hopui import Device  # noqa: E402
 
 LISTENER = "social.hop/social.hop.jam.NowPlayingListener"
-SONG = dict(title="Get Lucky", artist="Daft Punk", duration=248413, position=60000)
+SONG = dict(title="Get Lucky", artist="Daft Punk, Pharrell Williams, Nile Rodgers", duration=248413, position=60000)
 LONG = dict(title="Bohemian Rhapsody - Remastered 2011", artist="Queen", duration=354320, position=30000)
 
 
