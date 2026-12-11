@@ -216,13 +216,7 @@ impl Net {
         identity: &Identity,
         cfg: NetConfig,
     ) -> Result<Net, NetError> {
-        let secret = SecretKey::from_bytes(&identity.seed());
         let lookup = cfg.shared_lookup.clone().unwrap_or_default();
-        let mut builder = if cfg.n0_discovery {
-            Endpoint::builder(presets::N0)
-        } else {
-            Endpoint::builder(presets::Minimal)
-        };
         let mut alpns = vec![
             hop_proto::wire::ALPN.to_vec(),
             hop_proto::blob::ALPN.to_vec(),
@@ -231,6 +225,8 @@ impl Net {
             hop_proto::call::PRESENCE_ALPN.to_vec(),
             // money lane (#94): direct file transfer between friends
             hop_proto::file::ALPN.to_vec(),
+            // multi-device (#126): pairing a new device
+            hop_proto::device_link::ALPN.to_vec(),
         ];
         // jam: listen and watch together; hop/jam/3 (0.9, hostless) first, then
         // hop/jam/2 (0.7) and hop/jam/1, which a 0.9 phone answers as a bridge.
@@ -241,37 +237,7 @@ impl Net {
             alpns.push(hop_proto::jam::ALPN_V2.to_vec());
         }
         alpns.push(hop_proto::jam::ALPN.to_vec());
-        builder = builder
-            .secret_key(secret)
-            .alpns(alpns)
-            .address_lookup(lookup.clone());
-        builder = match &cfg.relay {
-            RelayChoice::Disabled => builder.relay_mode(RelayMode::Disabled),
-            RelayChoice::Default => builder.relay_mode(RelayMode::Default),
-            RelayChoice::Custom(urls) => {
-                let parsed: Vec<iroh::RelayUrl> =
-                    urls.iter().filter_map(|u| u.parse().ok()).collect();
-                if parsed.is_empty() {
-                    builder.relay_mode(RelayMode::Default)
-                } else {
-                    builder.relay_mode(RelayMode::custom(parsed))
-                }
-            }
-        };
-        if cfg.mdns {
-            builder =
-                builder.address_lookup(iroh_mdns_address_lookup::MdnsAddressLookup::builder());
-        }
-        if let Some(addr) = cfg.bind_addr {
-            builder = builder
-                .clear_ip_transports()
-                .bind_addr(addr)
-                .map_err(|e| NetError::Bind(e.to_string()))?;
-        }
-        let endpoint = builder
-            .bind()
-            .await
-            .map_err(|e| NetError::Bind(e.to_string()))?;
+        let endpoint = bind_endpoint(identity, &cfg, &lookup, alpns).await?;
 
         let (shared, fetch_rx) =
             Shared::new(store, blobs, identity.public(), cfg, endpoint, lookup)?;
@@ -288,6 +254,33 @@ impl Net {
 
     pub fn me(&self) -> PublicKey {
         self.shared.me
+    }
+
+    /// multi-device (#126): incoming `hop/link/1` connections from now on (replaces an
+    /// earlier receiver).
+    pub fn link_incoming(
+        &self,
+    ) -> tokio::sync::mpsc::UnboundedReceiver<iroh::endpoint::Connection> {
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        *shared::lock(&self.shared.link_tx) = Some(tx);
+        rx
+    }
+
+    /// multi-device (#126): dials `peer` on `alpn` from this node's endpoint.
+    pub async fn connect_alpn(
+        &self,
+        peer: PublicKey,
+        alpn: &[u8],
+        timeout: Duration,
+    ) -> Option<iroh::endpoint::Connection> {
+        let id = iroh::PublicKey::from_bytes(peer.as_bytes()).ok()?;
+        tokio::time::timeout(
+            timeout,
+            self.shared.endpoint.connect(EndpointAddr::new(id), alpn),
+        )
+        .await
+        .ok()?
+        .ok()
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<NetEvent> {
@@ -712,6 +705,23 @@ fn call_id(s: &str) -> Result<hop_proto::call::CallId, String> {
 pub struct NetHandle(Arc<Shared>);
 
 impl NetHandle {
+    /// multi-device (#126): dials `peer` on `alpn` from this node's endpoint.
+    pub async fn connect_alpn(
+        &self,
+        peer: PublicKey,
+        alpn: &[u8],
+        timeout: Duration,
+    ) -> Option<iroh::endpoint::Connection> {
+        let id = iroh::PublicKey::from_bytes(peer.as_bytes()).ok()?;
+        tokio::time::timeout(
+            timeout,
+            self.0.endpoint.connect(EndpointAddr::new(id), alpn),
+        )
+        .await
+        .ok()?
+        .ok()
+    }
+
     /// Dials `peer` once on the sync ALPN and reports the handshake time,
     /// without registering a sync connection (pub health checks).
     pub async fn probe(&self, peer: PublicKey, timeout: Duration) -> Option<Duration> {
@@ -730,6 +740,86 @@ impl NetHandle {
         conn.close(0u32.into(), b"probe");
         Some(rtt)
     }
+}
+
+/// An endpoint with `identity`'s key, configured like the network's.
+async fn bind_endpoint(
+    identity: &Identity,
+    cfg: &NetConfig,
+    lookup: &MemoryLookup,
+    alpns: Vec<Vec<u8>>,
+) -> Result<Endpoint, NetError> {
+    let secret = SecretKey::from_bytes(&identity.seed());
+    let mut builder = if cfg.n0_discovery {
+        Endpoint::builder(presets::N0)
+    } else {
+        Endpoint::builder(presets::Minimal)
+    };
+    builder = builder
+        .secret_key(secret)
+        .alpns(alpns)
+        .address_lookup(lookup.clone());
+    builder = match &cfg.relay {
+        RelayChoice::Disabled => builder.relay_mode(RelayMode::Disabled),
+        RelayChoice::Default => builder.relay_mode(RelayMode::Default),
+        RelayChoice::Custom(urls) => {
+            let parsed: Vec<iroh::RelayUrl> = urls.iter().filter_map(|u| u.parse().ok()).collect();
+            if parsed.is_empty() {
+                builder.relay_mode(RelayMode::Default)
+            } else {
+                builder.relay_mode(RelayMode::custom(parsed))
+            }
+        }
+    };
+    if cfg.mdns {
+        builder = builder.address_lookup(iroh_mdns_address_lookup::MdnsAddressLookup::builder());
+    }
+    if let Some(addr) = cfg.bind_addr {
+        builder = builder
+            .clear_ip_transports()
+            .bind_addr(addr)
+            .map_err(|e| NetError::Bind(e.to_string()))?;
+    }
+    builder
+        .bind()
+        .await
+        .map_err(|e| NetError::Bind(e.to_string()))
+}
+
+/// multi-device (#126): a new device's one-off connection to the main device it is linking
+/// to, before it runs a network of its own. The endpoint closes when the connection is
+/// dropped and `endpoint` with it.
+pub async fn link_dial(
+    identity: &Identity,
+    cfg: &NetConfig,
+    target: PublicKey,
+    relay_url: Option<&str>,
+    timeout: Duration,
+) -> Result<(Endpoint, iroh::endpoint::Connection), NetError> {
+    let lookup = cfg.shared_lookup.clone().unwrap_or_default();
+    let endpoint = bind_endpoint(
+        identity,
+        cfg,
+        &lookup,
+        vec![hop_proto::device_link::ALPN.to_vec()],
+    )
+    .await?;
+    let addr = to_endpoint_addr(
+        &target,
+        &InviteAddr {
+            relay_url: relay_url.map(str::to_string),
+            direct: Vec::new(),
+        },
+    )
+    .ok_or_else(|| NetError::Bind("bad device key".into()))?;
+    let conn = tokio::time::timeout(
+        timeout,
+        endpoint.connect(addr, hop_proto::device_link::ALPN),
+    )
+    .await
+    .map_err(|_| NetError::Bind("timed out reaching your other device".into()))?
+    .map_err(|e| NetError::Bind(e.to_string()))?;
+    Ok((endpoint, conn))
 }
 
 pub fn to_invite_addr(addr: &EndpointAddr) -> InviteAddr {

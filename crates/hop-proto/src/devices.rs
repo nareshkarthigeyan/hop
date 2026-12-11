@@ -308,8 +308,14 @@ pub struct DeviceName {
 /// A group message a linked device asks the main device to send.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum GroupOp {
-    /// A group event (version-1 envelope).
-    Event(GroupBody),
+    /// A group event (version-1 envelope) at `epoch`, for `to` (the sender's account is
+    /// added): a welcome goes to new members only, a join request to admins of a group the
+    /// account is not in yet, so the requester names them.
+    Event {
+        body: GroupBody,
+        epoch: u32,
+        to: Vec<PublicKey>,
+    },
     /// A chat body (version-2 envelope).
     Chat(ChatBody),
 }
@@ -427,6 +433,14 @@ impl SyncItem {
                         && Content::from_bytes(bytes).is_none()
                     {
                         return bad("bad content in request");
+                    }
+                    if let Op::SendGroup {
+                        body: GroupOp::Event { to, .. },
+                        ..
+                    } = op
+                        && to.len() > MAX_GROUP_MEMBERS
+                    {
+                        return bad("too many group recipients");
                     }
                 }
                 Ok(())
@@ -658,7 +672,7 @@ pub fn resolve_op(op: &mut Op, known: &dyn Fn(&MsgId) -> Option<MsgId>) -> Resul
             ..
         } => chat_ids(body, &mut f),
         Op::SendGroup {
-            body: GroupOp::Event(_),
+            body: GroupOp::Event { .. },
             ..
         }
         | Op::SealedPost(_)

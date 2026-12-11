@@ -124,7 +124,14 @@ pub(crate) struct Backoff {
 }
 
 pub(crate) struct Shared {
+    /// This node's key (the endpoint id): the account key on a main device, the device key
+    /// on a linked one (multi-device, #126).
     pub me: PublicKey,
+    /// multi-device (#126): the account this node belongs to (`me` unless linked).
+    pub account: PublicKey,
+    /// multi-device (#126): where incoming `hop/link/1` connections go (the node's pairing
+    /// handler); refused while unset.
+    pub link_tx: Mutex<Option<tokio::sync::mpsc::UnboundedSender<iroh::endpoint::Connection>>>,
     pub cfg: NetConfig,
     pub endpoint: Endpoint,
     pub lookup: MemoryLookup,
@@ -201,8 +208,11 @@ impl Shared {
     ) -> Result<(Arc<Shared>, tokio::sync::mpsc::UnboundedReceiver<[u8; 32]>), NetError> {
         let (events, _) = broadcast::channel(4096);
         let (fetcher, fetch_rx) = crate::blob::Fetcher::new();
+        let account = lock(&store).me();
         let shared = Arc::new(Shared {
             me,
+            account,
+            link_tx: Mutex::new(None),
             cfg,
             endpoint,
             lookup,
@@ -674,7 +684,7 @@ impl Shared {
         };
         let author = msg.author;
         let forwarded = author != remote;
-        if author == self.me
+        if author == self.account
             || (forwarded && !matches!(msg.content, Content::GroupMsg { .. }))
             || self.wants_feed(&author)
         {
@@ -686,12 +696,13 @@ impl Shared {
                 return;
             }
             let readable = match &msg.content {
-                Content::Dm { envelope } => match dm::open_any(store.identity(), &author, envelope)
-                {
-                    Some(dm::Opened::Text(o)) => o.to == self.me,
-                    Some(dm::Opened::Chat(o)) => o.to == self.me,
-                    None => false,
-                },
+                Content::Dm { envelope } => {
+                    match dm::open_any_as(store.identity(), &self.account, &author, envelope) {
+                        Some(dm::Opened::Text(o)) => o.to == self.account,
+                        Some(dm::Opened::Chat(o)) => o.to == self.account,
+                        None => false,
+                    }
+                }
                 // A group message wrapped for me: someone added me to a group.
                 Content::GroupMsg { envelope } => {
                     hop_proto::group::open_any(store.identity(), &author, envelope).is_some()
@@ -723,8 +734,11 @@ impl Shared {
     /// After sending a group message: hand it directly to members that do
     /// not replicate us (dialing those we are not connected to).
     pub fn group_sent(&self, members: &[PublicKey], raw: Vec<u8>) {
+        if raw.is_empty() {
+            return; // multi-device: a request my main device will publish
+        }
         for m in members {
-            if *m != self.me {
+            if *m != self.account {
                 self.dm_sent(*m, raw.clone());
             }
         }
@@ -733,9 +747,12 @@ impl Shared {
     /// After sending a DM: if connected to the recipient and they do not
     /// replicate us, hand them a hint so they start doing so.
     pub fn dm_sent(&self, to: PublicKey, raw: Vec<u8>) {
+        if raw.is_empty() {
+            return; // multi-device: a request my main device will publish
+        }
         let peer = lock(&self.conns).get(&to).cloned();
         if let Some(p) = peer {
-            if p.got_hello.load(Ordering::Relaxed) && !p.wants().contains_key(&self.me) {
+            if p.got_hello.load(Ordering::Relaxed) && !p.wants().contains_key(&self.account) {
                 let _ = p.control.try_send(Frame::DmNotify(raw));
             }
         } else {

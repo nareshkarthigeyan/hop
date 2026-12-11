@@ -540,6 +540,28 @@ pub enum HopEvent {
     FileTransfer {
         id: String,
     },
+    /// multi-device (#126), main: a new device asks to link; show the digits and approve
+    /// (`link_approve`) or decline (`link_deny`).
+    DeviceLinkRequest {
+        device: String,
+        name: String,
+        kind: u8,
+        confirm_code: String,
+    },
+    /// multi-device (#126): my devices or their sessions changed (`devices`).
+    DevicesChanged,
+    /// multi-device (#126), linked: pending requests changed (`pending_requests`).
+    DeviceRequestsChanged,
+    /// multi-device (#126): moving the main role (`handover_*`). "restart" means this device
+    /// is the main device now: open the node again.
+    HandoverState {
+        state: String,
+    },
+    /// multi-device (#126), linked: this device signed out and erased itself; go back to
+    /// the welcome screen.
+    Wiped {
+        reason: String,
+    },
 }
 
 #[uniffi::export(callback_interface)]

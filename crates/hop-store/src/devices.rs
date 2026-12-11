@@ -17,7 +17,7 @@ use hop_proto::devices::{
 use hop_proto::{Content, ContentKind, Identity, Message, MsgId, PublicKey};
 use rusqlite::{Connection, OptionalExtension, params};
 
-use crate::{Ingested, Result, Store, col_pk, now_ms};
+use crate::{Ingested, Result, Store, StoreError, col_pk, now_ms};
 
 /// Role of a key in `device_keys`.
 pub mod role {
@@ -177,6 +177,8 @@ pub(crate) fn index_list(
         )?;
     }
     out.devices_changed = Some(msg.author);
+    // Device feeds join or leave replication sets (mine; a pub's members').
+    out.graph_changed = true;
     Ok(())
 }
 
@@ -396,12 +398,23 @@ fn put_opened(
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .optional()?;
-    if let Some((raw, received_at)) = row
-        && let Ok(msg) = Message::decode(&raw)
-        && msg.author == o.author
-        && msg.seq == o.seq
-    {
-        crate::ingest::index_private(tx, me, my_pk, &msg, msg.ts.min(received_at), out)?;
+    match row {
+        Some((raw, received_at)) => {
+            if let Ok(msg) = Message::decode(&raw)
+                && msg.author == o.author
+                && msg.seq == o.seq
+            {
+                crate::ingest::index_private(tx, me, my_pk, &msg, msg.ts.min(received_at), out)?;
+            }
+        }
+        // Not here yet: replicate its author so it comes.
+        None if o.author != my_pk => {
+            out.graph_changed |= tx.execute(
+                "INSERT OR IGNORE INTO correspondents (feed, added) VALUES (?1, ?2)",
+                params![&o.author.0[..], now_ms()],
+            )? > 0;
+        }
+        None => {}
     }
     Ok(())
 }
@@ -477,6 +490,55 @@ impl Store {
     /// `account`'s newest device list and its seq.
     pub fn device_list(&self, account: &PublicKey) -> Result<Option<(u64, DeviceList)>> {
         list_tx(&self.conn, account)
+    }
+
+    /// linked: adopts my account's device list from the signed `Devices` message the main
+    /// device sent while linking, before the account feed itself arrives.
+    pub fn adopt_device_list(&mut self, raw: &[u8]) -> Result<DeviceList> {
+        let msg = Message::decode(raw).map_err(StoreError::Invalid)?;
+        let Content::Devices { list } = &msg.content else {
+            return Err(StoreError::Invalid(hop_proto::ProtoError::Invalid(
+                "not a device list".into(),
+            )));
+        };
+        if msg.author != self.my_pk {
+            return Err(StoreError::Invalid(hop_proto::ProtoError::Invalid(
+                "a device list of another account".into(),
+            )));
+        }
+        let tx = self.conn.transaction()?;
+        let mut out = crate::ingest::blank(msg.author, msg.seq, msg.id, ContentKind::Devices);
+        index_list(&tx, &msg, list, &mut out)?;
+        tx.commit()?;
+        Ok(list.clone())
+    }
+
+    /// Every friend key this store holds, by owner (what a main device hands its devices).
+    pub fn all_friend_keys(
+        &self,
+    ) -> Result<Vec<(PublicKey, Vec<hop_proto::friend_keys::EpochKey>)>> {
+        let mut st = self
+            .conn
+            .prepare_cached("SELECT owner, epoch, key FROM friend_keys ORDER BY owner, epoch")?;
+        let rows = st.query_map([], |r| {
+            let k: Vec<u8> = r.get(2)?;
+            Ok((
+                col_pk(r, 0)?,
+                hop_proto::friend_keys::EpochKey {
+                    epoch: r.get::<_, i64>(1)? as u32,
+                    key: k.try_into().map_err(|_| crate::bad_blob("key"))?,
+                },
+            ))
+        })?;
+        let mut out: Vec<(PublicKey, Vec<hop_proto::friend_keys::EpochKey>)> = Vec::new();
+        for row in rows {
+            let (owner, k) = row?;
+            match out.last_mut() {
+                Some((o, ks)) if *o == owner => ks.push(k),
+                _ => out.push((owner, vec![k])),
+            }
+        }
+        Ok(out)
     }
 
     /// My account's newest device list.

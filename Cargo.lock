@@ -1325,6 +1325,7 @@ dependencies = [
  "hop-proto",
  "hop-store",
  "jni-sys 0.4.1",
+ "postcard",
  "reqwest",
  "rustls",
  "serde_json",

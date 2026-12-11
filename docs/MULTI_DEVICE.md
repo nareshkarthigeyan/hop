@@ -881,3 +881,24 @@ event Wiped                                                         // linked: s
    Hop closes" (9.4).
 6. Desktop-only accounts are first class; the main role is not tied to a phone, and moving it
    (9.3) is part of the core plan.
+
+## 15. As built (0.9.2): where the code differs from the plan
+
+- **Handover leaves the old main device signed out.** After `Go`, the old main device deletes
+  its account key and erases itself instead of carrying on as a linked device; it can be linked
+  again from the new main device. This keeps the handover a single, simple state machine (old
+  main: frozen → `handover_done` → wiped; target: `activate_main` → restart →
+  `finish_activation` publishes the list at H+1). Turning the old main into a linked device is
+  a later improvement.
+- **`GroupOp::Event` carries the recipients:** `Event { body, epoch, to }` (`to` at most
+  `MAX_GROUP_MEMBERS` keys), so the main device seals a linked device's group message to the
+  same members the linked device saw.
+- **A linked device's "new group" waits** up to 10 s for the main device to create it and
+  publish the group record; if the main device is away the request stays pending and the group
+  appears when it runs.
+- **Pending writes on linked devices** show at once as pending posts/messages (seq 0, the
+  device's placeholder id) and are swapped for the real ones when the `Result` arrives. Failed
+  requests are listed under Settings → Devices with Retry/Discard.
+- **Still needs the main device online / not yet on linked devices:** private (friends-only)
+  photo posts, group invite links, Jam hosting, friend-key grants, and calls. These return a
+  clear "do this on your main device" error rather than doing anything partial.

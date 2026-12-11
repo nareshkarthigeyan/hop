@@ -10,6 +10,7 @@ mod archive; // feed
 mod calls;
 mod chat;
 mod chat_apps; // chat lane: app records (nudge kinds, lists, games, doodles)
+mod devices; // multi-device (#126)
 mod files; // money lane (#94): direct file transfer between friends
 mod friends; // 0.6 friends and nudges
 mod group_links; // groups (0.8): invite links
@@ -35,6 +36,7 @@ pub use chat::{
     PREVIEW_PHOTO, PREVIEW_POST, PREVIEW_REMOVED, PREVIEW_TEXT, PREVIEW_VOICE, SharedPostView,
 };
 pub use chat_apps::{ChatAppView, WAR_REPLY_GAP_MS, WAR_WINDOW_MS};
+pub use devices::{DeviceView, LinkPreview, PendingRequestView, SessionView, link_prepare}; // multi-device (#126)
 pub use files::FileTransferView;
 pub use friends::NUDGE_EVERY_MS;
 pub use group_links::{
