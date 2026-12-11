@@ -49,6 +49,8 @@ class JamPlayerState {
     var framed by mutableStateOf("")
     /** The picture is up for [id]. */
     fun showsPicture(id: String?): Boolean = id != null && id.isNotEmpty() && framed == id && videoId == id
+    /** Which load ([JamPlayer]'s count) the latest report is about. */
+    var load = 0
     /** (YouTube error code, video id), e.g. 101/150 when the owner doesn't allow embedding. */
     var error by mutableStateOf<Pair<Int, String>?>(null)
     /**
@@ -107,7 +109,10 @@ class JamPlayer(context: Context) {
     private var content: FrameLayout? = null
     private var web: JamWebView? = null
     private var holder: FrameLayout? = null
-    private var loaded: String? = null
+    /** The track (id) the player was last given: the same video twice in a row is two tracks. */
+    private var loaded: Int? = null
+    /** Loads asked of the page so far: its reports say which one they are about. */
+    private var loads = 0
     private var endedFor: Int? = null
     private var failedFor: Int? = null
 
@@ -441,23 +446,25 @@ class JamPlayer(context: Context) {
      */
     fun sync(j: Jam?, now: Long, send: (JamCommand) -> Unit, onUnplayable: (String) -> Unit) {
         if (!state.ready) return
+        val t = j?.currentTrack
+        val expected = t?.let { JamClock.expected(j.positionMs, j.atMs, j.playing, now, it.durationMs) } ?: 0
         if (suspended || heldByPlayer) {
             if (state.state == 1 || state.state == 3) pauseOwn()
+            // Held back here only: still on the room's song, cued where the room is, so Play
+            // here starts it there.
+            if (t != null && loaded != t.id) load(t, expected, play = false)
             return
         }
-        val t = j?.currentTrack
         if (t == null) {
             if (state.state == 1 || state.state == 3) pauseOwn()
             return
         }
-        val expected = JamClock.expected(j.positionMs, j.atMs, j.playing, now, t.durationMs)
-        if (loaded != t.videoId) {
-            loaded = t.videoId
-            endedFor = null
-            val s = expected / 1000.0
-            js(if (j.playing) "player.loadVideoById({videoId:'${t.videoId}',startSeconds:$s})" else "player.cueVideoById({videoId:'${t.videoId}',startSeconds:$s})")
+        if (loaded != t.id) {
+            load(t, expected, play = j.playing)
             return
         }
+        // The page hasn't reported on the latest load yet: what it says is about the one before.
+        if (state.load != loads) return
         state.error?.let { (code, id) ->
             if (id == t.videoId && failedFor != t.id) {
                 failedFor = t.id
@@ -496,6 +503,12 @@ class JamPlayer(context: Context) {
         }
     }
 
+    private fun load(t: social.hop.data.model.JamTrack, atMs: Long, play: Boolean) {
+        loaded = t.id
+        endedFor = null
+        js("hopLoad(${++loads},'${t.videoId}',${atMs / 1000.0},$play)")
+    }
+
     private companion object {
         const val PARKED = 2
         const val REVEAL_MS = 260L
@@ -510,10 +523,11 @@ class JamPlayer(context: Context) {
             }
 
             @JavascriptInterface
-            fun state(s: Int, pos: Double, dur: Double, id: String) {
+            fun state(s: Int, pos: Double, dur: Double, id: String, load: Int) {
                 val clean = id.takeIf { social.hop.jam.JamLinks.isVideoId(it) }.orEmpty()
                 main.post {
                     val before = state.state
+                    state.load = load
                     state.state = s
                     state.position = pos.toFloat()
                     if (dur > 0) state.duration = dur.toFloat()
@@ -572,9 +586,10 @@ class JamPlayer(context: Context) {
 <style>html,body{margin:0;height:100%;background:#000;overflow:hidden}#p,iframe{border:0;width:100%;height:100%}</style></head>
 <body><div id="p"></div>
 <script>
-var player;
+var player,seq=0,fresh=false;
 function vid(){try{return (player.getVideoData&&player.getVideoData().video_id)||''}catch(e){return ''}}
-function report(){try{HopJam.state(player.getPlayerState(),player.getCurrentTime()||0,player.getDuration()||0,vid())}catch(e){}}
+function report(){try{var s=player.getPlayerState();if(fresh){if(s===0)s=-1;else fresh=false}HopJam.state(s,player.getCurrentTime()||0,player.getDuration()||0,vid(),seq)}catch(e){}}
+function hopLoad(n,id,s,play){seq=n;fresh=true;var v={videoId:id,startSeconds:s};if(play)player.loadVideoById(v);else player.cueVideoById(v);report()}
 function onYouTubeIframeAPIReady(){
  player=new YT.Player('p',{host:'https://www.youtube-nocookie.com',
   playerVars:{autoplay:0,controls:0,playsinline:1,rel:0,iv_load_policy:3,fs:0,disablekb:1,modestbranding:1},
