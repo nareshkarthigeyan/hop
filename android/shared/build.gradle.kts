@@ -40,6 +40,9 @@ kotlin {
             api(libs.jb.navigation.compose)
             api(libs.datastore.preferences.core)
             api(libs.kotlinx.coroutines.core)
+            // The uniffi bindings (uniffi/hop/hop.kt) use JNA: the aar on Android, the jar on
+            // the desktop (below).
+            compileOnly(libs.jna)
         }
         androidMain.dependencies {
             api(libs.androidx.core.ktx)

@@ -9,9 +9,9 @@ plugins {
 
 // The Rust core ships as a uniffi-generated Kotlin file plus libhop_core.so.
 // core/scripts/build-android.sh drops the bindings into
-// shared/src/androidMain/kotlin/uniffi (they are checked in, with the code that maps them,
+// shared/src/commonMain/kotlin/uniffi (they are checked in, with the code that maps them,
 // social.hop.data.rust, next to them in :shared) and the libraries into src/main/jniLibs.
-val hopCorePresent: Boolean = rootProject.file("shared/src/androidMain/kotlin/uniffi/hop/hop.kt").isFile ||
+val hopCorePresent: Boolean = rootProject.file("shared/src/commonMain/kotlin/uniffi/hop/hop.kt").isFile ||
     providers.gradleProperty("hop.core").orNull == "true"
 
 // Release signing: a keystore.properties file OUTSIDE the repo (storeFile,

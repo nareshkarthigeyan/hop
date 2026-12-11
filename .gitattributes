@@ -18,6 +18,6 @@
 *.keystore binary
 
 # Generated files: collapsed in diffs on GitHub, not counted in language stats.
-android/app/src/main/java/uniffi/** linguist-generated=true
+android/shared/src/commonMain/kotlin/uniffi/** linguist-generated=true
 Cargo.lock linguist-generated=true
 brand/explorations/** linguist-documentation=true
