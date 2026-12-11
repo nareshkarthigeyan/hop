@@ -89,6 +89,12 @@ class DesktopShots {
         c.calls.accept(false)
     })
 
+    /** Keyboard shortcuts drive the same navigator: Cmd+4 Messages, then Cmd+K search. */
+    @Test fun shortcutSearch() = screen("shortcut-search", then = { _, _ ->
+        check(social.hop.ui.DesktopLayout.shortcut(social.hop.ui.DesktopLayout.Shortcut.Tab(3)))
+        check(social.hop.ui.DesktopLayout.shortcut(social.hop.ui.DesktopLayout.Shortcut.Search))
+    })
+
     /** The real hop-core (no pubs): a brand-new account's Home, Messages and profile, with their empty states. */
     @Test fun realCore() {
         org.junit.Assume.assumeTrue("libhop_core not built", runCatching { uniffi.hop.hasIdentity(Files.createTempDirectory("p").toString()); true }.getOrElse { false })

@@ -78,15 +78,19 @@ object DesktopLayout {
     fun shortcut(key: Shortcut): Boolean {
         val nav = navigator ?: return false
         when (key) {
-            Shortcut.Back -> nav.back()
-            Shortcut.Search -> nav.go(Routes.search(""))
-            Shortcut.NewPost -> nav.compose()
-            Shortcut.Settings -> nav.go(Routes.SETTINGS)
-            is Shortcut.Tab -> nav.tab(listOf(Routes.HOME, Routes.DISCOVER, Routes.NOTIFICATIONS, Routes.MESSAGES, Routes.ME).getOrNull(key.index) ?: return false)
+            // Never past the first screen (an empty stack is a blank window).
+            Shortcut.Back -> if (nav.controller.previousBackStackEntry != null && nav.controller.currentDestination?.route != Routes.HOME) nav.back() else return false
+            Shortcut.Search -> if (inApp(nav)) nav.go(Routes.search("")) else return false
+            Shortcut.NewPost -> if (inApp(nav)) nav.compose() else return false
+            Shortcut.Settings -> if (inApp(nav)) nav.go(Routes.SETTINGS) else return false
+            is Shortcut.Tab -> if (!inApp(nav)) return false else nav.tab(listOf(Routes.HOME, Routes.DISCOVER, Routes.NOTIFICATIONS, Routes.MESSAGES, Routes.ME).getOrNull(key.index) ?: return false)
             is Shortcut.Chat -> nav.chat(key.feed)
         }
         return true
     }
+
+    /** Past the splash and onboarding (shortcuts don't jump out of them). */
+    private fun inApp(nav: Navigator): Boolean = showsRail(nav.controller.currentDestination?.route)
 
     sealed interface Shortcut {
         data object Back : Shortcut
