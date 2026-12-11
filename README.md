@@ -47,8 +47,12 @@ You see your friends, and their friends. That is the whole network: **two hops**
 - [Features](#features)
   - [Home and posts](#home-and-posts)
   - [Messages and groups](#messages-and-groups)
+  - [Games, doodles and nudges](#games-doodles-and-nudges)
+  - [Splitting bills](#splitting-bills)
+  - [Sending files](#sending-files)
   - [Jam: listen and watch together](#jam-listen-and-watch-together)
   - [Friends, profiles and karma](#friends-profiles-and-karma)
+  - [Around you](#around-you)
   - [Getting started in a minute](#getting-started-in-a-minute)
   - [Light and dark](#light-and-dark)
 - [Install](#install)
@@ -105,21 +109,96 @@ You see your friends, and their friends. That is the whole network: **two hops**
   </tr>
 </table>
 
-- **End-to-end encrypted DMs and group chats,** with photos, voice messages and replies.
+<table>
+  <tr>
+    <td width="33%"><img alt="Holding the mic to record a voice note" src="brand/screenshots/v09/voice-note.png"></td>
+    <td width="33%"><img alt="A view-once photo" src="brand/screenshots/v09/viewonce.png"></td>
+    <td width="33%"><img alt="A shared list and a countdown pinned in a group" src="brand/screenshots/v09/lists-countdown.png"></td>
+  </tr>
+</table>
+
+- **End-to-end encrypted DMs and group chats,** with photos, replies and a typing indicator.
+- **Voice notes.** Hold the big mic to record, let go to send.
+- **View-once photos** open a single time. The key is destroyed when they're
+  opened, and screenshots are blocked while they're on screen.
 - **Link previews** and tappable links.
 - **Reactions:** long-press for the reaction bar, or double-tap for a heart.
 - **Read receipts,** including *Seen by* in groups, plus unread counts on every chat and tab.
-- **Groups:** several admins, a group photo and description, and settings for
-  who can add people, edit the group or send messages.
+- **Reminders.** Long-press a message to be reminded about it later.
+- **Chat info** collects every photo, document and link shared in the chat.
+- **Groups:** public or private, with invite links and join requests, several
+  admins, a group photo and description, and settings for who can add people,
+  edit the group or send messages.
+- **Shared lists and countdowns** pinned at the top of a group, for the
+  shopping, the trip or the exam everyone's waiting for.
 - **Voice and video calls,** one to one or in groups of up to four, phone to phone.
-- **Nudge** a friend from their profile. They can nudge you back from the notification.
+
+### Games, doodles and nudges
+
+<table>
+  <tr>
+    <td width="25%"><img alt="A game of chess in a chat" src="brand/screenshots/v09/games-chess.png"></td>
+    <td width="25%"><img alt="Hop Words, the daily word game" src="brand/screenshots/v09/games-words.png"></td>
+    <td width="25%"><img alt="Drawing a doodle on a photo" src="brand/screenshots/v09/doodle.png"></td>
+    <td width="25%"><img alt="A nudge shaking the screen" src="brand/screenshots/v09/nudge.png"></td>
+  </tr>
+</table>
+
+- **Games in any chat:** tic-tac-toe, Connect Four, chess with the full rules,
+  trivia, and **Hop Words**, a daily word game. Both phones check every move,
+  so nobody can cheat.
+- **Doodles.** Draw on a photo or a blank page and send it, or draw together
+  live.
+- **Nudges.** Poke, wave, hug, high five, slap with a fish, or wake someone up.
+  Their screen shakes, and nudging back and forth keeps a nudge war streak going.
+
+### Splitting bills
+
+<table>
+  <tr>
+    <td width="33%"><img alt="The Splits tab" src="brand/screenshots/v09/splits-tab.png"></td>
+    <td width="33%"><img alt="Settling up a split" src="brand/screenshots/v09/splits-settle.png"></td>
+    <td width="33%">
+
+Split a bill in any DM or group, equally, by exact amounts, by percent or by shares.
+
+- The **Splits** tab shows who owes whom, and *Simplify debts* cuts it down to
+  the fewest payments.
+- **Settle up** when you've paid. For rupees, *Pay with UPI* opens your UPI app
+  with the amount filled in. Hop itself never moves money.
+- Any currency, with optional conversion at the European Central Bank's daily rates.
+- Your **Money** page is private. Splits never show on your profile.
+
+</td>
+  </tr>
+</table>
+
+### Sending files
+
+<table>
+  <tr>
+    <td width="33%"><img alt="Accepting a file" src="brand/screenshots/v09/files-accept.png"></td>
+    <td width="33%"><img alt="A file on its way" src="brand/screenshots/v09/files-progress.png"></td>
+    <td width="33%">
+
+Send any file, of any size, straight from your phone to your friend's. When the
+two phones can't reach each other directly it goes through an encrypted relay.
+Pubs never hold it.
+
+- Your friend accepts or declines first. Hop checks what the file really is
+  and reminds them to open files only from people they trust.
+- Pause and pick up later. Files that shrink well are compressed on the way.
+
+</td>
+  </tr>
+</table>
 
 ### Jam: listen and watch together
 
 <table>
   <tr>
-    <td width="33%"><img alt="A Jam playing a video in sync" src="docs/images/screens/jam.png"></td>
-    <td width="33%"><img alt="A group chat with a Jam invite" src="docs/images/screens/group.png"></td>
+    <td width="33%"><img alt="The Jam player with up next and chat" src="brand/screenshots/v09/jam-split.png"></td>
+    <td width="33%"><img alt="The full player, with everyone's heads bobbing to the song" src="brand/screenshots/v09/jam-heads.png"></td>
     <td width="33%">
 
 Start a **Jam** from any DM or group and everyone gets an invite.
@@ -128,14 +207,20 @@ Start a **Jam** from any DM or group and everyone gets an invite.
   every song on YouTube, on your phone.
 - **Play, pause, skip, reorder and remove** together. Every phone stays within
   a second and a half of the host.
-- **Video or music mode,** and a mini-player while you use the rest of the app.
-- A **live chat** beside the player. Nothing is kept unless you choose
-  *Save chat* when you leave.
-- If the host leaves, the Jam carries on with someone else hosting.
+- The player sits on top, with up next and the **live chat** below. Swipe down
+  for the full player, where everyone listening bobs their head to the song's tempo.
+- Switch between video and audio, shuffle, set the volume, or keep a
+  mini-player going while you use the rest of the app.
+- Nothing from the chat is kept unless you choose *Save chat* when you leave.
+- A Jam stays one room when people come and go, the host included, and the
+  host's settings for who can control playback stay as they were.
+- **Personal Jams.** Start one on your own and your friends can see it and join.
 
 </td>
   </tr>
 </table>
+
+<p><img alt="A friend's Jam you can join" src="brand/screenshots/v09/friend-jam.png" width="33%"></p>
 
 Jam runs on its own peer-to-peer protocol (`hop/jam/1`), with up to 16 people per room and nothing stored anywhere.
 
@@ -144,7 +229,9 @@ Jam runs on its own peer-to-peer protocol (`hop/jam/1`), with up to 16 people pe
 <table>
   <tr>
     <td width="33%"><img alt="The karma breakdown" src="docs/images/screens/karma.png"></td>
-    <td width="67%">
+    <td width="33%"><img alt="Links on a profile" src="brand/screenshots/v09/profile-links.png"></td>
+  </tr>
+</table>
 
 - **Friends instead of followers.** Send a request, and once they accept you're
   friends. Home shows your friends; the Network tab shows their friends.
@@ -154,8 +241,29 @@ Jam runs on its own peer-to-peer protocol (`hop/jam/1`), with up to 16 people pe
   - Daily limits on each kind of action and a cap of 60 points per post keep it fair.
   - **It needs no server.** Every phone works out karma from the public, signed
     messages it already holds, so two phones with the same posts always agree.
-- **Profiles** with a photo or a geometric avatar drawn from your key, a bio,
-  your friends and your reach.
+- **Profiles** with a photo, a bio, your friends and your reach. Without a
+  photo you get a mascot drawn from your key, and no two are alike.
+- **Edit profile** holds everything in one place, including up to 10 links
+  (GitHub, LinkedIn, YouTube, Letterboxd, your site).
+- **Birthdays,** public or for friends only. Your friends get a reminder the
+  day before and on the day.
+- **Private media.** Photos only your friends can see.
+- **How far away someone is.** The hop pill on a profile opens your people
+  graph with the path between you highlighted.
+- Every profile has a link: `hop.nareshkarthigeyan.com/@handle`.
+
+### Around you
+
+<table>
+  <tr>
+    <td width="33%"><img alt="Around you on Discover" src="brand/screenshots/v09/discover.png"></td>
+    <td width="33%"><img alt="A group invite" src="brand/screenshots/v09/group-invite.png"></td>
+    <td width="33%">
+
+**Around you** on Discover shows what's happening near you in the network:
+live Jams and calls you can join, public groups, people you may know and the
+friends you share, photos from your network, and your graph. You can start a
+Jam from there too.
 
 </td>
   </tr>
@@ -172,10 +280,17 @@ Jam runs on its own peer-to-peer protocol (`hop/jam/1`), with up to 16 people pe
   </tr>
 </table>
 
+<p><img alt="Onboarding with the two Hop friends" src="brand/screenshots/v09/onboarding.png" width="25%"></p>
+
 Open a friend's invite link and Hop takes it from there: pick a name and a photo,
 and you're friends before you reach Home. Without an invite, show your code or scan
 a friend's. A short checklist on Home covers the rest, including saving the 24
 backup words that are the only way to move your account to a new phone.
+
+Before you start, Hop asks you to agree to a few things in plain words. You're
+responsible for what you post, and you'll use Hop decently. Deleting something
+can't be guaranteed once it's on other phones. Lose your backup words and you
+lose the account. Hop comes with no warranty.
 
 ### Light and dark
 
@@ -185,7 +300,8 @@ backup words that are the only way to move your account to a new phone.
     <td width="25%"><img alt="A chat in dark mode" src="docs/images/screens/chat-dark.png"></td>
     <td width="50%">
 
-Hop follows your system theme, or you can pick one in Settings.
+Hop follows your system theme, or you can pick one in Settings. If your phone
+is set to reduce motion, Hop keeps its animations still.
 
 </td>
   </tr>
@@ -232,7 +348,7 @@ flowchart LR
 ```
 
 - **Identity.** Each account is an ed25519 key pair made on the phone. Your handle
-  (`@quietfern.k3x9`) and geometric avatar come from the public key, so they look
+  (`@quietfern.k3x9`) and mascot avatar come from the public key, so they look
   the same everywhere. You can add a name, a photo and a bio.
 - **Feeds.** Everything you do (post, like, befriend, message) is appended to your
   own log. Each entry is signed and holds the hash of the one before, so a feed
@@ -272,6 +388,11 @@ the design is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 - **Jam's head-bob tempo** is looked up on Deezer's public API while you're in a
   Jam: the phone sends only the playing song's title and artist (no account, no
   ID), so Deezer sees the song and the phone's IP address.
+- **Exchange rates** for splits in more than one currency come from
+  frankfurter.app (the European Central Bank's daily rates). Hop sends only
+  currency codes, and you can turn this off in Settings.
+- **Files** go phone to phone, or through an encrypted relay that can't read
+  them. Pubs never hold them.
 
 Found a vulnerability? Please report it privately, as described in [SECURITY.md](SECURITY.md).
 
