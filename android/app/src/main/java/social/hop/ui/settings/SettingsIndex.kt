@@ -11,7 +11,7 @@ enum class SettingsSection(val key: String, val title: String, val summary: Stri
     Account("account", "Account", "Profile, backup words, delete account"),
     Privacy("privacy", "Privacy & safety", "Read receipts, link previews, blocked accounts, muted words"),
     Notifications("notifications", "Notifications", "Permission, calls, sounds, muted chats"),
-    Appearance("appearance", "Appearance", "Theme and colours"),
+    Appearance("appearance", "Appearance", "Theme, light or dark, chat wallpaper"),
     Network("network", "Network & data", "Sync, pubs, reach, storage"),
     About("about", "About & support", "Version, support, privacy policy, credits, licences"),
     Advanced("advanced", "Advanced", "Node id, connection details, developer tools"),
@@ -96,8 +96,12 @@ object SettingsIndex {
         SettingsEntry("incoming-calls", "Incoming calls", SettingsSection.Notifications, listOf("full screen", "lock screen", "ring", "calls"), gates = setOf(SettingsGate.Api34)),
         SettingsEntry("muted-chats", "Muted chats", SettingsSection.Notifications, listOf("mute", "silence", "chat", "messages")),
         // Appearance
-        SettingsEntry("theme", "Theme", SettingsSection.Appearance, listOf("dark", "light", "system", "mode", "night")),
-        SettingsEntry("palette", "Colours", SettingsSection.Appearance, listOf("colors", "palette", "accent", "paper")),
+        SettingsEntry(
+            "theme", "Theme", SettingsSection.Appearance,
+            listOf("dark", "light", "colours", "colors", "palette", "accent", "paper", "surprise") +
+                social.hop.ui.theme.HopPalette.entries.map { it.title.lowercase() },
+        ),
+        SettingsEntry("palette", "Light or dark", SettingsSection.Appearance, listOf("dark", "light", "system", "mode", "night")),
         SettingsEntry("chat-wallpaper", "Chat wallpaper", SettingsSection.Appearance, listOf("background", "chat", "messages", "gradient", "pattern")),
         // Network & data
         SettingsEntry("sync", "Sync", SettingsSection.Network, listOf("full relay", "light", "always on", "battery", "background")),
