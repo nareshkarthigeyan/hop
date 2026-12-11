@@ -65,6 +65,38 @@ object DesktopLayout {
 
     fun isChat(route: String?): Boolean = route in chatRoutes
 
+    /**
+     * The chat on screen (a friend's feed or a group id), or null: where files dropped on the
+     * desktop window go, and which chat a pasted picture belongs to.
+     */
+    val openChat = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+
+    /** The app's navigator, for the desktop window's keyboard shortcuts and tray menu. */
+    @Volatile var navigator: Navigator? = null
+
+    /** Keyboard shortcuts of the desktop window; true when [key] was one. */
+    fun shortcut(key: Shortcut): Boolean {
+        val nav = navigator ?: return false
+        when (key) {
+            Shortcut.Back -> nav.back()
+            Shortcut.Search -> nav.go(Routes.search(""))
+            Shortcut.NewPost -> nav.compose()
+            Shortcut.Settings -> nav.go(Routes.SETTINGS)
+            is Shortcut.Tab -> nav.tab(listOf(Routes.HOME, Routes.DISCOVER, Routes.NOTIFICATIONS, Routes.MESSAGES, Routes.ME).getOrNull(key.index) ?: return false)
+            is Shortcut.Chat -> nav.chat(key.feed)
+        }
+        return true
+    }
+
+    sealed interface Shortcut {
+        data object Back : Shortcut
+        data object Search : Shortcut
+        data object NewPost : Shortcut
+        data object Settings : Shortcut
+        data class Tab(val index: Int) : Shortcut
+        data class Chat(val feed: String) : Shortcut
+    }
+
     /** Frame chrome (rail) shows once past the splash and onboarding. */
     fun showsRail(route: String?): Boolean = route != null && route != Routes.SPLASH && route != Routes.ONBOARDING
 }

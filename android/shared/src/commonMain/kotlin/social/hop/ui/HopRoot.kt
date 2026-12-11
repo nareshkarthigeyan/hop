@@ -254,6 +254,8 @@ private fun RootContent(container: AppContainer, nav: Navigator, deepLink: Strin
     Box(Modifier.fillMaxSize().background(c.background).semantics { testTagsAsResourceId = true }) {
         ConsentInterstitial(Modifier.zIndex(10f), onOnboarding = route == Routes.ONBOARDING || route == Routes.SPLASH)
         val desktop = LocalRootFrame.current == RootFrame.Desktop
+        if (desktop) androidx.compose.runtime.DisposableEffect(nav) { DesktopLayout.navigator = nav; onDispose { if (DesktopLayout.navigator === nav) DesktopLayout.navigator = null } }
+        if (desktop) LaunchedEffect(entry) { DesktopLayout.openChat.value = if (DesktopLayout.isChat(route)) entry?.arguments.let { it.str("feed") ?: it.str("id") } else null }
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
         val twoPane = desktop && DesktopLayout.isChat(route) && maxWidth >= DesktopLayout.TwoPaneFrom
         androidx.compose.foundation.layout.Row(Modifier.fillMaxSize()) {

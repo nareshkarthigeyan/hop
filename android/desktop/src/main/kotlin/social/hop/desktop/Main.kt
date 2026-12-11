@@ -1,12 +1,28 @@
 package social.hop.desktop
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Notification
+import androidx.compose.ui.window.Tray
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
+import androidx.compose.ui.window.rememberTrayState
 import androidx.compose.ui.window.rememberWindowState
 import java.io.File
+import kotlinx.coroutines.launch
 import social.hop.AppContainer
 import social.hop.HopBuild
 import social.hop.data.DataStorePrefs
@@ -14,8 +30,11 @@ import social.hop.data.HopBackend
 import social.hop.data.UnavailableBackend
 import social.hop.data.rust.RustBackend
 import social.hop.platform.DesktopContext
+import social.hop.platform.DesktopEvents
 import social.hop.platform.DesktopExit
+import social.hop.platform.DesktopNotifier
 import social.hop.platform.LocalPlatformContext
+import social.hop.ui.DesktopLayout
 import social.hop.ui.HopRoot
 import social.hop.ui.RootFrame
 
@@ -37,9 +56,49 @@ fun main() {
     val account = DeviceAccount.main()
     val app = DesktopApp.start(account)
     application {
+        // Closing the window keeps Hop running in the tray (menu bar on macOS): messages, calls
+        // and notifications keep arriving. Quit (tray menu, Cmd+Q) stops the node.
+        var visible by remember { mutableStateOf(true) }
+        val tray = rememberTrayState()
+        val quit = {
+            app.stop()
+            exitApplication()
+        }
+        LaunchedEffect(tray) {
+            DesktopNotifier.sink = { n ->
+                tray.sendNotification(
+                    Notification(n.title, n.body, if (n.kind == DesktopNotifier.Kind.Call) Notification.Type.Warning else Notification.Type.Info),
+                )
+            }
+        }
+        Tray(
+            icon = HopTrayIcon,
+            state = tray,
+            tooltip = "Hop",
+            onAction = { visible = true },
+            menu = {
+                Item("Open Hop", onClick = { visible = true })
+                Item("New post", onClick = { visible = true; DesktopLayout.shortcut(DesktopLayout.Shortcut.NewPost) })
+                Separator()
+                Item("Quit Hop", onClick = quit)
+            },
+        )
         val state = rememberWindowState(size = DpSize(1180.dp, 820.dp))
-        Window(onCloseRequest = ::exitApplication, title = "Hop", state = state) {
-            window.minimumSize = java.awt.Dimension(420, 560)
+        Window(
+            onCloseRequest = { visible = false },
+            visible = visible,
+            title = "Hop",
+            state = state,
+            onPreviewKeyEvent = ::shortcut,
+        ) {
+            LaunchedEffect(Unit) {
+                window.minimumSize = java.awt.Dimension(420, 560)
+                window.addWindowFocusListener(object : java.awt.event.WindowFocusListener {
+                    override fun windowGainedFocus(e: java.awt.event.WindowEvent?) { DesktopNotifier.windowFocused = true }
+                    override fun windowLostFocus(e: java.awt.event.WindowEvent?) { DesktopNotifier.windowFocused = false }
+                })
+                FileDrop.install(window, app.container)
+            }
             CompositionLocalProvider(LocalPlatformContext provides app.context) {
                 HopRoot(app.container, frame = RootFrame.Desktop)
             }
@@ -47,8 +106,33 @@ fun main() {
     }
 }
 
+/**
+ * The window's keyboard shortcuts: Esc back, Cmd/Ctrl+K search, Cmd/Ctrl+N new post,
+ * Cmd/Ctrl+, settings, Cmd/Ctrl+1…5 the tabs. Text fields get their keys first except these.
+ */
+private fun shortcut(e: KeyEvent): Boolean {
+    if (e.type != KeyEventType.KeyDown) return false
+    val cmd = if (System.getProperty("os.name").startsWith("Mac")) e.isMetaPressed else e.isCtrlPressed
+    val s = when {
+        e.key == Key.Escape -> DesktopLayout.Shortcut.Back
+        cmd && e.key == Key.K -> DesktopLayout.Shortcut.Search
+        cmd && e.key == Key.N -> DesktopLayout.Shortcut.NewPost
+        cmd && e.key == Key.Comma -> DesktopLayout.Shortcut.Settings
+        cmd && e.key in tabKeys -> DesktopLayout.Shortcut.Tab(tabKeys.indexOf(e.key))
+        else -> return false
+    }
+    return DesktopLayout.shortcut(s)
+}
+
+private val tabKeys = listOf(Key.One, Key.Two, Key.Three, Key.Four, Key.Five)
+
 /** The running app: context, backend and container for one [DeviceAccount]. */
 class DesktopApp(val account: DeviceAccount, val context: DesktopContext, val container: AppContainer) {
+    /** Stops the node before the process ends. */
+    fun stop() {
+        (container.backend as? RustBackend)?.let { b -> kotlinx.coroutines.runBlocking { runCatching { kotlinx.coroutines.withTimeout(3_000) { b.close() } } } }
+    }
+
     companion object {
         fun start(account: DeviceAccount, backend: HopBackend? = null): DesktopApp {
             DesktopExit.applyPendingSignOut(account.dataDir)
@@ -59,6 +143,7 @@ class DesktopApp(val account: DeviceAccount, val context: DesktopContext, val co
             val prefs = DataStorePrefs(context, demoDefault = false)
             val container = AppContainer(context, core, prefs, isDemo = false)
             container.platform.start()
+            DesktopEvents.start(container)
             return DesktopApp(account, context, container)
         }
 
