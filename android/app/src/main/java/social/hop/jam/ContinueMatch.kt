@@ -80,7 +80,9 @@ object ContinueMatch {
         if (np.durationMs <= 0 || np.title.isBlank()) return null
         val ok = results.filter { it.videoId != null && matches(np, it) }
         return ok.minWithOrNull(
-            compareBy<FoundTrack> { if (isTopic(it.artist)) 0 else 1 }.thenBy { abs(it.durationMs - np.durationMs) },
+            // The artist's own upload ("- Topic", then their channel) before anyone's reupload.
+            compareBy<FoundTrack> { if (isTopic(it.artist)) 0 else if (byArtist(np.artist, it.artist)) 1 else 2 }
+                .thenBy { abs(it.durationMs - np.durationMs) },
         )
     }
 
@@ -119,11 +121,17 @@ object ContinueMatch {
         if (leftover.any { it !in artists && it !in FILLER }) return false
         val main = words(primaryArtist(artist))
         if (main.isEmpty()) return false
-        val ch = words(channel(channel))
-        val byChannel = ch == main || ch == words(artist) ||
-            (ch.size > main.size && indexOf(ch, main) == 0 && ch.drop(main.size).all { it in FILLER })
         val inTitle = indexOf(leftover, main) != null
-        return byChannel || inTitle
+        return byArtist(artist, channel) || inTitle
+    }
+
+    /** The channel is the artist's own ("Queen", "Queen Official", "QueenVEVO", "Queen - Topic"). */
+    fun byArtist(artist: String, channel: String): Boolean {
+        val main = words(primaryArtist(artist))
+        if (main.isEmpty()) return false
+        val ch = words(channel(channel))
+        return ch == main || ch == words(artist) ||
+            (ch.size > main.size && indexOf(ch, main) == 0 && ch.drop(main.size).all { it in FILLER })
     }
 
     /** "Artist - Topic" is YouTube's official audio upload. */

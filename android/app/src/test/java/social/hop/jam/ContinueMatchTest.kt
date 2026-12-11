@@ -142,4 +142,17 @@ class ContinueMatchTest {
         s.dismissed()
         assertFalse(s.mayOffer("x"))
     }
+
+    @Test
+    fun theArtistsOwnUploadBeatsAReupload() {
+        // As Spotify reports it: every artist. (With "Daft Punk" alone the ft. credit means no match.)
+        val np = NowPlaying("com.spotify.music", "Spotify", "Get Lucky", "Daft Punk, Pharrell Williams, Nile Rodgers", 248_413, 60_000, 0)
+        val r = listOf(
+            FoundTrack("Daft Punk - Get Lucky (Official Video) feat. Pharrell Williams and Nile Rodgers", "convar HUN", 248_000, "CCHdMIEGaaM"),
+            FoundTrack("Daft Punk - Get Lucky (Official Audio) ft. Pharrell Williams, Nile Rodgers", "Daft Punk", 249_000, "5NV6Rdv1a3I"),
+            FoundTrack("Daft Punk - Get Lucky (Lyrics) ft. Pharrell Williams, Nile Rodgers", "7clouds", 246_000, "5glDAaCaazc"),
+        )
+        assertEquals("5NV6Rdv1a3I", ContinueMatch.best(np, r)?.videoId)
+        assertNull(ContinueMatch.best(np.copy(artist = "Daft Punk"), r))
+    }
 }

@@ -130,11 +130,14 @@ class ContinueJam(
             return
         }
         if (now == null || !now.playing) return
-        if (!enabled() || !source.hasAccess() || !session.mayOffer(now.key)) return
-        val video = match(now) ?: return
+        if (!enabled() || !source.hasAccess() || !session.mayOffer(now.key)) {
+            log("not offering: enabled=${enabled()} access=${source.hasAccess()} session=${session.mayOffer(now.key)}")
+            return
+        }
+        val video = match(now) ?: return log("no confident match for ${now.key}")
         // Still the same song once matched?
         val still = withContext(io) { source.current() }
-        if (still?.key != now.key || !still.playing) return
+        if (still?.key != now.key || !still.playing) return log("the song moved on while matching")
         if (!session.mayOffer(now.key)) return
         val live = if (jam.jam.value == null) runCatching { liveJams() }.getOrDefault(emptyList()) else emptyList()
         val me = runCatching { backend.me().feed }.getOrNull()
@@ -145,10 +148,15 @@ class ContinueJam(
     /** The cached match for [np], else a lookup. A failed lookup isn't remembered; no match is. */
     private suspend fun match(np: NowPlaying): FoundTrack? {
         synchronized(matches) { if (matches.containsKey(np.key)) return matches[np.key] }
-        val results = search(ContinueMatch.query(np)) ?: return null
+        val results = search(ContinueMatch.query(np)) ?: return null.also { log("search failed") }
+        log("${results.size} results for ${ContinueMatch.query(np)}")
         val best = ContinueMatch.best(np, results)
         synchronized(matches) { matches[np.key] = best }
         return best
+    }
+
+    private fun log(m: String) {
+        if (social.hop.BuildConfig.DEBUG) runCatching { android.util.Log.d("HopContinue", m) }
     }
 
     fun dismiss() {
@@ -275,7 +283,15 @@ class ContinueJam(
         /** YouTube's search page through Hop's guarded fetcher (the Jam resolver's own). */
         fun defaultSearch(): suspend (String) -> List<FoundTrack>? {
             val fetch = JamResolver.defaultFetch(social.hop.links.SafeFetcher())
-            return { q -> withContext(Dispatchers.IO) { fetch(JamLinks.searchUrl(q))?.let(JamParsers::youtubeSearch) } }
+            return { q ->
+                withContext(Dispatchers.IO) {
+                    val html = fetch(JamLinks.searchUrl(q))
+                    if (social.hop.BuildConfig.DEBUG) runCatching {
+                        android.util.Log.d("HopContinue", "page ${html?.length} initialData=${html?.indexOf("ytInitialData")} head=${html?.take(300)?.replace('\n', ' ')}")
+                    }
+                    html?.let(JamParsers::youtubeSearch)
+                }
+            }
         }
     }
 }
