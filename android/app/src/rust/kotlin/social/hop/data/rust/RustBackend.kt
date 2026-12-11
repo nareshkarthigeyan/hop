@@ -130,6 +130,13 @@ class RustBackend(
 
     override suspend fun start() = call { start() }
     override suspend fun stop() = call { stop() }
+
+    // reconnect (#124)
+    override suspend fun networkChanged() = call { networkChanged() }
+    override suspend fun linkHealth(): social.hop.data.model.LinkHealth? = call {
+        linkHealth()?.let { social.hop.data.model.LinkHealth(it.relayConnected, it.peers.toInt(), it.pubs.toInt(), it.pubConnected) }
+    }
+    override suspend fun restartNetwork() = call { restartNetwork() }
     override suspend fun me(): Profile = call { me().toApp() }
     override suspend fun exportMnemonic(): String = call { exportMnemonic() }
 
