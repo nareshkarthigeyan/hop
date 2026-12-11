@@ -141,9 +141,10 @@ class JamManager(
 
     /** Screenshots and previews: show [jam] and [lines] as they are, with nothing sent or heard. */
     @androidx.annotation.VisibleForTesting
-    internal fun preview(jam: Jam?, lines: List<JamChatLine> = emptyList()) {
+    internal fun preview(jam: Jam?, lines: List<JamChatLine> = emptyList(), keepGoing: Boolean = false) {
         _jam.value = jam
         _lines.value = lines
+        _keepGoing.value = keepGoing
     }
 
     /** The "Leave Jam?" sheet is up. */
@@ -208,6 +209,10 @@ class JamManager(
     /** The playing song's tempo (beats a minute) while I'm in a Jam, once known; null otherwise. */
     val tempo: StateFlow<Int?> = _tempo.asStateFlow()
 
+    private val _keepGoing = MutableStateFlow(false)
+    /** #125: "Keep it going" is on in this room (its latest switch line in the chat, see [JamKeepGoing]). */
+    val keepGoing: StateFlow<Boolean> = _keepGoing.asStateFlow()
+
     private val _shuffled = MutableStateFlow(false)
     /** I shuffled Up next and haven't turned it back: the shuffle button shows on. */
     val shuffled: StateFlow<Boolean> = _shuffled.asStateFlow()
@@ -219,7 +224,7 @@ class JamManager(
             backend.events.collect { e ->
                 when (e) {
                     is HopEvent.JamChanged -> onChanged(e.jam)
-                    is HopEvent.JamChat -> _lines.update { l -> if (l.any { it.id == e.line.id }) l else (l + e.line).takeLast(LINES_KEPT) }
+                    is HopEvent.JamChat -> heard(e.line)
                     is HopEvent.JamAction -> if (_jam.value != null) note(JamActivity.of(e.action))
                     is HopEvent.JamEnded -> { onEnded(e.chat, e.reason); refreshFriends() }
                     is HopEvent.FriendsJamsChanged -> refreshFriends()
@@ -244,9 +249,76 @@ class JamManager(
         scope.launch {
             runCatching { backend.jamCurrent() }.getOrNull()?.let { j ->
                 onChanged(j)
-                _lines.value = runCatching { backend.jamChatLog() }.getOrDefault(emptyList())
+                setLines(runCatching { backend.jamChatLog() }.getOrDefault(emptyList()))
             }
         }
+    }
+
+    /** A line said in the room: a "Keep it going" switch turns into its activity line. */
+    private fun heard(line: JamChatLine) {
+        val on = JamKeepGoing.switchOf(line.text)
+        if (on == null) {
+            _lines.update { l -> if (l.any { it.id == line.id }) l else (l + line).takeLast(LINES_KEPT) }
+            return
+        }
+        val j = _jam.value ?: return
+        if (_lines.value.any { it.id == line.id } || !JamKeepGoing.allowed(j, line)) return
+        _keepGoing.value = on
+        _lines.update { l -> (l + switchLine(line, on)).takeLast(LINES_KEPT) }
+    }
+
+    private fun switchLine(line: JamChatLine, on: Boolean) =
+        line.copy(text = "${if (line.fromMe) "You" else line.author.name} ${JamKeepGoing.activity(on)}", system = true)
+
+    /** The room's chat as the core keeps it (joining, or back after a restart). */
+    private fun setLines(lines: List<JamChatLine>) {
+        val j = _jam.value
+        _keepGoing.value = j != null && JamKeepGoing.state(j, lines)
+        _lines.value = lines.mapNotNull { l ->
+            val on = JamKeepGoing.switchOf(l.text) ?: return@mapNotNull l
+            if (j != null && JamKeepGoing.allowed(j, l)) switchLine(l, on) else null
+        }
+    }
+
+    /**
+     * #125: turns "Keep it going" on or off for the room (needs control): a switch line in its
+     * chat, which every phone folds in the same way.
+     */
+    fun setKeepGoing(on: Boolean) {
+        val j = _jam.value ?: return
+        if (!j.canControl) {
+            messages.tryEmit(JamControl.hint(j))
+            return
+        }
+        if (_keepGoing.value == on) return
+        _keepGoing.value = on
+        scope.launch {
+            runCatching { backend.jamChat(JamKeepGoing.line(on)) }.onFailure {
+                _keepGoing.value = !on
+                messages.tryEmit(it.friendly())
+            }
+        }
+    }
+
+    /**
+     * Adds [tracks] for the person pressing (the add sheet's picks, a playlist's "Add all"):
+     * at the end, or with [next] right after the current song (needs control).
+     */
+    fun add(tracks: List<JamTrackInput>, next: Boolean = false) {
+        if (tracks.isEmpty() || _jam.value == null) return
+        val j = _jam.value!!
+        val playNext = next && j.allows(JamCommand.Add(tracks, true))
+        scope.launch {
+            runCatching { addTracks(tracks.take(JamLimits.QUEUE_MAX - j.queue.size), playNext) }
+                .onSuccess { if (tracks.size > 1) messages.tryEmit("Added ${songCount(tracks.size)}") }
+                .onFailure { if (it !is kotlinx.coroutines.CancellationException) messages.tryEmit(it.friendly()) }
+        }
+    }
+
+    /** #125: Keep it going's songs, marked as suggestions, at the end of the queue. */
+    internal suspend fun addSuggested(tracks: List<JamTrackInput>) {
+        if (tracks.isEmpty()) return
+        runCatching { addTracks(tracks.map(JamKeepGoing::mark), next = false) }
     }
 
     private fun onChanged(j: Jam) {
@@ -256,6 +328,7 @@ class JamManager(
         if (was == null || was.room != j.room) {
             startedAt = clock()
             resetPanels()
+            _keepGoing.value = false
             _shuffled.value = false
             unshuffled = emptyList()
         }
@@ -308,6 +381,7 @@ class JamManager(
         _removing.value = emptySet()
         _undo.value = null
         _shuffled.value = false
+        _keepGoing.value = false
         unshuffled = emptyList()
         resetPanels()
         expanded.value = false
@@ -331,28 +405,42 @@ class JamManager(
         }
     }
 
-    /** Starts a Jam in [chat] (hosted here) and opens it; [chat] "" starts a personal Jam (#92). */
-    fun startJam(chat: String, title: String) {
-        if (chat.isEmpty()) return startPersonal(title, friendsCanJoin = true)
-        startChatJam(chat, title)
+    /**
+     * Starts a Jam in [chat] (hosted here) and opens it; [chat] "" starts a personal Jam (#92).
+     * [tracks] (#125, "Start with a playlist") go in at once, and the first one plays.
+     */
+    fun startJam(chat: String, title: String, tracks: List<JamTrackInput> = emptyList()) {
+        if (chat.isEmpty()) return startPersonal(title, friendsCanJoin = true, tracks = tracks)
+        startChatJam(chat, title, tracks)
     }
 
-    private fun startChatJam(chat: String, title: String) = launchBusy(chat) {
+    private fun startChatJam(chat: String, title: String, tracks: List<JamTrackInput>) = launchBusy(chat) {
         val j = backend.jamStart(chat, title)
         onChanged(j)
         _lines.value = emptyList()
         expanded.value = true
+        startWith(tracks)
+    }
+
+    /** A new Jam's first songs (a playlist it started with), in the background. */
+    private fun startWith(tracks: List<JamTrackInput>) {
+        if (tracks.isEmpty()) return
+        scope.launch {
+            runCatching { addTracks(tracks.take(JamLimits.QUEUE_MAX), next = false) }
+                .onFailure { if (it !is kotlinx.coroutines.CancellationException) messages.tryEmit(it.friendly()) }
+        }
     }
 
     /**
      * #92: starts a personal Jam (not tied to a chat) and opens it. My friends see it unless
      * "Show my Jams to friends" is off; with [friendsCanJoin] they can join.
      */
-    fun startPersonal(title: String, friendsCanJoin: Boolean) = launchBusy(PERSONAL) {
+    fun startPersonal(title: String, friendsCanJoin: Boolean, tracks: List<JamTrackInput> = emptyList()) = launchBusy(PERSONAL) {
         val j = backend.jamStartPersonal(title, friendsCanJoin, showToFriends())
         onChanged(j)
         _lines.value = emptyList()
         expanded.value = true
+        startWith(tracks)
     }
 
     /** #92: joins [host]'s personal Jam (or opens it, if I'm in it already). */
@@ -366,7 +454,7 @@ class JamManager(
         launchBusy(friendKey(host)) {
             val j = backend.jamJoinFriend(host)
             onChanged(j)
-            _lines.value = runCatching { backend.jamChatLog() }.getOrDefault(emptyList())
+            setLines(runCatching { backend.jamChatLog() }.getOrDefault(emptyList()))
             expanded.value = true
             refreshFriends()
         }
@@ -378,8 +466,8 @@ class JamManager(
     fun noteActive(chat: String, item: ChatItem?) = activeInChat.update { if (item == null) it - chat else it + (chat to item) }
 
     /** A chat has one Jam: starting where one is on joins it (or, if it's over, starts anew). */
-    fun startOrJoin(chat: String, title: String, active: ChatItem?) {
-        if (active == null) return startJam(chat, title)
+    fun startOrJoin(chat: String, title: String, active: ChatItem?, tracks: List<JamTrackInput> = emptyList()) {
+        if (active == null) return startJam(chat, title, tracks)
         ringing.value = null
         launchBusy(chat) {
             val joined = try {
@@ -390,12 +478,13 @@ class JamManager(
             }
             if (joined != null) {
                 onChanged(joined)
-                _lines.value = runCatching { backend.jamChatLog() }.getOrDefault(emptyList())
+                setLines(runCatching { backend.jamChatLog() }.getOrDefault(emptyList()))
             } else {
                 onChanged(backend.jamStart(chat, title))
                 _lines.value = emptyList()
             }
             expanded.value = true
+            startWith(tracks)
         }
     }
 
@@ -414,7 +503,7 @@ class JamManager(
         launchBusy(chat) {
             val j = backend.jamJoin(chat, messageId)
             onChanged(j)
-            _lines.value = runCatching { backend.jamChatLog() }.getOrDefault(emptyList())
+            setLines(runCatching { backend.jamChatLog() }.getOrDefault(emptyList()))
             expanded.value = true
         }
     }

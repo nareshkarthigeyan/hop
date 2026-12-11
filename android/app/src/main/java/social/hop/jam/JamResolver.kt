@@ -118,11 +118,15 @@ class JamResolver(
         onTracks: suspend (List<JamTrackInput>) -> Unit,
         progress: (JamProgress) -> Unit,
     ): JamResolved = coroutineScope {
-        val html = fetch(JamLinks.playlistUrl(source.list)) ?: throw JamResolveException("Couldn't open that playlist")
-        val first = JamParsers.youtubePlaylistPage(html)?.takeIf { it.tracks.isNotEmpty() }
+        // YouTube's web API first (`browse` with `VL<id>`, the playlist page's own data as JSON,
+        // and no cookie wall); the page itself if that doesn't answer.
+        val browsed = runCatching { post(CONTINUATION_URL, browseBody(FALLBACK_CLIENT_VERSION, "VL" + source.list)) }.getOrNull()
+            ?.let(JamParsers::youtubePlaylistBrowse)?.takeIf { it.tracks.isNotEmpty() }
+        val html = if (browsed == null) fetch(JamLinks.playlistUrl(source.list)) ?: throw JamResolveException("Couldn't open that playlist") else null
+        val first = browsed ?: html?.let(JamParsers::youtubePlaylistPage)?.takeIf { it.tracks.isNotEmpty() }
             ?: throw JamResolveException("That playlist is empty or private")
         onTitle(first.title)
-        val version = JamParsers.innertubeClientVersion(html) ?: FALLBACK_CLIENT_VERSION
+        val version = html?.let(JamParsers::innertubeClientVersion) ?: FALLBACK_CLIENT_VERSION
         val seen = HashSet<String>()
         val all = ArrayList<JamTrackInput>()
         var page: PlaylistPage? = first
@@ -228,6 +232,12 @@ class JamResolver(
         fun continuationBody(clientVersion: String, token: String): String = JSONObject()
             .put("context", JSONObject().put("client", JSONObject().put("clientName", "WEB").put("clientVersion", clientVersion).put("hl", "en")))
             .put("continuation", token)
+            .toString()
+
+        /** Asks for a whole playlist ([browseId] `VL<id>`), as its page does. */
+        fun browseBody(clientVersion: String, browseId: String): String = JSONObject()
+            .put("context", JSONObject().put("client", JSONObject().put("clientName", "WEB").put("clientVersion", clientVersion).put("hl", "en")))
+            .put("browseId", browseId)
             .toString()
 
         fun defaultFetch(fetcher: SafeFetcher): (String) -> String? = { url ->

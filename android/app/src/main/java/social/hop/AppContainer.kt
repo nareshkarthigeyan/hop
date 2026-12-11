@@ -6,6 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -151,6 +152,30 @@ class AppContainer(
             scope.launch { m.mode.collect { p.edit().putString("mode", it.name).apply() } }
         }
     }
+    /** jam (#125): my music library (saved songs, playlists, Recently played), on this phone only. */
+    val music = social.hop.jam.MusicLibrary(
+        context?.let { social.hop.jam.MusicLibrary.Store.FileStore(java.io.File(it.filesDir, "music_library.json")) } ?: social.hop.jam.MusicLibrary.Store.Memory(),
+        clock,
+        writer = if (context != null) ({ r -> scope.launch(Dispatchers.IO) { r.run() } }) else ({ r -> r.run() }),
+    )
+    /** jam (#125): suggestions from YouTube's radio, asked by this phone; never in unit tests. */
+    val radio: social.hop.jam.JamRadio = if (context != null) social.hop.jam.JamRadio(clock = clock) else social.hop.jam.JamRadio.Offline
+    /** jam (#125): Keep it going, when this phone acts for the room. */
+    val autoplay = social.hop.jam.JamAutoplay(jam, radio, scope) { context == null || !social.hop.jam.JamPlayback.heldHere }.also { it.start() }
+
+    init {
+        // jam (#125): Recently played, every song a Jam I'm in plays.
+        scope.launch {
+            jam.jam
+                .map { j -> j?.takeIf { it.playing && !it.finished }?.let { it.room to it.currentTrack } }
+                .distinctUntilChanged { a, b -> a?.first == b?.first && a?.second?.id == b?.second?.id }
+                .collect { p ->
+                    val t = p?.second ?: return@collect
+                    music.played(social.hop.jam.Song.of(t), by = if (t.addedBy.isMe) "" else t.addedBy.name, byMe = t.addedBy.isMe)
+                }
+        }
+    }
+
     /** jam (#116): Continue in Jam, what another app is playing, offered on Home. */
     val nowPlaying: social.hop.jam.NowPlayingSource = context?.let { social.hop.jam.AndroidNowPlaying(it.applicationContext) } ?: social.hop.jam.NowPlayingSource.None
     val continueJam = social.hop.jam.ContinueJam(jam, this.backend, nowPlaying, scope, clock, enabled = { prefs.current().jamContinue })
