@@ -159,7 +159,7 @@ class LaneChatShots : ScreenshotTest() {
                 id = "n1", author = profile(maya, "Maya", false), fromMe = false, ts = now, text = null, nudge = true,
                 apps = listOf(rec(maya, ChatAppKind.NUDGE_KIND, NudgeKind.HIGH_FIVE.encode())),
             )
-            NudgeSticker(n, "Maya", war = 6, combo = true)
+            NudgeSticker(n, "Maya", war = 6, combo = true, lifted = false) {}
         }
     }
 

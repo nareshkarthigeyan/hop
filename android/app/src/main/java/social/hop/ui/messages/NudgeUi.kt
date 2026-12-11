@@ -38,12 +38,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -52,6 +56,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.toSize
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -130,10 +135,11 @@ private fun KindEmoji(kind: NudgeKind, run: Int, size: Int, modifier: Modifier =
 
 /**
  * A nudge in the chat: an animated sticker ("Aria waved at you · 9:41") that plays once when it
- * arrives and again on tap; the war count and a high-five combo under it.
+ * arrives and again on tap; the war count and a high-five combo under it. A long press opens the
+ * message overlay (reply, react); [lifted] hides it while the overlay shows its copy.
  */
 @Composable
-internal fun NudgeSticker(item: ChatItem, peerName: String?, war: Int, combo: Boolean) {
+internal fun NudgeSticker(item: ChatItem, peerName: String?, war: Int, combo: Boolean, lifted: Boolean, onLongPress: (Rect) -> Unit) {
     val c = HopTheme.colors
     val haptics = rememberHaptics()
     val now = LocalNow.current
@@ -142,8 +148,16 @@ internal fun NudgeSticker(item: ChatItem, peerName: String?, war: Int, combo: Bo
     // Fresh ones play as they arrive; older ones wait for a tap.
     var run by remember(item.id) { mutableStateOf(if (now - item.ts < 15_000L) 1 else 0) }
     val line = if (item.fromMe) kind.myLine(name) else kind.theirLine(name)
+    var bounds by remember { mutableStateOf(Rect.Zero) }
+    val longPress by rememberUpdatedState(onLongPress)
     Column(
-        Modifier.fillMaxWidth().padding(vertical = 8.dp).testTag("nudge-sticker"),
+        Modifier
+            .fillMaxWidth()
+            .onGloballyPositioned { bounds = Rect(it.positionOnScreen(), it.size.toSize()) }
+            .graphicsLayer { alpha = if (lifted) 0f else 1f }
+            .bubbleGestures(item.id, onLongPress = { longPress(bounds) }, onDoubleTap = null)
+            .padding(vertical = 8.dp)
+            .testTag("nudge-sticker"),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
@@ -167,6 +181,14 @@ internal fun NudgeSticker(item: ChatItem, peerName: String?, war: Int, combo: Bo
             Text("High five 🙌", style = HopTheme.type.caption.copy(fontWeight = FontWeight.SemiBold), color = c.accentText, modifier = Modifier.padding(top = 2.dp).testTag("nudge-combo"))
         }
         if (war >= 2) WarChip(war, Modifier.padding(top = 4.dp))
+        if (item.reactions.isNotEmpty()) {
+            Text(
+                item.reactions.groupingBy { it.emoji }.eachCount().entries.joinToString("  ") { (e, n) -> if (n > 1) "$e $n" else e },
+                style = HopTheme.type.caption,
+                color = c.secondary,
+                modifier = Modifier.padding(top = 2.dp).testTag("nudge-reactions"),
+            )
+        }
     }
 }
 

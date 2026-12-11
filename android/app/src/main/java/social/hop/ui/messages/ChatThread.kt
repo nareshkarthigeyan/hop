@@ -324,6 +324,10 @@ internal fun lastSeenMine(items: List<ChatItem>): String? =
 /** The double-tap reaction. */
 internal const val HEART = "❤️"
 
+/** Items a chat loads; a quote of something older loads up to [DEEP_WINDOW] (the core's most). */
+private const val WINDOW = 500
+private const val DEEP_WINDOW = 2_000
+
 class ChatThreadViewModel(private val container: AppContainer, val chat: String) : ViewModel() {
     private val _state = MutableStateFlow(ChatThreadState())
     val state = _state.asStateFlow()
@@ -374,14 +378,24 @@ class ChatThreadViewModel(private val container: AppContainer, val chat: String)
     /** Count of messages from others last loaded: when it grows, the chat was just read. */
     private var fromOthers = -1
 
+    /** How far back the chat loads; a quote of something older loads further ([jumpTo]). */
+    private var window = WINDOW
+
+    /** A quoted message to show once a deeper load has it. */
+    private var jumpAfterLoad: String? = null
+
     /** Reloads the chat (coalesced with any reload already waiting). */
     fun load() = reloads.request()
 
     private suspend fun loadNow() {
         if (me == null) me = runCatching { container.backend.me() }.getOrNull()
-        runCatching { container.backend.chatMessages(chat, 500) }
+        runCatching { container.backend.chatMessages(chat, window) }
             .onSuccess { m ->
                 _state.update { it.copy(items = m, loading = false, error = null) }
+                jumpAfterLoad?.let { id ->
+                    jumpAfterLoad = null
+                    if (m.any { it.id == id }) jumpTo(id) else container.toast("That message isn't on this phone")
+                }
                 // Someone whose message just arrived has stopped typing.
                 if (_state.value.typing.isNotEmpty()) {
                     typing.onItems(m.filter { !it.fromMe }.associate { it.author.feed to it.id })
@@ -623,7 +637,15 @@ class ChatThreadViewModel(private val container: AppContainer, val chat: String)
         }
     }
 
+    /** Scrolls to [id] and flashes it; one older than the chat has loaded loads further back first. */
     fun jumpTo(id: String) {
+        if (_state.value.items.none { it.id == id }) {
+            if (window >= DEEP_WINDOW) return container.toast("That message isn't on this phone")
+            window = DEEP_WINDOW
+            jumpAfterLoad = id
+            load()
+            return
+        }
         _state.update { it.copy(highlight = id) }
         scrollTo.tryEmit(id)
         viewModelScope.launch {
@@ -694,6 +716,11 @@ fun ChatThread(
     }
     val admins = rememberChatAdmins(vm.chat)
     val myFeed = rememberMyFeed()
+    // Replies: any item can be quoted; its quote is worked out from the original here.
+    val byId = remember(state.items) { state.items.associateBy { it.id } }
+    val kinds = remember(myFeed, noticeNames, admins, peerName) {
+        ChatKindContext(myFeed, noticeNames, if (vm.isGroup) null else vm.chat, admins, peerName)
+    }
     var listFor by remember { mutableStateOf<String?>(null) }
     // money lane (#95): expense and payment cards, and their sheets.
     val moneyPeople = social.hop.ui.money.rememberMoneyPeople(vm.chat, state.items)
@@ -748,6 +775,19 @@ fun ChatThread(
         val live = state.items.firstOrNull { it.id == id }
         if (live == null) listFor = null else ListSheet(vm.chat, live, names, onDismiss = { listFor = null })
     }
+    // A tapped quote: the original scrolls into view and flashes; a game or poll that is out of
+    // view opens instead, since what matters there is where it stands now.
+    val openQuote: (String) -> Unit = { id ->
+        val original = byId[id]
+        val inView = list.layoutInfo.visibleItemsInfo.any { it.key == id }
+        val poll = original?.sharedPost?.takeIf { ChatPolls.question(it.text) != null }
+        when {
+            original == null || inView -> vm.jumpTo(id)
+            original.appCard == social.hop.data.model.ChatAppKind.GAME -> gameFor = id
+            poll != null -> nav.thread(poll.id)
+            else -> vm.jumpTo(id)
+        }
+    }
     // The newest row changing (not the count: a capped thread keeps its size) brings it into view.
     LaunchedEffect(state.newestKey) { if (rows.isNotEmpty() && state.highlight == null) list.animateScrollToItem(0) }
     // Coming back to the chat catches up on anything missed meanwhile.
@@ -792,78 +832,80 @@ fun ChatThread(
                     val showTime = older == null || row.ts - older.ts > 30 * 60_000
                     Column(Modifier.fillMaxWidth().animateItem()) {
                         if (showTime) TimeDivider(row.ts)
-                        when (row) {
-                            is ChatRow.System -> if (row.item.nudge) {
-                                val (war, combo) = nudges[row.item.id] ?: (1 to false)
-                                NudgeSticker(row.item, peerName, war, combo)
-                            } else {
-                                SystemNote(row.item.event.orEmpty())
-                            }
-                            is ChatRow.Call -> social.hop.ui.call.CallLogRow(row.entry, callBack)
-                            is ChatRow.Jam -> social.hop.ui.jam.JamLogRow(row.log)
-                            is ChatRow.JamsEnded -> social.hop.ui.jam.JamsEndedRow(row.invites.size.coerceAtLeast(row.logs.size), row.ts, row.logs)
-                            is ChatRow.GamePings -> GameNoticeLine(pingText(row.pings, myFeed, noticeNames, if (vm.isGroup) null else vm.chat), row.type, "game-pings") { gameFor = row.card }
-                            is ChatRow.GameLeft -> GameNoticeLine(leaveText(row.leave, myFeed, noticeNames), row.leave.type, "game-left") { gameFor = row.leave.card }
-                            is ChatRow.Message -> {
-                                val m = row.item
-                                fun same(o: ChatRow?) = o is ChatRow.Message && o.item.author.feed == m.author.feed && abs(o.ts - m.ts) <= 10 * 60_000
-                                // chat lane: cards (lists, countdowns); a card that doesn't read shows its text.
-                                val cardLongPress = { b: androidx.compose.ui.geometry.Rect -> if (!row.pending && !m.removed) { haptics.longPress(); overlay = OverlayTarget(m, b) } }
-                                val list = if (m.appCard == social.hop.data.model.ChatAppKind.LIST) m.sharedList() else null
-                                val countdown = if (m.appCard == social.hop.data.model.ChatAppKind.COUNTDOWN) m.countdown(admins) else null
-                                val game = if (m.appCard == social.hop.data.model.ChatAppKind.GAME) m.withOutbox(gameOutbox, myFeed).game() else null
-                                val canvas = if (m.appCard == social.hop.data.model.ChatAppKind.CANVAS) m.canvasStrokes() else null
-                                if (moneyPeople.inFileBurst(m.id)) {
-                                    // money lane (#94): drawn in the grouped card of the files sent with it.
-                                } else if (social.hop.ui.money.moneyCardReads(m)) { // money lane (#95): expenses and payments
-                                    CardRow(m, vm.isGroup && !m.fromMe, cardLongPress) { social.hop.ui.money.MoneyCard(vm.chat, m, moneyPeople) }
-                                } else if (social.hop.data.ViewOnce.of(m) != null) {
-                                    val once = social.hop.data.ViewOnce.of(m)!!
-                                    CardRow(m, vm.isGroup && !m.fromMe, cardLongPress) {
-                                        ViewOnceCardFor(vm.chat, m, once, myFeed, names, if (vm.isGroup) members.count { !it.isMe } else 1)
-                                    }
-                                } else if (social.hop.jam.PlaylistCards.of(m) != null) { // jam (#125): a shared playlist
-                                    val card = social.hop.jam.PlaylistCards.of(m)!!
-                                    CardRow(m, vm.isGroup && !m.fromMe, cardLongPress) { social.hop.ui.jam.PlaylistCardFor(vm.chat, m, card) }
-                                } else if (canvas != null) {
-                                    CardRow(m, vm.isGroup && !m.fromMe, cardLongPress) { CanvasCard(canvas) { canvasFor = m.id } }
-                                } else if (game != null) {
-                                    val winner = gameDups[m.id]
-                                    if (winner != null) {
-                                        DuplicateGameNote(game.card.type) { gameFor = winner }
-                                    } else {
-                                        val delivery = social.hop.data.GameDelivery.mine(m.id, m.apps, gameOutbox)
-                                        CardRow(m, vm.isGroup && !m.fromMe, cardLongPress) { GameCardView(m, game, myFeed, noticeNames, if (vm.isGroup) null else vm.chat, delivery) { gameFor = m.id } }
-                                    }
-                                } else if (list != null) {
-                                    CardRow(m, vm.isGroup && !m.fromMe, cardLongPress) { ListCard(vm.chat, m, list, names) { listFor = m.id } }
-                                } else if (countdown != null) {
-                                    CardRow(m, vm.isGroup && !m.fromMe, cardLongPress) { CountdownCard(vm.chat, m, countdown, myFeed, admins) }
-                                } else MessageRow(
-                                    m,
-                                    showAuthor = vm.isGroup && !m.fromMe,
-                                    startsGroup = !same(older),
-                                    endsGroup = !same(newer),
-                                    pending = row.pending,
-                                    highlighted = state.highlight == m.id,
-                                    lifted = overlay?.item?.id == m.id,
-                                    query = if (state.searchOpen) state.query.trim() else "",
-                                    seenBy = if (vm.isGroup && m.id == lastMine && state.receiptsOn) m.seenBy else 0,
-                                    seenLabel = m.id == lastSeen,
-                                    onReply = { if (enabled && !m.removed) { haptics.threshold(); vm.reply(m) } },
-                                    onLongPress = { bounds -> if (!row.pending && !m.removed) { haptics.longPress(); overlay = OverlayTarget(m, bounds) } },
-                                    onDoubleTap = if (enabled && !row.pending && !m.removed) {
-                                        { vm.toggleHeart(m).also { added -> if (added) haptics.tick() } }
-                                    } else {
-                                        null
-                                    },
-                                    onQuote = { vm.jumpTo(it) },
-                                    onReactions = { reactorsFor = m },
-                                    onReact = { e -> haptics.tick(); vm.react(m, e) },
-                                    onAuthor = { nav.profile(m.author.feed) },
-                                    reminderAt = reminderBook.forMessage(vm.chat, m.id)?.at,
-                                    onReminder = { remindFor = m },
-                                )
+                        val replyTo = row.replyTarget(byId)
+                        ReplySwipe(row.key, if (enabled && replyTo != null) ({ haptics.threshold(); vm.reply(replyTo) }) else null, state.highlight == row.key) {
+                            when (row) {
+                                is ChatRow.System -> if (row.item.nudge) {
+                                    val (war, combo) = nudges[row.item.id] ?: (1 to false)
+                                    NudgeSticker(row.item, peerName, war, combo, lifted = overlay?.item?.id == row.item.id) { bounds -> haptics.longPress(); overlay = OverlayTarget(row.item, bounds) }
+                                } else {
+                                    SystemNote(row.item.event.orEmpty())
+                                }
+                                is ChatRow.Call -> social.hop.ui.call.CallLogRow(row.entry, callBack)
+                                is ChatRow.Jam -> social.hop.ui.jam.JamLogRow(row.log)
+                                is ChatRow.JamsEnded -> social.hop.ui.jam.JamsEndedRow(row.invites.size.coerceAtLeast(row.logs.size), row.ts, row.logs)
+                                is ChatRow.GamePings -> GameNoticeLine(pingText(row.pings, myFeed, noticeNames, if (vm.isGroup) null else vm.chat), row.type, "game-pings") { gameFor = row.card }
+                                is ChatRow.GameLeft -> GameNoticeLine(leaveText(row.leave, myFeed, noticeNames), row.leave.type, "game-left") { gameFor = row.leave.card }
+                                is ChatRow.Message -> {
+                                    val m = row.item
+                                    fun same(o: ChatRow?) = o is ChatRow.Message && o.item.author.feed == m.author.feed && abs(o.ts - m.ts) <= 10 * 60_000
+                                    // chat lane: cards (lists, countdowns); a card that doesn't read shows its text.
+                                    val cardLongPress = { b: androidx.compose.ui.geometry.Rect -> if (!row.pending && !m.removed) { haptics.longPress(); overlay = OverlayTarget(m, b) } }
+                                    val list = if (m.appCard == social.hop.data.model.ChatAppKind.LIST) m.sharedList() else null
+                                    val countdown = if (m.appCard == social.hop.data.model.ChatAppKind.COUNTDOWN) m.countdown(admins) else null
+                                    val game = if (m.appCard == social.hop.data.model.ChatAppKind.GAME) m.withOutbox(gameOutbox, myFeed).game() else null
+                                    val canvas = if (m.appCard == social.hop.data.model.ChatAppKind.CANVAS) m.canvasStrokes() else null
+                                    if (moneyPeople.inFileBurst(m.id)) {
+                                        // money lane (#94): drawn in the grouped card of the files sent with it.
+                                    } else if (social.hop.ui.money.moneyCardReads(m)) { // money lane (#95): expenses and payments
+                                        CardRow(m, vm.isGroup && !m.fromMe, cardLongPress) { social.hop.ui.money.MoneyCard(vm.chat, m, moneyPeople) }
+                                    } else if (social.hop.data.ViewOnce.of(m) != null) {
+                                        val once = social.hop.data.ViewOnce.of(m)!!
+                                        CardRow(m, vm.isGroup && !m.fromMe, cardLongPress) {
+                                            ViewOnceCardFor(vm.chat, m, once, myFeed, names, if (vm.isGroup) members.count { !it.isMe } else 1)
+                                        }
+                                    } else if (social.hop.jam.PlaylistCards.of(m) != null) { // jam (#125): a shared playlist
+                                        val card = social.hop.jam.PlaylistCards.of(m)!!
+                                        CardRow(m, vm.isGroup && !m.fromMe, cardLongPress) { social.hop.ui.jam.PlaylistCardFor(vm.chat, m, card) }
+                                    } else if (canvas != null) {
+                                        CardRow(m, vm.isGroup && !m.fromMe, cardLongPress) { CanvasCard(canvas) { canvasFor = m.id } }
+                                    } else if (game != null) {
+                                        val winner = gameDups[m.id]
+                                        if (winner != null) {
+                                            DuplicateGameNote(game.card.type) { gameFor = winner }
+                                        } else {
+                                            val delivery = social.hop.data.GameDelivery.mine(m.id, m.apps, gameOutbox)
+                                            CardRow(m, vm.isGroup && !m.fromMe, cardLongPress) { GameCardView(m, game, myFeed, noticeNames, if (vm.isGroup) null else vm.chat, delivery) { gameFor = m.id } }
+                                        }
+                                    } else if (list != null) {
+                                        CardRow(m, vm.isGroup && !m.fromMe, cardLongPress) { ListCard(vm.chat, m, list, names) { listFor = m.id } }
+                                    } else if (countdown != null) {
+                                        CardRow(m, vm.isGroup && !m.fromMe, cardLongPress) { CountdownCard(vm.chat, m, countdown, myFeed, admins) }
+                                    } else MessageRow(
+                                        m,
+                                        showAuthor = vm.isGroup && !m.fromMe,
+                                        startsGroup = !same(older),
+                                        endsGroup = !same(newer),
+                                        pending = row.pending,
+                                        lifted = overlay?.item?.id == m.id,
+                                        query = if (state.searchOpen) state.query.trim() else "",
+                                        seenBy = if (vm.isGroup && m.id == lastMine && state.receiptsOn) m.seenBy else 0,
+                                        seenLabel = m.id == lastSeen,
+                                        quote = m.reply?.let { r -> r.preview(byId[r.id], kinds) },
+                                        onLongPress = { bounds -> if (!row.pending && !m.removed) { haptics.longPress(); overlay = OverlayTarget(m, bounds) } },
+                                        onDoubleTap = if (enabled && !row.pending && !m.removed) {
+                                            { vm.toggleHeart(m).also { added -> if (added) haptics.tick() } }
+                                        } else {
+                                            null
+                                        },
+                                        onQuote = openQuote,
+                                        onReactions = { reactorsFor = m },
+                                        onReact = { e -> haptics.tick(); vm.react(m, e) },
+                                        onAuthor = { nav.profile(m.author.feed) },
+                                        reminderAt = reminderBook.forMessage(vm.chat, m.id)?.at,
+                                        onReminder = { remindFor = m },
+                                    )
+                                }
                             }
                         }
                     }
@@ -874,7 +916,7 @@ fun ChatThread(
         if (footer != null) {
             footer()
         } else {
-            ChatComposer(vm, state, enabled, members)
+            ChatComposer(vm, state, enabled, members, kinds)
         }
     }
     overlay?.let { target ->
@@ -885,17 +927,18 @@ fun ChatThread(
         val cardCountdown = if (item.appCard == social.hop.data.model.ChatAppKind.COUNTDOWN) item.countdown(admins) else null
         val cardGame = if (item.appCard == social.hop.data.model.ChatAppKind.GAME) item.game() else null
         val cardCanvas = if (item.appCard == social.hop.data.model.ChatAppKind.CANVAS) item.canvasStrokes() else null
-        // chat lane (#121): a view-once photo is never quoted, copied, forwarded or drawn on.
+        // chat lane (#121): a view-once photo is never copied, forwarded or drawn on; a reply quotes only "View-once photo".
         val viewOnce = social.hop.data.ViewOnce.isViewOnce(item)
         val cardMoney = social.hop.ui.money.moneyCardReads(item) // money lane (#95)
         val cardPlaylist = social.hop.jam.PlaylistCards.of(item) != null // jam (#125)
-        val isCard = cardList != null || cardCountdown != null || cardGame != null || cardCanvas != null || viewOnce || cardMoney || cardPlaylist
+        // A nudge too: it has no words to copy, edit or forward.
+        val isCard = cardList != null || cardCountdown != null || cardGame != null || cardCanvas != null || viewOnce || cardMoney || cardPlaylist || item.nudge
         MessageOverlay(
             target.copy(item = item),
             OverlayActions(
                 onReact = { e -> haptics.tick(); vm.react(item, e) },
                 onMoreEmoji = { pickerFor = item },
-                onReply = if (enabled && !viewOnce) ({ vm.reply(item) }) else null,
+                onReply = if (enabled) ({ vm.reply(item) }) else null,
                 onCopy = if (!isCard && !item.text.isNullOrEmpty()) ({ clipboard.setText(AnnotatedString(item.text)); container.toast("Copied") }) else null,
                 onInfo = if (mine) ({ vm.openInfo(item) }) else null,
                 onEdit = if (!isCard && mine && (item.sharedPost == null || !item.text.isNullOrEmpty())) ({ vm.startEdit(item) }) else null,
@@ -907,6 +950,7 @@ fun ChatThread(
             onDismiss = { overlay = null },
         ) {
             when {
+                item.nudge -> nudges[item.id].let { n -> NudgeSticker(item, peerName, n?.first ?: 1, n?.second == true, lifted = false) {} }
                 cardMoney -> social.hop.ui.money.MoneyCard(vm.chat, item, moneyPeople)
                 cardList != null -> ListCard(vm.chat, item, cardList, names) {}
                 cardGame != null -> GameCardView(item, cardGame, myFeed, names) {}
@@ -948,6 +992,62 @@ internal fun SystemNote(text: String) {
     )
 }
 
+/**
+ * Swipe right to reply, on any row that quotes something ([onReply] null: none): the row slides,
+ * the reply arrow shows behind it, and letting go past the mark replies. A row asked for from a
+ * quote or a search ([highlighted]) flashes.
+ */
+@Composable
+private fun ReplySwipe(key: String, onReply: (() -> Unit)?, highlighted: Boolean, content: @Composable () -> Unit) {
+    val c = HopTheme.colors
+    val threshold = with(LocalDensity.current) { 64.dp.toPx() }
+    val drag = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val haptics = rememberHaptics()
+    var armed by remember { mutableStateOf(false) }
+    val flash = remember { Animatable(0f) }
+    val reply by androidx.compose.runtime.rememberUpdatedState(onReply)
+    LaunchedEffect(highlighted) {
+        if (highlighted) {
+            flash.snapTo(1f)
+            flash.animateTo(0f, tween(1_400))
+        }
+    }
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .background(c.accent.copy(alpha = 0.16f * flash.value), RoundedCornerShape(12.dp))
+            .pointerInput(key, onReply != null) {
+                if (reply == null) return@pointerInput
+                detectHorizontalDragGestures(
+                    onDragEnd = {
+                        if (armed) reply?.invoke()
+                        armed = false
+                        scope.launch { drag.animateTo(0f, tween(180)) }
+                    },
+                    onDragCancel = { armed = false; scope.launch { drag.animateTo(0f) } },
+                ) { _, dx ->
+                    val next = (drag.value + dx).coerceIn(0f, threshold * 1.4f)
+                    scope.launch { drag.snapTo(next) }
+                    val nowArmed = next >= threshold
+                    if (nowArmed && !armed) haptics.select()
+                    armed = nowArmed
+                }
+            },
+    ) {
+        // The reply arrow appears behind the row as it slides right.
+        if (drag.value > 4f) {
+            Icon(
+                HopIcons.Reply,
+                null,
+                Modifier.align(Alignment.CenterStart).padding(start = 4.dp).size(20.dp),
+                tint = (if (armed) c.accent else c.secondary).copy(alpha = (drag.value / threshold).coerceIn(0f, 1f)),
+            )
+        }
+        Box(Modifier.fillMaxWidth().offset { IntOffset(drag.value.roundToInt(), 0) }) { content() }
+    }
+}
+
 @Composable
 private fun MessageRow(
     m: ChatItem,
@@ -955,13 +1055,13 @@ private fun MessageRow(
     startsGroup: Boolean,
     endsGroup: Boolean,
     pending: Boolean,
-    highlighted: Boolean,
     lifted: Boolean,
     query: String,
     seenBy: Int,
     /** The newest of my messages they have seen: it alone says "Seen". */
     seenLabel: Boolean,
-    onReply: () -> Unit,
+    /** The quote on a reply, worked out from the original. */
+    quote: ReplyPreview?,
     onLongPress: (Rect) -> Unit,
     /** Toggles ❤️; true when it was added (the heart pops). */
     onDoubleTap: (() -> Boolean)?,
@@ -977,107 +1077,62 @@ private fun MessageRow(
     val longPress by androidx.compose.runtime.rememberUpdatedState(onLongPress)
     val doubleTap by androidx.compose.runtime.rememberUpdatedState(onDoubleTap)
     val c = HopTheme.colors
-    val density = LocalDensity.current
-    val threshold = with(density) { 64.dp.toPx() }
-    val drag = remember { Animatable(0f) }
-    val scope = rememberCoroutineScope()
-    val haptics = rememberHaptics()
-    var armed by remember { mutableStateOf(false) }
-    val flash = remember { Animatable(0f) }
     var heart by remember { mutableIntStateOf(0) }
     var bubbleBounds by remember { mutableStateOf(Rect.Zero) }
-    LaunchedEffect(highlighted) {
-        if (highlighted) {
-            flash.snapTo(1f)
-            flash.animateTo(0f, tween(1_400))
-        }
-    }
-    Box(
+    Row(
         Modifier
             .fillMaxWidth()
-            .background(c.accent.copy(alpha = 0.16f * flash.value), RoundedCornerShape(12.dp))
-            .pointerInput(m.id) {
-                detectHorizontalDragGestures(
-                    onDragEnd = {
-                        if (armed) onReply()
-                        armed = false
-                        scope.launch { drag.animateTo(0f, tween(180)) }
-                    },
-                    onDragCancel = { armed = false; scope.launch { drag.animateTo(0f) } },
-                ) { _, dx ->
-                    val next = (drag.value + dx).coerceIn(0f, threshold * 1.4f)
-                    scope.launch { drag.snapTo(next) }
-                    val nowArmed = next >= threshold
-                    if (nowArmed && !armed) haptics.select()
-                    armed = nowArmed
-                }
-            },
+            .padding(top = if (startsGroup) 8.dp else 2.dp),
+        horizontalArrangement = if (m.fromMe) Arrangement.End else Arrangement.Start,
+        verticalAlignment = Alignment.Bottom,
     ) {
-        // The reply arrow appears behind the bubble as it slides right.
-        if (drag.value > 4f) {
-            Icon(
-                HopIcons.Reply,
-                null,
-                Modifier.align(Alignment.CenterStart).padding(start = 4.dp).size(20.dp),
-                tint = (if (armed) c.accent else c.secondary).copy(alpha = (drag.value / threshold).coerceIn(0f, 1f)),
-            )
-        }
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .offset { IntOffset(drag.value.roundToInt(), 0) }
-                .padding(top = if (startsGroup) 8.dp else 2.dp),
-            horizontalArrangement = if (m.fromMe) Arrangement.End else Arrangement.Start,
-            verticalAlignment = Alignment.Bottom,
-        ) {
-            if (showAuthor) {
-                Box(Modifier.width(28.dp)) {
-                    // A 48dp target, reaching more up (the empty column beside the bubble) than down (the next row).
-                    if (endsGroup) {
-                        Avatar(
-                            m.author,
-                            28.dp,
-                            Modifier
-                                .opensProfile(m.author, outsetX = 10.dp, outsetTop = 12.dp, outsetBottom = 8.dp, bounded = false, onOpen = onAuthor)
-                                .testTag("sender-avatar"),
-                        )
-                    }
-                }
-                Spacer(Modifier.width(8.dp))
-            }
-            Column(horizontalAlignment = if (m.fromMe) Alignment.End else Alignment.Start) {
-                if (showAuthor && startsGroup) {
-                    Text(
-                        m.author.name,
-                        style = HopTheme.type.caption.copy(fontWeight = FontWeight.Medium),
-                        color = c.secondary,
-                        modifier = Modifier
-                            // Up into the row's top padding only: the message above keeps its taps.
-                            .opensProfile(m.author, outsetTop = 8.dp, outsetBottom = 0.dp, onOpen = onAuthor)
-                            .padding(start = 12.dp, end = 8.dp, bottom = 3.dp)
-                            .testTag("sender-name"),
+        if (showAuthor) {
+            Box(Modifier.width(28.dp)) {
+                // A 48dp target, reaching more up (the empty column beside the bubble) than down (the next row).
+                if (endsGroup) {
+                    Avatar(
+                        m.author,
+                        28.dp,
+                        Modifier
+                            .opensProfile(m.author, outsetX = 10.dp, outsetTop = 12.dp, outsetBottom = 8.dp, bounded = false, onOpen = onAuthor)
+                            .testTag("sender-avatar"),
                     )
                 }
-                Box(
-                    Modifier
-                        .onGloballyPositioned { bubbleBounds = Rect(it.positionOnScreen(), it.size.toSize()) }
-                        // Hidden while the overlay shows its lifted copy.
-                        .graphicsLayer { alpha = if (lifted) 0f else 1f }
-                        .bubbleGestures(
-                            m.id,
-                            onLongPress = { longPress(bubbleBounds) },
-                            onDoubleTap = if (onDoubleTap != null) ({ _ -> if (doubleTap?.invoke() == true) heart++ }) else null,
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Bubble(m, startsGroup, endsGroup, pending, query, onQuote)
-                    HeartPop(heart)
-                }
-                if (m.reactions.isNotEmpty()) ReactionChips(m.id, m.reactions, onToggle = onReact, onOpen = onReactions)
-                if (reminderAt != null) ReminderChip(reminderAt, onReminder)
-                if (m.fromMe && (endsGroup || seenLabel)) MetaLine(m, pending, seenBy, seenLabel)
-                else if (m.edited && endsGroup) Text("edited", style = HopTheme.type.caption, color = c.tertiary, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
             }
+            Spacer(Modifier.width(8.dp))
+        }
+        Column(horizontalAlignment = if (m.fromMe) Alignment.End else Alignment.Start) {
+            if (showAuthor && startsGroup) {
+                Text(
+                    m.author.name,
+                    style = HopTheme.type.caption.copy(fontWeight = FontWeight.Medium),
+                    color = c.secondary,
+                    modifier = Modifier
+                        // Up into the row's top padding only: the message above keeps its taps.
+                        .opensProfile(m.author, outsetTop = 8.dp, outsetBottom = 0.dp, onOpen = onAuthor)
+                        .padding(start = 12.dp, end = 8.dp, bottom = 3.dp)
+                        .testTag("sender-name"),
+                )
+            }
+            Box(
+                Modifier
+                    .onGloballyPositioned { bubbleBounds = Rect(it.positionOnScreen(), it.size.toSize()) }
+                    // Hidden while the overlay shows its lifted copy.
+                    .graphicsLayer { alpha = if (lifted) 0f else 1f }
+                    .bubbleGestures(
+                        m.id,
+                        onLongPress = { longPress(bubbleBounds) },
+                        onDoubleTap = if (onDoubleTap != null) ({ _ -> if (doubleTap?.invoke() == true) heart++ }) else null,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Bubble(m, startsGroup, endsGroup, pending, query, onQuote, quote)
+                HeartPop(heart)
+            }
+            if (m.reactions.isNotEmpty()) ReactionChips(m.id, m.reactions, onToggle = onReact, onOpen = onReactions)
+            if (reminderAt != null) ReminderChip(reminderAt, onReminder)
+            if (m.fromMe && (endsGroup || seenLabel)) MetaLine(m, pending, seenBy, seenLabel)
+            else if (m.edited && endsGroup) Text("edited", style = HopTheme.type.caption, color = c.tertiary, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
         }
     }
 }
@@ -1090,6 +1145,8 @@ private fun Bubble(
     pending: Boolean,
     query: String,
     onQuote: (String) -> Unit,
+    /** The quote on a reply, worked out from the original (null: the core's summary). */
+    quote: ReplyPreview? = null,
     /** False for the copy in the long-press overlay: nothing inside reacts to touch. */
     interactive: Boolean = true,
 ) {
@@ -1130,7 +1187,7 @@ private fun Bubble(
     ) {
         if (m.forwarded) ForwardedLabel(ink, padded = onlyMedia)
         m.reply?.let { r ->
-            ReplyQuote(r.author?.name, r.text, r.removed, ink, onClick = { onQuote(r.id) })
+            ReplyQuote(r.author?.name, quote ?: r.preview(null, ChatKindContext()), ink, onClick = { onQuote(r.id) })
         }
         m.media.forEach { media ->
             when (media.kind) {
@@ -1190,7 +1247,7 @@ private fun highlightQuery(text: AnnotatedString, query: String, color: Color): 
 }
 
 @Composable
-private fun ReplyQuote(author: String?, text: String?, removed: Boolean, ink: Color, onClick: () -> Unit) {
+private fun ReplyQuote(author: String?, quote: ReplyPreview, ink: Color, onClick: () -> Unit) {
     Row(
         Modifier
             .padding(bottom = 2.dp)
@@ -1206,11 +1263,12 @@ private fun ReplyQuote(author: String?, text: String?, removed: Boolean, ink: Co
         Column {
             Text(author ?: "Earlier message", style = HopTheme.type.caption.copy(fontWeight = FontWeight.Medium), color = ink, maxLines = 1)
             Text(
-                if (removed) "Message removed" else text ?: "Not on this phone",
+                quote.line,
                 style = HopTheme.type.caption,
                 color = ink.copy(alpha = 0.75f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.testTag("reply-quote-text"),
             )
         }
     }
@@ -1461,7 +1519,7 @@ private fun SharedPostCard(post: SharedPost, ink: Color, onOpen: () -> Unit, onA
 // ---- Composer --------------------------------------------------------------------
 
 @Composable
-private fun ChatComposer(vm: ChatThreadViewModel, state: ChatThreadState, enabled: Boolean, members: List<Profile>) {
+private fun ChatComposer(vm: ChatThreadViewModel, state: ChatThreadState, enabled: Boolean, members: List<Profile>, kinds: ChatKindContext) {
     val composerMe = rememberMyFeed()
     val c = HopTheme.colors
     val context = LocalContext.current
@@ -1605,7 +1663,7 @@ private fun ChatComposer(vm: ChatThreadViewModel, state: ChatThreadState, enable
                         style = HopTheme.type.caption.copy(fontWeight = FontWeight.Medium),
                         color = c.accentText,
                     )
-                    Text(previewText(strip), style = HopTheme.type.caption, color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(strip.kind(kinds).replyPreview().line, style = HopTheme.type.caption, color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("reply-strip-text"))
                 }
                 HopIconButton(HopIcons.Close, "Cancel", vm::cancelStrip)
             }
@@ -1719,15 +1777,8 @@ internal fun chatContentReceiver(
     rest
 }
 
-internal fun previewText(item: ChatItem): String = when {
-    item.removed -> "Message removed"
-    item.jam != null -> "Jam: ${item.jam.title}"
-    !item.text.isNullOrBlank() -> item.text
-    item.media.any { it.kind == ChatMediaKind.VOICE } -> "Voice message"
-    item.media.isNotEmpty() -> if (item.media.size > 1) "${item.media.size} photos" else "Photo"
-    item.sharedPost != null -> "Shared a post"
-    else -> ""
-}
+/** One line for [item] away from its chat (reminders, message info, sharing). */
+internal fun previewText(item: ChatItem): String = item.kind(ChatKindContext()).replyPreview().line
 
 // ---- Search bar ------------------------------------------------------------------
 

@@ -48,9 +48,10 @@ phone. The sender can't view it again either.
      to capture the screen".
    - The activity is excluded from Recents and history. There is no save, share, forward, quote,
      copy or "draw on it".
-8. **Left out of everything else:** forwarding, replies/quotes, chat search, the chat info Media
-   and Links tabs, and backups. The app has `allowBackup=false`, data extraction rules that
-   exclude everything, and the wrapped keys sit in `noBackupFilesDir`.
+8. **Left out of everything else:** forwarding, chat search, the chat info Media and Links tabs,
+   and backups. A reply to one quotes only the words "View-once photo" (or video), never the
+   media or its key. The app has `allowBackup=false`, data extraction rules that exclude
+   everything, and the wrapped keys sit in `noBackupFilesDir`.
 9. **Older apps** see only the line "📷 Photo · view once / Update Hop to open it". They never get
    the media: they skip the unknown record, so they never learn the key or the hash.
 
