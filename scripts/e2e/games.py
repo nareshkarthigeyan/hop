@@ -28,6 +28,31 @@ import two_phones as tp  # noqa: E402
 from hopui import Device  # noqa: E402
 
 
+_shot = tp.shot
+
+
+def shot_with_text(dev, name):
+    """A screenshot, plus the screen's text and descriptions from the UI tree (the headless ATD
+    emulators can return black frames, so the tree is the record of what was on screen)."""
+    _shot(dev, name)
+    try:
+        root = dev.dump()
+        lines = []
+        for n in root.iter("node"):
+            rid = n.get("resource-id", "").split("/")[-1]
+            t = (n.get("text") or "").strip()
+            d = (n.get("content-desc") or "").strip()
+            if t or d or rid:
+                lines.append(f"{rid:24} {t!r} {d!r}".rstrip())
+        with open(os.path.join(tp.SHOTS, f"{name}.txt"), "w") as f:
+            f.write("\n".join(lines) + "\n")
+    except Exception as e:  # noqa: BLE001
+        print(f"  (no UI text for {name}: {e})")
+
+
+tp.shot = shot_with_text
+
+
 def node_text(n):
     return (n.get("text") or "") + " " + (n.get("content-desc") or "")
 
@@ -51,7 +76,9 @@ class Games:
         """The private chat with the other phone (from the friends list)."""
         if dev.find(tag="chat-field") is not None:
             return
-        tp.open_profile_from_following(dev, self.other(dev))
+        tp.tab(dev, "me")
+        dev.tap(text="1 friend")  # not "Invite a friend"
+        dev.tap(contains=self.other(dev), timeout=30)
         dev.tap(tag="message-button")
         dev.wait(tag="chat-field", timeout=30)
 
@@ -80,7 +107,8 @@ class Games:
 
     def taken(self, dev, cell):
         n = dev.wait(tag=f"cell-{cell}", timeout=30)
-        return "taken" in (n.get("content-desc") or "")
+        # The description moves to a child node once a piece is drawn in the cell.
+        return any("taken" in (x.get("content-desc") or "") for x in n.iter("node"))
 
     def wait_taken(self, dev, cell, timeout=120):
         end = time.time() + timeout
@@ -124,8 +152,7 @@ class Games:
         self.s.mutual_follow()
         self.join_pub()
 
-    @tp.step("throwaway pub up; both phones join it")
-    def join_pub(self):
+    def start_pub(self):
         # PubNode runs ROOT/target/debug/hop-pub: point it at the binary given.
         root = os.path.join(self.workdir, "root")
         os.makedirs(os.path.join(root, "target", "debug"), exist_ok=True)
@@ -135,6 +162,10 @@ class Games:
         os.symlink(os.path.abspath(self.pub_bin), link)
         tp.ROOT = root
         self.pub = tp.PubNode(os.path.join(self.workdir, "pub"), port=self.pub_port)
+
+    @tp.step("throwaway pub up; both phones join it")
+    def join_pub(self):
+        self.start_pub()
         v = tp_v02()
         for d in (self.a, self.b):
             v.add_pub_in_settings(d, self.pub.invite)
@@ -286,6 +317,60 @@ class Games:
         return f"B shows {len(cards)} tic-tac-toe cards, no duplicate note: {self.b.find(tag='game-duplicate') is None or 'one (the Connect Four one)'}"
 
 
+def set_clock(dev, ahead_s):
+    """Sets [dev]'s clock [ahead_s] seconds ahead of this Mac's (0: back in step). Needs root (emulator)."""
+    dev.shell("settings put global auto_time 0", check=False)
+    t = time.gmtime(time.time() + ahead_s)
+    dev.shell("su 0 date -u " + time.strftime("%m%d%H%M%Y.%S", t), check=False)
+
+
+class Skew(Games):
+    """The root cause, on two phones: B's clock runs 2 minutes ahead of A's."""
+
+    @tp.step("B's clock 2 min ahead: A answers B's move; the move survives a reopen on both")
+    def skew(self):
+        set_clock(self.b, 120)
+        set_clock(self.a, 0)
+        try:
+            self.open_chat(self.a)
+            self.open_chat(self.b)
+            self.start_game(self.a, "ttt")
+            self.a.wait(tag="game-screen", timeout=60)
+            self.a.tap(tag="cell-4")
+            self.a.tap(tag="game-close")
+            self.open_card(self.b, "Tic-tac-toe", timeout=180)
+            self.wait_taken(self.b, 4, timeout=180)
+            self.b.tap(tag="cell-0")
+            self.b.tap(tag="game-close")
+            self.open_card(self.a, "Tic-tac-toe")
+            self.wait_taken(self.a, 0, timeout=180)
+            # A answers at once: on A's clock this is before B's move.
+            self.a.tap(tag="cell-8")
+            time.sleep(2)
+            tp.shot(self.a, "s01-a-answered")
+            self.a.tap(tag="game-close")
+            time.sleep(3)
+            # Reopen on A, and look on B.
+            self.open_card(self.a, "Tic-tac-toe")
+            a8 = self.taken(self.a, 8)
+            tp.shot(self.a, "s02-a-reopened")
+            self.a.tap(tag="game-close")
+            b8 = False
+            end = time.time() + 90
+            self.open_card(self.b, "Tic-tac-toe")
+            while time.time() < end and not b8:
+                b8 = self.taken(self.b, 8)
+                time.sleep(3)
+            tp.shot(self.b, "s03-b-board")
+            self.b.tap(tag="game-close")
+        finally:
+            set_clock(self.b, 0)
+            for d in (self.a, self.b):
+                d.shell("settings put global auto_time 1", check=False)
+        assert a8 and b8, f"A's answer: on A after reopen {a8}, on B {b8}"
+        return f"A's answer kept: on A {a8}, on B {b8}"
+
+
 def tp_v02():
     import v02  # noqa: E402
     v = v02.V02.__new__(v02.V02)
@@ -301,7 +386,8 @@ def main():
     ap.add_argument("--workdir", default="/tmp/hop-e2e-games")
     ap.add_argument("--pub-bin", required=True)
     ap.add_argument("--pub-port", type=int, default=7795)
-    ap.add_argument("--only", default="kill,restart,offline,back_online,race,stale")
+    ap.add_argument("--reuse", default=None, help="NAME_A,NAME_B: phones already set up by an earlier run (same --workdir)")
+    ap.add_argument("--only", default="kill,restart,offline,back_online,race,stale")  # or "skew" (fresh phones)
     args = ap.parse_args()
     os.makedirs(args.shots, exist_ok=True)
     os.makedirs(args.workdir, exist_ok=True)
@@ -310,11 +396,19 @@ def main():
     a, b = Device(args.a, "A"), Device(args.b, "B")
     for d in (a, b):
         d.wait_boot()
-    g = Games(a, b, args.apk, args.workdir, args.pub_bin, args.pub_port)
+    g = Skew(a, b, args.apk, args.workdir, args.pub_bin, args.pub_port)
     t0 = time.time()
     ok = True
     try:
-        g.setup()
+        if args.reuse:
+            g.s.name_a, g.s.name_b = args.reuse.split(",")
+            g.start_pub()
+            for d in (a, b):
+                d.force_stop()
+                d.launch()
+                d.wait(tag="tab-home", timeout=90)
+        else:
+            g.setup()
         for phase in args.only.split(","):
             getattr(g, phase)()
     except Exception:
