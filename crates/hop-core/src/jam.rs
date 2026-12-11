@@ -968,6 +968,13 @@ impl HopNode {
         lock(&self.inner.jam).current = None;
     }
 
+    /// Rust-only (tests): goes silent in the room without a word (an app
+    /// frozen in the background): links stay open, nothing is read or sent.
+    /// `false` thaws it.
+    pub fn jam_freeze(&self, frozen: bool) {
+        self.with_net(|n| n.jam_freeze(frozen));
+    }
+
     /// Rust-only (tests): the network loses the room under me (as a restart
     /// of 0.9.1 did): the core still thinks I'm in it.
     pub fn jam_net_drop(&self) {

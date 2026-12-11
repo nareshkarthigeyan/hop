@@ -522,6 +522,13 @@ impl Shared {
             .ok_or_else(|| "Jam is not set up".to_string())
     }
 
+    /// Tests: frozen ([`crate::Net::jam_freeze`]); waits until thawed.
+    async fn mesh_thawed(&self) {
+        while self.jams.frozen.load(std::sync::atomic::Ordering::SeqCst) {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }
+
     pub(crate) fn mesh_active(&self) -> bool {
         lock(&self.jams.mesh).is_some()
     }
@@ -953,6 +960,9 @@ impl Shared {
 
     /// Events from feeds (the relay) for the room I am in.
     pub(crate) fn mesh_relay_in(&self, room: RoomId, events: Vec<Event>) {
+        if self.jams.frozen.load(std::sync::atomic::Ordering::SeqCst) {
+            return;
+        }
         {
             let mut slot = lock(&self.jams.mesh);
             let Some(m) = slot.as_mut().filter(|m| m.room == room) else {
@@ -971,6 +981,7 @@ impl Shared {
                 _ = cancel.cancelled() => return,
                 _ = tokio::time::sleep(TICK) => {}
             }
+            self.mesh_thawed().await;
             let mut dial = Vec::new();
             let mut relay = None;
             {
@@ -1289,6 +1300,7 @@ impl Shared {
             }
         });
         loop {
+            self.mesh_thawed().await;
             let next = tokio::select! {
                 _ = cancel.cancelled() => break,
                 f = tokio::time::timeout(LINK_SILENCE, frames.recv()) => f,
@@ -1350,6 +1362,7 @@ impl Shared {
 
     /// An inbound `hop/jam/3` connection.
     pub(crate) async fn handle_jam3_conn(self: Arc<Self>, conn: Connection) {
+        self.mesh_thawed().await;
         let remote = *conn.remote_id().as_bytes();
         let opened = tokio::time::timeout(HANDSHAKE_TIMEOUT, async {
             let (send, mut recv) = conn.accept_bi().await.map_err(|e| e.to_string())?;

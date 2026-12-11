@@ -549,6 +549,17 @@ impl Net {
         }
     }
 
+    /// Tests: the phone goes silent without a word, as an app frozen in the
+    /// background or a network gone without a close does: the room stops
+    /// reading, writing, ticking and answering, but its links stay open.
+    /// `false` thaws it.
+    pub fn jam_freeze(&self, frozen: bool) {
+        self.shared
+            .jams
+            .frozen
+            .store(frozen, std::sync::atomic::Ordering::SeqCst);
+    }
+
     /// Before a restart: takes the 0.9 room I am in out of this network,
     /// without a word, to carry on in the next one ([`Net::jam_resume`]).
     /// None when I am in no room or in a 0.8 one.

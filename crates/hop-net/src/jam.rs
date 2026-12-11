@@ -217,6 +217,8 @@ pub(crate) struct Jams {
     pub(crate) identity: std::sync::Mutex<Option<hop_proto::Identity>>,
     /// The last 0.9 room that closed here.
     pub(crate) last_ended: std::sync::Mutex<RoomId>,
+    /// Tests: the 0.9 room is frozen (see [`crate::Net::jam_freeze`]).
+    pub(crate) frozen: std::sync::atomic::AtomicBool,
 }
 
 impl Room {
