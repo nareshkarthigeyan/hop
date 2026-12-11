@@ -13,7 +13,7 @@ import androidx.core.app.Person
 import androidx.core.app.RemoteInput
 import androidx.core.content.ContextCompat
 import social.hop.MainActivity
-import social.hop.R
+import social.hop.shared.R
 import social.hop.ui.Routes
 
 /** A chat a message notification belongs to: a one-to-one conversation or a group. */

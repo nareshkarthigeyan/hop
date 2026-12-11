@@ -11,7 +11,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import social.hop.AppContainer
 import social.hop.MainActivity
-import social.hop.R
+import social.hop.shared.R
 import social.hop.data.model.ChatIds
 import social.hop.data.model.HopEvent
 import social.hop.service.ChatThread

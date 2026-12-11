@@ -12,7 +12,7 @@ import android.os.Build
 import android.util.Rational
 import androidx.annotation.RequiresApi
 import kotlinx.coroutines.flow.MutableStateFlow
-import social.hop.R
+import social.hop.shared.R
 import social.hop.data.model.CallState
 
 /**

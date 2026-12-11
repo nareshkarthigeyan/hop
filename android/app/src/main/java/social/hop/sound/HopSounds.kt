@@ -5,7 +5,7 @@ import android.content.SharedPreferences
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.net.Uri
-import social.hop.R
+import social.hop.shared.R
 
 /**
  * Hop's own sounds and which ones are chosen. The 8-bit set is the default; the

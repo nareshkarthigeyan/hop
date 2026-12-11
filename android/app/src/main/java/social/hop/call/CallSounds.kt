@@ -5,7 +5,7 @@ import android.media.AudioManager
 import android.media.ToneGenerator
 import android.os.Handler
 import android.os.Looper
-import social.hop.R
+import social.hop.shared.R
 import social.hop.data.model.CallState
 import social.hop.sound.HopSounds
 

@@ -14,7 +14,7 @@ import androidx.core.content.ContextCompat
 import kotlinx.coroutines.launch
 import social.hop.AppContainer
 import social.hop.MainActivity
-import social.hop.R
+import social.hop.shared.R
 import social.hop.data.model.HopEvent
 import social.hop.data.model.NotificationKind
 

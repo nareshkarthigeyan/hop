@@ -17,7 +17,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import social.hop.MainActivity
-import social.hop.R
+import social.hop.shared.R
 import social.hop.data.Reminder
 import social.hop.data.ReminderBook
 import social.hop.data.model.ChatIds

@@ -15,7 +15,7 @@ import androidx.core.app.Person
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.IconCompat
 import social.hop.MainActivity
-import social.hop.R
+import social.hop.shared.R
 import social.hop.data.model.Profile
 
 /** Incoming, ongoing and missed call notifications, in the platform's call style. */

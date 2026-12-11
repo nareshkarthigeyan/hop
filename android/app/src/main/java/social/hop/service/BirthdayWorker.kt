@@ -16,7 +16,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import java.util.concurrent.TimeUnit
 import social.hop.MainActivity
-import social.hop.R
+import social.hop.shared.R
 import social.hop.data.BirthdayReminder
 import social.hop.data.BirthdayRules
 import social.hop.data.PrefsBirthdayStore

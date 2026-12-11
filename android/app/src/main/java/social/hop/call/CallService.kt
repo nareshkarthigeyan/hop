@@ -12,7 +12,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
-import social.hop.R
+import social.hop.shared.R
 import social.hop.data.model.CallState
 
 /**

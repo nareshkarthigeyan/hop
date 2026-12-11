@@ -27,7 +27,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import social.hop.HopApp
-import social.hop.R
+import social.hop.shared.R
 import social.hop.data.model.Jam
 
 /**

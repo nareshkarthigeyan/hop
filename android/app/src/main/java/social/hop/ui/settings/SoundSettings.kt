@@ -20,7 +20,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
-import social.hop.R
+import social.hop.shared.R
 import social.hop.sound.HopSounds
 import social.hop.sound.HopSounds.Kind
 

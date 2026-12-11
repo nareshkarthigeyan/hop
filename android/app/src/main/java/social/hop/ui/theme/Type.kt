@@ -9,7 +9,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
-import social.hop.R
+import social.hop.shared.R
 
 val Inter = FontFamily(
     Font(R.font.inter_regular, FontWeight.Normal),

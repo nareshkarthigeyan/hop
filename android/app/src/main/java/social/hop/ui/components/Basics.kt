@@ -52,7 +52,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import social.hop.R
+import social.hop.shared.R
 import social.hop.ui.theme.HopTheme
 import social.hop.ui.theme.Space
 

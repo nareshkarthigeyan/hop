@@ -21,7 +21,7 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
 import social.hop.HopApp
 import social.hop.MainActivity
-import social.hop.R
+import social.hop.shared.R
 import social.hop.data.SyncMode
 import social.hop.data.model.HopEvent
 
