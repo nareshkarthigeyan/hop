@@ -42,11 +42,28 @@ data class LinkThisState(
     val digits: String? = null,
     val waiting: Boolean = false,
     val error: String? = null,
+    /** null while the saved consent is being read. */
+    val needsConsent: Boolean? = null,
 )
 
 class LinkThisViewModel(private val container: AppContainer) : ViewModel() {
     private val _state = MutableStateFlow(LinkThisState())
     val state = _state.asStateFlow()
+
+    init {
+        // Linking makes this an account device: the same agreement as a new account or a restore.
+        viewModelScope.launch {
+            val needed = Consent.needed(container.prefs.current().consentVersion)
+            _state.update { it.copy(needsConsent = needed) }
+        }
+    }
+
+    fun agree() {
+        viewModelScope.launch {
+            container.prefs.setConsent(Consent.VERSION, container.clock())
+            _state.update { it.copy(needsConsent = false) }
+        }
+    }
 
     fun onCode(text: String) = _state.update { it.copy(code = text.trim(), digits = null, error = null) }
 
@@ -75,6 +92,14 @@ fun LinkThisDeviceScreen(onBack: () -> Unit) {
     val s by vm.state.collectAsStateWithLifecycle()
     val c = HopTheme.colors
     val scan = rememberInviteScanner(onScanned = { vm.onCode(it) })
+    when (s.needsConsent) {
+        null -> return
+        true -> {
+            ConsentScreen(onAgree = vm::agree, onBack = onBack)
+            return
+        }
+        false -> Unit
+    }
     Column(
         Modifier.fillMaxSize().background(c.background).padding(Space.page).testTag("link-this-device"),
         verticalArrangement = Arrangement.spacedBy(Space.m),
