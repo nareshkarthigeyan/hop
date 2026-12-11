@@ -187,7 +187,14 @@ fun DevicesScreen() {
             }
         }
         if (!s.linked) {
-            SettingsFootnote("Use your account on up to 4 more devices: a computer, a tablet or another phone. This device keeps your account key.")
+            val left = 4 - s.devices.count { !it.isMain }
+            SettingsFootnote(
+                if (left > 0) {
+                    "Use your account on up to $left more device${if (left == 1) "" else "s"}: a computer, a tablet or another phone. This device keeps your account key."
+                } else {
+                    "You've linked 4 devices, the most there can be. Sign one out to link another."
+                },
+            )
             PillButton(
                 "Link a device",
                 vm::startLink,
