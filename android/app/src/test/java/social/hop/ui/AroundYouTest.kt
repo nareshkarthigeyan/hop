@@ -3,7 +3,10 @@ package social.hop.ui
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.advanceUntilIdle
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
@@ -129,7 +132,7 @@ class AroundYouViewModelTest {
         val backend = FakeBackend({ now }, dispatcher = dispatcher, startOnboarded = true)
         val container = social.hop.AppContainer(null, backend, social.hop.data.MemoryPrefs(social.hop.data.AppSettings(onboardingDone = true)), isDemo = true, clock = { now })
         val vm = social.hop.ui.discover.DiscoverViewModel(container, null)
-        advanceUntilIdle()
+        advanceTimeBy(5_000); runCurrent()
         val s = vm.state.value
         assertTrue("online", s.online.isNotEmpty())
         assertTrue("online are friends", s.online.all { it.hop == 1 })
@@ -144,11 +147,13 @@ class AroundYouViewModelTest {
 
         val open = s.groups.first { !it.approval && it.state == GroupJoinState.None }
         vm.joinGroup(open)
-        advanceUntilIdle()
+        advanceTimeBy(5_000); runCurrent()
         assertEquals(GroupJoinState.Member, vm.state.value.groups.first { it.groupId == open.groupId }.state)
         val ask = vm.state.value.groups.first { it.approval && it.state == GroupJoinState.None }
         vm.joinGroup(ask)
-        advanceUntilIdle()
+        advanceTimeBy(5_000); runCurrent()
         assertEquals(GroupJoinState.Requested, vm.state.value.groups.first { it.groupId == ask.groupId }.state)
+        // Live Jams refresh on a timer forever; stop the screen so runTest can finish.
+        vm.viewModelScope.cancel()
     }
 }
