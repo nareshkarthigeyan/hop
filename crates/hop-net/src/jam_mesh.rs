@@ -138,6 +138,26 @@ pub(crate) struct Mesh {
     left: bool,
 }
 
+/// The 0.9 room I am in, taken out of a network that is going away (an
+/// in-process restart) to carry on in the next one: no `Leave`, no `Bye`;
+/// the other members see a link drop and come back.
+pub struct JamCarry {
+    pub room: RoomId,
+    token: Token,
+    log: RoomLog,
+    chat: VecDeque<SignedChat>,
+    offset_ms: i64,
+    /// My events not yet in my feed.
+    relay_out: Vec<Event>,
+}
+
+impl JamCarry {
+    /// My events of the room not yet in my feed.
+    pub fn pending(&self) -> &[Event] {
+        &self.relay_out
+    }
+}
+
 /// A `hop/jam/3` link that answered `Hi`, with the events it sent after it.
 pub(crate) struct Linked3 {
     conn: Connection,
@@ -1644,6 +1664,54 @@ impl Shared {
             if let Some(m) = slot.as_mut() {
                 self.mesh_changed(m);
             }
+        }
+        self.rt.spawn(self.clone().mesh_loop(room, cancel));
+        self.mesh_snapshot().ok_or_else(|| "the Jam closed".into())
+    }
+
+    /// Takes the room I am in out of this network without a word (it is
+    /// shutting down to start again): its tasks stop, the links drop, and
+    /// [`Shared::mesh_resume`] carries on with it in the next one.
+    pub(crate) fn mesh_detach(&self) -> Option<JamCarry> {
+        let m = lock(&self.jams.mesh).take()?;
+        if m.left || m.log.view().ended {
+            return None;
+        }
+        let carry = JamCarry {
+            room: m.room,
+            token: m.token,
+            log: m.log.clone(),
+            chat: m.chat.clone(),
+            offset_ms: m.offset_ms,
+            relay_out: m.relay_out.clone(),
+        };
+        m.vanish();
+        Some(carry)
+    }
+
+    /// Carries on in the room of `carry` (taken out of the network before
+    /// this one): the same log, chat and room clock; my `Join` says I am
+    /// still here, and the upkeep links to everyone present again.
+    pub(crate) fn mesh_resume(self: &Arc<Self>, carry: JamCarry) -> Result<JamSnapshot, String> {
+        let me = self.identity()?;
+        let room = carry.room;
+        let cancel = self.cancel.child_token();
+        {
+            let mut slot = lock(&self.jams.mesh);
+            if slot.is_some() || lock(&self.jams.room).is_some() {
+                return Err("already in a Jam".into());
+            }
+            let mut m = Mesh::new(room, carry.token, me, carry.log, cancel.clone());
+            for c in carry.chat {
+                m.push_chat(c);
+            }
+            m.offset_ms = carry.offset_ms;
+            m.relay_out = carry.relay_out;
+            let proof = join_proof(m.log.join_key(), &m.my);
+            m.author(Action::Join { proof })?;
+            m.relay_since = Some(Instant::now() - RELAY_FLUSH);
+            self.mesh_changed(&mut m);
+            *slot = Some(m);
         }
         self.rt.spawn(self.clone().mesh_loop(room, cancel));
         self.mesh_snapshot().ok_or_else(|| "the Jam closed".into())

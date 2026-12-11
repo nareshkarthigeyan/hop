@@ -549,6 +549,18 @@ impl Net {
         }
     }
 
+    /// Before a restart: takes the 0.9 room I am in out of this network,
+    /// without a word, to carry on in the next one ([`Net::jam_resume`]).
+    /// None when I am in no room or in a 0.8 one.
+    pub fn jam_detach(&self) -> Option<jam_mesh::JamCarry> {
+        self.shared.mesh_detach()
+    }
+
+    /// After a restart: carries on in the room [`Net::jam_detach`] took out.
+    pub fn jam_resume(&self, carry: jam_mesh::JamCarry) -> Result<jam::JamSnapshot, String> {
+        self.shared.mesh_resume(carry)
+    }
+
     /// Events of the room I am in, read from a feed (the relay).
     pub fn jam_relay_in(
         &self,

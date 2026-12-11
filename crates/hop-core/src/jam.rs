@@ -51,6 +51,8 @@ const QUIET_CHECK_MS: i64 = 30_000;
 const QUIET_READ: u32 = 300;
 /// Answers kept.
 const MAX_QUIET_CHECKS: usize = 256;
+/// A room whose log says nobody is in it counts as over once nothing came for this long.
+const EMPTY_SETTLE_MS: i64 = 15_000;
 
 /// The room I am in, as far as the core is concerned.
 #[derive(Clone)]
@@ -72,8 +74,14 @@ pub(crate) struct JamCtx {
     /// Tokens of personal Jams I opened, so I can go back into one I left
     /// even when its announcement doesn't carry the token.
     pub(crate) opened: HashMap<RoomId, Token>,
-    /// Chat Jams looked into: when, and whether they had gone quiet.
-    quiet: HashMap<RoomId, (i64, bool)>,
+    /// Chat Jams looked into: when, and whether they were over.
+    quiet: HashMap<RoomId, (i64, bool, bool)>,
+    /// What says "still here" for the room I am in (see `keep_announcing`):
+    /// the room and, for my announced personal Jam, the announcement. Kept so
+    /// a network restart can start it again.
+    pub(crate) announcing: Option<(RoomId, Option<jam_room::LiveBody>)>,
+    /// Bumped by every new `keep_announcing` loop; older loops stop.
+    pub(crate) beat: u64,
 }
 
 impl JamCtx {
@@ -258,6 +266,50 @@ pub(crate) fn net_err(e: String) -> HopError {
     HopError::Invalid { msg: e }
 }
 
+/// Where the tokens of my personal Jams are kept (room ‖ token, 32 bytes each).
+const OPENED_META: &str = "jam.opened";
+
+/// The event that makes the app read `key` (and its Jam card) again.
+fn chat_changed(key: ChatKey) -> HopEvent {
+    match key {
+        ChatKey::Direct(p) => HopEvent::MessagesChanged {
+            with_feed: p.to_feed_id(),
+        },
+        ChatKey::Group(g) => HopEvent::GroupsChanged { group_id: hex(&g) },
+    }
+}
+
+/// The events of the room sealed with `key` and `tag` that `authors` posted
+/// to their feeds (newest day), read from `store`.
+pub(crate) fn relay_events_in(
+    store: &hop_store::Store,
+    key: &[u8; 32],
+    tag: &[u8; 16],
+    authors: &[PublicKey],
+    limit: u32,
+) -> Vec<Event> {
+    let since = hop_proto::now_ms() - RELAY_HORIZON_MS;
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for a in authors {
+        if !seen.insert(*a) {
+            continue;
+        }
+        for m in store
+            .messages_of_kind(a, ContentKind::JamRelay, since, limit)
+            .unwrap_or_default()
+        {
+            if let Content::JamRelay { tag: t, sealed } = m.content
+                && t == *tag
+                && let Some(evs) = jam_room::open_relay(key, tag, &sealed)
+            {
+                out.extend(evs);
+            }
+        }
+    }
+    out
+}
+
 fn to_command(c: JamCommand) -> Command {
     match c {
         JamCommand::Add { tracks, play_next } => Command::Add {
@@ -405,7 +457,7 @@ impl HopNode {
         let ended = !joined
             && (item.jam_ended
                 || seen_end
-                || self.chat_jam_quiet(ctx.store, key, invite, item.ts, hop_proto::now_ms()));
+                || self.chat_jam_over(ctx.store, key, invite, item.ts, hop_proto::now_ms()));
         Ok(JamInviteView {
             room: hex(&invite.room),
             title: invite.title.clone(),
@@ -415,11 +467,32 @@ impl HopNode {
         })
     }
 
-    /// Has the chat Jam of `invite` (posted at `posted_ms` in `key`) gone
-    /// quiet? It is older than the quiet window and nobody in the chat (nor
-    /// its host, nor me) posted anything in its room within it: no event, no
-    /// "still here". Then nobody is in it, as far as this phone can tell: its
-    /// phones dropped out without saying so. Not when I'm in it.
+    /// Is the chat Jam of `invite` (posted at `posted_ms` in `key`) over, as
+    /// far as this phone can tell? The one check behind its card, Live now,
+    /// Discover, ringing and joining. Not when I'm in it. Over when:
+    /// - it is older than the quiet window and nobody in the chat (nor its
+    ///   host, nor me) posted anything in its room within it: no event, no
+    ///   "still here" (its phones dropped out without saying so, or they are
+    ///   0.9.0/0.9.1 phones that don't say it and nothing happened);
+    /// - or its log (the members' relay records here) says it ended, or that
+    ///   only I am in it, though I'm not (my phone dropped out of it alone),
+    ///   or (for [`EMPTY_SETTLE_MS`]) that nobody is.
+    pub(crate) fn chat_jam_over(
+        &self,
+        store: &hop_store::Store,
+        key: &ChatKey,
+        invite: &JamInvite,
+        posted_ms: i64,
+        now: i64,
+    ) -> bool {
+        self.chat_jam_check(store, key, invite, posted_ms, now).1
+    }
+
+    /// Has the chat Jam of `invite` gone quiet: older than the quiet window
+    /// with nothing posted in its room within it, by anyone? Joining and
+    /// ringing go by this alone: who its log says is in it may be behind
+    /// (their records still on the way), so a room it calls empty is still
+    /// knocked on, and joined if someone answers.
     pub(crate) fn chat_jam_quiet(
         &self,
         store: &hop_store::Store,
@@ -428,21 +501,31 @@ impl HopNode {
         posted_ms: i64,
         now: i64,
     ) -> bool {
+        self.chat_jam_check(store, key, invite, posted_ms, now).0
+    }
+
+    /// (quiet, over): see [`HopNode::chat_jam_quiet`] and [`HopNode::chat_jam_over`].
+    fn chat_jam_check(
+        &self,
+        store: &hop_store::Store,
+        key: &ChatKey,
+        invite: &JamInvite,
+        posted_ms: i64,
+        now: i64,
+    ) -> (bool, bool) {
         let quiet = self.live_times().0;
-        if now.saturating_sub(posted_ms) < quiet {
-            return false;
-        }
+        let fresh = now.saturating_sub(posted_ms) < quiet;
         let room = invite.room;
         let ttl = QUIET_CHECK_MS.min(quiet / 10);
         {
             let jam = lock(&self.inner.jam);
             if jam.current.as_ref().is_some_and(|c| c.room == room) {
-                return false;
+                return (false, false);
             }
-            if let Some((at, q)) = jam.quiet.get(&room)
+            if let Some((at, q, o)) = jam.quiet.get(&room)
                 && now.saturating_sub(*at) < ttl
             {
-                return *q;
+                return (*q, *o);
             }
         }
         let mut authors = vec![PublicKey(invite.host), self.inner.me];
@@ -454,28 +537,159 @@ impl HopNode {
                 }
             }
         }
-        let (_, tag) = jam_room::relay_keys(&room, &invite.token);
-        let since = now - quiet;
         let mut seen = HashSet::new();
+        authors.retain(|a| seen.insert(*a));
+        let (rkey, tag) = jam_room::relay_keys(&room, &invite.token);
+        let since = now - quiet;
         // The tag comes from the room's token: only someone in the chat could post it.
-        let active = authors.iter().filter(|a| seen.insert(**a)).any(|a| {
-            store
-                .messages_of_kind(a, ContentKind::JamRelay, since, QUIET_READ)
-                .unwrap_or_default()
-                .iter()
-                .any(|m| matches!(&m.content, Content::JamRelay { tag: t, .. } if *t == tag))
-        });
+        let active = fresh
+            || authors.iter().any(|a| {
+                store
+                    .messages_of_kind(a, ContentKind::JamRelay, since, QUIET_READ)
+                    .unwrap_or_default()
+                    .iter()
+                    .any(|m| matches!(&m.content, Content::JamRelay { tag: t, .. } if *t == tag))
+            });
+        let over = !active || {
+            // Something happened lately: who does its log say is in it?
+            let mut log = jam_room::RoomLog::new(room, &invite.token, invite.host);
+            for e in relay_events_in(store, &rkey, &tag, &authors, RELAY_READ_LIMIT) {
+                let _ = log.insert(e);
+            }
+            let v = log.view();
+            let present = v.present();
+            let only_me = !present.is_empty() && present.iter().all(|k| *k == self.inner.me.0);
+            // Mine are always here: "only me, and I'm not in" is sure. Nobody
+            // in it is sure once it has settled: the last ones out leaving at
+            // the same moment don't end it, but right after a Leave an empty
+            // room may only be one whose newer members' records are on the way.
+            let settled = now.saturating_sub(v.last_ts) >= EMPTY_SETTLE_MS;
+            v.ended || (v.opened && (only_me || (present.is_empty() && settled)))
+        };
         let mut jam = lock(&self.inner.jam);
+        if jam.current.as_ref().is_some_and(|c| c.room == room) {
+            return (false, false);
+        }
         if jam.quiet.len() >= MAX_QUIET_CHECKS {
             jam.quiet.clear();
         }
-        jam.quiet.insert(room, (now, !active));
-        !active
+        jam.quiet.insert(room, (now, !active, over));
+        (!active, over)
+    }
+
+    /// The network was restarted in-process (`restart_network`): `cur` is the
+    /// room I was in and `carry` what the old network held of it. Carries on
+    /// in it, or, when that can't be done, leaves it and says so, so the app
+    /// never shows a player for a room the network isn't in.
+    pub(crate) fn jam_after_restart(
+        &self,
+        cur: Option<Current>,
+        carry: Option<hop_net::jam_mesh::JamCarry>,
+        announcing: Option<(RoomId, Option<jam_room::LiveBody>)>,
+    ) {
+        let Some(cur) = cur else {
+            return;
+        };
+        let room = cur.room;
+        let resumed = match carry.filter(|c| c.room == room) {
+            Some(c) => match self.with_net(|n| n.jam_resume(c)) {
+                Some(Ok(_)) => true,
+                Some(Err(e)) => {
+                    tracing::warn!("jam: could not carry on after the restart: {e}");
+                    false
+                }
+                None => false,
+            },
+            None => false,
+        };
+        if resumed {
+            lock(&self.inner.jam).current = Some(cur);
+            let body = announcing.filter(|(r, _)| *r == room).and_then(|(_, b)| b);
+            self.keep_announcing(room, body);
+            tracing::info!("jam: carried on in the room after the network restart");
+            return;
+        }
+        self.jam_gone(cur);
+    }
+
+    /// I'm out of `cur` without having left it (the network dropped it, or
+    /// was stopped): forget it and tell the app, which closes its player and
+    /// looks at its lists again.
+    pub(crate) fn jam_gone(&self, cur: Current) {
+        self.forget_room(cur.room, false);
+        let mut out = vec![HopEvent::JamEnded {
+            room: hex(&cur.room),
+            chat: cur.chat.as_ref().map(chat_id).unwrap_or_default(),
+            reason: "gone".into(),
+        }];
+        out.extend(cur.chat.map(chat_changed));
+        if cur.chat.is_none() {
+            out.push(HopEvent::FriendsJamsChanged);
+        }
+        self.emit(out);
+    }
+
+    /// The core thinks I'm in a room the network isn't in (it dropped out
+    /// under me): forget it and tell the app, so it stops showing a player.
+    fn jam_lost_check(&self) {
+        let cur = lock(&self.inner.jam).current.clone();
+        let Some(cur) = cur else {
+            return;
+        };
+        if self
+            .with_net(|n| n.jam_snapshot())
+            .flatten()
+            .is_some_and(|s| s.room == cur.room)
+        {
+            return;
+        }
+        self.jam_after_restart(Some(cur), None, None);
+    }
+
+    /// My personal Jams' tokens, also those from before the app restarted.
+    pub(crate) fn opened_tokens(&self) -> HashMap<RoomId, Token> {
+        let mut out = HashMap::new();
+        if let Ok(Some(raw)) = self.store().meta_get(OPENED_META) {
+            for c in raw.as_chunks::<32>().0 {
+                let mut r = [0u8; 16];
+                let mut t = [0u8; 16];
+                r.copy_from_slice(&c[..16]);
+                t.copy_from_slice(&c[16..]);
+                out.insert(r, t);
+            }
+        }
+        out.extend(lock(&self.inner.jam).opened.iter().map(|(r, t)| (*r, *t)));
+        out
+    }
+
+    /// Remembers that I opened the personal Jam `room`, also across app restarts.
+    pub(crate) fn remember_opened(&self, room: RoomId, token: Token) {
+        lock(&self.inner.jam).remember_opened(room, token);
+        let mut all: Vec<u8> = Vec::new();
+        let mut store = self.store();
+        if let Ok(Some(raw)) = store.meta_get(OPENED_META) {
+            for c in raw.as_chunks::<32>().0 {
+                if c[..16] != room {
+                    all.extend_from_slice(c);
+                }
+            }
+        }
+        let keep = (MAX_RELAY_KEYS - 1) * 32;
+        if all.len() > keep {
+            all.drain(..all.len() - keep);
+        }
+        all.extend_from_slice(&room);
+        all.extend_from_slice(&token);
+        if let Err(e) = store.meta_set(OPENED_META, &all) {
+            tracing::debug!("jam: could not keep the token: {e}");
+        }
     }
 
     /// Forgets the room I was in; `over` remembers that it ended for everyone.
     fn forget_room(&self, room: RoomId, over: bool) {
         let mut jam = lock(&self.inner.jam);
+        // Its card, Live now and Discover look again at once.
+        jam.quiet.remove(&room);
         if over {
             if jam.ended.len() >= MAX_ENDED {
                 jam.ended.clear();
@@ -577,12 +791,9 @@ impl HopNode {
                     .into(),
                 });
                 if let Some(k) = key {
-                    out.push(match k {
-                        ChatKey::Direct(p) => HopEvent::MessagesChanged {
-                            with_feed: p.to_feed_id(),
-                        },
-                        ChatKey::Group(g) => HopEvent::GroupsChanged { group_id: hex(&g) },
-                    });
+                    out.push(chat_changed(k));
+                } else {
+                    out.push(HopEvent::FriendsJamsChanged);
                 }
             }
         }
@@ -679,7 +890,7 @@ impl HopNode {
 
     /// Posts my new events of `room` to my feed, sealed with the room key, so
     /// pubs and members who are out of reach get them like group messages.
-    fn post_relay(&self, room: RoomId, events: &[Event]) {
+    pub(crate) fn post_relay(&self, room: RoomId, events: &[Event]) {
         let Some((key, tag)) = lock(&self.inner.jam).relay.get(&room).copied() else {
             return;
         };
@@ -755,6 +966,12 @@ impl HopNode {
     pub fn jam_vanish(&self) {
         self.with_net(|n| n.jam_vanish());
         lock(&self.inner.jam).current = None;
+    }
+
+    /// Rust-only (tests): the network loses the room under me (as a restart
+    /// of 0.9.1 did): the core still thinks I'm in it.
+    pub fn jam_net_drop(&self) {
+        self.with_net(|n| n.jam_vanish());
     }
 
     /// Rust-only (tests): tries to join the room of an invite with another token.
@@ -928,9 +1145,14 @@ impl HopNode {
     }
 
     pub fn jam_command(&self, command: JamCommand) -> Result<(), HopError> {
-        self.with_net(|n| n.jam_command(to_command(command)))
-            .ok_or_else(|| HopError::invalid("you are not in a Jam"))?
-            .map_err(net_err)
+        let r = self
+            .with_net(|n| n.jam_command(to_command(command)))
+            .ok_or_else(|| HopError::invalid("you are not in a Jam"))
+            .and_then(|r| r.map_err(net_err));
+        if r.is_err() {
+            self.jam_lost_check();
+        }
+        r
     }
 
     /// Hosting: who may play, pause, seek, skip and reorder.
@@ -961,14 +1183,26 @@ impl HopNode {
 
     /// Says something in the Jam's chat (≤ 300 characters; never stored).
     pub fn jam_chat(&self, text: String) -> Result<(), HopError> {
-        self.with_net(|n| n.jam_say(text))
-            .ok_or_else(|| HopError::invalid("you are not in a Jam"))?
-            .map_err(net_err)
+        let r = self
+            .with_net(|n| n.jam_say(text))
+            .ok_or_else(|| HopError::invalid("you are not in a Jam"))
+            .and_then(|r| r.map_err(net_err));
+        if r.is_err() {
+            self.jam_lost_check();
+        }
+        r
     }
 
     /// Leaves the Jam. A host hands it to the next person, or with
     /// `end_for_everyone` (or when alone) ends it.
     pub fn jam_leave(&self, end_for_everyone: bool) {
+        let in_net = self.with_net(|n| n.jam_snapshot()).flatten().is_some();
+        if !in_net {
+            // The network wasn't in it (it dropped out under me): the app
+            // still hears that I'm out, and its lists look again.
+            self.jam_lost_check();
+            return;
+        }
         self.with_net(|n| n.jam_leave(end_for_everyone));
     }
 

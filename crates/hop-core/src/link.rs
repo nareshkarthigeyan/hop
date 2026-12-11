@@ -62,8 +62,16 @@ impl HopNode {
         let before = self.link_health();
         tracing::warn!(?before, "restarting the network layer");
         let t = Instant::now();
-        self.stop();
+        // The Jam I'm in lives in the network layer: carry it over, or the
+        // app keeps a player for a room nothing holds any more.
+        let carry = self.with_net(|n| n.jam_detach()).flatten();
+        let (cur, announcing) = {
+            let jam = lock(&self.inner.jam);
+            (jam.current.clone(), jam.announcing.clone())
+        };
+        let _ = self.stop_net();
         let res = self.start();
+        self.jam_after_restart(cur, carry, announcing);
         tracing::info!(
             took_ms = t.elapsed().as_millis() as u64,
             ok = res.is_ok(),

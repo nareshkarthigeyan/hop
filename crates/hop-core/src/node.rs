@@ -1012,21 +1012,10 @@ impl HopNode {
 
     /// Stops networking gracefully. Idempotent.
     pub fn stop(&self) {
-        if let Some(p) = lock(&self.inner.pump).take() {
-            p.abort();
+        // The room went with the network: the app hears so and closes its player.
+        if let Some(cur) = self.stop_net() {
+            self.jam_gone(cur);
         }
-        if let Some(p) = lock(&self.inner.pub_task).take() {
-            p.abort();
-        }
-        self.inner.files.halt();
-        let net = lock(&self.inner.net).take();
-        if let Some(net) = net {
-            self.block_on(net.shutdown());
-        }
-        // The room went with the network: no invite card should still say I'm in it.
-        lock(&self.inner.jam).current = None;
-        let _ = self.store().checkpoint();
-        self.emit(vec![HopEvent::StatusChanged]);
     }
 
     pub fn set_listener(&self, listener: Box<dyn HopListener>) {
@@ -1639,6 +1628,33 @@ pub(crate) fn lag_events() -> Vec<HopEvent> {
             group_id: String::new(),
         },
     ]
+}
+
+impl HopNode {
+    /// Stops networking; the Jam room I was in, which went with it.
+    pub(crate) fn stop_net(&self) -> Option<crate::jam::Current> {
+        if let Some(p) = lock(&self.inner.pump).take() {
+            p.abort();
+        }
+        if let Some(p) = lock(&self.inner.pub_task).take() {
+            p.abort();
+        }
+        self.inner.files.halt();
+        // My last Jam events go to my feed (the pump that posts them is gone):
+        // whoever reads the room later sees what I did, and that I was in it.
+        if let Some(carry) = self.with_net(|n| n.jam_detach()).flatten() {
+            self.post_relay(carry.room, carry.pending());
+        }
+        let net = lock(&self.inner.net).take();
+        if let Some(net) = net {
+            self.block_on(net.shutdown());
+        }
+        // The room went with the network: no invite card should still say I'm in it.
+        let cur = lock(&self.inner.jam).current.take();
+        let _ = self.store().checkpoint();
+        self.emit(vec![HopEvent::StatusChanged]);
+        cur
+    }
 }
 
 #[cfg(test)]

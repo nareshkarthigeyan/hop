@@ -206,6 +206,12 @@ impl HopNode {
     pub(crate) fn keep_announcing(&self, room: RoomId, body: Option<LiveBody>) {
         let every = std::time::Duration::from_millis(self.live_times().1.max(1) as u64);
         let weak = std::sync::Arc::downgrade(&self.inner);
+        let beat = {
+            let mut jam = lock(&self.inner.jam);
+            jam.beat += 1;
+            jam.announcing = Some((room, body.clone()));
+            jam.beat
+        };
         self.inner.handle.spawn(async move {
             loop {
                 tokio::time::sleep(every).await;
@@ -213,6 +219,10 @@ impl HopNode {
                     return;
                 };
                 let node = HopNode { inner };
+                // A newer loop took over (a network restart started one again).
+                if lock(&node.inner.jam).beat != beat {
+                    return;
+                }
                 let mine = lock(&node.inner.jam).current.as_ref().map(|c| c.room);
                 let snap = node
                     .with_net(|n| n.jam_snapshot())
@@ -320,10 +330,10 @@ impl HopNode {
             token,
         };
         invite.validate()?;
+        self.remember_opened(room, token);
         {
             let mut jam = lock(&self.inner.jam);
             jam.remember_relay(room, &token);
-            jam.remember_opened(room, token);
             jam.current = Some(Current {
                 room,
                 chat: None,
@@ -368,10 +378,8 @@ impl HopNode {
         let friends = self.my_friends()?;
         let now = hop_proto::now_ms();
         let me = self.inner.me;
-        let (mine, opened) = {
-            let jam = lock(&self.inner.jam);
-            (jam.current.as_ref().map(|c| c.room), jam.opened.clone())
-        };
+        let mine = lock(&self.inner.jam).current.as_ref().map(|c| c.room);
+        let opened = self.opened_tokens();
         // Read first: the store is locked while the views are made.
         let lives: Vec<Live> = std::iter::once(&me)
             .chain(friends.iter().filter(|f| **f != me))
@@ -414,7 +422,7 @@ impl HopNode {
             .body
             .token
             .or_else(|| {
-                own.then(|| lock(&self.inner.jam).opened.get(&live.body.room).copied())
+                own.then(|| self.opened_tokens().get(&live.body.room).copied())
                     .flatten()
             })
             .ok_or_else(|| HopError::invalid("they haven't let friends join this Jam"))?;
