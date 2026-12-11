@@ -2,8 +2,8 @@
 
 Status: **phase 1 done** (issue #127): the module split, the shared screens on the desktop with
 the real core, the desktop frame, headless screenshots. **Phase 2 in progress**: voice calls,
-files, voice recording, tray and notifications, keyboard shortcuts and pasted/dropped pictures
-are in; Jam waits for the 0.9.1 merge (see "Phase 2"). The plan below is kept
+files, voice recording, tray and notifications, keyboard shortcuts, pasted/dropped pictures,
+Jam (KCEF player), themes and "this computer" wording are in, on top of Hop 0.9.1 (see "Phase 2"). The plan below is kept
 as written; "Phase 1: what was built" says where the result differs.
 
 The desktop app is the Android app's Compose UI running on the JVM with Compose Multiplatform
@@ -204,10 +204,11 @@ Done (desktop-only code in `desktopMain` and `:desktop`, so the 0.9.1 merge stay
    (openh264 in Rust, or JavaCV).
 2. **Files**: `FileTransfers.desktop.kt` and the phone's cards, accept sheet and Files screen
    (`FilesUi.desktop.kt`, a copy of the phone's with AWT dialogs and files on disk; keep the two in
-   step). The core still takes file descriptors, opened through libc (macOS, Linux); downloads go
+   step). Files go to the core by path (`fileOfferPath`, `fileAcceptPath`, `fileReopenPath` in
+   `HopBackend`; the core gained `file_reopen_path`), so Windows works like macOS and Linux;
+   Android keeps the fd calls. Downloads go
    to `~/Downloads/Hop` (or a chosen folder) as `.part` until complete. Files dropped on an open
-   friend chat are offered to them; pictures dropped on a group go as photos. **Windows**: needs
-   the core's `file_offer_path`/`file_accept_path` (in the core, not yet in `HopBackend`).
+   friend chat are offered to them; pictures dropped on a group go as photos.
 3. **Voice recording**: a click on the mic records into the phone's locked mode (Delete / Send);
    `javax.sound` at 22.05 kHz mono, encoded to the phone's AAC-in-MP4 at 24 kbit/s by `afconvert`
    (macOS) or `ffmpeg`. Without an encoder it says to record on the phone.
@@ -219,18 +220,28 @@ Done (desktop-only code in `desktopMain` and `:desktop`, so the 0.9.1 merge stay
 5. **Keyboard**: Enter sends, Shift+Enter new line; Esc back (never past the first screen);
    Cmd/Ctrl+K search, N new post, comma Settings, 1-5 the tabs. Cmd/Ctrl+V with a picture (or
    picture files) on the clipboard sends it.
-6. **Copy**: `DeviceWords` ("this phone" / "this computer"); the shared strings switch to it after
-   the 0.9.1 merge.
+6. **Copy**: `DeviceWords` ("this phone" / "this computer") across the shared screens, for
+   sentences about this device ("if you lose this computer", "kept on this computer"). Sentences
+   about the network ("friends' phones carry it") keep "phones". Desktop-only hints that really
+   mean the phone ("Open it on your phone for now") stay.
+7. **Jam**: the Jam screen, full player and full screen are in `commonMain`. The player's shared
+   logic (keeping to the room's timeline, holding back, the page and its JS reports) is
+   `JamPlayerCore`; `expect class JamPlayer` lays the picture over a slot (`claim`/`release`), and
+   `JamPlayback`, `JamVolume`, system bars, rotation, IME and picture-in-picture are expects.
+   Android's player is the same WebView on `JamPlayerCore`. The desktop player is Chromium via
+   KCEF (`dev.datlag:kcef`, JOGL excluded): downloaded on first Jam use (not bundled) into the
+   system cache folder (`DeviceAccount.sharedCacheDir()`, shared by accounts), with progress on the
+   video and an "Open in browser" button (at the room's place in the song) while it downloads or
+   if it can't be set up. The Chromium view is a native component in the window's layered pane
+   at the slot's position; the Jam's overlays (lyrics, reactions) aren't drawn over it yet.
+   Volume is the player's own. Not tested live yet: the download and playback need a real window.
+8. **Themes**: all 0.9.1 palettes work on the desktop (Settings → Appearance; shots below).
 
 Next:
 
-7. **Jam**: the Jam screens are Android-only today because the player is an Android `WebView`
-   (`JamPlayer`), and 0.9.1 adds about 2,600 lines of Jam UI (music library, suggestions, playlist
-   cards). After the merge: an `expect` player behind `JamPlayerState`, the screens to
-   `commonMain`, and a desktop player on KCEF (Chromium downloaded on first use with a progress
-   bar, "Open in browser" as the fallback).
-8. **Themes**: come with the 0.9.1 merge; the palettes are already shared code.
-9. **Multi-device (#126)**: pairing fills `DeviceAccount.Role.Linked` and the auto-off timer.
+9. **Multi-device (#126)**: `feat/multi-device` joins this branch for 0.9.2; pairing fills
+   `DeviceAccount.Role.Linked` (its own data folder; the Jam engine stays in the shared cache).
+10. Video calls (H.264 + camera), Jam overlays over the Chromium view, games and money checks.
 
 ## Desktop specifics
 
