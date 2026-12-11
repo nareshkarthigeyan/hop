@@ -160,6 +160,7 @@ object DebugNowPlaying {
             }
         }
         val f = IntentFilter(ACTION)
-        if (Build.VERSION.SDK_INT >= 33) context.registerReceiver(r, f, Context.RECEIVER_EXPORTED) else context.registerReceiver(r, f)
+        // Exported so `adb shell am broadcast` reaches it; only debug builds register it.
+        androidx.core.content.ContextCompat.registerReceiver(context, r, f, androidx.core.content.ContextCompat.RECEIVER_EXPORTED)
     }
 }

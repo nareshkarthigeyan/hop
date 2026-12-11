@@ -1,3 +1,5 @@
+@file:Suppress("StateFlowValueCalledInComposition") // screenshot fixtures: fixed state, read once
+
 package social.hop.screenshots
 
 import android.graphics.Bitmap
