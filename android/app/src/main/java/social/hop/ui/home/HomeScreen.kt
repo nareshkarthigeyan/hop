@@ -208,6 +208,7 @@ fun HomeScreen() {
             reach?.let { ReachBanner(it, onInvite = { nav.go(Routes.INVITE) }) }
         }
         social.hop.ui.profile.BirthdayBanner() // profile: birthdays today (#101)
+        social.hop.ui.jam.ContinueJamHome() // jam (#116): continue what another app is playing
         // Home has one page now: a swipe or a tap that names a page has nothing to switch.
         val swipe = LocalAppContainer.current.tabSwipe
         LaunchedEffect(Unit) {

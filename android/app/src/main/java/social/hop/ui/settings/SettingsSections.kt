@@ -358,6 +358,7 @@ private fun NetworkSettings() {
             checked = settings.jamShowFriends,
             tag = "jam-show-friends",
         ) { v -> jamPrefsScope.launch { jamContainer.prefs.setJamShowFriends(v) } }
+        social.hop.ui.jam.ContinueJamSetting() // jam (#116)
         if (social.hop.Edition.jamBackgroundPlay) {
             val container = jamContainer
             val jamScope = jamPrefsScope
