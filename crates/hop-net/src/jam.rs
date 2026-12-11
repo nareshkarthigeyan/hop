@@ -34,7 +34,7 @@ use std::time::Duration;
 use bytes::Bytes;
 use hop_proto::jam::{
     ALPN, ALPN_V2, ChatLine, Command, Control, ControlMode, Frame, JamState, MAX_CHAT_CHARS,
-    MAX_CHAT_HISTORY, MAX_FRAME, MAX_MEMBERS, MAX_QUEUE, MAX_QUEUE_V2, Refusal, RoomId,
+    MAX_CHAT_HISTORY, MAX_FRAME, MAX_MEMBERS, MAX_QUEUE, MAX_QUEUE_V2, Modes, Refusal, RoomId,
     SyncAssembler, Token, Welcome, room_title_ok,
 };
 use hop_proto::{PublicKey, now_ms};
@@ -89,6 +89,8 @@ pub struct JamSnapshot {
     pub control: Control,
     /// A chat's Jam or a personal one (0.8 rooms are always a chat's).
     pub kind: hop_proto::jam_room::RoomKind,
+    /// Shuffle and Keep it going (a 0.8 room has none).
+    pub modes: Modes,
 }
 
 /// Why I am no longer in a room.
@@ -235,6 +237,7 @@ impl Room {
             connected: !matches!(self.role, Role::Reconnecting),
             control: self.control.clone(),
             kind: hop_proto::jam_room::RoomKind::Chat,
+            modes: Modes::default(),
         }
     }
 

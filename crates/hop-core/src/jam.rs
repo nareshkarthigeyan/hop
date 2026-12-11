@@ -22,7 +22,9 @@ use std::collections::{HashMap, HashSet};
 
 use hop_net::jam::{JamEndReason, JamEvent, JamSnapshot};
 use hop_proto::chat::ChatBody;
-use hop_proto::jam::{self, ChatLine, Command, ControlMode, JamInvite, NewTrack, RoomId, Token};
+use hop_proto::jam::{
+    self, ChatLine, Command, ControlMode, JamInvite, Mode, NewTrack, RoomId, Token,
+};
 use hop_proto::jam_room::{self, Event, RoomKind};
 use hop_proto::keys::random_bytes;
 use hop_proto::{Content, ContentKind, MsgId, PublicKey};
@@ -144,6 +146,12 @@ pub struct JamView {
     pub controllers: Vec<String>,
     /// I may control the player now.
     pub can_control: bool,
+    /// Shuffle is on for the room (#129).
+    pub shuffle: bool,
+    /// While shuffled: up next (track ids) as it was before, the order to put back.
+    pub unshuffled: Vec<u32>,
+    /// Keep it going is on for the room (#125, #129).
+    pub keep_going: bool,
 }
 
 /// Who may control a Jam's player besides the host.
@@ -230,6 +238,17 @@ pub enum JamCommand {
     Shuffle {
         order: Vec<u32>,
     },
+    /// Turns shuffle on or off for the room, putting what's after the current
+    /// track in `order` (a shuffle drawn by the app, or the order to put back).
+    /// Needs control.
+    SetShuffle {
+        on: bool,
+        order: Vec<u32>,
+    },
+    /// Turns Keep it going on or off for the room. Needs control.
+    SetKeepGoing {
+        on: bool,
+    },
 }
 
 /// Who did what in the Jam, for its chat ("Maya skipped to Song") and a toast.
@@ -238,7 +257,8 @@ pub struct JamAction {
     pub by: ProfileView,
     pub from_me: bool,
     /// "added", "added_next", "removed", "moved", "picked", "played",
-    /// "paused", "seeked", "next", "prev", "cleared" or "shuffled".
+    /// "paused", "seeked", "next", "prev", "cleared", "shuffled",
+    /// "shuffle_on", "shuffle_off", "keep_going_on" or "keep_going_off".
     pub kind: String,
     /// The track it was about (the first one added), or the one now playing after next / prev.
     pub title: Option<String>,
@@ -335,6 +355,8 @@ fn to_command(c: JamCommand) -> Command {
         JamCommand::Ended { item } => Command::Ended { item },
         JamCommand::Clear => Command::Clear,
         JamCommand::Shuffle { order } => Command::Shuffle { order },
+        JamCommand::SetShuffle { on, order } => Command::with_modes(order, &[Mode::Shuffle(on)]),
+        JamCommand::SetKeepGoing { on } => Command::with_modes(Vec::new(), &[Mode::KeepGoing(on)]),
     }
 }
 
@@ -404,6 +426,9 @@ impl HopNode {
                 .map(|k| PublicKey(*k).to_feed_id())
                 .collect(),
             can_control: snap.control.can_control(&self.inner.me.0, &snap.host.0),
+            shuffle: snap.modes.shuffle,
+            unshuffled: snap.modes.unshuffled.clone(),
+            keep_going: snap.modes.keep_going,
         })
     }
 
@@ -740,7 +765,13 @@ impl HopNode {
                     Command::Next => ("next", 0, 0),
                     Command::Prev => ("prev", 0, 0),
                     Command::Clear => ("cleared", 0, 0),
-                    Command::Shuffle { .. } => ("shuffled", 0, 0),
+                    Command::Shuffle { .. } => match cmd.modes().last() {
+                        Some(Mode::Shuffle(true)) => ("shuffle_on", 0, 0),
+                        Some(Mode::Shuffle(false)) => ("shuffle_off", 0, 0),
+                        Some(Mode::KeepGoing(true)) => ("keep_going_on", 0, 0),
+                        Some(Mode::KeepGoing(false)) => ("keep_going_off", 0, 0),
+                        None => ("shuffled", 0, 0),
+                    },
                     Command::Ended { .. } => return out,
                 };
                 let store = self.store();

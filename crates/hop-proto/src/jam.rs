@@ -268,6 +268,12 @@ impl JamState {
         self.current_index().and_then(|i| self.queue.get(i))
     }
 
+    /// The tracks after the current one (all of them with none current): what `Shuffle` reorders.
+    pub fn up_next(&self) -> &[Track] {
+        let start = self.current_index().map_or(0, |i| i + 1);
+        self.queue.get(start..).unwrap_or_default()
+    }
+
     fn start(&mut self, item: Option<u32>, playing: bool, now_ms: i64) {
         self.current = item;
         self.playing = playing && item.is_some();
@@ -609,6 +615,22 @@ impl SyncAssembler {
 }
 
 impl Command {
+    /// A `Shuffle` that puts up next in `order` (track ids) and sets `modes`.
+    pub fn with_modes(mut order: Vec<u32>, modes: &[Mode]) -> Command {
+        order.retain(|id| Mode::of(*id).is_none());
+        order.extend(modes.iter().map(|m| m.id()));
+        Command::Shuffle { order }
+    }
+
+    /// The modes this command sets (only a `Shuffle` sets any).
+    pub fn modes(&self) -> impl Iterator<Item = Mode> + '_ {
+        let ids: &[u32] = match self {
+            Command::Shuffle { order } => order,
+            _ => &[],
+        };
+        ids.iter().filter_map(|id| Mode::of(*id))
+    }
+
     pub fn validate(&self) -> Result<(), ProtoError> {
         if let Command::Shuffle { order } = self {
             let mut seen = std::collections::HashSet::new();
@@ -625,6 +647,75 @@ impl Command {
             }
         }
         Ok(())
+    }
+}
+
+/// What a room is set to besides its player (#129), the same on every phone in
+/// it. A mode rides a `Shuffle` order as an id no track has (track ids stay
+/// below 2^30): 0.9.0 and 0.9.1 phones skip it, so their queue comes out the same.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    /// Up next is shuffled; the order it was in is kept, to put back.
+    Shuffle(bool),
+    /// Keep it going (#125): the acting host adds suggestions as the queue runs out.
+    KeepGoing(bool),
+}
+
+/// The first id a [`Mode`] rides on.
+const MODE_BASE: u32 = u32::MAX - 3;
+
+impl Mode {
+    pub fn id(self) -> u32 {
+        MODE_BASE
+            + match self {
+                Mode::Shuffle(false) => 0,
+                Mode::Shuffle(true) => 1,
+                Mode::KeepGoing(false) => 2,
+                Mode::KeepGoing(true) => 3,
+            }
+    }
+
+    pub fn of(id: u32) -> Option<Mode> {
+        match id.checked_sub(MODE_BASE)? {
+            0 => Some(Mode::Shuffle(false)),
+            1 => Some(Mode::Shuffle(true)),
+            2 => Some(Mode::KeepGoing(false)),
+            3 => Some(Mode::KeepGoing(true)),
+            _ => None,
+        }
+    }
+}
+
+/// The room's modes as its commands leave them.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Modes {
+    pub shuffle: bool,
+    /// Up next (track ids) as it was when shuffle went on: the order to put back.
+    pub unshuffled: Vec<u32>,
+    pub keep_going: bool,
+}
+
+impl Modes {
+    /// Takes the modes `cmd` sets, `s` being the state before it applies.
+    /// True if any changed.
+    pub fn take(&mut self, cmd: &Command, s: &JamState) -> bool {
+        let mut changed = false;
+        for m in cmd.modes() {
+            match m {
+                Mode::Shuffle(true) if !self.shuffle => {
+                    self.shuffle = true;
+                    self.unshuffled = s.up_next().iter().map(|t| t.id).collect();
+                }
+                Mode::Shuffle(false) if self.shuffle => {
+                    self.shuffle = false;
+                    self.unshuffled.clear();
+                }
+                Mode::KeepGoing(on) if self.keep_going != on => self.keep_going = on,
+                _ => continue,
+            }
+            changed = true;
+        }
+        changed
     }
 }
 

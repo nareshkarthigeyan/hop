@@ -394,6 +394,94 @@ fn a_bridge_acts_for_a_0_8_phone_within_its_rights() {
 }
 
 #[test]
+fn shuffle_and_keep_it_going_are_the_rooms_and_move_no_track_on_older_phones() {
+    use crate::jam::Mode;
+    let p = ids();
+    let (mut log, _) = room_of(&p[..3]);
+    let tracks = ["aaaaaaaaaaa", "bbbbbbbbbbb", "ccccccccccc", "ddddddddddd"];
+    cmd(
+        &mut log,
+        &p[0],
+        2000,
+        Command::Add {
+            tracks: tracks.iter().map(|v| nt(v)).collect(),
+            next: false,
+        },
+    );
+    let up = |l: &RoomLog| -> Vec<u32> { l.view().state.up_next().iter().map(|t| t.id).collect() };
+    let before = up(&log);
+    assert_eq!(before.len(), 3, "the first plays, three are up next");
+
+    // B turns shuffle on: every phone holds the order it was in.
+    let drawn: Vec<u32> = before.iter().rev().copied().collect();
+    cmd(
+        &mut log,
+        &p[1],
+        3000,
+        Command::with_modes(drawn.clone(), &[Mode::Shuffle(true)]),
+    );
+    assert!(log.view().modes.shuffle);
+    assert_eq!(log.view().modes.unshuffled, before);
+    assert_eq!(up(&log), drawn);
+
+    // C turns Keep it going on: no track moves.
+    let queue = log.view().state.queue.clone();
+    cmd(
+        &mut log,
+        &p[2],
+        4000,
+        Command::with_modes(Vec::new(), &[Mode::KeepGoing(true)]),
+    );
+    assert!(log.view().modes.keep_going);
+    assert_eq!(log.view().state.queue, queue);
+
+    // A song added while shuffled, then C turns shuffle off with the order to put back.
+    cmd(
+        &mut log,
+        &p[0],
+        5000,
+        Command::Add {
+            tracks: vec![nt("eeeeeeeeeee")],
+            next: false,
+        },
+    );
+    let added = *up(&log).last().unwrap();
+    cmd(
+        &mut log,
+        &p[2],
+        6000,
+        Command::with_modes(before.clone(), &[Mode::Shuffle(false)]),
+    );
+    assert!(!log.view().modes.shuffle && log.view().modes.unshuffled.is_empty());
+    let mut back = before.clone();
+    back.push(added);
+    assert_eq!(up(&log), back, "the old order, what came since after it");
+
+    // Without control nobody sets them, on any phone.
+    let mut host_only = log.view().control.clone();
+    host_only.mode = ControlMode::HostOnly;
+    log.author(&p[0], 7000, Action::Control(host_only)).unwrap();
+    cmd(
+        &mut log,
+        &p[1],
+        8000,
+        Command::with_modes(Vec::new(), &[Mode::KeepGoing(false)]),
+    );
+    assert!(log.view().modes.keep_going);
+
+    // 0.9.0 and 0.9.1 phones apply the same commands with `JamState::apply`, which
+    // skips ids no track has: their queue is the one these phones hold.
+    let mut old = JamState::default();
+    for e in log.events() {
+        if let Action::Cmd(c) = &e.body.action {
+            old.apply(c, e.body.author, e.body.ts);
+        }
+    }
+    let titles = |s: &JamState| s.queue.iter().map(|t| t.title.clone()).collect::<Vec<_>>();
+    assert_eq!(titles(&old), titles(&log.view().state));
+}
+
+#[test]
 fn the_end_is_final() {
     let p = ids();
     let (mut log, _) = room_of(&p[..2]);
@@ -543,6 +631,15 @@ fn action_for(kind: u8, param: u32, log: &RoomLog, people: &[Identity]) -> Actio
         11 => Action::Cmd(Command::Shuffle {
             order: q.iter().rev().copied().collect(),
         }),
+        // Shuffle on or off (with an order), Keep it going on or off.
+        17 => Action::Cmd(Command::with_modes(
+            q.iter().rev().copied().collect(),
+            &[crate::jam::Mode::Shuffle(param.is_multiple_of(2))],
+        )),
+        18 => Action::Cmd(Command::with_modes(
+            Vec::new(),
+            &[crate::jam::Mode::KeepGoing(param.is_multiple_of(2))],
+        )),
         12 => Action::Control(Control {
             mode: [
                 ControlMode::Everyone,
@@ -582,7 +679,7 @@ proptest! {
     /// them in order, with one host.
     #[test]
     fn convergence_under_reordering_and_duplication(
-        steps in proptest::collection::vec((0usize..4, 0u8..18, 0u32..50, any::<u64>()), 1..70),
+        steps in proptest::collection::vec((0usize..4, 0u8..20, 0u32..50, any::<u64>()), 1..70),
         seed in any::<u64>(),
     ) {
         let p = ids();

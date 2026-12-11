@@ -261,6 +261,7 @@ impl Mesh {
             connected: !others || !self.links.is_empty() || !self.legacy.is_empty(),
             control: v.control.clone(),
             kind: v.kind,
+            modes: v.modes.clone(),
         }
     }
 
@@ -801,9 +802,13 @@ impl Shared {
         }
         for part in split_command(cmd) {
             let before = title_before(&part, &m.log.view().state);
-            let changed_before = m.log.view().state.clone();
+            let v = m.log.view();
+            let changed_before = (v.state.clone(), v.modes.clone());
             m.author(Action::Cmd(part.clone()))?;
-            if m.log.view().state != changed_before && !matches!(part, Command::Ended { .. }) {
+            let v = m.log.view();
+            if (&v.state, &v.modes) != (&changed_before.0, &changed_before.1)
+                && !matches!(part, Command::Ended { .. })
+            {
                 let title = before.or_else(|| title_after(&part, &m.log.view().state));
                 self.jam_emit_pub(JamEvent::Did {
                     by: PublicKey(m.my),

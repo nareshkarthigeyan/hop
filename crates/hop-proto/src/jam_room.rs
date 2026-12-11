@@ -55,7 +55,7 @@ use zeroize::Zeroizing;
 use crate::ProtoError;
 use crate::jam::{
     Command, Control, JamState, MAX_CHAT_CHARS, MAX_FRAME, MAX_MEMBERS, MAX_QUEUE, MAX_QUEUE_V2,
-    RoomId, Token, Track, room_title_ok,
+    Modes, RoomId, Token, Track, room_title_ok,
 };
 use crate::keys::{Identity, PublicKey, Signature, random_bytes, x25519_public};
 use crate::message::bad_chars;
@@ -343,6 +343,8 @@ pub struct RoomView {
     pub ended: bool,
     /// Room time of the newest applied event.
     pub last_ts: i64,
+    /// Shuffle and Keep it going (0.9.2): what the room is set to.
+    pub modes: Modes,
 }
 
 /// What a phone applies events with besides the events themselves.
@@ -479,6 +481,7 @@ impl RoomView {
             return false;
         }
         let controls = self.control.can_control(&who, &host);
+        let moded = self.modes.take(cmd, &self.state);
         let keep_next = self.state.next_id;
         if let Command::Add { tracks, .. } = cmd {
             self.state.next_id = self.fresh_ids(id, tracks.len());
@@ -496,7 +499,7 @@ impl RoomView {
         if matches!(cmd, Command::Add { .. }) {
             self.state.next_id = self.state.next_id.max(keep_next);
         }
-        changed
+        changed || moded
     }
 
     /// The first of `n` consecutive free track ids, derived from the event id.

@@ -9566,7 +9566,8 @@ data class JamAction (
     , 
     /**
      * "added", "added_next", "removed", "moved", "picked", "played",
-     * "paused", "seeked", "next", "prev", "cleared" or "shuffled".
+     * "paused", "seeked", "next", "prev", "cleared", "shuffled",
+     * "shuffle_on", "shuffle_off", "keep_going_on" or "keep_going_off".
      */
     var `kind`: kotlin.String
     , 
@@ -9924,6 +9925,21 @@ data class JamView (
      * I may control the player now.
      */
     var `canControl`: kotlin.Boolean
+    , 
+    /**
+     * Shuffle is on for the room (#129).
+     */
+    var `shuffle`: kotlin.Boolean
+    , 
+    /**
+     * While shuffled: up next (track ids) as it was before, the order to put back.
+     */
+    var `unshuffled`: List<kotlin.UInt>
+    , 
+    /**
+     * Keep it going is on for the room (#125, #129).
+     */
+    var `keepGoing`: kotlin.Boolean
     
 ){
     
@@ -9957,6 +9973,9 @@ public object FfiConverterTypeJamView: FfiConverterRustBuffer<JamView> {
             FfiConverterBoolean.read(buf),
             FfiConverterSequenceString.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterSequenceUInt.read(buf),
+            FfiConverterBoolean.read(buf),
         )
     }
 
@@ -9977,7 +9996,10 @@ public object FfiConverterTypeJamView: FfiConverterRustBuffer<JamView> {
             FfiConverterTypeJamControlMode.allocationSize(value.`control`) +
             FfiConverterBoolean.allocationSize(value.`personal`) +
             FfiConverterSequenceString.allocationSize(value.`controllers`) +
-            FfiConverterBoolean.allocationSize(value.`canControl`)
+            FfiConverterBoolean.allocationSize(value.`canControl`) +
+            FfiConverterBoolean.allocationSize(value.`shuffle`) +
+            FfiConverterSequenceUInt.allocationSize(value.`unshuffled`) +
+            FfiConverterBoolean.allocationSize(value.`keepGoing`)
     )
 
     override fun write(value: JamView, buf: ByteBuffer) {
@@ -9998,6 +10020,9 @@ public object FfiConverterTypeJamView: FfiConverterRustBuffer<JamView> {
             FfiConverterBoolean.write(value.`personal`, buf)
             FfiConverterSequenceString.write(value.`controllers`, buf)
             FfiConverterBoolean.write(value.`canControl`, buf)
+            FfiConverterBoolean.write(value.`shuffle`, buf)
+            FfiConverterSequenceUInt.write(value.`unshuffled`, buf)
+            FfiConverterBoolean.write(value.`keepGoing`, buf)
     }
 }
 
@@ -12863,6 +12888,33 @@ sealed class JamCommand {
         companion object
     }
     
+    /**
+     * Turns shuffle on or off for the room, putting what's after the current
+     * track in `order` (a shuffle drawn by the app, or the order to put back).
+     * Needs control.
+     */
+    data class SetShuffle(
+        val `on`: kotlin.Boolean, 
+        val `order`: List<kotlin.UInt>) : JamCommand()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * Turns Keep it going on or off for the room. Needs control.
+     */
+    data class SetKeepGoing(
+        val `on`: kotlin.Boolean) : JamCommand()
+        
+    {
+        
+
+        companion object
+    }
+    
 
     
 
@@ -12906,6 +12958,13 @@ public object FfiConverterTypeJamCommand : FfiConverterRustBuffer<JamCommand>{
             11 -> JamCommand.Clear
             12 -> JamCommand.Shuffle(
                 FfiConverterSequenceUInt.read(buf),
+                )
+            13 -> JamCommand.SetShuffle(
+                FfiConverterBoolean.read(buf),
+                FfiConverterSequenceUInt.read(buf),
+                )
+            14 -> JamCommand.SetKeepGoing(
+                FfiConverterBoolean.read(buf),
                 )
             else -> throw RuntimeException("invalid enum value, something is very wrong!!")
         }
@@ -12993,6 +13052,21 @@ public object FfiConverterTypeJamCommand : FfiConverterRustBuffer<JamCommand>{
                 + FfiConverterSequenceUInt.allocationSize(value.`order`)
             )
         }
+        is JamCommand.SetShuffle -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterBoolean.allocationSize(value.`on`)
+                + FfiConverterSequenceUInt.allocationSize(value.`order`)
+            )
+        }
+        is JamCommand.SetKeepGoing -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterBoolean.allocationSize(value.`on`)
+            )
+        }
     }
 
     override fun write(value: JamCommand, buf: ByteBuffer) {
@@ -13052,6 +13126,17 @@ public object FfiConverterTypeJamCommand : FfiConverterRustBuffer<JamCommand>{
             is JamCommand.Shuffle -> {
                 buf.putInt(12)
                 FfiConverterSequenceUInt.write(value.`order`, buf)
+                Unit
+            }
+            is JamCommand.SetShuffle -> {
+                buf.putInt(13)
+                FfiConverterBoolean.write(value.`on`, buf)
+                FfiConverterSequenceUInt.write(value.`order`, buf)
+                Unit
+            }
+            is JamCommand.SetKeepGoing -> {
+                buf.putInt(14)
+                FfiConverterBoolean.write(value.`on`, buf)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }

@@ -219,3 +219,319 @@ fn a_host_that_goes_silent_mid_song_stops_nothing() {
     );
     assert_eq!(playing_title(&a).as_deref(), Some("Two"));
 }
+
+/// Up next on `n` (track ids).
+fn up_next(n: &HopNode) -> Vec<u32> {
+    let v = jam(n).unwrap();
+    let start = v
+        .current
+        .and_then(|c| v.queue.iter().position(|t| t.id == c))
+        .map_or(0, |i| i + 1);
+    v.queue[start..].iter().map(|t| t.id).collect()
+}
+
+/// What the app sends to turn shuffle off on `n`: the order the room had
+/// before it, then whatever came since (`JamShuffle.restoreOrder`).
+fn shuffle_off(n: &HopNode) -> JamCommand {
+    let v = jam(n).unwrap();
+    let upcoming = up_next(n);
+    let mut order: Vec<u32> = v
+        .unshuffled
+        .iter()
+        .copied()
+        .filter(|id| upcoming.contains(id))
+        .collect();
+    order.extend(upcoming.iter().filter(|id| !v.unshuffled.contains(id)));
+    JamCommand::SetShuffle { on: false, order }
+}
+
+/// Shuffle, its order to put back and Keep it going: the same everywhere.
+fn same_modes(ns: &[&Arc<HopNode>]) -> bool {
+    let modes = |n: &HopNode| jam(n).map(|v| (v.shuffle, v.unshuffled, v.keep_going));
+    ns.windows(2).all(|w| modes(w[0]) == modes(w[1]))
+}
+
+#[test]
+fn shuffle_and_keep_it_going_are_the_same_on_every_phone() {
+    let mut net = Net::new();
+    let (a, b, c, d) = (
+        node(&mut net),
+        node(&mut net),
+        node(&mut net),
+        node(&mut net),
+    );
+    // D is in the group but joins the Jam late.
+    for x in [&b, &c, &d] {
+        friends(&a, x);
+    }
+    friends(&b, &c);
+    friends(&b, &d);
+    friends(&c, &d);
+    let g = a
+        .create_group(
+            "Jam group".into(),
+            vec![b.feed_id(), c.feed_id(), d.feed_id()],
+        )
+        .unwrap()
+        .id;
+    a.jam_start(g.clone(), "Room".into()).unwrap();
+    for n in [&b, &c] {
+        assert!(wait_until(T, || invite(n, &g).is_some()).is_some());
+        n.jam_join(g.clone(), invite(n, &g).unwrap().id).unwrap();
+    }
+    assert!(
+        wait_until(T, || [&a, &b, &c]
+            .iter()
+            .all(|n| jam(n).is_some_and(|v| v.members.len() == 3)))
+        .is_some()
+    );
+    a.jam_command(JamCommand::Add {
+        tracks: ["One", "Two", "Three", "Four", "Five"]
+            .iter()
+            .enumerate()
+            .map(|(i, t)| song(&format!("{i}aaaaaaaaaa"), t, 240))
+            .collect(),
+        play_next: false,
+    })
+    .unwrap();
+    assert!(
+        wait_until(T, || all_same(&[&a, &b, &c])
+            && jam(&c).unwrap().queue.len() == 5)
+        .is_some()
+    );
+    let before = up_next(&b);
+
+    // B turns shuffle on: on for everyone, with the order it was in.
+    let drawn: Vec<u32> = before.iter().rev().copied().collect();
+    b.jam_command(JamCommand::SetShuffle {
+        on: true,
+        order: drawn.clone(),
+    })
+    .unwrap();
+    assert!(
+        wait_until(T, || all_same(&[&a, &b, &c])
+            && same_modes(&[&a, &b, &c])
+            && jam(&a).unwrap().shuffle)
+        .is_some()
+    );
+    assert_eq!(up_next(&a), drawn);
+    assert_eq!(jam(&c).unwrap().unshuffled, before);
+
+    // C, who didn't turn it on, turns it off: back to how it was, everywhere.
+    c.jam_command(shuffle_off(&c)).unwrap();
+    assert!(
+        wait_until(T, || all_same(&[&a, &b, &c])
+            && same_modes(&[&a, &b, &c])
+            && !jam(&b).unwrap().shuffle)
+        .is_some()
+    );
+    assert_eq!(up_next(&b), before);
+
+    // B turns Keep it going on; then the room talks. D, joining now, gets only the
+    // last 40 lines of chat, and has Keep it going on all the same.
+    b.jam_command(JamCommand::SetKeepGoing { on: true })
+        .unwrap();
+    for i in 0..50 {
+        a.jam_chat(format!("line {i}")).unwrap();
+    }
+    assert!(wait_until(T, || jam(&c).is_some_and(|v| v.keep_going)).is_some());
+    assert!(wait_until(T, || invite(&d, &g).is_some()).is_some());
+    d.jam_join(g.clone(), invite(&d, &g).unwrap().id).unwrap();
+    assert!(
+        wait_until(T, || all_same(&[&a, &b, &c, &d])
+            && same_modes(&[&a, &b, &c, &d])
+            && jam(&d).unwrap().keep_going)
+        .is_some()
+    );
+    // Off again, by someone else.
+    a.jam_command(JamCommand::SetKeepGoing { on: false })
+        .unwrap();
+    assert!(
+        wait_until(T, || [&a, &b, &c, &d]
+            .iter()
+            .all(|n| !jam(n).unwrap().keep_going))
+        .is_some()
+    );
+}
+
+#[test]
+fn a_shuffle_an_add_and_keep_it_going_at_a_song_end_all_land() {
+    let mut net = Net::new();
+    let (a, b, c) = (node(&mut net), node(&mut net), node(&mut net));
+    group_jam(&[&a, &b, &c]);
+    a.jam_command(JamCommand::Add {
+        tracks: vec![
+            song("aaaaaaaaaaa", "One", 10),
+            song("bbbbbbbbbbb", "Two", 240),
+            song("ccccccccccc", "Three", 240),
+            song("ddddddddddd", "Four", 240),
+        ],
+        play_next: false,
+    })
+    .unwrap();
+    a.jam_command(JamCommand::SetKeepGoing { on: true })
+        .unwrap();
+    assert!(
+        wait_until(T, || all_same(&[&a, &b, &c])
+            && same_modes(&[&a, &b, &c])
+            && jam(&c).is_some_and(|v| v.queue.len() == 4 && v.keep_going))
+        .is_some()
+    );
+    a.jam_command(JamCommand::Seek { position_ms: 0 }).unwrap();
+    assert!(
+        wait_until(T, || all_same(&[&a, &b, &c])
+            && jam(&c).unwrap().position_ms == 0)
+        .is_some()
+    );
+
+    // When One ends, at once: every player says so, B turns shuffle on with
+    // the order it sees, C adds a song, and A (the acting host) adds Keep it
+    // going's suggestions.
+    let drawn: Vec<u32> = up_next(&b).into_iter().rev().collect();
+    let at = ends_at(&b);
+    let go = std::sync::Barrier::new(3);
+    let one = jam(&a).unwrap().current.unwrap();
+    let wait = || {
+        let ms = at - now_ms();
+        if ms > 0 {
+            std::thread::sleep(Duration::from_millis(ms as u64));
+        }
+        go.wait();
+    };
+    std::thread::scope(|s| {
+        s.spawn(|| {
+            wait();
+            b.jam_command(JamCommand::SetShuffle {
+                on: true,
+                order: drawn.clone(),
+            })
+            .unwrap();
+            b.jam_command(JamCommand::Ended { item: one }).unwrap();
+        });
+        s.spawn(|| {
+            wait();
+            c.jam_command(JamCommand::Add {
+                tracks: vec![song("eeeeeeeeeee", "Five", 240)],
+                play_next: false,
+            })
+            .unwrap();
+            c.jam_command(JamCommand::Ended { item: one }).unwrap();
+        });
+        s.spawn(|| {
+            wait();
+            a.jam_command(JamCommand::Ended { item: one }).unwrap();
+            a.jam_command(JamCommand::Add {
+                tracks: ["Six", "Seven", "Eight"]
+                    .iter()
+                    .enumerate()
+                    .map(|(i, t)| song(&format!("{i}ffffffffff"), t, 240))
+                    .collect(),
+                play_next: false,
+            })
+            .unwrap();
+        });
+    });
+    assert!(
+        wait_until(T, || all_same(&[&a, &b, &c])
+            && same_modes(&[&a, &b, &c])
+            && jam(&a).is_some_and(|v| v.queue.len() == 8))
+        .is_some(),
+        "{:?}\n{:?}\n{:?}",
+        jam(&a).map(|v| (titles(&v), v.current, v.shuffle, v.unshuffled)),
+        jam(&b).map(|v| (titles(&v), v.current, v.shuffle, v.unshuffled)),
+        jam(&c).map(|v| (titles(&v), v.current, v.shuffle, v.unshuffled)),
+    );
+    let v = jam(&a).unwrap();
+    let mut all = titles(&v);
+    all.sort();
+    assert_eq!(
+        all,
+        [
+            "Eight", "Five", "Four", "One", "Seven", "Six", "Three", "Two"
+        ],
+        "nothing lost, nothing twice"
+    );
+    assert!(v.shuffle && v.keep_going);
+    assert_eq!(titles(&v)[0], "One", "One played first");
+    assert_ne!(playing_title(&a).as_deref(), Some("One"), "and ended once");
+    assert_eq!(v.queue[1].id, v.current.unwrap(), "the next song plays");
+
+    // Whoever turns shuffle off gets the order from before it, what came since after.
+    let before = v.unshuffled.clone();
+    c.jam_command(shuffle_off(&c)).unwrap();
+    assert!(
+        wait_until(T, || all_same(&[&a, &b, &c])
+            && same_modes(&[&a, &b, &c])
+            && !jam(&a).unwrap().shuffle)
+        .is_some()
+    );
+    let up = up_next(&a);
+    let kept: Vec<u32> = before.into_iter().filter(|id| up.contains(id)).collect();
+    assert_eq!(up[..kept.len()], kept[..]);
+    assert_eq!(jam(&a).unwrap().queue.len(), 8);
+}
+
+#[test]
+fn a_0_9_1_phone_in_the_room_keeps_the_same_queue() {
+    // C stands in for a 0.9.1 phone: it only sends what 0.9.1 sends (a plain
+    // Shuffle, adds, its player's ends) and never sets a mode.
+    let mut net = Net::new();
+    let (a, b, c) = (node(&mut net), node(&mut net), node(&mut net));
+    group_jam(&[&a, &b, &c]);
+    a.jam_command(JamCommand::Add {
+        tracks: ["One", "Two", "Three", "Four"]
+            .iter()
+            .enumerate()
+            .map(|(i, t)| song(&format!("{i}aaaaaaaaaa"), t, 240))
+            .collect(),
+        play_next: false,
+    })
+    .unwrap();
+    assert!(
+        wait_until(T, || all_same(&[&a, &b, &c])
+            && jam(&c).unwrap().queue.len() == 4)
+        .is_some()
+    );
+    let before = up_next(&a);
+
+    // A turns shuffle and Keep it going on: C's queue moves as the shuffle says, nothing more.
+    let drawn: Vec<u32> = before.iter().rev().copied().collect();
+    a.jam_command(JamCommand::SetShuffle {
+        on: true,
+        order: drawn.clone(),
+    })
+    .unwrap();
+    a.jam_command(JamCommand::SetKeepGoing { on: true })
+        .unwrap();
+    assert!(wait_until(T, || all_same(&[&a, &b, &c]) && up_next(&c) == drawn).is_some());
+
+    // C shuffles the 0.9.1 way and adds a song: the room's modes stay as they are.
+    c.jam_command(JamCommand::Shuffle {
+        order: before.clone(),
+    })
+    .unwrap();
+    c.jam_command(JamCommand::Add {
+        tracks: vec![song("eeeeeeeeeee", "Five", 240)],
+        play_next: false,
+    })
+    .unwrap();
+    assert!(
+        wait_until(T, || all_same(&[&a, &b, &c])
+            && same_modes(&[&a, &b, &c])
+            && jam(&b).unwrap().queue.len() == 5)
+        .is_some()
+    );
+    let v = jam(&b).unwrap();
+    assert!(v.shuffle && v.keep_going);
+    assert_eq!(v.unshuffled, before);
+    assert_eq!(
+        up_next(&b),
+        [&before[..], &[jam(&b).unwrap().queue[4].id]].concat()
+    );
+
+    // B turns shuffle off: the order from before A's shuffle, Five after it.
+    b.jam_command(shuffle_off(&b)).unwrap();
+    assert!(wait_until(T, || all_same(&[&a, &b, &c]) && !jam(&c).unwrap().shuffle).is_some());
+    assert_eq!(&up_next(&c)[..before.len()], &before[..]);
+    assert_eq!(titles(&jam(&c).unwrap()).last().unwrap(), "Five");
+}
