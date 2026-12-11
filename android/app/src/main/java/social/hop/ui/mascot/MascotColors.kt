@@ -42,6 +42,10 @@ data class MascotColors(
     val faint: Long,
     /** Accessories drawn in scenes (hats, flowers): the [dot] colour. */
     val accessory: Long,
+    /** The theme's blush, sweat drop and sunny yellow ([HopColors.mascot]). */
+    val blush: Long = MascotHead.BLUSH,
+    val sweat: Long = social.hop.ui.theme.DefaultMascotAccents.sweat.argbLong(),
+    val sunny: Long = MascotHead.SUNNY,
 ) {
     companion object {
         /** Minimum contrast of face features on [headB] (and of [headB] on the page). */
@@ -66,6 +70,9 @@ data class MascotColors(
                 gap = bg.argb(),
                 faint = colors.hairline.argb(),
                 accessory = dot.argb(),
+                blush = colors.mascot.blush.argb(),
+                sweat = colors.mascot.sweat.argb(),
+                sunny = colors.mascot.sunny.argb(),
             )
         }
 

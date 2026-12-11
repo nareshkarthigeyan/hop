@@ -213,8 +213,8 @@ private fun ChoosableTile(post: Post, selected: Boolean, modifier: Modifier, onT
         Box(
             Modifier
                 .align(Alignment.TopEnd).padding(6.dp).size(22.dp)
-                .background(if (selected) HopTheme.colors.accent else Color(0x66111214), CircleShape)
-                .then(if (selected) Modifier else Modifier.border(1.5.dp, Color.White, CircleShape)),
+                .background(if (selected) HopTheme.colors.accent else HopTheme.colors.mediaScrim.copy(alpha = 0.4f), CircleShape)
+                .then(if (selected) Modifier else Modifier.border(1.5.dp, HopTheme.colors.onStage, CircleShape)),
             contentAlignment = Alignment.Center,
         ) { if (selected) Icon(HopIcons.Check, null, Modifier.size(14.dp), tint = HopTheme.colors.onAccent) }
     }

@@ -278,9 +278,6 @@ internal fun GameCardView(item: ChatItem, g: GameView, me: FeedId?, names: Map<F
 
 // ---- Grid games -------------------------------------------------------------------
 
-private val Red = Color(0xFFE8453C)
-private val Gold = Color(0xFFF2B636)
-
 /**
  * The board. Tic-tac-toe draws X and O; Connect Four drops discs that fall into place with a
  * spring. [onPlay] (cell for tic-tac-toe, column for Connect Four) is null when it's not my move.
@@ -340,23 +337,29 @@ private fun Piece(type: GameType, side: Int, win: Boolean, cell: Int, fallFrom: 
     if (type == GameType.TTT) {
         Text(if (side == 1) "✕" else "◯", modifier = mod, fontSize = (cell * 0.55f).sp, fontWeight = FontWeight.Bold, color = if (side == 1) c.accentText else c.text)
     } else {
-        Box(mod.size((cell - 4).dp).clip(CircleShape).background(if (side == 1) Red else Gold))
+        Box(mod.size((cell - 4).dp).clip(CircleShape).background(if (side == 1) HopTheme.colors.game.discA else HopTheme.colors.game.discB))
     }
 }
 
 // ---- Hop Words --------------------------------------------------------------------
 
 @Composable
-private fun tileInk(s: Int?): Color = if (s == 1) Color(0xFF1C1714) else Color.White
+private fun tileInk(s: Int?): Color = HopTheme.colors.game.let { g ->
+    when (s) {
+        2 -> g.onHit
+        1 -> g.onNear
+        else -> g.onMiss
+    }
+}
 
 @Composable
 private fun tileColor(s: Int?): Color {
     val c = HopTheme.colors
-    // Text on these stays at 4.5:1 or better (white on green and grey, ink on yellow).
+    // Each theme's ink on these stays at 4.5:1 or better (PaletteContrastTest).
     return when (s) {
-        2 -> Color(0xFF2E7D3A)
-        1 -> Color(0xFFE0B21F)
-        0 -> Color(0xFF6B6B70)
+        2 -> c.game.hit
+        1 -> c.game.near
+        0 -> c.game.miss
         else -> c.raised
     }
 }
@@ -612,11 +615,15 @@ private fun QuizBoard(chat: String, item: ChatItem, g: GameView.Quiz, me: FeedId
             question.choices.forEachIndexed { i, choice ->
                 val reveal = picked?.first == q
                 val bg = when {
-                    reveal && i == question.answer -> Color(0xFF3FA34D)
-                    reveal && i == picked?.second -> c.danger
+                    reveal && i == question.answer -> c.game.hit
+                    reveal && i == picked?.second -> c.game.wrong
                     else -> c.raised
                 }
-                val fg = if (reveal && (i == question.answer || i == picked?.second)) Color.White else c.text
+                val fg = when {
+                    reveal && i == question.answer -> c.game.onHit
+                    reveal && i == picked?.second -> c.game.onWrong
+                    else -> c.text
+                }
                 val anim by animateColorAsState(bg, label = "choice")
                 Box(
                     Modifier
@@ -842,7 +849,7 @@ private fun LeaveConfirm(g: GameView, onLeave: () -> Unit, onKeep: () -> Unit) {
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.4f))
+            .background(c.scrim)
             .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, onClick = onKeep)
             .padding(Space.l),
         contentAlignment = Alignment.Center,

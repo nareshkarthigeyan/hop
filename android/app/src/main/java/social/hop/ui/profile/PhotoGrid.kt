@@ -141,11 +141,11 @@ private fun PhotoTile(post: Post, modifier: Modifier, ratio: Float, onOpen: (Pos
             Text(
                 "1/${post.images.size}",
                 style = HopTheme.type.caption.copy(fontFeatureSettings = "tnum"),
-                color = Color.White,
+                color = HopTheme.colors.onStage,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(6.dp)
-                    .background(Color(0x99111214), CircleShape)
+                    .background(HopTheme.colors.mediaScrim, CircleShape)
                     .padding(horizontal = 7.dp, vertical = 2.dp),
             )
         }

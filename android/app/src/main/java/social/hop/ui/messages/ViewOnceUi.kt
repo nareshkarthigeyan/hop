@@ -127,8 +127,8 @@ internal fun OnceMark(filled: Boolean, tint: Color, onTint: Color, size: Int = 3
 internal fun ViewOnceBubble(item: ChatItem, look: ViewOnceLook, openers: List<String>, total: Int, captured: List<String>, onOpen: () -> Unit) {
     val c = HopTheme.colors
     val mine = item.fromMe
-    val ink = if (mine) c.background else c.text
-    val fill = if (mine) c.text else c.raised
+    val ink = if (mine) c.onBubbleMine else c.onBubbleTheirs
+    val fill = if (mine) c.bubbleMine else c.bubbleTheirs
     val live = look == ViewOnceLook.Ready
     val press = remember { MutableInteractionSource() }
     val (title, sub) = when (look) {
@@ -150,7 +150,7 @@ internal fun ViewOnceBubble(item: ChatItem, look: ViewOnceLook, openers: List<St
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             val spent = look == ViewOnceLook.Opened || look == ViewOnceLook.SentOpened
-            OnceMark(filled = !spent, tint = if (spent) ink.copy(alpha = 0.45f) else if (mine) c.background else c.accent, onTint = if (mine) c.text else c.onAccent)
+            OnceMark(filled = !spent, tint = if (spent) ink.copy(alpha = 0.45f) else if (mine) c.onBubbleMine else c.accent, onTint = if (mine) c.bubbleMine else c.onAccent)
             Spacer(Modifier.width(10.dp))
             Column {
                 Text(title, style = HopTheme.type.label, color = if (spent) ink.copy(alpha = 0.7f) else ink)
@@ -228,7 +228,7 @@ internal fun ViewOnceViewer(photo: Bitmap?, from: String, note: String?, onClose
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color.Black)
+            .background(HopTheme.colors.stage)
             .clickable(remember { MutableInteractionSource() }, null, onClick = onClose)
             .testTag("view-once-viewer"),
         contentAlignment = Alignment.Center,
@@ -236,17 +236,17 @@ internal fun ViewOnceViewer(photo: Bitmap?, from: String, note: String?, onClose
         if (photo != null) {
             Image(photo.asImageBitmap(), "Photo from $from", Modifier.fillMaxWidth(), contentScale = ContentScale.Fit)
         } else if (note != null) {
-            Text(note, style = HopTheme.type.body, color = Color.White.copy(alpha = 0.85f), modifier = Modifier.padding(32.dp))
+            Text(note, style = HopTheme.type.body, color = HopTheme.colors.onStage.copy(alpha = 0.85f), modifier = Modifier.padding(32.dp))
         }
         Row(
             Modifier.align(Alignment.TopStart).fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing).padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            OnceMark(filled = false, tint = Color.White, onTint = Color.Black, size = 26)
+            OnceMark(filled = false, tint = HopTheme.colors.onStage, onTint = HopTheme.colors.stage, size = 26)
             Column(Modifier.weight(1f)) {
-                Text(from, style = HopTheme.type.label, color = Color.White)
-                Text("View once · tap to close", style = HopTheme.type.caption, color = Color.White.copy(alpha = 0.7f))
+                Text(from, style = HopTheme.type.label, color = HopTheme.colors.onStage)
+                Text("View once · tap to close", style = HopTheme.type.caption, color = HopTheme.colors.onStage.copy(alpha = 0.7f))
             }
         }
     }

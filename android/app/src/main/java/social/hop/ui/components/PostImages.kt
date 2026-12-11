@@ -202,7 +202,7 @@ fun ImageTile(
                 },
                 onDoubleTap = onDoubleTap,
                 onLongPress = onLongPress,
-                ripple = Color.White,
+                ripple = HopTheme.colors.onStage,
             )
             .semantics { contentDescription = if (available) "Image ${index + 1}" else "Image ${index + 1}, not downloaded. Tap to load." }
             .testTag("image-${image.hash}"),
@@ -255,7 +255,7 @@ fun ImageTile(
             }
         }
         if (!available && full == null) {
-            if (loadPill) LoadPill(loading) else if (loading) ThinSpinner(18.dp, Color.White)
+            if (loadPill) LoadPill(loading) else if (loading) ThinSpinner(18.dp, HopTheme.colors.onStage)
         }
     }
 }
@@ -267,19 +267,19 @@ private const val QUICK_MS = 120L
 internal fun LoadPill(loading: Boolean, text: String = "Tap to load") {
     Row(
         Modifier
-            .background(Color(0x99111214), CircleShape)
+            .background(HopTheme.colors.mediaScrim, CircleShape)
             .padding(horizontal = 12.dp, vertical = 7.dp)
             .testTag(if (loading) "image-loading" else "image-tap-to-load"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (loading) {
-            ThinSpinner(14.dp, Color.White)
+            ThinSpinner(14.dp, HopTheme.colors.onStage)
             Spacer(Modifier.width(8.dp))
-            Text("Loading", style = HopTheme.type.caption, color = Color.White)
+            Text("Loading", style = HopTheme.type.caption, color = HopTheme.colors.onStage)
         } else {
-            Icon(HopIcons.Download, null, Modifier.size(14.dp), tint = Color.White)
+            Icon(HopIcons.Download, null, Modifier.size(14.dp), tint = HopTheme.colors.onStage)
             Spacer(Modifier.width(6.dp))
-            Text(text, style = HopTheme.type.caption, color = Color.White)
+            Text(text, style = HopTheme.type.caption, color = HopTheme.colors.onStage)
         }
     }
 }

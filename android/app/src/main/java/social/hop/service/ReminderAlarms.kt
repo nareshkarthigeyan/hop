@@ -114,7 +114,7 @@ class Reminders private constructor(private val context: Context) {
         val pending = PendingIntent.getActivity(context, r.id.hashCode(), open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val n = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_hop)
-            .setColor(0xFFFF5B2E.toInt())
+            .setColor(social.hop.ui.theme.Fixed.NOTIFICATION_ACCENT)
             .setContentTitle(if (r.countdown) "Today 🎉" else "Reminder")
             .setContentText(r.line)
             .setStyle(NotificationCompat.BigTextStyle().bigText(r.line))

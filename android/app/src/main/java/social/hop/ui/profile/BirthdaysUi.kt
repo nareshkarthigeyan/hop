@@ -334,7 +334,7 @@ fun BirthdayConfetti() {
         }
     }
     if (!show || HopTheme.reducedMotion) return
-    val colors = listOf(HopTheme.colors.accent, Color(0xFF3B82F6), Color(0xFF22C55E), Color(0xFFF59E0B), Color(0xFFEC4899))
+    val colors = HopTheme.colors.confetti
     val pieces = remember {
         val r = Random(7)
         List(90) { Piece(r.nextFloat(), -r.nextFloat() * 0.3f, 0.6f + r.nextFloat() * 0.8f, r.nextFloat() * 360f, (r.nextFloat() - 0.5f) * 0.3f, r.nextInt(5)) }
@@ -351,7 +351,7 @@ fun BirthdayConfetti() {
             val x = (piece.x + piece.drift * p) * size.width
             if (y < -20f || y > size.height + 20f) continue
             rotate(piece.spin + p * 540f, Offset(x, y)) {
-                drawRect(colors[piece.color].copy(alpha = (1f - p).coerceIn(0f, 1f) * 0.95f), Offset(x - 5f, y - 3f), Size(10f, 6f))
+                drawRect(colors[piece.color % colors.size].copy(alpha = (1f - p).coerceIn(0f, 1f) * 0.95f), Offset(x - 5f, y - 3f), Size(10f, 6f))
             }
         }
     }

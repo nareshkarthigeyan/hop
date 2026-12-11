@@ -308,7 +308,7 @@ class HopNotifier(private val context: Context, private val container: AppContai
         val pending = PendingIntent.getActivity(context, id, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val notification = NotificationCompat.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_stat_hop)
-            .setColor(0xFFFF5B2E.toInt())
+            .setColor(social.hop.ui.theme.Fixed.NOTIFICATION_ACCENT)
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))

@@ -428,15 +428,15 @@ private fun RoundButton(
 ) {
     val c = HopTheme.colors
     val bg = fill ?: when {
-        dark && on -> Color.White
-        dark -> Color.White.copy(alpha = 0.16f)
+        dark && on -> HopTheme.colors.onStage
+        dark -> HopTheme.colors.onStage.copy(alpha = 0.16f)
         on -> c.text
         else -> c.raised
     }
     val tint = when {
-        fill != null -> Color.White
-        dark && on -> Color.Black
-        dark -> Color.White
+        fill != null -> if (fill == c.accent) c.onAccent else c.onStage
+        dark && on -> c.stage
+        dark -> HopTheme.colors.onStage
         on -> c.background
         else -> c.text
     }
@@ -452,7 +452,7 @@ private fun RoundButton(
             contentAlignment = Alignment.Center,
         ) { Icon(icon, null, Modifier.size(26.dp), tint = tint) }
         Spacer(Modifier.height(8.dp))
-        Text(label, style = HopTheme.type.caption, color = if (dark) Color.White.copy(alpha = 0.85f) else c.secondary)
+        Text(label, style = HopTheme.type.caption, color = if (dark) HopTheme.colors.onStage.copy(alpha = 0.85f) else c.secondary)
     }
 }
 
@@ -533,7 +533,7 @@ internal fun IncomingControls(call: CallUi, onDecline: () -> Unit, onAccept: (Bo
             Text(
                 "Answer without video",
                 style = HopTheme.type.label,
-                color = if (dark) Color.White else c.text,
+                color = if (dark) HopTheme.colors.onStage else c.text,
                 modifier = Modifier.padding(top = Space.l).clip(RoundedCornerShape(8.dp)).clickable { onAccept(false) }.padding(10.dp).testTag("call-accept-voice"),
             )
         }
@@ -552,14 +552,14 @@ internal fun PermissionNote(note: CallNote, dark: Boolean) {
         Text(
             note.text,
             style = HopTheme.type.callout,
-            color = if (dark) Color.White.copy(alpha = 0.85f) else c.secondary,
+            color = if (dark) HopTheme.colors.onStage.copy(alpha = 0.85f) else c.secondary,
             textAlign = TextAlign.Center,
         )
         if (note.blocked) {
             Text(
                 "Open settings",
                 style = HopTheme.type.label,
-                color = if (dark) Color.White else c.accent,
+                color = if (dark) HopTheme.colors.onStage else c.accent,
                 modifier = Modifier
                     .padding(top = 4.dp)
                     .clip(RoundedCornerShape(8.dp))
@@ -573,7 +573,6 @@ internal fun PermissionNote(note: CallNote, dark: Boolean) {
 
 // ---- Video ---------------------------------------------------------------------------
 
-internal val VideoInk = Color(0xFF101112)
 
 @Composable
 private fun VideoCall(calls: CallManager, call: CallUi, accept: (Boolean) -> Unit, onCamera: () -> Unit, note: CallNote?) {
@@ -588,7 +587,7 @@ private fun VideoCall(calls: CallManager, call: CallUi, accept: (Boolean) -> Uni
     Box(
         Modifier
             .fillMaxSize()
-            .background(VideoInk)
+            .background(HopTheme.colors.stage)
             .pointerInput(Unit) { detectTapGestures { controls = !controls } },
     ) {
         if (remoteVisible && !localFull) {
@@ -603,7 +602,7 @@ private fun VideoCall(calls: CallManager, call: CallUi, accept: (Boolean) -> Uni
                 Avatar(call.peer, 112.dp)
                 if (call.state == CallState.Active) {
                     Spacer(Modifier.height(Space.m))
-                    Text("Camera off", style = HopTheme.type.callout, color = Color.White.copy(alpha = 0.8f))
+                    Text("Camera off", style = HopTheme.type.callout, color = HopTheme.colors.onStage.copy(alpha = 0.8f))
                 }
             }
         }
@@ -612,16 +611,16 @@ private fun VideoCall(calls: CallManager, call: CallUi, accept: (Boolean) -> Uni
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.45f), Color.Transparent)))
+                    .background(Brush.verticalGradient(listOf(HopTheme.colors.stage.copy(alpha = 0.45f), Color.Transparent)))
                     .statusBarsPadding()
                     .padding(bottom = Space.xl),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                TopRow(onMinimize = { calls.minimized.value = true }, tint = Color.White, hidden = call.ended)
-                Text(call.peer.name, style = HopTheme.type.title, color = Color.White)
+                TopRow(onMinimize = { calls.minimized.value = true }, tint = HopTheme.colors.onStage, hidden = call.ended)
+                Text(call.peer.name, style = HopTheme.type.title, color = HopTheme.colors.onStage)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                    if (call.state == CallState.Active) call.stats?.let { QualityBars(it.quality(), Color.White, Color.White.copy(alpha = 0.3f)) }
-                    Text(callStatus(call, now), style = HopTheme.type.callout.copy(fontFeatureSettings = "tnum"), color = Color.White.copy(alpha = 0.85f), modifier = Modifier.testTag("call-status"))
+                    if (call.state == CallState.Active) call.stats?.let { QualityBars(it.quality(), HopTheme.colors.onStage, HopTheme.colors.onStage.copy(alpha = 0.3f)) }
+                    Text(callStatus(call, now), style = HopTheme.type.callout.copy(fontFeatureSettings = "tnum"), color = HopTheme.colors.onStage.copy(alpha = 0.85f), modifier = Modifier.testTag("call-status"))
                 }
             }
         }
@@ -634,7 +633,7 @@ private fun VideoCall(calls: CallManager, call: CallUi, accept: (Boolean) -> Uni
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f))))
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, HopTheme.colors.stage.copy(alpha = 0.55f))))
                     .navigationBarsPadding()
                     .padding(top = Space.xxl, bottom = Space.xxl),
             ) {
@@ -718,7 +717,7 @@ private fun VideoPip(onSwap: () -> Unit, tag: String, content: @Composable () ->
                 .offset { IntOffset(pos.value.x.roundToInt(), pos.value.y.roundToInt()) }
                 .size(pipW, pipH)
                 .clip(RoundedCornerShape(16.dp))
-                .background(Color.Black)
+                .background(HopTheme.colors.stage)
                 .pointerInput(onSwap) { detectTapGestures { onSwap() } }
                 .pointerInput(maxX, maxY) {
                     detectDragGestures(

@@ -260,6 +260,7 @@ private fun CropEditor(item: MediaItem, ratio: PhotoRatio, onCrop: (CropSpec) ->
                 .testTag("crop-frame"),
         ) {
             val viewW = with(LocalDensity.current) { maxWidth.toPx() }
+            val guide = HopTheme.colors.onStage.copy(alpha = 0.55f)
             Canvas(
                 Modifier
                     .fillMaxSize()
@@ -280,7 +281,7 @@ private fun CropEditor(item: MediaItem, ratio: PhotoRatio, onCrop: (CropSpec) ->
                 )
                 if (touching) {
                     // Thirds, while moving: a guide for framing.
-                    val line = Color.White.copy(alpha = 0.55f)
+                    val line = guide
                     for (k in 1..2) {
                         val x = size.width * k / 3f
                         val y = size.height * k / 3f
@@ -387,12 +388,12 @@ private fun MediaStrip(
                         .padding(4.dp)
                         .size(22.dp)
                         .clip(CircleShape)
-                        .background(Color(0x99111214))
+                        .background(HopTheme.colors.mediaScrim)
                         .clickable { haptics.select(); onRemove(m.key) }
                         .semantics { contentDescription = "Remove photo ${i + 1}" }
                         .testTag("remove-photo-$i"),
                     contentAlignment = Alignment.Center,
-                ) { Icon(HopIcons.Close, null, Modifier.size(12.dp), tint = Color.White) }
+                ) { Icon(HopIcons.Close, null, Modifier.size(12.dp), tint = HopTheme.colors.onStage) }
             }
         }
         if (state.roomForMedia > 0) {

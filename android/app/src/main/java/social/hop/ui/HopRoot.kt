@@ -483,7 +483,12 @@ private fun Splash() {
 
 @Composable
 private fun BottomBar(route: String?, state: RootState, nav: Navigator) {
-    val c = HopTheme.colors
+    val c = HopTheme.colors.onBarColors()
+    androidx.compose.runtime.CompositionLocalProvider(social.hop.ui.theme.LocalHopColors provides c) { BottomBarContent(route, state, nav, c) }
+}
+
+@Composable
+private fun BottomBarContent(route: String?, state: RootState, nav: Navigator, c: social.hop.ui.theme.HopColors) {
     val haptics = rememberHaptics()
     val swipe = LocalAppContainer.current.tabSwipe
     // Tapping a tab opens its first page, not wherever a swipe left it.

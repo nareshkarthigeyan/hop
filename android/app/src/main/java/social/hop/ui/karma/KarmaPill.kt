@@ -54,6 +54,8 @@ import social.hop.data.model.KarmaMath
 import social.hop.data.model.KarmaTier
 import social.hop.ui.common.LocalAppContainer
 import social.hop.ui.theme.HopTheme
+import social.hop.ui.theme.KarmaColors
+import androidx.compose.runtime.ReadOnlyComposable
 
 /*
  * Karma pills. Deliberate exception to "no gradients" in BRAND.md: each tier is a
@@ -66,26 +68,18 @@ class TierStyle(val stops: List<Color>, val edge: Color, val ink: Color) {
         Brush.linearGradient(stops, start = Offset(0f, height), end = Offset(width, 0f))
 }
 
-/** Fixed per tier, the same in light and dark: the chips are their own little surfaces. */
-fun tierStyle(t: KarmaTier): TierStyle = when (t) {
-    // Warm copper.
-    KarmaTier.Bronze -> TierStyle(listOf(Color(0xFFA0552C), Color(0xFFD08B5B), Color(0xFFF1C49B)), Color(0xFF7A3E1E), Color(0xFF2A1206))
-    // Cool silver.
-    KarmaTier.Silver -> TierStyle(listOf(Color(0xFF9AA4AF), Color(0xFFD5DBE1), Color(0xFFF6F8FA)), Color(0xFF7D8792), Color(0xFF1C2229))
-    KarmaTier.Gold -> TierStyle(listOf(Color(0xFFC08A12), Color(0xFFE9C65C), Color(0xFFFFF1B8)), Color(0xFF9A6C00), Color(0xFF332300))
-    // Pale iridescent: pearl with a blush of pink, mint and lavender.
-    KarmaTier.Platinum -> TierStyle(
-        listOf(Color(0xFFCFD8E2), Color(0xFFF1E4F3), Color(0xFFDDF3EE), Color(0xFFE9E6FA)),
-        Color(0xFF9AA6B4),
-        Color(0xFF242A35),
-    )
-    // Icy blue to violet.
-    KarmaTier.Diamond -> TierStyle(
-        listOf(Color(0xFF4C7DF0), Color(0xFF8A7BF7), Color(0xFFA9DBFF), Color(0xFFE3F4FF)),
-        Color(0xFF3A5CC4),
-        Color(0xFF0A1233),
-    )
-}
+/** The theme's chip for [t] (metallic in most themes; Terminal and Game Boy use their own ramps). */
+@Composable
+@ReadOnlyComposable
+fun tierStyle(t: KarmaTier): TierStyle = tierStyle(t, HopTheme.colors.karma)
+
+fun tierStyle(t: KarmaTier, colors: KarmaColors): TierStyle = when (t) {
+    KarmaTier.Bronze -> colors.bronze
+    KarmaTier.Silver -> colors.silver
+    KarmaTier.Gold -> colors.gold
+    KarmaTier.Platinum -> colors.platinum
+    KarmaTier.Diamond -> colors.diamond
+}.let { TierStyle(it.stops, it.edge, it.ink) }
 
 /**
  * A slow light sweep across the chip, then a rest. One phase for every pill on screen

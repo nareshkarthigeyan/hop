@@ -768,7 +768,7 @@ private fun LowerArea(
                             Box(
                                 Modifier.heightIn(min = 18.dp).widthIn(min = 18.dp).background(c.accent, CircleShape).padding(horizontal = 5.dp).testTag("jam-chat-unread"),
                                 contentAlignment = Alignment.Center,
-                            ) { Text(if (unread > 9) "9+" else "$unread", style = HopTheme.type.caption.copy(fontWeight = FontWeight.SemiBold), color = Color.White) }
+                            ) { Text(if (unread > 9) "9+" else "$unread", style = HopTheme.type.caption.copy(fontWeight = FontWeight.SemiBold), color = c.onAccent) }
                         }
                     }
                 }

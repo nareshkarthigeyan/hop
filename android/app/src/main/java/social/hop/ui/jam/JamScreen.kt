@@ -220,7 +220,7 @@ fun JamOverlay() {
             Box(
                 Modifier
                     .fillMaxSize()
-                    .background(Color.Black)
+                    .background(HopTheme.colors.stage)
                     .onGloballyPositioned { player.claim(JamSlot.Pip, it) }
                     .testTag("jam-pip"),
             )
@@ -369,7 +369,7 @@ fun JamMiniBar(aboveKeyboard: Boolean = false, showVideo: Boolean = true) {
                         Modifier
                             .size(if (compact) 48.dp else 64.dp, if (compact) 27.dp else 36.dp)
                             .clip(RoundedCornerShape(6.dp))
-                            .background(Color.Black)
+                            .background(HopTheme.colors.stage)
                             .onGloballyPositioned { p.claim(JamSlot.Mini, it) }
                             .testTag("jam-mini-video"),
                     ) {
@@ -492,7 +492,7 @@ internal fun JamVideoArea(
 ) {
     BoxWithConstraints(
         modifier
-            .background(Color.Black)
+            .background(HopTheme.colors.stage)
             .onGloballyPositioned { if (active) player?.claim(slot, it) },
         contentAlignment = Alignment.Center,
     ) {
@@ -513,10 +513,10 @@ internal fun JamVideoArea(
                         .align(loaderAt)
                         .padding(if (loaderAt == Alignment.Center) 0.dp else 20.dp)
                         .size(36.dp)
-                        .background(Color.Black.copy(alpha = 0.55f), CircleShape)
+                        .background(HopTheme.colors.stage.copy(alpha = 0.55f), CircleShape)
                         .testTag("jam-video-loading"),
                     contentAlignment = Alignment.Center,
-                ) { ThinSpinner(18.dp, Color.White) }
+                ) { ThinSpinner(18.dp, HopTheme.colors.onStage) }
             }
         }
         if (player == null && overlay != null) overlay()
@@ -566,7 +566,7 @@ private fun ZenScreen(m: JamManager, j: Jam, player: JamPlayer?, mode: JamMode, 
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color.Black)
+            .background(HopTheme.colors.stage)
             .pointerInput(Unit) { detectTapGestures { m.zen.value = false } }
             .testTag("jam-zen-screen"),
     ) {
@@ -589,7 +589,7 @@ private fun ZenScreen(m: JamManager, j: Jam, player: JamPlayer?, mode: JamMode, 
                 } else {
                     val side = min(boxW * 0.75f, boxH - below).coerceAtLeast(120.dp)
                     Box(
-                        Modifier.size(side).background(Color.White.copy(alpha = 0.08f), RoundedCornerShape(side / 5)),
+                        Modifier.size(side).background(HopTheme.colors.onStage.copy(alpha = 0.08f), RoundedCornerShape(side / 5)),
                         contentAlignment = Alignment.Center,
                     ) { JamLogo(side * 0.66f, bobbing = j.playing, bpm = rememberJamBpm()) }
                 }
@@ -598,14 +598,14 @@ private fun ZenScreen(m: JamManager, j: Jam, player: JamPlayer?, mode: JamMode, 
                     Text(
                         track?.title ?: "Nothing playing",
                         style = HopTheme.type.title,
-                        color = Color.White,
+                        color = HopTheme.colors.onStage,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                         modifier = Modifier.testTag("jam-zen-title"),
                     )
                     val sub = track?.artist?.takeIf { it.isNotBlank() } ?: j.title
-                    Text(sub, style = HopTheme.type.caption, color = Color.White.copy(alpha = 0.6f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(sub, style = HopTheme.type.caption, color = HopTheme.colors.onStage.copy(alpha = 0.6f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Spacer(Modifier.height(10.dp))
                     Transport(m, j, player, now, onDark = true)
                 }
@@ -616,7 +616,7 @@ private fun ZenScreen(m: JamManager, j: Jam, player: JamPlayer?, mode: JamMode, 
             HopIcons.Close,
             "Leave Zen mode",
             { m.zen.value = false },
-            tint = Color.White,
+            tint = HopTheme.colors.onStage,
             modifier = Modifier.align(Alignment.TopEnd).systemBarsPadding().padding(8.dp).testTag("jam-zen-exit"),
         )
         AnimatedVisibility(
@@ -625,7 +625,7 @@ private fun ZenScreen(m: JamManager, j: Jam, player: JamPlayer?, mode: JamMode, 
             enter = fadeIn(tween(if (HopTheme.reducedMotion) 0 else 200)),
             exit = fadeOut(tween(if (HopTheme.reducedMotion) 0 else 400)),
         ) {
-            Text("Tap around the player to bring everything back", style = HopTheme.type.caption, color = Color.White.copy(alpha = 0.5f))
+            Text("Tap around the player to bring everything back", style = HopTheme.type.caption, color = HopTheme.colors.onStage.copy(alpha = 0.5f))
         }
     }
 }
@@ -658,14 +658,14 @@ internal tailrec fun android.content.Context.findActivity(): android.app.Activit
 @Composable
 private fun Transport(m: JamManager, j: Jam, player: JamPlayer?, now: Long, onDark: Boolean) {
     val c = HopTheme.colors
-    val ink = if (onDark) Color.White else c.text
-    val faint = if (onDark) Color.White.copy(alpha = 0.55f) else c.tertiary
+    val ink = if (onDark) HopTheme.colors.onStage else c.text
+    val faint = if (onDark) HopTheme.colors.onStage.copy(alpha = 0.55f) else c.tertiary
     val track = j.currentTrack
     val may = j.canControl
     val dur = track?.durationMs?.takeIf { it > 0 } ?: ((player?.state?.duration ?: 0f) * 1000).toLong()
     val pos = JamClock.expected(j.positionMs, j.atMs, j.playing, now, dur)
     Column {
-        SeekBar(pos, dur, enabled = track != null && may, ink = ink, track = if (onDark) Color.White.copy(alpha = 0.2f) else c.hairline) { m.command(JamCommand.Seek(it)) }
+        SeekBar(pos, dur, enabled = track != null && may, ink = ink, track = if (onDark) HopTheme.colors.onStage.copy(alpha = 0.2f) else c.hairline) { m.command(JamCommand.Seek(it)) }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(jamClock(pos), style = HopTheme.type.caption, color = faint)
             Text(if (dur > 0) "-" + jamClock((dur - pos).coerceAtLeast(0)) else "", style = HopTheme.type.caption, color = faint)
@@ -687,7 +687,7 @@ private fun Transport(m: JamManager, j: Jam, player: JamPlayer?, now: Long, onDa
                     .testTag("jam-play"),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(if (playsHere) HopIcons.Pause else HopIcons.Play, if (playsHere) "Pause" else "Play", Modifier.size(28.dp), tint = if (onDark) Color.Black else c.background)
+                Icon(if (playsHere) HopIcons.Pause else HopIcons.Play, if (playsHere) "Pause" else "Play", Modifier.size(28.dp), tint = if (onDark) HopTheme.colors.stage else c.background)
             }
             Spacer(Modifier.width(20.dp))
             HopIconButton(HopIcons.SkipNext, "Next", { m.command(JamCommand.Next) }, size = 26.dp, tint = ink, enabled = track != null && may, modifier = Modifier.testTag("jam-next"))
@@ -1063,7 +1063,7 @@ private fun SwipeToRemove(enabled: Boolean, onRemove: () -> Unit, modifier: Modi
                 Modifier.matchParentSize().background(if (past) c.danger else c.danger.copy(alpha = 0.35f)).padding(horizontal = 20.dp),
                 contentAlignment = if (offset.value < 0) Alignment.CenterEnd else Alignment.CenterStart,
             ) {
-                Icon(HopIcons.Trash, "Remove", tint = Color.White)
+                Icon(HopIcons.Trash, "Remove", tint = HopTheme.colors.onStage)
             }
         }
         Box(Modifier.graphicsLayer { translationX = offset.value }) { content() }
@@ -1532,12 +1532,12 @@ private fun SearchChoice(t: JamTrackInput, canControl: Boolean, modifier: Modifi
                 Text(
                     jamClock(t.durationMs),
                     style = HopTheme.type.caption.copy(fontSize = androidx.compose.ui.unit.TextUnit(11f, androidx.compose.ui.unit.TextUnitType.Sp)),
-                    color = Color.White,
+                    color = HopTheme.colors.onStage,
                     maxLines = 1,
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(4.dp)
-                        .background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(4.dp))
+                        .background(HopTheme.colors.stage.copy(alpha = 0.7f), RoundedCornerShape(4.dp))
                         .padding(horizontal = 4.dp),
                 )
             }

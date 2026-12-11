@@ -70,15 +70,12 @@ import kotlin.math.roundToInt
 private const val GLYPHS = " ♟♞♝♜♛♚"
 private val PIECE_NAMES = listOf("", "pawn", "knight", "bishop", "rook", "queen", "king")
 
+/** A crisp two-tone board in the theme's colours (Hop: paper and a soft warm persimmon). */
 @Composable
-private fun boardColors(): Pair<Color, Color> {
-    val c = HopTheme.colors
-    // A crisp two-tone board in Hop's colours: paper and a soft warm persimmon.
-    return if (c.isDark) Color(0xFF2B2725) to Color(0xFF5A3A2E) else Color(0xFFFFFAF3) to Color(0xFFF6C3AC)
-}
+private fun boardColors(): Pair<Color, Color> = HopTheme.colors.game.let { it.boardLight to it.boardDark }
 
-private val PAPER = Color(0xFFFFFDF8)
-private val INK = Color(0xFF1A1513)
+private val PAPER: Color @Composable get() = HopTheme.colors.game.pieceLight
+private val INK: Color @Composable get() = HopTheme.colors.game.pieceDark
 
 /** A piece: solid paper-white with an ink outline, or solid ink. */
 @Composable
@@ -177,7 +174,7 @@ internal fun ChessBoard(
                         val tint = when {
                             s == check -> c.danger.copy(alpha = 0.55f)
                             s == from -> c.accent.copy(alpha = 0.45f)
-                            last != null && (s == last.from || s == last.to) -> Color(0xFFF2C94C).copy(alpha = 0.45f)
+                            last != null && (s == last.from || s == last.to) -> c.game.lastMove.copy(alpha = 0.45f)
                             else -> Color.Transparent
                         }
                         Box(

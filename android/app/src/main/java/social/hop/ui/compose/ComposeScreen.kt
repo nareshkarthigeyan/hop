@@ -917,7 +917,7 @@ internal fun MentionSuggestions(people: List<Profile>, onPick: (Profile) -> Unit
                 Avatar(p, 32.dp)
                 Spacer(Modifier.width(Space.m))
                 Text(p.name, style = HopTheme.type.headline, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, false))
-                Text(" @${p.handle}", style = HopTheme.type.callout, color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(" @${p.handle}", style = HopTheme.meta(HopTheme.type.callout), color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -937,7 +937,7 @@ private fun ReplyContext(post: Post) {
         Column(Modifier.weight(1f).padding(bottom = 16.dp)) {
             Row {
                 Text(post.author.name, style = HopTheme.type.headline, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, false))
-                Text(" @${post.author.handle}", style = HopTheme.type.callout, color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(" @${post.author.handle}", style = HopTheme.meta(HopTheme.type.callout), color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Text(post.text ?: "This post was deleted.", style = HopTheme.type.body, color = c.text, maxLines = 4, overflow = TextOverflow.Ellipsis)
         }
@@ -969,9 +969,9 @@ private fun Attachments(images: List<Attachment>, onRemove: (Long) -> Unit, onDo
                                 .align(Alignment.BottomStart)
                                 .padding(5.dp)
                                 .clip(CircleShape)
-                                .background(Color.Black.copy(alpha = 0.55f))
+                                .background(HopTheme.colors.stage.copy(alpha = 0.55f))
                                 .padding(horizontal = 8.dp, vertical = 3.dp),
-                        ) { Text("Edit", style = HopTheme.type.caption, color = Color.White) }
+                        ) { Text("Edit", style = HopTheme.type.caption, color = HopTheme.colors.onStage) }
                     }
                     if (a.input == null) {
                         Box(Modifier.fillMaxSize().clip(ImageShape).background(c.background.copy(alpha = 0.35f)), contentAlignment = Alignment.Center) {
@@ -984,12 +984,12 @@ private fun Attachments(images: List<Attachment>, onRemove: (Long) -> Unit, onDo
                             .padding(5.dp)
                             .size(24.dp)
                             .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.55f))
+                            .background(HopTheme.colors.stage.copy(alpha = 0.55f))
                             .clickable { onRemove(a.key) }
                             .testTag("remove-attachment"),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(HopIcons.Close, "Remove image", Modifier.size(14.dp), tint = Color.White)
+                        Icon(HopIcons.Close, "Remove image", Modifier.size(14.dp), tint = HopTheme.colors.onStage)
                     }
                 }
             }

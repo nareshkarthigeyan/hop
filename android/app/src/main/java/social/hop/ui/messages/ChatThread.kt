@@ -1087,8 +1087,8 @@ private fun Bubble(
     } else {
         RoundedCornerShape(topStart = if (startsGroup) big else small, topEnd = big, bottomEnd = big, bottomStart = if (endsGroup) big else small)
     }
-    val ink = if (m.fromMe) c.background else c.text
-    val fill = if (m.fromMe) c.text.copy(alpha = if (pending) 0.6f else 1f) else c.raised
+    val ink = if (m.fromMe) c.onBubbleMine else c.onBubbleTheirs
+    val fill = if (m.fromMe) c.bubbleMine.copy(alpha = if (pending) 0.6f else 1f) else c.bubbleTheirs
     if (m.removed) {
         Text(
             "Message removed",
@@ -1306,14 +1306,14 @@ private fun ChatPhoto(media: ChatMedia, shape: RoundedCornerShape) {
         }
         // A GIF plays over its first frame once its frames are ready.
         moving?.let { Image(it, "GIF", Modifier.fillMaxSize().testTag("chat-gif"), contentScale = ContentScale.Crop) }
-        if (decoded == null && slow) ThinSpinner(18.dp, Color.White)
+        if (decoded == null && slow) ThinSpinner(18.dp, HopTheme.colors.onStage)
     }
     if (open && bitmap != null) {
         Dialog(onDismissRequest = { open = false }, properties = androidx.compose.ui.window.DialogProperties(
             usePlatformDefaultWidth = false,
         )) {
             Box(
-                Modifier.fillMaxSize().background(Color.Black).clickable { open = false }.testTag("chat-photo-viewer"),
+                Modifier.fillMaxSize().background(HopTheme.colors.stage).clickable { open = false }.testTag("chat-photo-viewer"),
                 contentAlignment = Alignment.Center,
             ) {
                 if (moving != null) {
@@ -1425,7 +1425,7 @@ private fun SharedPostCard(post: SharedPost, ink: Color, onOpen: () -> Unit, onA
             Avatar(post.author, 20.dp)
             Spacer(Modifier.width(6.dp))
             Text(post.author.name, style = HopTheme.type.caption.copy(fontWeight = FontWeight.Medium), color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, false))
-            Text(" @${post.author.handle}", style = HopTheme.type.caption, color = ink.copy(alpha = 0.6f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(" @${post.author.handle}", style = HopTheme.meta(HopTheme.type.caption), color = ink.copy(alpha = 0.6f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (post.text.isNotEmpty()) {
             Text(post.text, style = HopTheme.type.callout, color = ink, maxLines = 6, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
@@ -1751,4 +1751,4 @@ fun ChatSearchBar(state: ChatThreadState, onQuery: (String) -> Unit, onOlder: ()
 
 /** Kept for the time divider used by both chat screens. */
 @Composable
-internal fun ChatTime(ts: Long) = Text(Format.chat(ts, LocalNow.current), style = HopTheme.type.caption, color = HopTheme.colors.secondary)
+internal fun ChatTime(ts: Long) = Text(Format.chat(ts, LocalNow.current), style = HopTheme.meta(HopTheme.type.caption), color = HopTheme.colors.secondary)

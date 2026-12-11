@@ -245,10 +245,10 @@ fun FileCardBody(
                 androidx.compose.foundation.Image(thumb, o.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                 if (moving) {
                     Box(Modifier.fillMaxSize().background(c.scrim.copy(alpha = 0.35f)))
-                    ProgressRing(t!!.progress, 44.dp, Color.White)
+                    ProgressRing(t!!.progress, 44.dp, HopTheme.colors.onStage)
                 } else if (kind == FileKind.Video) {
-                    Box(Modifier.size(40.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f)), contentAlignment = Alignment.Center) {
-                        Icon(HopIcons.Play, "Video", tint = Color.White, modifier = Modifier.size(18.dp))
+                    Box(Modifier.size(40.dp).clip(CircleShape).background(HopTheme.colors.stage.copy(alpha = 0.45f)), contentAlignment = Alignment.Center) {
+                        Icon(HopIcons.Play, "Video", tint = HopTheme.colors.onStage, modifier = Modifier.size(18.dp))
                     }
                 }
             }

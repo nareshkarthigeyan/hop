@@ -219,7 +219,7 @@ private fun YouTubeCard(kind: LinkKind.YouTubeVideo, modifier: Modifier) {
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
-                .background(Color.Black),
+                .background(HopTheme.colors.stage),
             contentAlignment = Alignment.Center,
         ) {
             if (playing) {
@@ -237,7 +237,7 @@ private fun YouTubeCard(kind: LinkKind.YouTubeVideo, modifier: Modifier) {
             Box(
                 Modifier
                     .fillMaxSize()
-                    .clickable(remember { MutableInteractionSource() }, ripple(color = Color.White), role = Role.Button) {
+                    .clickable(remember { MutableInteractionSource() }, ripple(color = HopTheme.colors.onStage), role = Role.Button) {
                         haptics.tick()
                         social.hop.ui.video.InlinePlayback.current.value = key
                     }
@@ -246,10 +246,10 @@ private fun YouTubeCard(kind: LinkKind.YouTubeVideo, modifier: Modifier) {
                 contentAlignment = Alignment.Center,
             ) {
                 Box(
-                    Modifier.size(56.dp).background(Color.Black.copy(alpha = 0.62f), CircleShape),
+                    Modifier.size(56.dp).background(HopTheme.colors.stage.copy(alpha = 0.62f), CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(HopIcons.Play, null, Modifier.size(26.dp).padding(start = 2.dp), tint = Color.White)
+                    Icon(HopIcons.Play, null, Modifier.size(26.dp).padding(start = 2.dp), tint = HopTheme.colors.onStage)
                 }
             }
             }

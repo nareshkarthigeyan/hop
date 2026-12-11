@@ -255,7 +255,12 @@ fun HopTopBar(
     titleContent: (@Composable () -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
-    val c = HopTheme.colors
+    // Desktop paints its bars blue: the bar's content sees the bar as its page.
+    val c = HopTheme.colors.onBarColors()
+    androidx.compose.runtime.CompositionLocalProvider(
+        social.hop.ui.theme.LocalHopColors provides c,
+        androidx.compose.material3.LocalContentColor provides c.text,
+    ) {
     Column(modifier.fillMaxWidth().background(c.background).windowInsetsPadding(WindowInsets.statusBars)) {
         Box(Modifier.fillMaxWidth().height(52.dp)) {
             Row(
@@ -304,6 +309,7 @@ fun HopTopBar(
             }
         }
         if (showDivider) Hairline()
+    }
     }
 }
 

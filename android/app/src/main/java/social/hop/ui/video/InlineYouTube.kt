@@ -150,7 +150,7 @@ fun InlineYouTube(kind: LinkKind.YouTubeVideo, modifier: Modifier, onFullscreen:
         onDispose { lifecycle.removeObserver(observer) }
     }
 
-    Box(modifier.background(Color.Black).onGloballyPositioned { overlay.place(it) }.testTag("youtube-inline"))
+    Box(modifier.background(HopTheme.colors.stage).onGloballyPositioned { overlay.place(it) }.testTag("youtube-inline"))
 }
 
 /** Hop's controls over the playing video. [js] runs a statement against the page's `player`. */
@@ -187,31 +187,31 @@ private fun PlayerControls(state: InlinePlayerState, js: (String) -> Unit, onFul
 
         val err = state.error
         if (err != null) {
-            Column(Modifier.fillMaxSize().background(Color.Black).padding(16.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.fillMaxSize().background(HopTheme.colors.stage).padding(16.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
                     if (err == 101 || err == 150) "This video can't play outside YouTube." else "This video can't play right now.",
-                    style = HopTheme.type.callout, color = Color.White,
+                    style = HopTheme.type.callout, color = HopTheme.colors.onStage,
                 )
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "Open in YouTube", style = HopTheme.type.label, color = Color.White,
-                    modifier = Modifier.background(Color.White.copy(alpha = 0.18f), CircleShape).clickable(onClick = onOpenInYouTube)
+                    "Open in YouTube", style = HopTheme.type.label, color = HopTheme.colors.onStage,
+                    modifier = Modifier.background(HopTheme.colors.onStage.copy(alpha = 0.18f), CircleShape).clickable(onClick = onOpenInYouTube)
                         .padding(horizontal = 14.dp, vertical = 8.dp),
                 )
             }
             return@BoxWithConstraints
         }
 
-        if (state.buffering && !chrome) Box(Modifier.align(Alignment.Center)) { ThinSpinner(28.dp, Color.White) }
+        if (state.buffering && !chrome) Box(Modifier.align(Alignment.Center)) { ThinSpinner(28.dp, HopTheme.colors.onStage) }
 
         AnimatedVisibility(chrome || !state.playing, Modifier.fillMaxSize(), enter = fadeIn(), exit = fadeOut()) {
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f))) {
+            Box(Modifier.fillMaxSize().background(HopTheme.colors.stage.copy(alpha = 0.32f))) {
                 // Centre: play, pause or replay.
                 Box(
                     Modifier
                         .align(Alignment.Center)
                         .size(56.dp)
-                        .background(Color.Black.copy(alpha = 0.55f), CircleShape)
+                        .background(HopTheme.colors.stage.copy(alpha = 0.55f), CircleShape)
                         .clickable {
                             when {
                                 state.ended -> js("player.seekTo(0,true);player.playVideo()")
@@ -225,10 +225,10 @@ private fun PlayerControls(state: InlinePlayerState, js: (String) -> Unit, onFul
                     contentAlignment = Alignment.Center,
                 ) {
                     when {
-                        !state.ready -> ThinSpinner(24.dp, Color.White)
-                        state.ended -> Icon(HopIcons.Replay, null, Modifier.size(26.dp), tint = Color.White)
-                        state.playing -> Icon(HopIcons.Pause, null, Modifier.size(26.dp), tint = Color.White)
-                        else -> Icon(HopIcons.Play, null, Modifier.size(26.dp).padding(start = 2.dp), tint = Color.White)
+                        !state.ready -> ThinSpinner(24.dp, HopTheme.colors.onStage)
+                        state.ended -> Icon(HopIcons.Replay, null, Modifier.size(26.dp), tint = HopTheme.colors.onStage)
+                        state.playing -> Icon(HopIcons.Pause, null, Modifier.size(26.dp), tint = HopTheme.colors.onStage)
+                        else -> Icon(HopIcons.Play, null, Modifier.size(26.dp).padding(start = 2.dp), tint = HopTheme.colors.onStage)
                     }
                 }
 
@@ -238,7 +238,7 @@ private fun PlayerControls(state: InlinePlayerState, js: (String) -> Unit, onFul
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
                             "${clock(state.position)} / ${clock(state.duration)}",
-                            style = HopTheme.type.caption.copy(fontWeight = FontWeight.Medium), color = Color.White,
+                            style = HopTheme.type.caption.copy(fontWeight = FontWeight.Medium), color = HopTheme.colors.onStage,
                         )
                         Spacer(Modifier.weight(1f))
                         PlayerButton(if (state.muted) HopIcons.Muted else HopIcons.Speaker, if (state.muted) "Unmute" else "Mute", "youtube-mute") {
@@ -376,7 +376,7 @@ private fun PlayerButton(icon: androidx.compose.ui.graphics.vector.ImageVector, 
     Box(
         Modifier.size(36.dp).clickable(onClick = onClick).semantics { contentDescription = label }.testTag(tag),
         contentAlignment = Alignment.Center,
-    ) { Icon(icon, null, Modifier.size(20.dp), tint = Color.White) }
+    ) { Icon(icon, null, Modifier.size(20.dp), tint = HopTheme.colors.onStage) }
 }
 
 /** A thin bar: tap or drag to seek. Dragging shows where you'll land and seeks on release. */
@@ -409,8 +409,8 @@ private fun SeekBar(state: InlinePlayerState, onSeek: (Float) -> Unit) {
         ) {
             val shown = drag ?: state.position
             val played = if (dur > 0f) (shown / dur).coerceIn(0f, 1f) else 0f
-            Box(Modifier.align(Alignment.CenterStart).fillMaxWidth().height(3.dp).background(Color.White.copy(alpha = 0.3f)))
-            Box(Modifier.align(Alignment.CenterStart).fillMaxWidth(state.loaded).height(3.dp).background(Color.White.copy(alpha = 0.5f)))
+            Box(Modifier.align(Alignment.CenterStart).fillMaxWidth().height(3.dp).background(HopTheme.colors.onStage.copy(alpha = 0.3f)))
+            Box(Modifier.align(Alignment.CenterStart).fillMaxWidth(state.loaded).height(3.dp).background(HopTheme.colors.onStage.copy(alpha = 0.5f)))
             Box(Modifier.align(Alignment.CenterStart).fillMaxWidth(played).height(3.dp).background(HopTheme.colors.accent))
             Row(Modifier.align(Alignment.CenterStart)) {
                 Spacer(Modifier.width(with(androidx.compose.ui.platform.LocalDensity.current) { (played * w).toDp() } - 6.dp))

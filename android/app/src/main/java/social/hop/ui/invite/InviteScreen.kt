@@ -329,8 +329,8 @@ fun QrCode(text: String, modifier: Modifier = Modifier) {
     val c = HopTheme.colors
     val matrix = remember(text) { InviteQr.encode(text) }
     // QR codes must stay dark-on-light to scan reliably, so the plate is always paper.
-    val ink = Color(0xFF111214)
-    val paper = Color(0xFFFAF8F5)
+    val ink = social.hop.ui.theme.Fixed.QrInk
+    val paper = social.hop.ui.theme.Fixed.QrPaper
     Box(modifier.semantics { contentDescription = "Invite QR code" }, contentAlignment = Alignment.Center) {
         Canvas(
             Modifier
@@ -368,9 +368,9 @@ private fun QrMark(modifier: Modifier) {
     Canvas(modifier) {
         val c = Offset(size.width / 2, size.height / 2)
         val outer = size.minDimension / 2
-        drawCircle(Color(0xFFFAF8F5), outer, c)
+        drawCircle(social.hop.ui.theme.Fixed.QrPaper, outer, c)
         val disc = outer * 0.86f
-        drawCircle(Color(0xFF141414), disc, c)
+        drawCircle(social.hop.ui.theme.Fixed.QrMarkDisc, disc, c)
         // As in the icon: heads 1.5 r apart, outer edges at 86% of the disc.
         val r = disc * 0.86f / 1.75f
         val left = Offset(c.x - 0.75f * r, c.y)
