@@ -104,6 +104,16 @@ private fun AccountSettings() {
         }
         SettingsNavRow("Edit profile", "Name, photo, bio, privacy and layout", tag = "settings-edit-profile") { nav.go(Routes.EDIT_PROFILE) }
 
+        // multi-device (#126): a linked device has no account key, so no backup words and no
+        // deleting the account here; both are on the main device.
+        val backend = social.hop.ui.common.LocalAppContainer.current.backend
+        val linked by androidx.compose.runtime.produceState(false, backend) { value = runCatching { backend.isLinkedDevice() }.getOrDefault(false) }
+        if (linked) {
+            SettingsFootnote(
+                "${DeviceWords.thisDeviceCap} is linked to your account on your main device. Backup words and deleting the account are there.",
+                Modifier.padding(top = Space.m).testTag("linked-account-note"),
+            )
+        } else {
         SettingsHeader("Backup words")
         SettingsFootnote("You are a key pair on ${DeviceWords.thisDevice}. There's no password and no account to recover: these 24 words are the only backup.")
         BackupWarning()
@@ -155,17 +165,24 @@ private fun AccountSettings() {
                 }
             }
         }
+        }
         SettingsFootnote("Your node id and other technical details are in Advanced.", Modifier.padding(top = Space.m))
 
-        if (social.hop.Edition.store == social.hop.Edition.STORE_DESKTOP) ThisComputer()
+        // multi-device (#126)
+        SettingsHeader("Devices")
+        SettingsNavRow("Devices", "Use Hop on a computer, tablet or another phone", tag = "settings-devices") { nav.go(SettingsRoutes.DEVICES) }
+        // A linked computer signs out in Devices (the main device is told).
+        if (social.hop.Edition.store == social.hop.Edition.STORE_DESKTOP && !linked) ThisComputer()
 
         // account: delete account.
-        SettingsHeader("Delete account")
-        SettingsDestructiveRow(
-            "Delete account",
-            "Deletes your posts, removes all your friends and erases Hop from ${DeviceWords.thisDevice}",
-            tag = "settings-delete-account",
-        ) { nav.go(SettingsRoutes.DELETE_ACCOUNT) }
+        if (!linked) {
+            SettingsHeader("Delete account")
+            SettingsDestructiveRow(
+                "Delete account",
+                "Deletes your posts, removes all your friends and erases Hop from ${DeviceWords.thisDevice}",
+                tag = "settings-delete-account",
+            ) { nav.go(SettingsRoutes.DELETE_ACCOUNT) }
+        }
     }
 }
 
@@ -570,12 +587,11 @@ private fun ThisComputer() {
     val c = HopTheme.colors
     var confirm by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     SettingsHeader("This computer")
-    SettingsWarningCard(
-        title = "Use this account on one device at a time",
-        body = "An account's key is also its network address, so a phone and a computer online with the same account " +
-            "keep knocking each other offline. Until Hop can link devices, give this computer its own account and " +
-            "connect the two with an invite.",
-        modifier = Modifier.padding(horizontal = Space.page).testTag("same-account-warning"),
+    // multi-device (#126): linking replaced the old "one device at a time" warning. Restoring the
+    // same backup words on two devices still doesn't work: say so, briefly.
+    SettingsFootnote(
+        "To use your account here and on another device, link them in Devices. Don't restore the same backup words on two devices.",
+        Modifier.testTag("same-words-note"),
     )
     SettingsDestructiveRow(
         "Sign out",

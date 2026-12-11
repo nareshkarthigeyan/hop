@@ -28,6 +28,9 @@ pub const HELLO_FLAG_GROUP_RECEIPTS: u32 = 4;
 /// 0.7+: this node understands [`Frame::Typing`]. Never send `Typing` to a
 /// peer whose Hello lacks it (same reason as above).
 pub const HELLO_FLAG_TYPING: u32 = 8;
+/// 0.10+ (#126): this node understands device lists, device feeds and device peers
+/// (it maps a linked device's key to its account).
+pub const HELLO_FLAG_DEVICES: u32 = 16;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Frame {

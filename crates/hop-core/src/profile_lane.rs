@@ -130,6 +130,9 @@ impl HopNode {
     /// who holds the current epoch is no longer a friend (or there is none
     /// yet). Also grants friends whatever older epochs they lack.
     pub(crate) fn friend_epoch(&self) -> Result<(u32, [u8; 32]), HopError> {
+        if self.is_linked() {
+            return Err(HopError::invalid("do this on your main device"));
+        }
         let _g = lock(&FRIEND_KEYS);
         let me = self.inner.me;
         let friends = self.my_friends()?;
@@ -167,7 +170,7 @@ impl HopNode {
     /// epoch). Does nothing until I have sealed something, or while
     /// restoring. Errors are logged: this runs in the background.
     pub(crate) fn sync_friend_keys(&self) {
-        if self.is_restoring() {
+        if self.is_restoring() || self.is_linked() {
             return;
         }
         match self.store().my_friend_epochs() {

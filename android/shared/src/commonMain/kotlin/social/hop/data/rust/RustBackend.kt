@@ -71,7 +71,7 @@ class RustBackend(
 
     private val listener = object : HopListener {
         override fun onEvent(event: CoreEvent) {
-            RustV02.event(event)?.let { _events.tryEmit(it) }
+            (RustV02.event(event) ?: RustDevices.event(event))?.let { _events.tryEmit(it) }
         }
     }
 
@@ -472,6 +472,34 @@ class RustBackend(
     override suspend fun archivePost(id: MsgId) = call { RustFeed.archivePost(this, id) }
     override suspend fun unarchivePost(id: MsgId) = call { RustFeed.unarchivePost(this, id) }
     override suspend fun archivedPosts(limit: Int, beforeTs: Long?): List<Post> = call { RustFeed.archivedPosts(this, limit, beforeTs) }
+
+    // ---- multi-device (#126; mapped in RustDevices) -----------------------
+
+    override suspend fun isLinkedDevice(): Boolean = call { RustDevices.isLinked(this) }
+    override suspend fun linkCode(): String = call { RustDevices.linkCode(this) }
+    override suspend fun linkApprove(device: String, history: Int, session: social.hop.data.SessionChoice) =
+        call { RustDevices.approve(this, device, history, session) }
+    override suspend fun linkDeny(device: String) = call { RustDevices.deny(this, device) }
+    override suspend fun devices(): List<social.hop.data.DeviceInfo> = call { RustDevices.devices(this) }
+    override suspend fun deviceRevoke(device: String) = call { RustDevices.revoke(this, device) }
+    override suspend fun deviceRename(device: String, name: String) = call { RustDevices.rename(this, device, name) }
+    override suspend fun deviceSession(device: String, session: social.hop.data.SessionChoice) =
+        call { RustDevices.session(this, device, session) }
+    override suspend fun handoverStart(device: String) = call { RustDevices.handoverStart(this, device) }
+    override suspend fun handoverCancel() = call { RustDevices.handoverCancel(this) }
+    override suspend fun sessionLeftMs(): Long? = call { RustDevices.sessionLeft(this) }
+    override suspend fun appUsed() { runCatching { call { RustDevices.appUsed(this) } } }
+    override suspend fun appClosing(): Boolean = runCatching { call { RustDevices.appClosing(this) } }.getOrDefault(false)
+    override suspend fun signOutDevice() = call { RustDevices.signOut(this) }
+    override suspend fun pendingRequests(): List<social.hop.data.PendingRequest> = call { RustDevices.pending(this) }
+    override suspend fun retryRequest(id: String) = call { RustDevices.retry(this, id) }
+    override suspend fun discardRequest(id: String) = call { RustDevices.discard(this, id) }
+    override suspend fun linkPrepare(code: String): social.hop.data.LinkPreview = withContext(io) {
+        dataDir.mkdirs()
+        guard { RustDevices.prepare(dataDir.path, code.trim()) }
+    }
+    override suspend fun linkThisDevice(code: String, name: String, kind: Int, config: NodeConfig): Profile =
+        openWith(replace = true) { RustDevices.link(dataDir.path, code.trim(), name, kind, config.toCore()) }
 
     // ---- plumbing --------------------------------------------------------
 

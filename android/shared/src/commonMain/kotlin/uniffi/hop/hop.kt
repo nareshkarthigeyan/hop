@@ -795,6 +795,8 @@ internal object IntegrityCheckingUniffiLib {
     }
 
     internal fun ensureInitialized() = Unit
+    external fun uniffi_hop_core_checksum_func_link_prepare(
+    ): Int
     external fun uniffi_hop_core_checksum_func_has_identity(
     ): Int
     external fun uniffi_hop_core_checksum_func_parse_invite(
@@ -900,6 +902,46 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_hop_core_checksum_method_hopnode_chat_card_send(
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_nudge_with(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_app_closing(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_app_used(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_device_rename(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_device_revoke(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_device_session(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_devices(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_discard_request(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_handover_cancel(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_handover_force_activate(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_handover_pending(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_handover_start(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_handover_target(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_is_linked_device(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_link_approve(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_link_code(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_link_deny(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_pending_requests(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_retry_request(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_session_left_ms(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_sign_out_device(
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_file_accept(
     ): Int
@@ -1179,6 +1221,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_view_once_open(
     ): Int
+    external fun uniffi_hop_core_checksum_constructor_hopnode_link(
+    ): Int
     external fun uniffi_hop_core_checksum_constructor_hopnode_open(
     ): Int
     external fun uniffi_hop_core_checksum_constructor_hopnode_restore(
@@ -1220,6 +1264,8 @@ internal object UniffiLib {
     ): Long
     external fun uniffi_hop_core_fn_free_hopnode(`handle`: Long,uniffi_out_err: Pointer, 
     ): Unit
+    external fun uniffi_hop_core_fn_constructor_hopnode_link(`dataDir`: RustBuffer.ByValue,`code`: RustBuffer.ByValue,`name`: RustBuffer.ByValue,`kind`: Byte,`config`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Long
     external fun uniffi_hop_core_fn_constructor_hopnode_open(`dataDir`: RustBuffer.ByValue,`config`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Long
     external fun uniffi_hop_core_fn_constructor_hopnode_restore(`dataDir`: RustBuffer.ByValue,`mnemonic`: RustBuffer.ByValue,`config`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -1322,6 +1368,46 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_hop_core_fn_method_hopnode_nudge_with(`ptr`: Long,`feed`: RustBuffer.ByValue,`kind`: Byte,`data`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Long
+    external fun uniffi_hop_core_fn_method_hopnode_app_closing(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): Byte
+    external fun uniffi_hop_core_fn_method_hopnode_app_used(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_hop_core_fn_method_hopnode_device_rename(`ptr`: Long,`device`: RustBuffer.ByValue,`name`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_hop_core_fn_method_hopnode_device_revoke(`ptr`: Long,`device`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_hop_core_fn_method_hopnode_device_session(`ptr`: Long,`device`: RustBuffer.ByValue,`session`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_hop_core_fn_method_hopnode_devices(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_hop_core_fn_method_hopnode_discard_request(`ptr`: Long,`id`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_hop_core_fn_method_hopnode_handover_cancel(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_hop_core_fn_method_hopnode_handover_force_activate(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_hop_core_fn_method_hopnode_handover_pending(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): Byte
+    external fun uniffi_hop_core_fn_method_hopnode_handover_start(`ptr`: Long,`device`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_hop_core_fn_method_hopnode_handover_target(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_hop_core_fn_method_hopnode_is_linked_device(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): Byte
+    external fun uniffi_hop_core_fn_method_hopnode_link_approve(`ptr`: Long,`device`: RustBuffer.ByValue,`history`: Byte,`session`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_hop_core_fn_method_hopnode_link_code(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_hop_core_fn_method_hopnode_link_deny(`ptr`: Long,`device`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_hop_core_fn_method_hopnode_pending_requests(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_hop_core_fn_method_hopnode_retry_request(`ptr`: Long,`id`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_hop_core_fn_method_hopnode_session_left_ms(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_hop_core_fn_method_hopnode_sign_out_device(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): Unit
     external fun uniffi_hop_core_fn_method_hopnode_file_accept(`ptr`: Long,`chat`: RustBuffer.ByValue,`card`: RustBuffer.ByValue,`fd`: Int,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_hop_core_fn_method_hopnode_file_accept_path(`ptr`: Long,`chat`: RustBuffer.ByValue,`card`: RustBuffer.ByValue,`path`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -1604,6 +1690,8 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_hop_core_fn_init_callback_vtable_hoplistener(`vtable`: UniffiVTableCallbackInterfaceHopListener,
     ): Unit
+    external fun uniffi_hop_core_fn_func_link_prepare(`dataDir`: RustBuffer.ByValue,`code`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_hop_core_fn_func_has_identity(`dataDir`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Byte
     external fun uniffi_hop_core_fn_func_parse_invite(`code`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -1731,6 +1819,9 @@ private fun uniffiCheckContractApiVersion(lib: IntegrityCheckingUniffiLib) {
 }
 @Suppress("UNUSED_PARAMETER")
 private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
+    if ((lib.uniffi_hop_core_checksum_func_link_prepare() and 0xFFFF) != 11408) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_hop_core_checksum_func_has_identity() and 0xFFFF) != 19611) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1888,6 +1979,66 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_nudge_with() and 0xFFFF) != 32099) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_app_closing() and 0xFFFF) != 4314) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_app_used() and 0xFFFF) != 21035) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_device_rename() and 0xFFFF) != 24095) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_device_revoke() and 0xFFFF) != 33373) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_device_session() and 0xFFFF) != 49513) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_devices() and 0xFFFF) != 56366) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_discard_request() and 0xFFFF) != 8953) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_handover_cancel() and 0xFFFF) != 4093) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_handover_force_activate() and 0xFFFF) != 3948) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_handover_pending() and 0xFFFF) != 33087) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_handover_start() and 0xFFFF) != 65239) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_handover_target() and 0xFFFF) != 17742) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_is_linked_device() and 0xFFFF) != 51923) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_link_approve() and 0xFFFF) != 10376) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_link_code() and 0xFFFF) != 39485) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_link_deny() and 0xFFFF) != 38426) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_pending_requests() and 0xFFFF) != 17498) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_retry_request() and 0xFFFF) != 29016) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_session_left_ms() and 0xFFFF) != 1650) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_sign_out_device() and 0xFFFF) != 18782) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_file_accept() and 0xFFFF) != 46440) {
@@ -2305,6 +2456,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_view_once_open() and 0xFFFF) != 39485) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_constructor_hopnode_link() and 0xFFFF) != 17697) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_constructor_hopnode_open() and 0xFFFF) != 63211) {
@@ -3160,6 +3314,107 @@ public interface HopNodeInterface {
      * every [`WAR_REPLY_GAP_MS`] (nudge wars). Returns when it was sent.
      */
     fun `nudgeWith`(`feed`: kotlin.String, `kind`: kotlin.UByte, `data`: kotlin.ByteArray): kotlin.Long
+    
+    /**
+     * linked: the app is closing; signs out if the session says so. True if it did.
+     */
+    fun `appClosing`(): kotlin.Boolean
+    
+    /**
+     * linked: the user is using the app (resets the idle limit).
+     */
+    fun `appUsed`()
+    
+    /**
+     * Names a device of my account (the main device too).
+     */
+    fun `deviceRename`(`device`: kotlin.String, `name`: kotlin.String)
+    
+    /**
+     * main: signs a linked device out (it erases itself when it hears; its key stops
+     * counting at once).
+     */
+    fun `deviceRevoke`(`device`: kotlin.String)
+    
+    /**
+     * Sets how long a linked device stays signed in. The main device may set any policy; a
+     * linked device only a stricter one for itself.
+     */
+    fun `deviceSession`(`device`: kotlin.String, `session`: SessionView)
+    
+    /**
+     * The devices of my account, main device first.
+     */
+    fun `devices`(): List<DeviceView>
+    
+    fun `discardRequest`(`id`: kotlin.String)
+    
+    /**
+     * main: cancels a handover that has not handed the key over yet.
+     */
+    fun `handoverCancel`()
+    
+    /**
+     * linked: "My old device is gone: use this device as main". Only after an interrupted
+     * handover; like restoring backup words, the old device must never write again.
+     */
+    fun `handoverForceActivate`()
+    
+    /**
+     * linked: holds the account key from an interrupted handover (the old main device
+     * deleted its copy but `Go` never came).
+     */
+    fun `handoverPending`(): kotlin.Boolean
+    
+    /**
+     * main: moves the main role to linked device `device` (both online). Blocks until done;
+     * this installation then erases itself (link it again to keep using it).
+     */
+    fun `handoverStart`(`device`: kotlin.String)
+    
+    /**
+     * main: the device the main role is being moved to, while frozen.
+     */
+    fun `handoverTarget`(): kotlin.String?
+    
+    /**
+     * This app is a linked device (not the main device).
+     */
+    fun `isLinkedDevice`(): kotlin.Boolean
+    
+    /**
+     * main: lets a device that asked to link in (after the user compared the digits).
+     * `history`: 0 none, 1 the last 3 months, 2 everything.
+     */
+    fun `linkApprove`(`device`: kotlin.String, `history`: kotlin.UByte, `session`: SessionView)
+    
+    /**
+     * main: a one-time code (and QR payload) for linking a new device; valid 10 minutes.
+     * Needs the network running.
+     */
+    fun `linkCode`(): kotlin.String
+    
+    fun `linkDeny`(`device`: kotlin.String)
+    
+    /**
+     * linked: requests the main device has not done yet, or that failed.
+     */
+    fun `pendingRequests`(): List<PendingRequestView>
+    
+    /**
+     * linked: sends a failed request again (as a new request).
+     */
+    fun `retryRequest`(`id`: kotlin.String)
+    
+    /**
+     * linked: milliseconds until this device signs itself out (`None`: no limit).
+     */
+    fun `sessionLeftMs`(): kotlin.Long?
+    
+    /**
+     * linked: signs this device out and erases it.
+     */
+    fun `signOutDevice`()
     
     /**
      * money lane: accepts the offer on `card` from `chat`, writing into `fd` (opened for
@@ -4882,6 +5137,341 @@ open class HopNode: Disposable, AutoCloseable, HopNodeInterface
     }
     )
     }
+    
+
+    
+    /**
+     * linked: the app is closing; signs out if the session says so. True if it did.
+     */override fun `appClosing`(): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_app_closing(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * linked: the user is using the app (resets the idle limit).
+     */override fun `appUsed`()
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_app_used(
+        it,
+        _status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Names a device of my account (the main device too).
+     */
+    @Throws(HopException::class)override fun `deviceRename`(`device`: kotlin.String, `name`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_device_rename(
+        it,
+        
+        FfiConverterString.lower(`device`),
+        FfiConverterString.lower(`name`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * main: signs a linked device out (it erases itself when it hears; its key stops
+     * counting at once).
+     */
+    @Throws(HopException::class)override fun `deviceRevoke`(`device`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_device_revoke(
+        it,
+        
+        FfiConverterString.lower(`device`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Sets how long a linked device stays signed in. The main device may set any policy; a
+     * linked device only a stricter one for itself.
+     */
+    @Throws(HopException::class)override fun `deviceSession`(`device`: kotlin.String, `session`: SessionView)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_device_session(
+        it,
+        
+        FfiConverterString.lower(`device`),
+        FfiConverterTypeSessionView.lower(`session`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * The devices of my account, main device first.
+     */
+    @Throws(HopException::class)override fun `devices`(): List<DeviceView> {
+            return FfiConverterSequenceTypeDeviceView.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_devices(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    @Throws(HopException::class)override fun `discardRequest`(`id`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_discard_request(
+        it,
+        
+        FfiConverterString.lower(`id`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * main: cancels a handover that has not handed the key over yet.
+     */
+    @Throws(HopException::class)override fun `handoverCancel`()
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_handover_cancel(
+        it,
+        _status)
+}
+    }
+    
+    
+
+    
+    /**
+     * linked: "My old device is gone: use this device as main". Only after an interrupted
+     * handover; like restoring backup words, the old device must never write again.
+     */
+    @Throws(HopException::class)override fun `handoverForceActivate`()
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_handover_force_activate(
+        it,
+        _status)
+}
+    }
+    
+    
+
+    
+    /**
+     * linked: holds the account key from an interrupted handover (the old main device
+     * deleted its copy but `Go` never came).
+     */override fun `handoverPending`(): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_handover_pending(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * main: moves the main role to linked device `device` (both online). Blocks until done;
+     * this installation then erases itself (link it again to keep using it).
+     */
+    @Throws(HopException::class)override fun `handoverStart`(`device`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_handover_start(
+        it,
+        
+        FfiConverterString.lower(`device`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * main: the device the main role is being moved to, while frozen.
+     */override fun `handoverTarget`(): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_handover_target(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * This app is a linked device (not the main device).
+     */override fun `isLinkedDevice`(): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_is_linked_device(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * main: lets a device that asked to link in (after the user compared the digits).
+     * `history`: 0 none, 1 the last 3 months, 2 everything.
+     */
+    @Throws(HopException::class)override fun `linkApprove`(`device`: kotlin.String, `history`: kotlin.UByte, `session`: SessionView)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_link_approve(
+        it,
+        
+        FfiConverterString.lower(`device`),
+        FfiConverterUByte.lower(`history`),
+        FfiConverterTypeSessionView.lower(`session`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * main: a one-time code (and QR payload) for linking a new device; valid 10 minutes.
+     * Needs the network running.
+     */
+    @Throws(HopException::class)override fun `linkCode`(): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_link_code(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    @Throws(HopException::class)override fun `linkDeny`(`device`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_link_deny(
+        it,
+        
+        FfiConverterString.lower(`device`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * linked: requests the main device has not done yet, or that failed.
+     */
+    @Throws(HopException::class)override fun `pendingRequests`(): List<PendingRequestView> {
+            return FfiConverterSequenceTypePendingRequestView.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_pending_requests(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * linked: sends a failed request again (as a new request).
+     */
+    @Throws(HopException::class)override fun `retryRequest`(`id`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_retry_request(
+        it,
+        
+        FfiConverterString.lower(`id`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * linked: milliseconds until this device signs itself out (`None`: no limit).
+     */override fun `sessionLeftMs`(): kotlin.Long? {
+            return FfiConverterOptionalLong.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_session_left_ms(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * linked: signs this device out and erases it.
+     */
+    @Throws(HopException::class)override fun `signOutDevice`()
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_sign_out_device(
+        it,
+        _status)
+}
+    }
+    
     
 
     
@@ -7346,6 +7936,27 @@ open class HopNode: Disposable, AutoCloseable, HopNodeInterface
     companion object {
         
     /**
+     * Links this empty app to an account as a new device (see `link_prepare`). Blocks until
+     * the main device approves, then returns the node (not started).
+     */
+    @Throws(HopException::class) fun `link`(`dataDir`: kotlin.String, `code`: kotlin.String, `name`: kotlin.String, `kind`: kotlin.UByte, `config`: NodeConfig): HopNode {
+            return FfiConverterTypeHopNode.lift(
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_constructor_hopnode_link(
+    
+        
+        FfiConverterString.lower(`dataDir`),
+        FfiConverterString.lower(`code`),
+        FfiConverterString.lower(`name`),
+        FfiConverterUByte.lower(`kind`),
+        FfiConverterTypeNodeConfig.lower(`config`),_status)
+}
+    )
+    }
+    
+
+        
+    /**
      * Opens the node in `data_dir`, creating an identity if absent.
      */
     @Throws(HopException::class) fun `open`(`dataDir`: kotlin.String, `config`: NodeConfig): HopNode {
@@ -8600,6 +9211,97 @@ public object FfiConverterTypeDefaultPub: FfiConverterRustBuffer<DefaultPub> {
             FfiConverterString.write(value.`name`, buf)
             FfiConverterString.write(value.`invite`, buf)
             FfiConverterString.write(value.`feed`, buf)
+    }
+}
+
+
+
+/**
+ * A device of my account.
+ */
+data class DeviceView (
+    /**
+     * The device's key (the account key for the main device).
+     */
+    var `device`: kotlin.String
+    , 
+    var `name`: kotlin.String
+    , 
+    /**
+     * `hop_proto::devices::kind`: 0 phone, 1 tablet, 2 desktop, 3 web.
+     */
+    var `kind`: kotlin.UByte
+    , 
+    var `isMain`: kotlin.Boolean
+    , 
+    /**
+     * The device this app runs on.
+     */
+    var `thisDevice`: kotlin.Boolean
+    , 
+    var `addedMs`: kotlin.Long
+    , 
+    var `lastActiveMs`: kotlin.Long?
+    , 
+    /**
+     * Linked devices: how long they stay signed in.
+     */
+    var `session`: SessionView?
+    , 
+    /**
+     * When the session ends at the latest (age or idle limit), if ever.
+     */
+    var `endsMs`: kotlin.Long?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDeviceView: FfiConverterRustBuffer<DeviceView> {
+    override fun read(buf: ByteBuffer): DeviceView {
+        return DeviceView(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterUByte.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterOptionalLong.read(buf),
+            FfiConverterOptionalTypeSessionView.read(buf),
+            FfiConverterOptionalLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DeviceView) = (
+            FfiConverterString.allocationSize(value.`device`) +
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterUByte.allocationSize(value.`kind`) +
+            FfiConverterBoolean.allocationSize(value.`isMain`) +
+            FfiConverterBoolean.allocationSize(value.`thisDevice`) +
+            FfiConverterLong.allocationSize(value.`addedMs`) +
+            FfiConverterOptionalLong.allocationSize(value.`lastActiveMs`) +
+            FfiConverterOptionalTypeSessionView.allocationSize(value.`session`) +
+            FfiConverterOptionalLong.allocationSize(value.`endsMs`)
+    )
+
+    override fun write(value: DeviceView, buf: ByteBuffer) {
+            FfiConverterString.write(value.`device`, buf)
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterUByte.write(value.`kind`, buf)
+            FfiConverterBoolean.write(value.`isMain`, buf)
+            FfiConverterBoolean.write(value.`thisDevice`, buf)
+            FfiConverterLong.write(value.`addedMs`, buf)
+            FfiConverterOptionalLong.write(value.`lastActiveMs`, buf)
+            FfiConverterOptionalTypeSessionView.write(value.`session`, buf)
+            FfiConverterOptionalLong.write(value.`endsMs`, buf)
     }
 }
 
@@ -10268,6 +10970,53 @@ public object FfiConverterTypeLinkHealth: FfiConverterRustBuffer<LinkHealth> {
 
 
 
+/**
+ * What a new device shows while linking.
+ */
+data class LinkPreview (
+    /**
+     * The account being linked to.
+     */
+    var `account`: kotlin.String
+    , 
+    /**
+     * Six digits, also shown on the main device's approval sheet.
+     */
+    var `confirmCode`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeLinkPreview: FfiConverterRustBuffer<LinkPreview> {
+    override fun read(buf: ByteBuffer): LinkPreview {
+        return LinkPreview(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: LinkPreview) = (
+            FfiConverterString.allocationSize(value.`account`) +
+            FfiConverterString.allocationSize(value.`confirmCode`)
+    )
+
+    override fun write(value: LinkPreview, buf: ByteBuffer) {
+            FfiConverterString.write(value.`account`, buf)
+            FfiConverterString.write(value.`confirmCode`, buf)
+    }
+}
+
+
+
 data class LiveGroupCall (
     /**
      * The call's session (24 hex); dial members with `call_start_session` to join.
@@ -10706,6 +11455,65 @@ public object FfiConverterTypePendingGroupJoinView: FfiConverterRustBuffer<Pendi
             FfiConverterString.write(value.`name`, buf)
             FfiConverterBoolean.write(value.`approval`, buf)
             FfiConverterLong.write(value.`requestedAt`, buf)
+    }
+}
+
+
+
+/**
+ * A request this linked device made that the main device has not done yet (or that failed).
+ */
+data class PendingRequestView (
+    var `id`: kotlin.String
+    , 
+    var `createdMs`: kotlin.Long
+    , 
+    var `failed`: kotlin.Boolean
+    , 
+    var `reason`: kotlin.String?
+    , 
+    /**
+     * A short description ("Post", "Message", ...).
+     */
+    var `summary`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypePendingRequestView: FfiConverterRustBuffer<PendingRequestView> {
+    override fun read(buf: ByteBuffer): PendingRequestView {
+        return PendingRequestView(
+            FfiConverterString.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: PendingRequestView) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterLong.allocationSize(value.`createdMs`) +
+            FfiConverterBoolean.allocationSize(value.`failed`) +
+            FfiConverterOptionalString.allocationSize(value.`reason`) +
+            FfiConverterString.allocationSize(value.`summary`)
+    )
+
+    override fun write(value: PendingRequestView, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterLong.write(value.`createdMs`, buf)
+            FfiConverterBoolean.write(value.`failed`, buf)
+            FfiConverterOptionalString.write(value.`reason`, buf)
+            FfiConverterString.write(value.`summary`, buf)
     }
 }
 
@@ -11527,6 +12335,52 @@ public object FfiConverterTypeSearchResults: FfiConverterRustBuffer<SearchResult
     override fun write(value: SearchResults, buf: ByteBuffer) {
             FfiConverterSequenceTypeProfileView.write(value.`people`, buf)
             FfiConverterSequenceTypePostView.write(value.`posts`, buf)
+    }
+}
+
+
+
+/**
+ * A session policy in days (0 = no limit).
+ */
+data class SessionView (
+    var `maxAgeDays`: kotlin.UInt
+    , 
+    var `idleDays`: kotlin.UInt
+    , 
+    var `signOutOnClose`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSessionView: FfiConverterRustBuffer<SessionView> {
+    override fun read(buf: ByteBuffer): SessionView {
+        return SessionView(
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: SessionView) = (
+            FfiConverterUInt.allocationSize(value.`maxAgeDays`) +
+            FfiConverterUInt.allocationSize(value.`idleDays`) +
+            FfiConverterBoolean.allocationSize(value.`signOutOnClose`)
+    )
+
+    override fun write(value: SessionView, buf: ByteBuffer) {
+            FfiConverterUInt.write(value.`maxAgeDays`, buf)
+            FfiConverterUInt.write(value.`idleDays`, buf)
+            FfiConverterBoolean.write(value.`signOutOnClose`, buf)
     }
 }
 
@@ -12409,6 +13263,60 @@ sealed class HopEvent {
         companion object
     }
     
+    /**
+     * multi-device (#126), main: a new device asks to link; show the digits and approve
+     * (`link_approve`) or decline (`link_deny`).
+     */
+    data class DeviceLinkRequest(
+        val `device`: kotlin.String, 
+        val `name`: kotlin.String, 
+        val `kind`: kotlin.UByte, 
+        val `confirmCode`: kotlin.String) : HopEvent()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * multi-device (#126): my devices or their sessions changed (`devices`).
+     */
+    object DevicesChanged : HopEvent()
+    
+    
+    /**
+     * multi-device (#126), linked: pending requests changed (`pending_requests`).
+     */
+    object DeviceRequestsChanged : HopEvent()
+    
+    
+    /**
+     * multi-device (#126): moving the main role (`handover_*`). "restart" means this device
+     * is the main device now: open the node again.
+     */
+    data class HandoverState(
+        val `state`: kotlin.String) : HopEvent()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * multi-device (#126), linked: this device signed out and erased itself; go back to
+     * the welcome screen.
+     */
+    data class Wiped(
+        val `reason`: kotlin.String) : HopEvent()
+        
+    {
+        
+
+        companion object
+    }
+    
 
     
 
@@ -12497,6 +13405,20 @@ public object FfiConverterTypeHopEvent : FfiConverterRustBuffer<HopEvent>{
                 FfiConverterTypeProfileView.read(buf),
                 )
             20 -> HopEvent.FileTransfer(
+                FfiConverterString.read(buf),
+                )
+            21 -> HopEvent.DeviceLinkRequest(
+                FfiConverterString.read(buf),
+                FfiConverterString.read(buf),
+                FfiConverterUByte.read(buf),
+                FfiConverterString.read(buf),
+                )
+            22 -> HopEvent.DevicesChanged
+            23 -> HopEvent.DeviceRequestsChanged
+            24 -> HopEvent.HandoverState(
+                FfiConverterString.read(buf),
+                )
+            25 -> HopEvent.Wiped(
                 FfiConverterString.read(buf),
                 )
             else -> throw RuntimeException("invalid enum value, something is very wrong!!")
@@ -12662,6 +13584,42 @@ public object FfiConverterTypeHopEvent : FfiConverterRustBuffer<HopEvent>{
                 + FfiConverterString.allocationSize(value.`id`)
             )
         }
+        is HopEvent.DeviceLinkRequest -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`device`)
+                + FfiConverterString.allocationSize(value.`name`)
+                + FfiConverterUByte.allocationSize(value.`kind`)
+                + FfiConverterString.allocationSize(value.`confirmCode`)
+            )
+        }
+        is HopEvent.DevicesChanged -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is HopEvent.DeviceRequestsChanged -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is HopEvent.HandoverState -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`state`)
+            )
+        }
+        is HopEvent.Wiped -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`reason`)
+            )
+        }
     }
 
     override fun write(value: HopEvent, buf: ByteBuffer) {
@@ -12782,6 +13740,32 @@ public object FfiConverterTypeHopEvent : FfiConverterRustBuffer<HopEvent>{
             is HopEvent.FileTransfer -> {
                 buf.putInt(20)
                 FfiConverterString.write(value.`id`, buf)
+                Unit
+            }
+            is HopEvent.DeviceLinkRequest -> {
+                buf.putInt(21)
+                FfiConverterString.write(value.`device`, buf)
+                FfiConverterString.write(value.`name`, buf)
+                FfiConverterUByte.write(value.`kind`, buf)
+                FfiConverterString.write(value.`confirmCode`, buf)
+                Unit
+            }
+            is HopEvent.DevicesChanged -> {
+                buf.putInt(22)
+                Unit
+            }
+            is HopEvent.DeviceRequestsChanged -> {
+                buf.putInt(23)
+                Unit
+            }
+            is HopEvent.HandoverState -> {
+                buf.putInt(24)
+                FfiConverterString.write(value.`state`, buf)
+                Unit
+            }
+            is HopEvent.Wiped -> {
+                buf.putInt(25)
+                FfiConverterString.write(value.`reason`, buf)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
@@ -14179,6 +15163,38 @@ public object FfiConverterOptionalTypeQuotedPost: FfiConverterRustBuffer<QuotedP
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeSessionView: FfiConverterRustBuffer<SessionView?> {
+    override fun read(buf: ByteBuffer): SessionView? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeSessionView.read(buf)
+    }
+
+    override fun allocationSize(value: SessionView?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeSessionView.allocationSize(value)
+        }
+    }
+
+    override fun write(value: SessionView?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeSessionView.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypeSharedPostView: FfiConverterRustBuffer<SharedPostView?> {
     override fun read(buf: ByteBuffer): SharedPostView? {
         if (buf.get().toInt() == 0) {
@@ -14727,6 +15743,34 @@ public object FfiConverterSequenceTypeDefaultPub: FfiConverterRustBuffer<List<De
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeDeviceView: FfiConverterRustBuffer<List<DeviceView>> {
+    override fun read(buf: ByteBuffer): List<DeviceView> {
+        val len = buf.getInt()
+        return List<DeviceView>(len) {
+            FfiConverterTypeDeviceView.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<DeviceView>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeDeviceView.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<DeviceView>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeDeviceView.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeFileTransferView: FfiConverterRustBuffer<List<FileTransferView>> {
     override fun read(buf: ByteBuffer): List<FileTransferView> {
         val len = buf.getInt()
@@ -15175,6 +16219,34 @@ public object FfiConverterSequenceTypePendingGroupJoinView: FfiConverterRustBuff
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypePendingRequestView: FfiConverterRustBuffer<List<PendingRequestView>> {
+    override fun read(buf: ByteBuffer): List<PendingRequestView> {
+        val len = buf.getInt()
+        return List<PendingRequestView>(len) {
+            FfiConverterTypePendingRequestView.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<PendingRequestView>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypePendingRequestView.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<PendingRequestView>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypePendingRequestView.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypePopularPostView: FfiConverterRustBuffer<List<PopularPostView>> {
     override fun read(buf: ByteBuffer): List<PopularPostView> {
         val len = buf.getInt()
@@ -15364,6 +16436,24 @@ public object FfiConverterSequenceTypePublicGroupView: FfiConverterRustBuffer<Li
         }
     }
 }
+        /**
+         * Prepares this data directory to link to the account in `code`: creates the device key
+         * (kept until linking succeeds) and returns the confirmation digits to compare with the
+         * main device's.
+         */
+    @Throws(HopException::class) fun `linkPrepare`(`dataDir`: kotlin.String, `code`: kotlin.String): LinkPreview {
+            return FfiConverterTypeLinkPreview.lift(
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_func_link_prepare(
+    
+        
+        FfiConverterString.lower(`dataDir`),
+        FfiConverterString.lower(`code`),_status)
+}
+    )
+    }
+    
+
         /**
          * True if `data_dir` already holds an identity (so `HopNode.open` will not
          * create a new one). Kotlin: `uniffi.hop.hasIdentity(dataDir)`.

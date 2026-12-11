@@ -16,6 +16,11 @@
 //! (0.4) carries `{from, to, body: ChatBody}` with the same crypto; the version
 //! byte is authenticated, and 0.3 apps reject it at their version check, so
 //! they skip such messages without error (see `chat`).
+//!
+//! Version 4 (multi-device, #126) carries the version-3 plaintext in the group envelope
+//! layout, so it can be sealed to the recipient's and the sender's devices as well:
+//! `0x04 ‖ eph_pub ‖ n ‖ slot·n ‖ nonce ‖ body`, HKDF info `hop/dm/2/wrap`. It is only sent
+//! to accounts that publish a `Devices` record (0.10+); older apps reject the version.
 
 use chacha20poly1305::ChaCha20Poly1305;
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
@@ -33,6 +38,10 @@ const VERSION: u8 = 1;
 /// Envelope version of 0.4 chat bodies. (2 is taken: a `Dm` envelope that
 /// starts with `EXT_TAG` is extension content, not a private message.)
 pub const VERSION_CHAT: u8 = 3;
+/// Envelope version of chat bodies sealed to devices too (multi-device, #126).
+pub const VERSION_MULTI: u8 = 4;
+/// HKDF info of version-4 slots.
+const MULTI_WRAP_INFO: &[u8] = b"hop/dm/2/wrap";
 const SLOT: usize = 48;
 const HEADER: usize = 1 + 32 + SLOT * 2 + 12;
 
@@ -130,6 +139,32 @@ pub fn seal_chat(
     Ok(out)
 }
 
+/// Encrypts a chat body (version 4) for `to`, the sender, and `devices` (the recipient's and
+/// the sender's linked devices). Only for recipients whose account publishes `Devices`.
+pub fn seal_chat_multi(
+    sender: &Identity,
+    to: &PublicKey,
+    devices: &[PublicKey],
+    body: &ChatBody,
+) -> Result<Vec<u8>, ProtoError> {
+    body.validate()?;
+    let plain = Zeroizing::new(
+        postcard::to_allocvec(&ChatPlain {
+            from: sender.public(),
+            to: *to,
+            body: body.clone(),
+        })
+        .map_err(|e| ProtoError::Encoding(e.to_string()))?,
+    );
+    let mut parties = vec![*to, sender.public()];
+    parties.extend_from_slice(devices);
+    let out = crate::group::seal_raw(&parties, VERSION_MULTI, &plain, MULTI_WRAP_INFO)?;
+    if out.len() > MAX_ENVELOPE_BYTES {
+        return Err(ProtoError::TooLarge);
+    }
+    Ok(out)
+}
+
 fn seal_raw(
     sender: &Identity,
     to: &PublicKey,
@@ -191,6 +226,9 @@ fn seal_raw(
 
 /// Trial-decrypts the outer layer; returns the version byte and plaintext.
 fn open_raw(me: &Identity, envelope: &[u8]) -> Option<(u8, Zeroizing<Vec<u8>>)> {
+    if envelope.first() == Some(&VERSION_MULTI) {
+        return crate::group::open_raw(me, envelope, &[VERSION_MULTI], MULTI_WRAP_INFO);
+    }
     if envelope.len() < HEADER + 16 {
         return None;
     }
@@ -235,9 +273,8 @@ fn open_raw(me: &Identity, envelope: &[u8]) -> Option<(u8, Zeroizing<Vec<u8>>)> 
     Some((version, Zeroizing::new(plain)))
 }
 
-fn parties_ok(me: &Identity, author: &PublicKey, from: &PublicKey, to: &PublicKey) -> bool {
-    let me_pk = me.public();
-    from == author && (*to == me_pk || *from == me_pk)
+fn parties_ok(account: &PublicKey, author: &PublicKey, from: &PublicKey, to: &PublicKey) -> bool {
+    from == author && (to == account || from == account)
 }
 
 /// Trial-decrypts a version-1 (plain text) envelope found in `author`'s feed.
@@ -260,13 +297,41 @@ pub fn open_chat(me: &Identity, author: &PublicKey, envelope: &[u8]) -> Option<O
 
 /// Opens either version. Never panics.
 pub fn open_any(me: &Identity, author: &PublicKey, envelope: &[u8]) -> Option<Opened> {
-    let (version, plain) = open_raw(me, envelope)?;
+    open_any_as(me, &me.public(), author, envelope)
+}
+
+/// The envelope version and inner plaintext, if `key` opens it (the main device forwards
+/// these to linked devices that can't). Never panics.
+pub fn open_plaintext(key: &Identity, envelope: &[u8]) -> Option<(u8, Zeroizing<Vec<u8>>)> {
+    open_raw(key, envelope)
+}
+
+/// Opens with `key` on behalf of `account`: a linked device opens with its device key, and
+/// the message must be to or from its account. Never panics.
+pub fn open_any_as(
+    key: &Identity,
+    account: &PublicKey,
+    author: &PublicKey,
+    envelope: &[u8],
+) -> Option<Opened> {
+    let (version, plain) = open_raw(key, envelope)?;
+    open_plain(account, author, version, &plain)
+}
+
+/// Reads a plaintext (as `open_raw` returns it) under the usual rules. Used for messages the
+/// main device opened for its linked devices (`devices::OpenedItem`).
+pub fn open_plain(
+    account: &PublicKey,
+    author: &PublicKey,
+    version: u8,
+    plain: &[u8],
+) -> Option<Opened> {
     if version == VERSION {
-        let (p, rest): (Plain, &[u8]) = postcard::take_from_bytes(&plain).ok()?;
+        let (p, rest): (Plain, &[u8]) = postcard::take_from_bytes(plain).ok()?;
         if !rest.is_empty() || p.text.chars().count() > MAX_DM_CHARS {
             return None;
         }
-        if !parties_ok(me, author, &p.from, &p.to) {
+        if !parties_ok(account, author, &p.from, &p.to) {
             return None;
         }
         return Some(Opened::Text(OpenedDm {
@@ -275,11 +340,14 @@ pub fn open_any(me: &Identity, author: &PublicKey, envelope: &[u8]) -> Option<Op
             text: p.text,
         }));
     }
-    let (p, rest): (ChatPlain, &[u8]) = postcard::take_from_bytes(&plain).ok()?;
+    if version != VERSION_CHAT && version != VERSION_MULTI {
+        return None;
+    }
+    let (p, rest): (ChatPlain, &[u8]) = postcard::take_from_bytes(plain).ok()?;
     if !rest.is_empty() || p.body.validate().is_err() {
         return None;
     }
-    if !parties_ok(me, author, &p.from, &p.to) {
+    if !parties_ok(account, author, &p.from, &p.to) {
         return None;
     }
     Some(Opened::Chat(OpenedChat {
@@ -307,6 +375,55 @@ mod tests {
         let mine = open(&a, &a.public(), &env).unwrap();
         assert_eq!(mine.text, "hi C");
         assert!(open(&eve, &a.public(), &env).is_none());
+    }
+
+    #[test]
+    fn multi_device_envelope() {
+        use crate::chat::{ChatBody, ChatMessage};
+        let a = Identity::generate();
+        let c = Identity::generate();
+        let a_dev = Identity::generate();
+        let c_dev = Identity::generate();
+        let eve = Identity::generate();
+        let body = ChatBody::Message(ChatMessage {
+            text: "hi from everywhere".into(),
+            reply_to: None,
+            media: vec![],
+            shared_post: None,
+        });
+        let env =
+            seal_chat_multi(&a, &c.public(), &[a_dev.public(), c_dev.public()], &body).unwrap();
+        assert_eq!(env[0], VERSION_MULTI);
+        for (key, account) in [
+            (&c, c.public()),
+            (&a, a.public()),
+            (&c_dev, c.public()),
+            (&a_dev, a.public()),
+        ] {
+            let got = open_any_as(key, &account, &a.public(), &env).unwrap();
+            assert_eq!(
+                got,
+                Opened::Chat(OpenedChat {
+                    from: a.public(),
+                    to: c.public(),
+                    body: body.clone()
+                })
+            );
+        }
+        assert!(open_any(&eve, &a.public(), &env).is_none());
+        // A device of someone else, or the right device for the wrong account.
+        assert!(open_any_as(&c_dev, &eve.public(), &a.public(), &env).is_none());
+        // Replayed in another feed.
+        assert!(open_any_as(&c_dev, &c.public(), &eve.public(), &env).is_none());
+        // The forwarded plaintext reads the same.
+        let (v, plain) = open_plaintext(&a_dev, &env).unwrap();
+        assert_eq!(v, VERSION_MULTI);
+        assert!(open_plain(&c.public(), &a.public(), v, &plain).is_some());
+        // Never a group message, and a v3 envelope still opens as before.
+        assert!(crate::group::open_any(&c, &a.public(), &env).is_none());
+        let v3 = seal_chat(&a, &c.public(), &body).unwrap();
+        assert!(open_any(&c, &a.public(), &v3).is_some());
+        assert!(open_any_as(&c_dev, &c.public(), &a.public(), &v3).is_none());
     }
 
     #[test]

@@ -78,6 +78,17 @@ impl Shared {
             a if a == hop_proto::jam_room::ALPN_V3 => {
                 return self.handle_jam3_conn(conn).await;
             }
+            // multi-device (#126): pairing, handled by the node.
+            a if a == hop_proto::device_link::ALPN => {
+                let tx = lock(&self.link_tx).clone();
+                match tx {
+                    Some(tx) => {
+                        let _ = tx.send(conn);
+                    }
+                    None => conn.close(1u32.into(), b"not linking"),
+                }
+                return;
+            }
             _ => {
                 conn.close(1u32.into(), b"bad alpn");
                 return;
@@ -131,6 +142,10 @@ impl Shared {
         for pk in &urgent {
             push(*pk, &mut out);
         }
+        // multi-device (#126): my own other devices always come first.
+        for pk in store.my_installations().unwrap_or_default() {
+            push(pk, &mut out);
+        }
         for (pk, _) in store.pubs().unwrap_or_default() {
             push(pk, &mut out);
         }
@@ -158,10 +173,10 @@ impl Shared {
         let hops = store.hops().unwrap_or_default();
         // Nobody connected replicates my feed, so my posts cannot leave this
         // node: reach out to followers I know of.
-        let mut my_followers = if cov.contains_key(&self.me) {
+        let mut my_followers = if cov.contains_key(&self.account) {
             Vec::new()
         } else {
-            let mut f = store.followers_of(&self.me).unwrap_or_default();
+            let mut f = store.followers_of(&self.account).unwrap_or_default();
             shuffle(&mut f);
             f
         };
@@ -171,7 +186,7 @@ impl Shared {
         // us until we connect to the author (or someone holding it).
         let mut uncovered: HashSet<PublicKey> = repl
             .iter()
-            .filter(|f| **f != self.me && !cov.contains_key(f))
+            .filter(|f| **f != self.me && **f != self.account && !cov.contains_key(f))
             .copied()
             .collect();
         uncovered.extend(my_followers.iter().copied());

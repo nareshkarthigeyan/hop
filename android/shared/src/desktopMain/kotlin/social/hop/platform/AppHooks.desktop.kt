@@ -116,3 +116,19 @@ actual fun openExactAlarmSettings(context: PlatformContext) {}
 actual fun infoLog(tag: String, message: String) {
     System.err.println("$tag: $message")
 }
+
+actual fun restartApp(context: PlatformContext) = DesktopExit.restart()
+
+/** The computer's name ("Nareshs-MacBook-Pro" without ".local"), else the system's. */
+actual fun thisDeviceName(): String {
+    val host = runCatching { java.net.InetAddress.getLocalHost().hostName }.getOrNull()
+        ?.removeSuffix(".local")?.removeSuffix(".lan")?.replace('-', ' ')?.takeIf { it.isNotBlank() && it != "localhost" }
+    val os = System.getProperty("os.name").orEmpty()
+    return host ?: when {
+        os.startsWith("Mac") -> "Mac"
+        os.startsWith("Windows") -> "Windows PC"
+        else -> "Linux computer"
+    }
+}
+
+actual val thisDeviceKind: Int get() = social.hop.data.DeviceKind.DESKTOP

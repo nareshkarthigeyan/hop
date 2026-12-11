@@ -175,6 +175,23 @@ impl HopNode {
         body: GroupBody,
         recipients: &[PublicKey],
     ) -> Result<hop_proto::Message, HopError> {
+        if self.is_linked() {
+            // multi-device (#126): the main device sends it.
+            let ids = self.device_request(vec![hop_proto::devices::Op::SendGroup {
+                group: gid,
+                body: hop_proto::devices::GroupOp::Event {
+                    body,
+                    epoch,
+                    to: recipients.to_vec(),
+                },
+            }])?;
+            return Ok(self.pending_message(
+                Content::Dm {
+                    envelope: Vec::new(),
+                },
+                ids[0],
+            ));
+        }
         let mut to = vec![self.inner.me];
         to.extend(recipients.iter().copied().filter(|p| *p != self.inner.me));
         let plain = GroupPlain {
@@ -346,8 +363,22 @@ impl HopNode {
         let msg = self.publish(content)?;
         let store = self.store();
         let blobs = self.blobs();
-        let row = store.post(&msg.id)?.ok_or(HopError::NotFound)?;
-        Ctx::new(&store, &blobs)?.post(&row, None)
+        let row = crate::devices::post_row(&store, &msg)?; // multi-device: may be pending
+        let mut view = Ctx::new(&store, &blobs)?.post(&row, None)?;
+        // multi-device (#126): a pending post's images come from its content.
+        if let (0, Content::Post { images, .. }) = (msg.seq, &msg.content) {
+            view.images = images
+                .iter()
+                .map(|m| crate::types::ImageView {
+                    hash: crate::views::hex(&m.hash),
+                    width: m.width,
+                    height: m.height,
+                    preview: m.preview.clone(),
+                    available: blobs.has(&m.hash),
+                })
+                .collect();
+        }
+        Ok(view)
     }
 
     /// The full image if held locally (never touches the network).
@@ -564,6 +595,19 @@ impl HopNode {
             },
             &members,
         )?;
+        if self.is_linked() {
+            // multi-device (#126): the main device creates it; wait a little for it.
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            while std::time::Instant::now() < deadline {
+                if self.store().group_state(&gid)?.is_some() {
+                    return self.group_view_by_id(&gid);
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            return Err(HopError::invalid(
+                "your main device will create the group when it is online",
+            ));
+        }
         self.group_view_by_id(&gid)
     }
 

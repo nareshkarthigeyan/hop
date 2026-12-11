@@ -228,9 +228,19 @@ impl Store {
         let blocked = self.blocked_by_me()?;
         let mut out = vec![self.my_pk];
         let mut seen: HashSet<PublicKey> = out.iter().copied().collect();
-        let extra = hops
-            .at(1)
+        // multi-device (#126): my account's device feeds come right after mine, and a pub
+        // also keeps its members' device feeds (own-device sync is stored and forwarded).
+        let hop1 = hops.at(1);
+        let member_devices = if self.profile(&self.my_pk)?.is_pub {
+            self.devices_of_feeds(&hop1)?
+        } else {
+            Vec::new()
+        };
+        let extra = self
+            .my_device_feeds()?
             .into_iter()
+            .chain(hop1)
+            .chain(member_devices)
             .chain(self.pubs()?.into_iter().map(|(p, _)| p))
             .chain(self.correspondents()?)
             .chain(self.group_member_feeds()?)

@@ -130,3 +130,16 @@ actual fun openExactAlarmSettings(context: PlatformContext) {
         context.startActivity(android.content.Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, android.net.Uri.parse("package:" + context.packageName)))
     }
 }
+
+actual fun restartApp(context: PlatformContext) {
+    val app = context.applicationContext
+    runCatching { app.stopService(android.content.Intent(app, social.hop.service.HopService::class.java)) }
+    val launch = app.packageManager.getLaunchIntentForPackage(app.packageName)
+        ?.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK)
+    if (launch != null) app.startActivity(launch)
+    Runtime.getRuntime().exit(0)
+}
+
+actual fun thisDeviceName(): String = android.os.Build.MODEL ?: "Android"
+
+actual val thisDeviceKind: Int get() = social.hop.data.DeviceKind.PHONE

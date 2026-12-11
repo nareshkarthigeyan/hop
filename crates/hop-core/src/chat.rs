@@ -788,6 +788,13 @@ impl HopNode {
         body: ChatBody,
     ) -> Result<hop_proto::Message, HopError> {
         body.validate()?;
+        if self.is_linked() {
+            // multi-device (#126): the main device seals and publishes it.
+            if let ChatKey::Direct(to) = key {
+                self.check_can_message(to)?;
+            }
+            return self.request_chat(key, body);
+        }
         let too_large = |e: ProtoError| match e {
             ProtoError::TooLarge => HopError::invalid("that is too large to send in a chat"),
             e => e.into(),
@@ -795,7 +802,23 @@ impl HopNode {
         match key {
             ChatKey::Direct(to) => {
                 self.check_can_message(to)?;
-                let envelope = dm::seal_chat(&self.inner.identity, to, &body).map_err(too_large)?;
+                // multi-device (#126): v4 with slots for every device, when the recipient
+                // reads it (has a device list); my devices get other messages forwarded.
+                let devices = {
+                    let store = self.store();
+                    if store.has_device_list(to)? {
+                        let mut d = store.linked_devices_of(to)?;
+                        d.extend(store.linked_devices_of(&self.inner.me)?);
+                        Some(d)
+                    } else {
+                        None
+                    }
+                };
+                let envelope = match devices {
+                    Some(d) => dm::seal_chat_multi(&self.inner.identity, to, &d, &body),
+                    None => dm::seal_chat(&self.inner.identity, to, &body),
+                }
+                .map_err(too_large)?;
                 let msg = self.publish(Content::Dm { envelope })?;
                 self.with_net(|net| net.dm_sent(*to, msg.raw.clone()));
                 self.emit(vec![HopEvent::MessagesChanged {
@@ -812,8 +835,13 @@ impl HopNode {
                 if matches!(body, ChatBody::Message(_)) && !s.can_send(&self.inner.me) {
                     return Err(HopError::invalid("only admins can send messages"));
                 }
-                let mut to = vec![self.inner.me];
-                to.extend(s.members.iter().copied().filter(|p| *p != self.inner.me));
+                // multi-device (#126): members, then device slots within the cap.
+                let to = {
+                    let store = self.store();
+                    hop_proto::devices::group_parties(&self.inner.me, &s.members, &|a| {
+                        store.linked_devices_of(a).unwrap_or_default()
+                    })
+                };
                 let plain = GroupChatPlain {
                     from: self.inner.me,
                     group_id: *gid,
@@ -1103,6 +1131,9 @@ impl HopNode {
             }
             (items, had_unread, group_receipts)
         };
+        if had_unread {
+            self.sync_read_chat(&key); // multi-device (#126)
+        }
         if had_unread && self.read_receipts_on() {
             match &key {
                 ChatKey::Direct(peer) => {
@@ -1176,9 +1207,12 @@ impl HopNode {
             });
             self.send_chat_body(&key, body)?.id
         };
+        if self.is_linked() {
+            // multi-device (#126): not published yet; the main device does it.
+            return pending_item_view(self, &id, input.text.trim());
+        }
         self.one_view(&key, &id)
     }
-
     /// Reacts to a message; `emoji` "" removes my reaction. One per person:
     /// my newest reaction replaces the previous one.
     pub fn chat_react(
@@ -1491,6 +1525,31 @@ impl HopNode {
     pub fn chat_media_max_bytes(&self) -> u32 {
         MAX_MEDIA_PLAIN_BYTES as u32
     }
+}
+
+/// multi-device (#126): a stand-in for my message while the main device publishes it.
+fn pending_item_view(node: &HopNode, id: &MsgId, text: &str) -> Result<ChatItemView, HopError> {
+    Ok(ChatItemView {
+        id: id.to_msg_id(),
+        author: node.me()?,
+        from_me: true,
+        ts: hop_proto::now_ms(),
+        text: Some(text.to_string()),
+        event: None,
+        reply: None,
+        media: Vec::new(),
+        shared_post: None,
+        edited: false,
+        removed: false,
+        reactions: Vec::new(),
+        tick: Some(ChatTick::Pending),
+        seen_by: 0,
+        nudge: false,
+        jam: None,
+        forwarded: false,
+        app_card: None,
+        apps: Vec::new(),
+    })
 }
 
 #[cfg(test)]

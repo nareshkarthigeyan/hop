@@ -92,3 +92,12 @@ expect fun storageDirs(context: PlatformContext): List<java.io.File>
 
 /** Opens the system switch for exact alarms (Android 12+). */
 expect fun openExactAlarmSettings(context: PlatformContext)
+
+/** multi-device (#126): starts the app again in a fresh process (a linked device's node, or a new main device). */
+expect fun restartApp(context: PlatformContext)
+
+/** multi-device: this device's name as the main device lists it ("Pixel 8", "Naresh's MacBook"). */
+expect fun thisDeviceName(): String
+
+/** multi-device: [social.hop.data.DeviceKind] of this device. */
+expect val thisDeviceKind: Int

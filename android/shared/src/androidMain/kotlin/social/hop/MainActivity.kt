@@ -33,6 +33,7 @@ class MainActivity : ComponentActivity() {
         handleCall(intent)
         social.hop.jam.JamNotifications.handle(intent, container) // jam
         social.hop.jam.JamPlayback.handle(intent, container)
+        social.hop.data.DeviceLifecycle.observe(this, container) // multi-device (#126): session timers
         // jam: the player is held back while this activity can't be seen, unless it plays in the background.
         lifecycle.addObserver(object : androidx.lifecycle.DefaultLifecycleObserver {
             override fun onStart(owner: androidx.lifecycle.LifecycleOwner) = social.hop.jam.JamPlayback.setVisible(true)
