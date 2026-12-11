@@ -8,7 +8,7 @@ import kotlinx.coroutines.withContext
 
 /** A video's YouTube thumbnail, the artwork of audio mode (mini-player, notification), kept for a while. */
 object JamArt {
-    private val cache = LruCache<String, Bitmap>(8)
+    private val cache = LruCache<String, Bitmap>(24) // the queue around now, and a search's results
 
     fun cached(videoId: String): Bitmap? = cache.get(videoId)
 

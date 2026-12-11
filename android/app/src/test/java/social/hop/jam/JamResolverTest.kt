@@ -149,6 +149,22 @@ class JamResolverTest {
     }
 
     @Test
+    fun searchOffersTheTopFewResultsInOrder() = runBlocking {
+        val video = { id: String, title: String, by: String, len: String ->
+            """{"videoRenderer":{"videoId":"$id","title":{"runs":[{"text":"$title"}]},"ownerText":{"runs":[{"text":"$by"}]},"lengthText":{"simpleText":"$len"}}}"""
+        }
+        val items = (1..6).joinToString(",") { video("vid000000${it}A", "Song $it", "Channel $it", "3:0$it") }
+        val html = "<script>var ytInitialData = {\"contents\":[$items]};</script>"
+        val r = JamResolver(fetch = { url -> if (url.startsWith("https://www.youtube.com/results?")) html else null })
+        val out = r.choices("some song")!!
+        assertEquals(listOf("Song 1", "Song 2", "Song 3", "Song 4"), out.map { it.title })
+        assertEquals("Channel 2", out[1].artist)
+        assertEquals(182_000L, out[1].durationMs)
+        assertEquals(emptyList<Any>(), JamResolver(fetch = { "<html></html>" }).choices("nothing"))
+        assertEquals(null, JamResolver(fetch = { null }).choices("offline"))
+    }
+
+    @Test
     fun searchQueryUsesTheFirstArtist() {
         assertEquals("Flower Justice", JamResolver.query(FoundTrack("Flower", "Justice, Tame Impala")))
     }
