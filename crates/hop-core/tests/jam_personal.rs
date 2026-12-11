@@ -194,3 +194,142 @@ fn a_quiet_jam_nobody_vouches_for_drops_off() {
     assert!(wait_until(T, || !b.friends_jams().unwrap().is_empty()).is_some());
     assert!(wait_until(T, || b.friends_jams().unwrap().is_empty()).is_some());
 }
+
+/// `n`'s own personal Jam as its list shows it.
+fn own(n: &HopNode) -> Option<hop_core::FriendJamView> {
+    n.friends_jams().unwrap().into_iter().find(|j| j.host.is_me)
+}
+
+#[test]
+fn my_own_jam_is_listed_and_i_can_go_back_in_while_others_are_in_it() {
+    // 0.9.1: a public personal Jam showed on friends' phones but never on its
+    // opener's, so after leaving it there was no way back in.
+    let quiet = Duration::from_secs(4);
+    let mut net = Net::new();
+    let a = node_timed(&mut net, quiet, Duration::from_secs(1));
+    let b = node_timed(&mut net, quiet, Duration::from_secs(1));
+    friends(&a, &b);
+    let a_feed = a.feed_id();
+    let v = a.jam_start_personal("Mine".into(), true, true).unwrap();
+    assert!(
+        wait_until(T, || own(&a).is_some_and(|j| j.joined && j.room == v.room)).is_some(),
+        "A sees its own Jam, joined"
+    );
+    assert!(own(&a).unwrap().can_join);
+
+    // B joins; A leaves. The room goes on with B, and A still sees it.
+    assert!(wait_until(T, || !b.friends_jams().unwrap().is_empty()).is_some());
+    b.jam_join_friend(a_feed.clone()).unwrap();
+    let b_feed = b.feed_id();
+    let with_b = |n: &HopNode| {
+        n.friends_jams()
+            .unwrap()
+            .into_iter()
+            .find(|j| j.room == v.room && j.listeners.iter().map(|p| &p.feed).eq([&b_feed]))
+    };
+    assert!(
+        wait_until(T, || a
+            .jam_current()
+            .unwrap()
+            .is_some_and(|j| j.members.len() == 2))
+        .is_some()
+    );
+    a.jam_leave(false);
+    assert!(
+        wait_until(T, || with_b(&a).is_some_and(|j| !j.joined && j.host.is_me)).is_some(),
+        "A still sees its Jam with B in it"
+    );
+    assert!(with_b(&b).is_some_and(|j| j.joined), "B too");
+    // Nothing happens in it for well past the quiet window: B, hosting it
+    // now, keeps it on for A (and A's friends).
+    assert!(
+        holds_for(quiet * 2, || with_b(&a).is_some()),
+        "A's own Jam dropped off while B was still in it"
+    );
+
+    // A goes back in from the list.
+    let back = a.jam_join_friend(a_feed).unwrap();
+    assert_eq!(back.room, v.room);
+    assert!(
+        wait_until(T, || own(&a)
+            .is_some_and(|j| j.joined && j.listeners.len() == 2))
+        .is_some()
+    );
+
+    // Both leave: it's gone on both.
+    a.jam_leave(false);
+    b.jam_leave(false);
+    assert!(
+        wait_until(T, || own(&a).is_none()
+            && b.friends_jams().unwrap().is_empty())
+        .is_some(),
+        "an empty room is not listed"
+    );
+}
+
+#[test]
+fn my_own_jam_goes_away_when_i_end_it() {
+    let mut net = Net::new();
+    let a = node(&mut net);
+    let b = node(&mut net);
+    friends(&a, &b);
+    a.jam_start_personal("Short".into(), false, true).unwrap();
+    assert!(wait_until(T, || own(&a).is_some()).is_some());
+    // Friends can't join this one, but I can (I hold its token).
+    assert!(own(&a).unwrap().can_join);
+    assert!(wait_until(T, || !b.friends_jams().unwrap().is_empty()).is_some());
+    a.jam_leave(true);
+    assert!(wait_until(T, || own(&a).is_none()).is_some());
+    assert!(wait_until(T, || b.friends_jams().unwrap().is_empty()).is_some());
+}
+
+#[test]
+fn a_room_its_opener_left_goes_quiet_when_its_last_member_vanishes() {
+    // Nobody left to say "still here": it drops off after the quiet window.
+    let quiet = Duration::from_secs(3);
+    let mut net = Net::new();
+    let a = node_timed(&mut net, quiet, Duration::from_secs(1));
+    let b = node_timed(&mut net, quiet, Duration::from_secs(1));
+    friends(&a, &b);
+    a.jam_start_personal("Fades".into(), true, true).unwrap();
+    assert!(wait_until(T, || !b.friends_jams().unwrap().is_empty()).is_some());
+    b.jam_join_friend(a.feed_id()).unwrap();
+    assert!(
+        wait_until(T, || a
+            .jam_current()
+            .unwrap()
+            .is_some_and(|j| j.members.len() == 2))
+        .is_some()
+    );
+    a.jam_leave(false);
+    assert!(wait_until(T, || own(&a).is_some_and(|j| !j.joined)).is_some());
+    b.jam_vanish();
+    assert!(wait_until(T, || own(&a).is_none()).is_some());
+}
+
+#[test]
+fn my_jam_i_dropped_out_of_alone_is_not_listed() {
+    // My phone left the room without a word (killed, restarted) and nobody
+    // else was in it: no Rejoin that can't work.
+    let mut net = Net::new();
+    let a = node(&mut net);
+    let b = node(&mut net);
+    friends(&a, &b);
+    a.jam_start_personal("Alone".into(), true, true).unwrap();
+    assert!(wait_until(T, || own(&a).is_some_and(|j| j.joined)).is_some());
+    // Its events reach my feed first (the relay flushes after a moment).
+    std::thread::sleep(Duration::from_secs(3));
+    a.jam_vanish();
+    assert!(own(&a).is_none());
+    assert!(a.jam_join_friend(a.feed_id()).is_err());
+}
+
+#[test]
+fn my_own_jam_is_listed_before_i_have_friends() {
+    let mut net = Net::new();
+    let a = node(&mut net);
+    a.jam_start_personal("First".into(), true, true).unwrap();
+    assert!(wait_until(T, || own(&a).is_some_and(|j| j.joined)).is_some());
+    a.jam_leave(false);
+    assert!(wait_until(T, || own(&a).is_none()).is_some());
+}

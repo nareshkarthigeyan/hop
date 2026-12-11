@@ -871,6 +871,23 @@ impl Shared {
         Ok(())
     }
 
+    /// Says "still here" in the room I am in: a `Join` while present, which
+    /// changes nothing on any phone (0.9.0 included) but is an event, so it
+    /// goes to my feed and counts as activity for friends watching a quiet
+    /// personal Jam whose opener has left. Nothing when I'm not present.
+    pub(crate) fn mesh_touch(&self) -> bool {
+        let mut slot = lock(&self.jams.mesh);
+        let Some(m) = slot.as_mut() else {
+            return false;
+        };
+        let v = m.log.view();
+        if v.ended || m.left || !v.is_present(&m.my) {
+            return false;
+        }
+        let proof = join_proof(m.log.join_key(), &m.my);
+        m.author(Action::Join { proof }).is_ok()
+    }
+
     pub(crate) fn mesh_make_host(&self, to: PublicKey) -> Result<(), String> {
         let mut slot = lock(&self.jams.mesh);
         let m = slot.as_mut().ok_or("not in a Jam")?;

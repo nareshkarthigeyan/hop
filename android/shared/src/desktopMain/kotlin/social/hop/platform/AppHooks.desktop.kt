@@ -112,3 +112,7 @@ actual val sdkInt: Int get() = 0
 actual fun storageDirs(context: PlatformContext): List<java.io.File> = listOf(java.io.File(context.dataDir, "hop"))
 
 actual fun openExactAlarmSettings(context: PlatformContext) {}
+
+actual fun infoLog(tag: String, message: String) {
+    System.err.println("$tag: $message")
+}

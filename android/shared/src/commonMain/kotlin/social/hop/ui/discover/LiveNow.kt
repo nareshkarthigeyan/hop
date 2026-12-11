@@ -20,7 +20,14 @@ sealed interface LiveItem {
 
     data class Jam(val jam: LiveJam) : LiveItem {
         override val key get() = "jam-" + jam.id
-        override val people get() = (listOf(jam.host) + jam.listeners).distinctBy { it.feed }
+        /**
+         * Who's in it, host first. A personal Jam's listeners are who is in the room now, so a host
+         * who left (0.9.1: rooms go on without their opener) isn't counted.
+         */
+        override val people get() = when {
+            jam.kind != LiveJamKind.Personal || jam.listeners.isEmpty() -> (listOf(jam.host) + jam.listeners).distinctBy { it.feed }
+            else -> jam.listeners.sortedBy { it.feed != jam.host.feed }.distinctBy { it.feed }
+        }
     }
 }
 
@@ -32,10 +39,24 @@ object LiveNowCopy {
 
     fun listening(n: Int): String = if (n == 1) "1 listening" else "$n listening"
 
-    /** A Jam card's name: a group Jam goes by its group; a personal one by whose it is. */
+    /** A Jam card's name: a group Jam goes by its group; a personal one by whose it is ("Your Jam"). */
     fun jamTitle(j: LiveJam): String = when (j.kind) {
         LiveJamKind.Group -> j.groupName?.takeIf { it.isNotBlank() } ?: j.title
-        LiveJamKind.Personal, LiveJamKind.Chat -> "${j.host.name.substringBefore(' ')}'s Jam"
+        LiveJamKind.Personal, LiveJamKind.Chat -> if (j.mine) "Your Jam" else "${j.host.name.substringBefore(' ')}'s Jam"
+    }
+
+    /** The card's badge: "You're in it", "Your Jam" (a group's, which goes by the group's name), or "Jam". */
+    fun badge(j: LiveJam): String = when {
+        j.joined -> "You're in it"
+        j.mine && j.kind == LiveJamKind.Group -> "Your Jam"
+        else -> "Jam"
+    }
+
+    /** The card's button: Open (I'm in), Rejoin (mine, which I left) or Join. */
+    fun action(j: LiveJam): String = when {
+        j.joined -> "Open"
+        j.mine -> "Rejoin"
+        else -> "Join"
     }
 
     fun subtitle(cards: Int, online: Int): String = when {
@@ -46,12 +67,18 @@ object LiveNowCopy {
 }
 
 object LiveNow {
-    /** Cards in order: calls first, then Jams, busiest first. My own Jam isn't one to join. */
+    /**
+     * Cards in order: calls first, then Jams: the one I'm in, then mine (0.9.1: listed, so I can
+     * go back into one I left while others are in it), then the busiest.
+     */
     fun items(calls: List<LiveCall>, jams: List<LiveJam>, me: String?): List<LiveItem> =
         calls.map(LiveItem::Call) +
             jams.distinctBy { it.id }
-                .filter { j -> j.host.feed != me }
-                .sortedWith(compareByDescending<LiveJam> { it.listeners.size }.thenBy { it.id })
+                .map { j -> if (!j.mine && me != null && j.host.feed == me) j.copy(mine = true) else j }
+                .sortedWith(
+                    compareByDescending<LiveJam> { it.joined }.thenByDescending { it.mine }
+                        .thenByDescending { it.listeners.size }.thenBy { it.id },
+                )
                 .map(LiveItem::Jam)
 
     /** Friends online who aren't already on a card: nobody shows twice. */

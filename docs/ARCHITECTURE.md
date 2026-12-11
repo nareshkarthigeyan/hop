@@ -389,7 +389,11 @@ ChatItemView { id, author, from_me, ts, text?, event?, reply: Option<ChatReplyVi
                seen_by: u32 /* 0.6: my group messages, members who read it */,
                forwarded: bool /* 0.7 */,
                app_card: Option<u8> /* chat lane: a card of this kind (30-39) */,
-               apps: Vec<ChatAppView { author_feed, from_me, ts, seq, kind, data }> /* its app records */ }
+               apps: Vec<ChatAppView { author_feed, from_me, ts, seq, kind, data,
+                                       tick: Option<ChatTick>, delivered_to: Vec<String>, recipients: u32 }> /* its app records */ }
+    // 0.9.1: my records (game moves) carry a tick like a message at the same seq, the
+    // recipients whose phones hold them, and how many recipients there are (None/empty/0 for
+    // others' records). Nothing on the wire changes.
 fn chat_card_send(chat, kind: u8 /* 30-39, 60-69 */, text: String, data: Vec<u8>) -> ChatItemView
     // chat lane: plain text for older apps (0.3 format), then a card record naming it
 fn chat_app_send(chat, target: String, kind: u8 /* 30-49, 60-79 */, data: Vec<u8>)   // a move, an edit
@@ -530,6 +534,23 @@ queue that can be turned back (`JamShuffle`). `JamTempo` looks up the playing
 song's BPM on Deezer's public API (`search?q=`, then `track/{id}`), sending
 only its title and artist, for the head-bob; only while in a Jam, once per
 track. Jam needs no store migration and no Hello flag.
+
+Suggestions and the music library (0.10, #125; after BitChord's radio and
+autoplay, GPL-3.0): `JamRadio` asks YouTube's watch-next for a seed's radio
+(`youtubei/v1/next`, `RDAMVM<id>` on music.youtube.com for songs, `RD<id>` plus
+related videos on www.youtube.com for videos), on the phone that shows the
+list, kept 30 minutes per seed; a failure or an unreadable answer hides the
+section. Keep it going (`JamKeepGoing`, `JamAutoplay`) needs nothing new on the
+wire: the switch is a Jam chat line starting with U+2063 (older apps show it as
+chat; a line from someone without control is ignored), and the phone acting
+for the room (`amHost`, which every phone agrees on, hostless Jams included)
+adds three radio songs when one is left, while playing and someone listens.
+Those tracks' artist ends with U+2063, which draws the spark. `MusicLibrary`
+keeps saved songs, playlists and the last 200 songs played in a JSON file in
+app storage (`music_library.json`), like `JamLog`: hop-store isn't in any
+backup (backup words rebuild from feeds), so a store table would add a
+migration and nothing else. Imports read `browse VL<id>` and its continuations.
+A playlist goes into a chat as card 35 (PROTOCOL.md, App records).
 
 ### Photo posts and the photo archive
 

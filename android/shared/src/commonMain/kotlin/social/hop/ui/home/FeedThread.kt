@@ -190,7 +190,7 @@ private fun CompactParent(parent: QuotedPost, connectBelow: Boolean, onClick: ()
                     // Reaches up into the row's top padding, not down over the text.
                     modifier = Modifier.weight(1f, false).opensProfile(parent.author, outsetTop = 12.dp, outsetBottom = 2.dp, onOpen = onAuthor),
                 )
-                Text(" · ${Format.relative(parent.ts, now)}", style = HopTheme.type.caption, color = c.tertiary, maxLines = 1)
+                Text(" · ${Format.relative(parent.ts, now)}", style = HopTheme.meta(HopTheme.type.caption), color = c.tertiary, maxLines = 1)
             }
             Text(
                 parent.text ?: "This post was deleted by its author.",

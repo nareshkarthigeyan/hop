@@ -196,6 +196,19 @@ pub enum NetEvent {
     Jam(jam::JamEvent),
 }
 
+/// reconnect (#124): what a running node reaches right now.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LinkHealth {
+    /// Connected to a home relay (reachable by anyone who knows our id).
+    pub relay_connected: bool,
+    /// Live sync connections.
+    pub peers: u32,
+    /// Pubs in use (pinned).
+    pub pubs: u32,
+    /// At least one of them is connected.
+    pub pub_connected: bool,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct NetStatus {
     pub online: bool,
@@ -282,6 +295,7 @@ impl Net {
             tokio::spawn(shared.clone().accept_loop()),
             tokio::spawn(shared.clone().dialer_loop()),
             tokio::spawn(shared.clone().fetch_loop(fetch_rx)),
+            tokio::spawn(shared.clone().relay_watch_loop()), // reconnect (#124)
         ];
         Ok(Net { shared, tasks })
     }
@@ -297,6 +311,19 @@ impl Net {
     /// Call after publishing a local message.
     pub fn announce(&self, msg: &Message, graph_changed: bool) {
         self.shared.on_local_message(msg, graph_changed);
+    }
+
+    /// reconnect (#124): the phone's network changed, or the app came back
+    /// after a long sleep (iroh cannot watch the network itself on Android):
+    /// re-check paths now, forget back-offs earned while there was no network
+    /// and redial at once. Bursts are debounced.
+    pub fn network_changed(&self) {
+        self.shared.network_changed();
+    }
+
+    /// reconnect (#124): relay and peer connections right now.
+    pub fn link_health(&self) -> LinkHealth {
+        self.shared.link_health()
     }
 
     /// Recompute the replication set (after local changes such as adding a pub).
@@ -576,6 +603,12 @@ impl Net {
         self.shared.jam_make_host(to)
     }
 
+    /// Says "still here" in the 0.9 room I am in (see `jam_mesh`); false
+    /// when there is nothing to say it in.
+    pub fn jam_touch(&self) -> bool {
+        self.shared.mesh_touch()
+    }
+
     /// Leaves; a host hands the room over, or with `end` ends it for everyone.
     pub fn jam_leave(&self, end: bool) {
         self.shared.jam_leave(end)
@@ -667,12 +700,13 @@ impl Net {
     }
 
     /// Connected peers whose last Hello listed `feed`, with the seq we
-    /// believe each holds (diagnostics: what makes the feed "covered").
+    /// know each holds (delivery ticks; diagnostics: what makes the feed "covered").
     pub fn peers_listing(&self, feed: &PublicKey) -> Vec<(PublicKey, u64)> {
         self.shared
             .peers()
             .iter()
-            .filter_map(|p| p.wants().get(feed).map(|s| (p.remote, *s)))
+            .filter(|p| p.wants().contains_key(feed))
+            .filter_map(|p| p.holds(feed).map(|s| (p.remote, s)))
             .collect()
     }
 

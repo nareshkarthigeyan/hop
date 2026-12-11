@@ -69,11 +69,11 @@ internal fun FullscreenButton(onClick: () -> Unit) {
                 .padding(8.dp)
                 .size(36.dp)
                 .clip(CircleShape)
-                .background(Color.Black.copy(alpha = 0.5f))
+                .background(HopTheme.colors.stage.copy(alpha = 0.5f))
                 .clickable(onClickLabel = "Full screen", onClick = onClick)
                 .testTag("jam-fullscreen-open"),
             contentAlignment = Alignment.Center,
-        ) { Icon(HopIcons.Fullscreen, "Full screen", Modifier.size(20.dp), tint = Color.White) }
+        ) { Icon(HopIcons.Fullscreen, "Full screen", Modifier.size(20.dp), tint = HopTheme.colors.onStage) }
     }
 }
 
@@ -114,7 +114,7 @@ internal fun JamFullscreen(m: JamManager, j: Jam, player: JamPlayer?, now: Long,
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color.Black)
+            .background(HopTheme.colors.stage)
             .pointerInput(Unit) { detectTapGestures { } } // nothing under it takes a touch
             .testTag("jam-fullscreen"),
     ) {
@@ -159,7 +159,7 @@ private fun FullscreenControls(
     val may = j.canControl
     val dur = track?.durationMs?.takeIf { it > 0 } ?: ((player?.state?.duration ?: 0f) * 1000).toLong()
     val pos = JamClock.expected(j.positionMs, j.atMs, j.playing, now, dur)
-    val faint = Color.White.copy(alpha = 0.7f)
+    val faint = HopTheme.colors.onStage.copy(alpha = 0.7f)
     Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { onToggle() } }) {
         AnimatedVisibility(
             shown,
@@ -172,14 +172,14 @@ private fun FullscreenControls(
                         .fillMaxWidth()
                         .height(110.dp)
                         .align(Alignment.TopCenter)
-                        .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.65f), Color.Transparent))),
+                        .background(Brush.verticalGradient(listOf(HopTheme.colors.stage.copy(alpha = 0.65f), Color.Transparent))),
                 )
                 Box(
                     Modifier
                         .fillMaxWidth()
                         .height(120.dp)
                         .align(Alignment.BottomCenter)
-                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.7f)))),
+                        .background(Brush.verticalGradient(listOf(Color.Transparent, HopTheme.colors.stage.copy(alpha = 0.7f)))),
                 )
                 // What's playing.
                 Column(
@@ -191,7 +191,7 @@ private fun FullscreenControls(
                     Text(
                         track?.title ?: "Nothing playing",
                         style = HopTheme.type.title,
-                        color = Color.White,
+                        color = HopTheme.colors.onStage,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.testTag("jam-fullscreen-title"),
@@ -219,7 +219,7 @@ private fun FullscreenControls(
                         .align(Alignment.Center)
                         .size(64.dp)
                         .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = if (playable) 0.45f else 0.25f))
+                        .background(HopTheme.colors.stage.copy(alpha = if (playable) 0.45f else 0.25f))
                         .clickable(enabled = playable) {
                             onTouch()
                             if (playHere) JamPlayback.playHere() else m.command(if (j.playing) JamCommand.Pause else JamCommand.Play)
@@ -232,7 +232,7 @@ private fun FullscreenControls(
                         if (playsHere) HopIcons.Pause else HopIcons.Play,
                         if (playsHere) "Pause" else "Play",
                         Modifier.size(30.dp),
-                        tint = if (playable) Color.White else Color.White.copy(alpha = 0.4f),
+                        tint = if (playable) HopTheme.colors.onStage else HopTheme.colors.onStage.copy(alpha = 0.4f),
                     )
                 }
                 // The timeline and the way out.
@@ -246,7 +246,7 @@ private fun FullscreenControls(
                 ) {
                     Text(jamClock(pos), style = HopTheme.type.caption, color = faint, maxLines = 1)
                     Box(Modifier.weight(1f)) {
-                        SeekBar(pos, dur, enabled = track != null && may, ink = Color.White, track = Color.White.copy(alpha = 0.25f)) {
+                        SeekBar(pos, dur, enabled = track != null && may, ink = HopTheme.colors.onStage, track = HopTheme.colors.onStage.copy(alpha = 0.25f)) {
                             onTouch()
                             m.command(JamCommand.Seek(it))
                         }
@@ -256,7 +256,7 @@ private fun FullscreenControls(
                         HopIcons.FullscreenExit,
                         "Exit full screen",
                         { m.fullscreen.value = false },
-                        tint = Color.White,
+                        tint = HopTheme.colors.onStage,
                         modifier = Modifier.testTag("jam-fullscreen-exit"),
                     )
                 }

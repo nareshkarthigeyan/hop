@@ -97,7 +97,7 @@ fun ImageViewer(request: ViewerRequest, onDismiss: () -> Unit) {
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.96f * fade))
+            .background(HopTheme.colors.stage.copy(alpha = 0.96f * fade))
             .testTag("image-viewer"),
     ) {
         HorizontalPager(
@@ -131,13 +131,13 @@ fun ImageViewer(request: ViewerRequest, onDismiss: () -> Unit) {
                     .graphicsLayer { alpha = fade * chromeAlpha },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                HopIconButton(HopIcons.Close, "Close", onDismiss, tint = Color.White, modifier = Modifier.testTag("viewer-close"))
+                HopIconButton(HopIcons.Close, "Close", onDismiss, tint = HopTheme.colors.onStage, modifier = Modifier.testTag("viewer-close"))
                 Spacer(Modifier.weight(1f))
                 if (request.images.size > 1) {
                     Text(
                         "${pager.currentPage + 1} of ${request.images.size}",
                         style = HopTheme.type.label.copy(fontFeatureSettings = "tnum"),
-                        color = Color.White.copy(alpha = 0.8f),
+                        color = HopTheme.colors.onStage.copy(alpha = 0.8f),
                         modifier = Modifier.padding(horizontal = 12.dp).testTag("viewer-count"),
                     )
                 }
@@ -152,7 +152,7 @@ fun ImageViewer(request: ViewerRequest, onDismiss: () -> Unit) {
                                 container.toast(if (ok) "Saved to Pictures/Hop" else "Couldn't save. The photo may not be on this phone yet.")
                             }
                         },
-                        tint = Color.White, modifier = Modifier.testTag("viewer-save"),
+                        tint = HopTheme.colors.onStage, modifier = Modifier.testTag("viewer-save"),
                     )
                 }
             }
@@ -179,7 +179,7 @@ private fun PostBar(post: Post, onComments: () -> Unit, onAuthor: () -> Unit, mo
     Column(
         modifier
             .fillMaxWidth()
-            .background(Color.Black.copy(alpha = 0.55f))
+            .background(HopTheme.colors.stage.copy(alpha = 0.55f))
             .windowInsetsPadding(WindowInsets.navigationBars)
             .padding(horizontal = 16.dp, vertical = 12.dp)
             .testTag("viewer-post-bar"),
@@ -196,8 +196,8 @@ private fun PostBar(post: Post, onComments: () -> Unit, onAuthor: () -> Unit, mo
                 Avatar(post.author, 32.dp)
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(post.author.name, style = HopTheme.type.label, color = Color.White, maxLines = 1)
-                    Text("@${post.author.handle}", style = HopTheme.type.caption, color = Color.White.copy(alpha = 0.7f), maxLines = 1)
+                    Text(post.author.name, style = HopTheme.type.label, color = HopTheme.colors.onStage, maxLines = 1)
+                    Text("@${post.author.handle}", style = HopTheme.meta(HopTheme.type.caption), color = HopTheme.colors.onStage.copy(alpha = 0.7f), maxLines = 1)
                 }
             }
             ViewerAction(
@@ -222,7 +222,7 @@ private fun PostBar(post: Post, onComments: () -> Unit, onAuthor: () -> Unit, mo
             Text(
                 caption,
                 style = HopTheme.type.body,
-                color = Color.White.copy(alpha = 0.92f),
+                color = HopTheme.colors.onStage.copy(alpha = 0.92f),
                 maxLines = if (expanded) 12 else 2,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 modifier = Modifier
@@ -243,12 +243,12 @@ private fun ViewerAction(icon: androidx.compose.ui.graphics.vector.ImageVector, 
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, null, Modifier.size(22.dp), tint = Color.White)
+        Icon(icon, null, Modifier.size(22.dp), tint = HopTheme.colors.onStage)
         if (count > 0) {
             Text(
                 Format.count(count),
                 style = HopTheme.type.label.copy(fontFeatureSettings = "tnum"),
-                color = Color.White,
+                color = HopTheme.colors.onStage,
                 modifier = Modifier.padding(start = 6.dp),
             )
         }

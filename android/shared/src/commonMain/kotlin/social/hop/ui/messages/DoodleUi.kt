@@ -410,9 +410,9 @@ internal fun CanvasCard(strokes: List<Stroke>, onOpen: () -> Unit) {
             .padding(10.dp)
             .testTag("canvas-card"),
     ) {
-        Box(Modifier.width(220.dp).aspectRatio(0.75f).clip(RoundedCornerShape(12.dp)).background(Color.White)) {
+        Box(Modifier.width(220.dp).aspectRatio(0.75f).clip(RoundedCornerShape(12.dp)).background(social.hop.ui.theme.Fixed.DoodlePaper)) {
             Canvas(Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) { drawStrokes(strokes) }
-            if (strokes.isEmpty()) Text("A blank page", style = HopTheme.type.caption, color = Color(0xFF888888), modifier = Modifier.align(Alignment.Center))
+            if (strokes.isEmpty()) Text("A blank page", style = HopTheme.type.caption, color = social.hop.ui.theme.Fixed.DoodleHint, modifier = Modifier.align(Alignment.Center))
         }
         Spacer(Modifier.height(8.dp))
         Text("Live canvas", style = HopTheme.type.callout.copy(fontWeight = FontWeight.SemiBold), color = c.text, modifier = Modifier.padding(horizontal = 4.dp))

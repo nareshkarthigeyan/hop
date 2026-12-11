@@ -305,7 +305,7 @@ fun BlockedScreen() {
                     Spacer(Modifier.width(Space.m))
                     Column(Modifier.weight(1f)) {
                         Text(name, style = HopTheme.type.headline, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        p?.let { Text("@${it.handle}", style = HopTheme.type.callout, color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        p?.let { Text("@${it.handle}", style = HopTheme.meta(HopTheme.type.callout), color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     }
                     PillButton("Unblock", { vm.unblock(feed, name) }, style = ButtonStyle.Outline, small = true)
                 }

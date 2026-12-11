@@ -44,8 +44,8 @@ internal fun JamModeSwitch(m: JamManager, modifier: Modifier = Modifier, onDark:
     val mode by m.mode.collectAsStateWithLifecycle()
     val haptics = rememberHaptics()
     val c = HopTheme.colors
-    val ink = if (onDark) Color.White else c.text
-    val track = if (onDark) Color.White.copy(alpha = 0.12f) else c.text.copy(alpha = 0.06f)
+    val ink = if (onDark) HopTheme.colors.onStage else c.text
+    val track = if (onDark) HopTheme.colors.onStage.copy(alpha = 0.12f) else c.text.copy(alpha = 0.06f)
     Row(
         modifier
             .height(32.dp)
@@ -65,9 +65,9 @@ internal fun JamModeSwitch(m: JamManager, modifier: Modifier = Modifier, onDark:
                 label = "jam-mode-fill",
             )
             val content = when {
-                selected && onDark -> Color.Black
+                selected && onDark -> HopTheme.colors.stage
                 selected -> c.background
-                onDark -> Color.White.copy(alpha = 0.6f)
+                onDark -> HopTheme.colors.onStage.copy(alpha = 0.6f)
                 else -> c.secondary
             }
             val (icon, label, said) = when (option) {

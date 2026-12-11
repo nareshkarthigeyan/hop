@@ -407,6 +407,10 @@ private fun NavGraphBuilder.graph() {
     screen(Routes.BACKUP_WORDS) { social.hop.ui.backup.BackupWordsScreen() }
     screen(Routes.STORAGE) { social.hop.ui.settings.StorageScreen() }
     screen(Routes.MONEY) { social.hop.ui.money.MoneyScreen() } // money lane (#95)
+    // jam (#125): the music library.
+    screen(social.hop.ui.jam.MusicRoutes.LIBRARY) { social.hop.ui.jam.MusicLibraryScreen() }
+    screen(social.hop.ui.jam.MusicRoutes.PLAYLIST, listOf(navArgument("id") { type = NavType.StringType })) { social.hop.ui.jam.PlaylistScreen(it.arguments.str("id")!!) }
+    screen(social.hop.ui.jam.MusicRoutes.SEND, listOf(navArgument("id") { type = NavType.StringType })) { social.hop.ui.jam.SendPlaylistScreen(it.arguments.str("id")!!) }
     screen(Routes.NEW_GROUP) { social.hop.ui.messages.NewGroupScreen() }
     screen(Routes.GROUP, listOf(navArgument("id") { type = NavType.StringType })) { social.hop.ui.messages.GroupChatScreen(it.arguments.str("id")!!) }
     screen(Routes.GROUP_INFO, listOf(navArgument("id") { type = NavType.StringType })) { social.hop.ui.messages.GroupInfoScreen(it.arguments.str("id")!!) }
@@ -503,7 +507,12 @@ private fun Splash() {
 
 @Composable
 private fun BottomBar(route: String?, state: RootState, nav: Navigator) {
-    val c = HopTheme.colors
+    val c = HopTheme.colors.onBarColors()
+    androidx.compose.runtime.CompositionLocalProvider(social.hop.ui.theme.LocalHopColors provides c) { BottomBarContent(route, state, nav, c) }
+}
+
+@Composable
+private fun BottomBarContent(route: String?, state: RootState, nav: Navigator, c: social.hop.ui.theme.HopColors) {
     val haptics = rememberHaptics()
     val swipe = LocalAppContainer.current.tabSwipe
     // Tapping a tab opens its first page, not wherever a swipe left it.

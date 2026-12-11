@@ -124,4 +124,79 @@ class PersonalJamTest {
         assertEquals("Open", FriendJamCopy.action(jam(listOf(maya), joined = true)))
         assertNull(FriendJamCopy.action(jam(listOf(maya), canJoin = false)))
     }
+
+    @Test
+    fun theWordsForMine() {
+        val maya = p("@m", "Maya Lin")
+        val sam = p("@s", "Sam")
+        val me = p("@me", "Me", me = true)
+        assertTrue(jam(listOf(me)).mine)
+        assertFalse(jam(listOf(maya, me)).mine)
+        assertEquals("Your Jam", FriendJamCopy.who(jam(listOf(me), joined = true)))
+        assertEquals("· you're in it", FriendJamCopy.verb(jam(listOf(me, maya), joined = true)))
+        assertEquals("Open", FriendJamCopy.action(jam(listOf(me, maya), joined = true)))
+        // Left it, others still in: who's there, and Rejoin.
+        assertEquals("· Maya is in it", FriendJamCopy.verb(FriendJam("r", me, "Jam", null, true, listOf(maya), true, false, 0, 0)))
+        assertEquals("· 2 are in it", FriendJamCopy.verb(FriendJam("r", me, "Jam", null, true, listOf(maya, sam), true, false, 0, 0)))
+        assertEquals("Rejoin", FriendJamCopy.action(FriendJam("r", me, "Jam", null, true, listOf(maya), true, false, 0, 0)))
+    }
+
+    @Test
+    fun liveJamsListMyOwnPersonalJam() = runTest {
+        // 0.9.1: my public Jam showed on friends' Discover but not mine, so after leaving it I couldn't get back in.
+        val b = backend(testScheduler)
+        val me = b.me().feed
+        val maya = b.feedOf("maya")
+        b.simulateFriendJam(maya, "Sunday", JamTrackInput("CCHdMIEGaaM", "Get Lucky", "Daft Punk"))
+        b.jamStartPersonal("Mine", friendsCanJoin = false, showToFriends = true)
+        val live = LiveJams.read(b, 1_000_000L)
+        val mine = live.single { it.mine }
+        assertEquals(social.hop.data.model.LiveJamKind.Personal, mine.kind)
+        assertTrue(mine.joined)
+        assertEquals(me, mine.inviteId)
+        // Friends can't join it, but it's still listed for me.
+        assertEquals(2, live.size)
+        assertFalse(live.single { it.host.feed == maya }.mine)
+    }
+
+    @Test
+    fun liveJamsKeepMyJamAfterILeftWhileOthersAreIn() = runTest {
+        val b = backend(testScheduler)
+        val me = b.me().feed
+        val maya = b.feedOf("maya")
+        // My Jam with Maya still in it, I'm out (what the core lists after I leave).
+        b.simulateFriendJam(me, "Mine", JamTrackInput("CCHdMIEGaaM", "Get Lucky", "Daft Punk"), others = listOf(maya))
+        val left = LiveJams.read(b, 1_000_000L).single()
+        assertTrue(left.mine)
+        assertFalse(left.joined)
+        assertEquals("Rejoin", social.hop.ui.discover.LiveNowCopy.action(left))
+        assertEquals("Your Jam", social.hop.ui.discover.LiveNowCopy.jamTitle(left))
+        // Back in from the list.
+        b.jamJoinFriend(left.inviteId)
+        val back = LiveJams.read(b, 1_000_000L).single()
+        assertTrue(back.joined)
+        assertEquals("You're in it", social.hop.ui.discover.LiveNowCopy.badge(back))
+        // It ends: gone.
+        b.simulateFriendJam(me, "Mine", null)
+        b.jamLeave(endForEveryone = true)
+        assertTrue(LiveJams.read(b, 1_000_000L).isEmpty())
+    }
+
+    @Test
+    fun liveJamsListMyOwnGroupAndChatJams() = runTest {
+        val b = backend(testScheduler)
+        val maya = b.feedOf("maya")
+        val g = b.createGroup("Band", listOf(maya))
+        b.jamStart(g.id, "Practice")
+        val group = LiveJams.read(b, 1_000_000L).single { it.kind == social.hop.data.model.LiveJamKind.Group }
+        assertTrue(group.mine)
+        assertTrue(group.joined)
+        assertEquals("You're in it", social.hop.ui.discover.LiveNowCopy.badge(group))
+        b.jamLeave(endForEveryone = true)
+        b.jamStart(maya, "Us two")
+        val chat = LiveJams.read(b, 1_000_000L).single { it.kind == social.hop.data.model.LiveJamKind.Chat }
+        assertTrue(chat.mine)
+        assertTrue(chat.joined)
+        assertEquals("Your Jam", social.hop.ui.discover.LiveNowCopy.jamTitle(chat))
+    }
 }

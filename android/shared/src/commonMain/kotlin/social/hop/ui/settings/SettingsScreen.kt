@@ -227,7 +227,7 @@ fun SettingsScreen() {
                     Spacer(Modifier.width(Space.m))
                     Column(Modifier.weight(1f)) {
                         Text(me.name, style = HopTheme.type.title, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("@${me.handle}", style = HopTheme.type.callout, color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("@${me.handle}", style = HopTheme.meta(HopTheme.type.callout), color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     Icon(HopIcons.Chevron, null, Modifier.size(18.dp), tint = c.tertiary)
                 }
@@ -250,6 +250,7 @@ fun SettingsScreen() {
                     SettingsNavRow("Bookmarks", count(local.bookmarks.size, "post", "Posts you bookmark"), tag = "settings-bookmarks", icon = HopIcons.Bookmark) { nav.go(social.hop.ui.Routes.BOOKMARKS) }
                     SettingsNavRow("Drafts", count(local.drafts.size, "draft", "Posts you left unsent"), tag = "settings-drafts", icon = HopIcons.Pen) { nav.go(social.hop.ui.Routes.DRAFTS) }
                     SettingsNavRow("Money", "Bills you split, and who owes whom", tag = "settings-money", icon = HopIcons.Storage) { nav.go(social.hop.ui.Routes.MONEY) } // money lane (#95)
+                    SettingsNavRow("Music", "Saved songs, playlists and what your Jams played", tag = "settings-music", icon = HopIcons.Note) { nav.go(social.hop.ui.jam.MusicRoutes.LIBRARY) } // jam (#125)
                 }
             }
             Text(

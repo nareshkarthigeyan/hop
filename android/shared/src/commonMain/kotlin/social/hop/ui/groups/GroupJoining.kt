@@ -350,7 +350,7 @@ private fun RequestRow(r: GroupJoinRequest, onProfile: () -> Unit, onApprove: ()
         Spacer(Modifier.width(Space.m))
         Column(Modifier.weight(1f)) {
             Text(r.from.name, style = HopTheme.type.headline, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("@${r.from.handle}", style = HopTheme.type.caption, color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("@${r.from.handle}", style = HopTheme.meta(HopTheme.type.caption), color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         PillButton("Decline", onDecline, small = true, style = ButtonStyle.Quiet, modifier = Modifier.widthIn(min = 88.dp).testTag("join-decline"))
         Spacer(Modifier.width(Space.xs))

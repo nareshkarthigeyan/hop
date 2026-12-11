@@ -385,8 +385,8 @@ private fun ConversationRow(convo: Conversation, onClick: () -> Unit, onLongClic
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(convo.peer.name, style = HopTheme.type.headline, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, false))
-                    Text(" @${convo.peer.handle}", style = HopTheme.type.callout, color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, false))
-                    Text(" · ${Format.relative(convo.lastTs, now)}", style = HopTheme.type.callout, color = c.secondary, maxLines = 1)
+                    Text(" @${convo.peer.handle}", style = HopTheme.meta(HopTheme.type.callout), color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, false))
+                    Text(" · ${Format.relative(convo.lastTs, now)}", style = HopTheme.meta(HopTheme.type.callout), color = c.secondary, maxLines = 1)
                 }
                 PreviewText(preview ?: PreviewLine(null, null, convo.lastText, false), unread, Modifier.padding(top = 2.dp))
             }

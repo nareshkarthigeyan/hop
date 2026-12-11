@@ -38,10 +38,6 @@ import kotlin.math.sqrt
 
 private const val TAU = (2 * PI).toFloat()
 
-/** Blush, the hearts' second tone, the tongue. */
-private val Blush = Color(0xFFFF7A8A)
-private val Sweat = Color(0xFF8EC5F0)
-private val Sunny = Color(0xFFFFC857)
 
 /**
  * Draws one head centred on [c] with radius [r].
@@ -93,7 +89,7 @@ private fun DrawScope.drawFace(c: Offset, r: Float, head: MascotHead, simple: Bo
         MascotCheeks.Blush -> for (s in listOf(-1f, 1f)) {
             val w = 0.26f * r
             val h = 0.15f * r
-            drawOval(Blush.copy(alpha = 0.55f), Offset(fx + s * 0.55f * r - w / 2, fy + 0.18f * r - h / 2), Size(w, h))
+            drawOval(Color(head.blush).copy(alpha = 0.55f), Offset(fx + s * 0.55f * r - w / 2, fy + 0.18f * r - h / 2), Size(w, h))
         }
         MascotCheeks.Freckles -> for (s in listOf(-1f, 1f)) {
             for ((dx, dy) in listOf(-0.06f to -0.03f, 0.05f to -0.01f, -0.005f to 0.055f)) {
@@ -151,7 +147,7 @@ private fun DrawScope.drawFace(c: Offset, r: Float, head: MascotHead, simple: Bo
         }
         MascotMouth.Tongue -> {
             drawArc(fc, 0f, 180f, true, Offset(mx - 0.23f * r, fy - 0.02f * r), Size(0.46f * r, 0.42f * r))
-            drawArc(Blush, 0f, 180f, true, Offset(mx - 0.01f * r, fy + 0.14f * r), Size(0.2f * r, 0.24f * r))
+            drawArc(Color(head.blush), 0f, 180f, true, Offset(mx - 0.01f * r, fy + 0.14f * r), Size(0.2f * r, 0.24f * r))
         }
         MascotMouth.Smirk -> drawPath(
             Path().apply { moveTo(mx - 0.2f * r, fy + 0.3f * r); quadraticTo(mx + 0.06f * r, fy + 0.42f * r, mx + 0.22f * r, fy + 0.2f * r) },
@@ -251,6 +247,7 @@ private fun asinDeg(x: Float): Float = Math.toDegrees(kotlin.math.asin(x.coerceI
 
 private fun DrawScope.drawAccessory(c: Offset, r: Float, head: MascotHead, accessory: MascotAccessory) {
     val ac = Color(head.accessoryColor)
+    val sunny = Color(head.sunny)
     val side = if (head.lookX < -0.01f) -1f else 1f
     when (accessory) {
         MascotAccessory.Beanie -> {
@@ -270,7 +267,7 @@ private fun DrawScope.drawAccessory(c: Offset, r: Float, head: MascotHead, acces
                 val a = TAU * k / 5 - PI.toFloat() / 2
                 drawCircle(ac, 0.145f * r, Offset(p.x + cos(a) * 0.16f * r, p.y + sin(a) * 0.16f * r))
             }
-            drawCircle(if (ac == Sunny) Color.White else Sunny, 0.1f * r, p)
+            drawCircle(if (ac == sunny) Color.White else sunny, 0.1f * r, p)
         }
         MascotAccessory.PartyHat -> {
             val cone = Path().apply {
@@ -286,7 +283,7 @@ private fun DrawScope.drawAccessory(c: Offset, r: Float, head: MascotHead, acces
                     drawLine(lighter(ac), Offset(c.x - r, y + 0.16f * r), Offset(c.x + r, y - 0.16f * r), 0.09f * r)
                 }
             }
-            drawCircle(if (ac == Sunny) Color.White else Sunny, 0.12f * r, Offset(c.x + 0.08f * r, c.y - 1.6f * r))
+            drawCircle(if (ac == sunny) Color.White else sunny, 0.12f * r, Offset(c.x + 0.08f * r, c.y - 1.6f * r))
         }
         MascotAccessory.Bandana -> {
             val headPath = Path().apply { addOval(Rect(c, r)) }
@@ -308,7 +305,7 @@ private fun DrawScope.drawAccessory(c: Offset, r: Float, head: MascotHead, acces
             }
             drawCircle(darker(ac), 0.09f * r, knot)
         }
-        MascotAccessory.Headphones -> drawBand(Offset(c.x - 0.92f * r, c.y - 0.35f * r), Offset(c.x + 0.92f * r, c.y - 0.35f * r), c.x, c.y - 1.25f * r, r, Color(0xFF16171A), Color(0xFFFF5B2E), budsBoth = true)
+        MascotAccessory.Headphones -> drawBand(Offset(c.x - 0.92f * r, c.y - 0.35f * r), Offset(c.x + 0.92f * r, c.y - 0.35f * r), c.x, c.y - 1.25f * r, r, Color(MascotHead.HEADPHONE_BAND), Color(MascotHead.HEADPHONE_BUDS), budsBoth = true)
         MascotAccessory.Glasses, MascotAccessory.Sunglasses, MascotAccessory.None -> Unit // drawn with the eyes
     }
 }
@@ -388,6 +385,8 @@ fun mascotScene(
             cheeks = if (pose == MascotPose.Hugging || pose == MascotPose.Celebrating) MascotCheeks.Blush else MascotCheeks.None,
             accessory = accessories.getOrNull(i) ?: MascotAccessory.None,
             accessoryColor = ink.accessory,
+            blush = ink.blush,
+            sunny = ink.sunny,
         )
     }
     return MascotScene(pose, heads, total - shown, ink)
@@ -495,7 +494,7 @@ fun DrawScope.drawMascot(scene: MascotScene, time: Float? = null, textMeasurer: 
     }
 
     // Behind the heads: confetti falls behind them.
-    if (pose == MascotPose.Celebrating) drawConfetti(w, cy, r, t, moving, ink, Color(scene.colors.headB), accent)
+    if (pose == MascotPose.Celebrating) drawConfetti(w, cy, r, t, moving, ink, Color(scene.colors.headB), accent, Color(scene.colors.sunny))
 
     val gap = 0.07f * r
     for (i in 0 until n) {
@@ -547,7 +546,7 @@ fun DrawScope.drawMascot(scene: MascotScene, time: Float? = null, textMeasurer: 
         MascotPose.Worried -> {
             val c = centres.last()
             val slide = if (moving) ((t / 2f) % 1f) else 0.35f
-            drawSweat(Offset(c.x + 0.78f * r, c.y - 0.7f * r + slide * 0.22f * r), 0.24f * r, if (moving) sin(PI.toFloat() * slide) else 1f)
+            drawSweat(Offset(c.x + 0.78f * r, c.y - 0.7f * r + slide * 0.22f * r), 0.24f * r, if (moving) sin(PI.toFloat() * slide) else 1f, Color(scene.colors.sweat))
         }
         MascotPose.Hugging -> {
             val a = centres[0]
@@ -618,14 +617,14 @@ private fun DrawScope.drawZzz(c: Offset, r: Float, t: Float, moving: Boolean, in
     }
 }
 
-private fun DrawScope.drawSweat(top: Offset, s: Float, alpha: Float) {
+private fun DrawScope.drawSweat(top: Offset, s: Float, alpha: Float, sweat: Color) {
     val drop = Path().apply {
         moveTo(top.x, top.y)
         cubicTo(top.x + s * 0.2f, top.y + s * 0.6f, top.x + s * 0.75f, top.y + s * 1.05f, top.x, top.y + s * 1.6f)
         cubicTo(top.x - s * 0.75f, top.y + s * 1.05f, top.x - s * 0.2f, top.y + s * 0.6f, top.x, top.y)
         close()
     }
-    drawPath(drop, Sweat.copy(alpha = alpha.coerceIn(0f, 1f)))
+    drawPath(drop, sweat.copy(alpha = alpha.coerceIn(0f, 1f)))
 }
 
 private fun DrawScope.drawHeart(c: Offset, s: Float, color: Color) {
@@ -647,8 +646,8 @@ private val CONFETTI: List<FloatArray> = List(16) { k ->
     floatArrayOf(0.06f + 0.88f * gx, gy, 0.11f + 0.05f * (k % 3), (k * 47f) % 180f, (k % 3 == 0).compareTo(false).toFloat(), (k % 4).toFloat())
 }
 
-private fun DrawScope.drawConfetti(w: Float, cy: Float, r: Float, t: Float, moving: Boolean, ink: Color, grey: Color, accent: Color) {
-    val colors = listOf(accent, Sunny, ink, grey)
+private fun DrawScope.drawConfetti(w: Float, cy: Float, r: Float, t: Float, moving: Boolean, ink: Color, grey: Color, accent: Color, sunny: Color) {
+    val colors = listOf(accent, sunny, ink, grey)
     val top = cy - 2.5f * r
     val span = 1.55f * r
     for (p in CONFETTI) {

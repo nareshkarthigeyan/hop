@@ -32,6 +32,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,6 +63,7 @@ import social.hop.data.GridState
 import social.hop.data.HopWords
 import social.hop.data.Trivia
 import social.hop.data.gameMoves
+import social.hop.data.withOutbox
 import social.hop.data.model.ChatAppKind
 import social.hop.data.model.ChatItem
 import social.hop.data.model.ChatSend
@@ -98,12 +100,17 @@ internal sealed interface GameView {
     data class Chess(override val card: GameCard, val game: social.hop.data.ChessGame) : GameView
 }
 
-internal fun ChatItem.game(): GameView? {
+/**
+ * [also]: records from other cards that count in this one (fix091: Hop Words cards for the same
+ * day started twice play as one game).
+ */
+internal fun ChatItem.game(also: List<social.hop.data.model.ChatApp> = emptyList()): GameView? {
     if (appCard != ChatAppKind.GAME || removed) return null
     val card = GameCard.of(author.feed, apps) ?: return null
-    val moves = gameMoves(apps)
+    val all = if (also.isEmpty()) apps else apps + also
+    val moves = gameMoves(all)
     return when (card.type) {
-        GameType.TTT, GameType.C4 -> GameView.Grid(card, GridState.play(card.type, author.feed, moves))
+        GameType.TTT, GameType.C4 -> GameView.Grid(card, GridState.play(card.type, author.feed, social.hop.data.GameOrder.records(apps)))
         GameType.WORDS -> LocalDate.ofEpochDay(card.day).let { d -> GameView.Words(card, d, HopWords.play(d, moves)) }
         GameType.TRIVIA -> Trivia.round(card.seed).let { r -> GameView.Quiz(card, r, Trivia.play(moves)) }
         GameType.CHESS -> GameView.Chess(card, social.hop.data.ChessGame.play(author.feed, card.creatorWhite, card.perMove, ts, social.hop.data.chessMoves(apps)))
@@ -149,8 +156,8 @@ internal fun GameView.status(me: FeedId?, names: Map<FeedId, String>, dm: FeedId
             s.winner != 0 -> if (s.player(s.winner) == me) "You won 🎉" else "${name(s.player(s.winner)).replaceFirstChar { it.uppercase() }} won"
             s.draw -> "It's a draw"
             me != null && s.canMove(me) -> "Your move"
-            s.turn == 2 && s.player(2) == null -> if (dm != null && dm != me) "${name(dm).replaceFirstChar { it.uppercase() }}'s move" else "Who's up for a game?"
-            else -> "${name(s.player(s.turn)).replaceFirstChar { it.uppercase() }}'s move"
+            s.turn == 2 && s.player(2) == null -> if (dm != null && dm != me) "${name(dm).replaceFirstChar { it.uppercase() }}'s turn" else "Who's up for a game?"
+            else -> "${name(s.player(s.turn)).replaceFirstChar { it.uppercase() }}'s turn"
         }
         is GameView.Words -> {
             val mine = players[me]
@@ -170,9 +177,9 @@ internal fun GameView.status(me: FeedId?, names: Map<FeedId, String>, dm: FeedId
                 e != null -> (if (e.winner == me) "You won" else "${name(e.winner).replaceFirstChar { it.uppercase() }} won") + " by ${e.reason.text}" + (if (e.winner == me) "! 🎉" else "")
                 game.drawOffer != null && game.drawOffer != me && game.colorOf(me) != 0 -> "${name(game.drawOffer).replaceFirstChar { it.uppercase() }} offers a draw"
                 me != null && game.canMove(me) -> if (game.position.inCheck()) "Check. Your move" else "Your move"
-                game.playerOf(game.position.side) == null && dm != null && dm != me -> "${name(dm).replaceFirstChar { it.uppercase() }}'s move"
+                game.playerOf(game.position.side) == null && dm != null && dm != me -> "${name(dm).replaceFirstChar { it.uppercase() }}'s turn"
                 game.playerOf(game.position.side) == null -> "Waiting for someone to play ${if (game.position.side > 0) "white" else "black"}"
-                else -> "${name(game.playerOf(game.position.side)).replaceFirstChar { it.uppercase() }}'s move"
+                else -> "${name(game.playerOf(game.position.side)).replaceFirstChar { it.uppercase() }}'s turn"
             }
         }
         is GameView.Quiz -> {
@@ -187,19 +194,27 @@ internal fun GameView.status(me: FeedId?, names: Map<FeedId, String>, dm: FeedId
     }
 }
 
-/** Sends a move; a refusal is shown. */
+/**
+ * Sends a move. fix091: it goes through the app's [social.hop.data.GameOutbox]: written down at
+ * once and sent outside this screen, so closing the game (or the app being killed) can't lose it.
+ * The board shows it as sending, then its ticks; a refusal shows on the board with Retry.
+ */
 @Composable
 internal fun rememberGameMove(chat: String, cardId: String): (JSONObject) -> Unit {
     val container = LocalAppContainer.current
-    val scope = rememberCoroutineScope()
     return remember(chat, cardId) {
         { m ->
-            scope.launch {
-                runCatching { ChatApps.send(container, chat, cardId, ChatAppKind.GAME_MOVE, m.toString()) }
-                    .onFailure { container.toast(it.friendly()) }
-            }
+            container.gameOutbox.send(chat, cardId, m)
+            ChatApps.touched(chat)
         }
     }
+}
+
+/** fix091: the "ply" a turn game's next record carries (null for Hop Words and trivia). */
+internal fun GameView.ply(): Int? = when (this) {
+    is GameView.Grid -> s.moves
+    is GameView.Chess -> game.ucis.size
+    else -> null
 }
 
 /** Starts a game of [type] in [chat]. */
@@ -235,7 +250,7 @@ internal fun GamePickerSheet(onPick: (GameType) -> Unit, onDismiss: () -> Unit) 
 
 /** The game card in the chat: a small live board and whose move it is. Tap to play. */
 @Composable
-internal fun GameCardView(item: ChatItem, g: GameView, me: FeedId?, names: Map<FeedId, String>, dm: FeedId? = null, onOpen: () -> Unit) {
+internal fun GameCardView(item: ChatItem, g: GameView, me: FeedId?, names: Map<FeedId, String>, dm: FeedId? = null, delivery: social.hop.data.MoveState? = null, onOpen: () -> Unit) {
     val c = HopTheme.colors
     val yourTurn = when (g) {
         is GameView.Grid -> me != null && g.s.canMove(me)
@@ -271,15 +286,12 @@ internal fun GameCardView(item: ChatItem, g: GameView, me: FeedId?, names: Map<F
             is GameView.Chess -> ChessBoard(g.game.position, g.game.colorOf(me) < 0, g.game.last, canMove = false, onMove = {}, modifier = Modifier.width(200.dp), small = true)
         }
         Spacer(Modifier.height(10.dp))
-        Text(g.status(me, names, dm), style = HopTheme.type.callout, color = if (yourTurn) c.accentText else c.secondary, modifier = Modifier.testTag("game-status"))
+        Text(g.turnLine(me, names, dm, delivery), style = HopTheme.type.callout, color = if (yourTurn) c.accentText else c.secondary, modifier = Modifier.testTag("game-status"))
         Text(if (yourTurn) "Tap to play" else "Tap to open", style = HopTheme.type.caption, color = c.tertiary)
     }
 }
 
 // ---- Grid games -------------------------------------------------------------------
-
-private val Red = Color(0xFFE8453C)
-private val Gold = Color(0xFFF2B636)
 
 /**
  * The board. Tic-tac-toe draws X and O; Connect Four drops discs that fall into place with a
@@ -340,23 +352,29 @@ private fun Piece(type: GameType, side: Int, win: Boolean, cell: Int, fallFrom: 
     if (type == GameType.TTT) {
         Text(if (side == 1) "✕" else "◯", modifier = mod, fontSize = (cell * 0.55f).sp, fontWeight = FontWeight.Bold, color = if (side == 1) c.accentText else c.text)
     } else {
-        Box(mod.size((cell - 4).dp).clip(CircleShape).background(if (side == 1) Red else Gold))
+        Box(mod.size((cell - 4).dp).clip(CircleShape).background(if (side == 1) HopTheme.colors.game.discA else HopTheme.colors.game.discB))
     }
 }
 
 // ---- Hop Words --------------------------------------------------------------------
 
 @Composable
-private fun tileInk(s: Int?): Color = if (s == 1) Color(0xFF1C1714) else Color.White
+private fun tileInk(s: Int?): Color = HopTheme.colors.game.let { g ->
+    when (s) {
+        2 -> g.onHit
+        1 -> g.onNear
+        else -> g.onMiss
+    }
+}
 
 @Composable
 private fun tileColor(s: Int?): Color {
     val c = HopTheme.colors
-    // Text on these stays at 4.5:1 or better (white on green and grey, ink on yellow).
+    // Each theme's ink on these stays at 4.5:1 or better (PaletteContrastTest).
     return when (s) {
-        2 -> Color(0xFF2E7D3A)
-        1 -> Color(0xFFE0B21F)
-        0 -> Color(0xFF6B6B70)
+        2 -> c.game.hit
+        1 -> c.game.near
+        0 -> c.game.miss
         else -> c.raised
     }
 }
@@ -612,11 +630,15 @@ private fun QuizBoard(chat: String, item: ChatItem, g: GameView.Quiz, me: FeedId
             question.choices.forEachIndexed { i, choice ->
                 val reveal = picked?.first == q
                 val bg = when {
-                    reveal && i == question.answer -> Color(0xFF3FA34D)
-                    reveal && i == picked?.second -> c.danger
+                    reveal && i == question.answer -> c.game.hit
+                    reveal && i == picked?.second -> c.game.wrong
                     else -> c.raised
                 }
-                val fg = if (reveal && (i == question.answer || i == picked?.second)) Color.White else c.text
+                val fg = when {
+                    reveal && i == question.answer -> c.game.onHit
+                    reveal && i == picked?.second -> c.game.onWrong
+                    else -> c.text
+                }
                 val anim by animateColorAsState(bg, label = "choice")
                 Box(
                     Modifier
@@ -664,7 +686,17 @@ internal fun GameScreen(chat: String, item: ChatItem, items: List<ChatItem>, me:
     val container = LocalAppContainer.current
     val scope = rememberCoroutineScope()
     val haptics = rememberHaptics()
-    val g = item.game() ?: run { LaunchedEffect(Unit) { onDismiss() }; return }
+    // fix091: my moves still on their way count on the board at once; a Hop Words card started
+    // twice for the same day plays as one game.
+    val outbox by container.gameOutbox.entries.collectAsState()
+    val cards = remember(items) { gameCards(items) }
+    val dups = remember(cards) { social.hop.data.GameSessions.duplicates(cards) }
+    val also = remember(items, dups, item.id) {
+        if (GameCard.of(item.author.feed, item.apps)?.type != GameType.WORDS) emptyList()
+        else items.filter { dups[it.id] == item.id }.flatMap { d -> d.apps.filter { it.kind == ChatAppKind.GAME_MOVE } }
+    }
+    val g = item.withOutbox(outbox, me).game(also) ?: run { LaunchedEffect(Unit) { onDismiss() }; return }
+    val delivery = social.hop.data.GameDelivery.mine(item.id, item.apps, outbox)
     val move = rememberGameMove(chat, item.id)
     val group = social.hop.data.model.ChatIds.isGroup(chat)
     val rematch: () -> Unit = {
@@ -692,6 +724,23 @@ internal fun GameScreen(chat: String, item: ChatItem, items: List<ChatItem>, me:
     LaunchedEffect(moment) {
         if (moment != null && shownMoment == null) celebrating = moment
         shownMoment = moment
+    }
+    // fix091: a game nobody has played in a while asks first: continue it, or abandon it and start a new one.
+    val staleCard = remember(cards, item.id) { cards.firstOrNull { it.id == item.id }?.takeIf { leave != null && it.staleAt(GameClock.now(container)) } }
+    var askStale by remember(item.id) { mutableStateOf(staleCard != null) }
+    val abandon: () -> Unit = {
+        askStale = false
+        haptics.send()
+        container.scope.launch {
+            val left = container.gameOutbox.sendAndWait(chat, item.id, g.leaveMove(me))
+            if (!left) {
+                container.toast("Couldn't leave that game. Try again")
+                return@launch
+            }
+            runCatching { startGame(container, chat, g.card.type, creatorWhite = g.card.creatorWhite, perMove = g.card.perMove) }
+                .onSuccess { GameOpen.request(chat, it.id) }
+                .onFailure { container.toast(it.friendly()) }
+        }
     }
     var pending by remember { mutableStateOf(-1) }
     val movesSeen = (g as? GameView.Grid)?.s?.moves
@@ -740,6 +789,7 @@ internal fun GameScreen(chat: String, item: ChatItem, items: List<ChatItem>, me:
                         }
                     }
                 }
+                MoveStatusLine(delivery, onRetry = { mid -> haptics.send(); container.gameOutbox.retry(mid) }, modifier = Modifier.align(Alignment.CenterHorizontally))
                 if (g is GameView.Words) {
                     // Full screen: the grid centred, the keyboard pinned to the bottom.
                     WordsBoard(chat, item, g, me, names, Modifier.weight(1f))
@@ -756,7 +806,7 @@ internal fun GameScreen(chat: String, item: ChatItem, items: List<ChatItem>, me:
                             when (g) {
                                 is GameView.Grid -> {
                                     val s = g.s
-                                    Text(g.status(me, names, if (group) null else chat), style = HopTheme.type.title, color = c.text, textAlign = TextAlign.Center, modifier = Modifier.padding(bottom = Space.m).testTag("game-turn"))
+                                    Text(g.turnLine(me, names, if (group) null else chat, delivery), style = HopTheme.type.title, color = c.text, textAlign = TextAlign.Center, modifier = Modifier.padding(bottom = Space.m).testTag("game-turn"))
                                     val mine = me != null && s.canMove(me) && pending < 0
                                     // Tic-tac-toe cells fill the width up to 100 dp; Connect Four's seven columns fit any phone.
                                     val cell = if (g.card.type == GameType.TTT) ((width - 16.dp) / 3).coerceIn(64.dp, 100.dp) else ((width - 50.dp) / 7).coerceIn(30.dp, 48.dp)
@@ -772,7 +822,7 @@ internal fun GameScreen(chat: String, item: ChatItem, items: List<ChatItem>, me:
                                                     haptics.tick()
                                                     pending = target
                                                     val next = if (s.turn == 1) s.player(2) else s.player(1)
-                                                    move(JSONObject().put("g", g.card.type.id).put("at", at).put("next", next ?: ""))
+                                                    move(JSONObject().put("g", g.card.type.id).put("at", at).put("next", next ?: "").put("ply", s.moves))
                                                 }
                                             }
                                         } else {
@@ -787,7 +837,7 @@ internal fun GameScreen(chat: String, item: ChatItem, items: List<ChatItem>, me:
                                     }
                                 }
                                 is GameView.Quiz -> QuizBoard(chat, item, g, me, names)
-                                is GameView.Chess -> ChessPlay(chat, item, g, me, names, onRematch = rematch, onResign = { confirmLeave = true }, boardMax = (fit - 330.dp).coerceIn(240.dp, width))
+                                is GameView.Chess -> ChessPlay(chat, item, g, me, names, onRematch = rematch, onResign = { confirmLeave = true }, boardMax = (fit - 330.dp).coerceIn(240.dp, width), delivery = delivery)
                                 is GameView.Words -> Unit
                             }
                         }
@@ -795,6 +845,9 @@ internal fun GameScreen(chat: String, item: ChatItem, items: List<ChatItem>, me:
                 }
             }
             if (confirmLeave) LeaveConfirm(g, onLeave = doLeave, onKeep = { confirmLeave = false })
+            if (askStale && staleCard != null) {
+                StaleGamePrompt(g, idleDays = ((GameClock.now(container) - staleCard.lastPlayedAt()) / social.hop.data.GameSessions.DAY).toInt(), onContinue = { askStale = false }, onAbandon = abandon)
+            }
             celebrating?.let { (m, title) ->
                 val again = (g is GameView.Grid || g is GameView.Chess) && m != Moment.Win
                 if (title != null) {
@@ -832,7 +885,10 @@ internal fun GameView.leaveLabel(me: FeedId?, group: Boolean): String? {
 
 /** The record that leaves: a chess player resigns (which every version reads); anyone else leaves. */
 internal fun GameView.leaveMove(me: FeedId?): JSONObject =
-    if (this is GameView.Chess && game.colorOf(me) != 0) JSONObject().put("g", "chess").put("resign", true) else social.hop.data.GameRecords.leave(card.type)
+    social.hop.data.GameRecords.stamp(
+        if (this is GameView.Chess && game.colorOf(me) != 0) JSONObject().put("g", "chess").put("resign", true) else social.hop.data.GameRecords.leave(card.type),
+        ply(),
+    )
 
 /** "Leave this game?" over the game screen. */
 @Composable
@@ -842,7 +898,7 @@ private fun LeaveConfirm(g: GameView, onLeave: () -> Unit, onKeep: () -> Unit) {
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.4f))
+            .background(c.scrim)
             .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, onClick = onKeep)
             .padding(Space.l),
         contentAlignment = Alignment.Center,
@@ -985,6 +1041,140 @@ internal fun FullScreen(onDismiss: () -> Unit, content: @Composable () -> Unit) 
         Dialog(onDismissRequest = onDismiss, properties = social.hop.platform.edgeToEdgeDialog()) {
             // A dialog is its own window: export test tags here too, for UI automation.
             Box(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) { content() }
+        }
+    }
+}
+
+// ---- fix091: delivery, one game per chat, stale games ----------------------------
+
+/** The game cards in [items], for [social.hop.data.GameSessions]. */
+internal fun gameCards(items: List<ChatItem>): List<social.hop.data.GameSessions.Card> = items.mapNotNull { i ->
+    if (i.appCard != ChatAppKind.GAME || i.removed) return@mapNotNull null
+    val card = GameCard.of(i.author.feed, i.apps) ?: return@mapNotNull null
+    social.hop.data.GameSessions.Card(i.id, i.author.feed, i.ts, card, i.apps) { t ->
+        val upTo = if (t == Long.MAX_VALUE) i else i.copy(apps = i.apps.filter { it.ts <= t || it.kind != ChatAppKind.GAME_MOVE })
+        upTo.game()?.going() == true
+    }
+}
+
+/** Is the game still going: nobody has won or left, or (words, trivia) someone in it isn't done. */
+internal fun GameView.going(): Boolean = when (this) {
+    is GameView.Grid -> !s.over
+    is GameView.Chess -> !game.over
+    is GameView.Words -> true
+    is GameView.Quiz -> players.isEmpty() || players.values.any { !it.done }
+}
+
+/**
+ * The turn line, with my newest move's delivery: until the person whose turn it is has it on
+ * their phone, "Waiting for Maya to get your move"; then the usual "Maya's turn".
+ */
+internal fun GameView.turnLine(me: FeedId?, names: Map<FeedId, String>, dm: FeedId?, delivery: social.hop.data.MoveState?): String {
+    val base = status(me, names, dm)
+    if (me == null || delivery == null) return base
+    val waitingOn: FeedId? = when (this) {
+        is GameView.Grid -> if (!s.over && s.sideOf(me) != 0 && !s.canMove(me)) s.player(s.turn) ?: dm ?: "" else null
+        is GameView.Chess -> if (!game.over && game.colorOf(me) != 0 && !game.canMove(me)) game.playerOf(game.position.side) ?: dm ?: "" else null
+        else -> null
+    }
+    if (waitingOn == null) return base
+    val who = waitingOn.takeIf { it.isNotEmpty() }
+    if (delivery is social.hop.data.MoveState.Failed) return "Your move didn't send"
+    if (social.hop.data.GameDelivery.reached(delivery, who)) return base
+    val name = who?.let { names[it] }?.takeIf { it.isNotBlank() }?.replaceFirstChar { it.uppercase() }
+    return if (name != null) "Waiting for $name to get your move" else "Waiting for the others to get your move"
+}
+
+/** Now, for stale games (the app's clock). Debug builds can move it forward: `adb shell setprop debug.hop.games_days_ahead 4`. */
+internal object GameClock {
+    fun now(container: social.hop.AppContainer): Long = container.clock() + daysAhead() * social.hop.data.GameSessions.DAY
+
+    private fun daysAhead(): Long {
+        if (!social.hop.HopBuild.debug) return 0
+        return runCatching {
+            val c = Class.forName("android.os.SystemProperties")
+            (c.getMethod("get", String::class.java, String::class.java).invoke(null, "debug.hop.games_days_ahead", "0") as String).toLong()
+        }.getOrDefault(0L)
+    }
+}
+
+/** My newest move's state: "Your move ✓✓ Delivered", or "Your move didn't send" with Retry. */
+@Composable
+internal fun MoveStatusLine(state: social.hop.data.MoveState?, onRetry: (String) -> Unit, modifier: Modifier = Modifier) {
+    val c = HopTheme.colors
+    when (state) {
+        null -> Unit
+        is social.hop.data.MoveState.Failed -> Row(
+            modifier.padding(horizontal = Space.page, vertical = 4.dp).testTag("game-move-failed"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Your move didn't send", style = HopTheme.type.callout, color = c.danger, modifier = Modifier.weight(1f, fill = false))
+            Spacer(Modifier.width(10.dp))
+            PlayfulButton("Retry", { onRetry(state.mid) }, Modifier.testTag("game-retry"), tone = PlayfulTone.Soft, small = true)
+        }
+        else -> {
+            val tick = when (state) {
+                social.hop.data.MoveState.Sent -> social.hop.data.model.ChatTick.Sent
+                is social.hop.data.MoveState.Delivered -> if (state.to.isEmpty()) social.hop.data.model.ChatTick.Sent else social.hop.data.model.ChatTick.Delivered
+                social.hop.data.MoveState.Seen -> social.hop.data.model.ChatTick.Seen
+                else -> social.hop.data.model.ChatTick.Pending
+            }
+            val label = social.hop.data.GameDelivery.label(state)
+            val text = if (state == social.hop.data.MoveState.Sending) "Sending your move" else "Move " + label.replaceFirstChar { it.lowercase() }
+            Row(
+                modifier.padding(horizontal = Space.page, vertical = 4.dp).semantics(mergeDescendants = true) { contentDescription = "Move: $label" }.testTag("game-move-state"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Ticks(tick, seenText = false)
+                Spacer(Modifier.width(6.dp))
+                Text(text, style = HopTheme.type.caption, color = c.secondary)
+            }
+        }
+    }
+}
+
+/** A card started twice: a short note that opens the game it continues in. */
+@Composable
+internal fun DuplicateGameNote(type: GameType, onOpen: () -> Unit) {
+    GameNoticeLine("Started twice, continuing in the other game", type, "game-duplicate", onOpen)
+}
+
+/** "This game has been quiet for 4 days": continue it, or abandon it and start a new one. */
+@Composable
+internal fun StaleGamePrompt(g: GameView, idleDays: Int, onContinue: () -> Unit, onAbandon: () -> Unit) {
+    val c = HopTheme.colors
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(c.scrim)
+            .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, onClick = onContinue)
+            .padding(Space.l),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            Modifier
+                .widthIn(max = 340.dp)
+                .clip(RoundedCornerShape(24.dp))
+                .background(c.surface)
+                .border(1.dp, c.hairline, RoundedCornerShape(24.dp))
+                .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {}
+                .padding(Space.l)
+                .testTag("game-stale"),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text("This game has gone quiet", style = HopTheme.type.headline, color = c.text, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(Space.xs))
+            Text(
+                (if (idleDays <= 1) "Nothing has been played in a day." else "Nothing has been played for $idleDays days.") +
+                    if (g is GameView.Chess) " Abandoning it counts as resigning." else " Abandoning it ends it for everyone.",
+                style = HopTheme.type.callout,
+                color = c.secondary,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(Space.l))
+            PlayfulButton("Continue this game", onContinue, Modifier.fillMaxWidth().testTag("game-stale-continue"), small = true)
+            Spacer(Modifier.height(10.dp))
+            PlayfulButton("Abandon and start new", onAbandon, Modifier.fillMaxWidth().testTag("game-stale-abandon"), tone = PlayfulTone.Soft, small = true)
         }
     }
 }

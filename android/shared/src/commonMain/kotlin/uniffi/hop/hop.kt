@@ -995,6 +995,12 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_karma_many(
     ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_link_health(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_network_changed(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_restart_network(
+    ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_accept_invite(
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_block(
@@ -1408,6 +1414,12 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_hop_core_fn_method_hopnode_karma_many(`ptr`: Long,`feeds`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_hop_core_fn_method_hopnode_link_health(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_hop_core_fn_method_hopnode_network_changed(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_hop_core_fn_method_hopnode_restart_network(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): Unit
     external fun uniffi_hop_core_fn_method_hopnode_accept_invite(`ptr`: Long,`code`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_hop_core_fn_method_hopnode_block(`ptr`: Long,`feed`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -2000,10 +2012,10 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_hop_core_checksum_method_hopnode_jam_start() and 0xFFFF) != 23128) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_hop_core_checksum_method_hopnode_friends_jams() and 0xFFFF) != 62761) {
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_friends_jams() and 0xFFFF) != 61156) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_hop_core_checksum_method_hopnode_jam_join_friend() and 0xFFFF) != 17456) {
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_jam_join_friend() and 0xFFFF) != 64081) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_jam_start_personal() and 0xFFFF) != 17457) {
@@ -2013,6 +2025,15 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_karma_many() and 0xFFFF) != 25254) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_link_health() and 0xFFFF) != 18989) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_network_changed() and 0xFFFF) != 22736) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_restart_network() and 0xFFFF) != 8582) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_accept_invite() and 0xFFFF) != 49382) {
@@ -3365,13 +3386,16 @@ public interface HopNodeInterface {
     fun `jamStart`(`chat`: kotlin.String, `title`: kotlin.String): JamView
     
     /**
-     * My friends' personal Jams going on now, most recently active first.
+     * My friends' personal Jams going on now, and mine (its host is me:
+     * listed while it goes on, also after I left it), most recently active
+     * first.
      */
     fun `friendsJams`(): List<FriendJamView>
     
     /**
-     * Joins `host_feed`'s personal Jam (it must let friends join). Blocks
-     * while someone in it is found: up to ~30 s.
+     * Joins `host_feed`'s personal Jam (it must let friends join), or goes
+     * back into my own (`host_feed` is me) while others are still in it.
+     * Blocks while someone in it is found: up to ~30 s.
      */
     fun `jamJoinFriend`(`hostFeed`: kotlin.String): JamView
     
@@ -3394,6 +3418,26 @@ public interface HopNodeInterface {
      * parse are skipped.
      */
     fun `karmaMany`(`feeds`: List<kotlin.String>): List<KarmaBrief>
+    
+    /**
+     * Relay and peer connections right now; None when networking is stopped.
+     */
+    fun `linkHealth`(): LinkHealth?
+    
+    /**
+     * The phone's network changed, or the app came back after a long sleep:
+     * paths are re-checked, dial back-offs earned without a network are
+     * forgotten and pubs redialed at once. Cheap; bursts are debounced.
+     */
+    fun `networkChanged`()
+    
+    /**
+     * Rebuilds the networking layer in-process exactly as a cold start does
+     * (a new endpoint, sockets, relay connection and dialer), keeping the
+     * identity, the store and the listener. Does nothing if networking is
+     * stopped (it was stopped on purpose).
+     */
+    fun `restartNetwork`()
     
     /**
      * Accepts an invite: follows the inviter (or adds it as a pub), dials
@@ -5601,7 +5645,9 @@ open class HopNode: Disposable, AutoCloseable, HopNodeInterface
 
     
     /**
-     * My friends' personal Jams going on now, most recently active first.
+     * My friends' personal Jams going on now, and mine (its host is me:
+     * listed while it goes on, also after I left it), most recently active
+     * first.
      */
     @Throws(HopException::class)override fun `friendsJams`(): List<FriendJamView> {
             return FfiConverterSequenceTypeFriendJamView.lift(
@@ -5618,8 +5664,9 @@ open class HopNode: Disposable, AutoCloseable, HopNodeInterface
 
     
     /**
-     * Joins `host_feed`'s personal Jam (it must let friends join). Blocks
-     * while someone in it is found: up to ~30 s.
+     * Joins `host_feed`'s personal Jam (it must let friends join), or goes
+     * back into my own (`host_feed` is me) while others are still in it.
+     * Blocks while someone in it is found: up to ~30 s.
      */
     @Throws(HopException::class)override fun `jamJoinFriend`(`hostFeed`: kotlin.String): JamView {
             return FfiConverterTypeJamView.lift(
@@ -5694,6 +5741,58 @@ open class HopNode: Disposable, AutoCloseable, HopNodeInterface
     }
     )
     }
+    
+
+    
+    /**
+     * Relay and peer connections right now; None when networking is stopped.
+     */override fun `linkHealth`(): LinkHealth? {
+            return FfiConverterOptionalTypeLinkHealth.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_link_health(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * The phone's network changed, or the app came back after a long sleep:
+     * paths are re-checked, dial back-offs earned without a network are
+     * forgotten and pubs redialed at once. Cheap; bursts are debounced.
+     */override fun `networkChanged`()
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_network_changed(
+        it,
+        _status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Rebuilds the networking layer in-process exactly as a cold start does
+     * (a new endpoint, sockets, relay connection and dialer), keeping the
+     * identity, the store and the listener. Does nothing if networking is
+     * stopped (it was stopped on purpose).
+     */
+    @Throws(HopException::class)override fun `restartNetwork`()
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_restart_network(
+        it,
+        _status)
+}
+    }
+    
     
 
     
@@ -7520,6 +7619,24 @@ data class ChatAppView (
     var `kind`: kotlin.UByte
     , 
     var `data`: kotlin.ByteArray
+    , 
+    /**
+     * My records only: delivery state, worked out like a chat message's tick from what each
+     * recipient's phone has acknowledged of my feed (`None` for others' records).
+     */
+    var `tick`: ChatTick?
+    , 
+    /**
+     * My records only: the recipients whose phones hold it (feed ids; in a group, out of
+     * `recipients`).
+     */
+    var `deliveredTo`: List<kotlin.String>
+    , 
+    /**
+     * My records only: how many people it is for (1 in a private chat, the other members in a
+     * group).
+     */
+    var `recipients`: kotlin.UInt
     
 ){
     
@@ -7542,6 +7659,9 @@ public object FfiConverterTypeChatAppView: FfiConverterRustBuffer<ChatAppView> {
             FfiConverterULong.read(buf),
             FfiConverterUByte.read(buf),
             FfiConverterByteArray.read(buf),
+            FfiConverterOptionalTypeChatTick.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterUInt.read(buf),
         )
     }
 
@@ -7551,7 +7671,10 @@ public object FfiConverterTypeChatAppView: FfiConverterRustBuffer<ChatAppView> {
             FfiConverterLong.allocationSize(value.`ts`) +
             FfiConverterULong.allocationSize(value.`seq`) +
             FfiConverterUByte.allocationSize(value.`kind`) +
-            FfiConverterByteArray.allocationSize(value.`data`)
+            FfiConverterByteArray.allocationSize(value.`data`) +
+            FfiConverterOptionalTypeChatTick.allocationSize(value.`tick`) +
+            FfiConverterSequenceString.allocationSize(value.`deliveredTo`) +
+            FfiConverterUInt.allocationSize(value.`recipients`)
     )
 
     override fun write(value: ChatAppView, buf: ByteBuffer) {
@@ -7561,6 +7684,9 @@ public object FfiConverterTypeChatAppView: FfiConverterRustBuffer<ChatAppView> {
             FfiConverterULong.write(value.`seq`, buf)
             FfiConverterUByte.write(value.`kind`, buf)
             FfiConverterByteArray.write(value.`data`, buf)
+            FfiConverterOptionalTypeChatTick.write(value.`tick`, buf)
+            FfiConverterSequenceString.write(value.`deliveredTo`, buf)
+            FfiConverterUInt.write(value.`recipients`, buf)
     }
 }
 
@@ -10041,6 +10167,69 @@ public object FfiConverterTypeKarmaView: FfiConverterRustBuffer<KarmaView> {
             FfiConverterULong.write(value.`todayPoints`, buf)
             FfiConverterOptionalTypeKarmaTier.write(value.`nextTier`, buf)
             FfiConverterULong.write(value.`pointsToNext`, buf)
+    }
+}
+
+
+
+/**
+ * What the running node reaches right now.
+ */
+data class LinkHealth (
+    /**
+     * Connected to a home relay: anyone who knows my id can reach me.
+     */
+    var `relayConnected`: kotlin.Boolean
+    , 
+    /**
+     * Live sync connections (friends, pubs, anyone).
+     */
+    var `peers`: kotlin.UInt
+    , 
+    /**
+     * Pubs this node uses.
+     */
+    var `pubs`: kotlin.UInt
+    , 
+    /**
+     * At least one of them is connected.
+     */
+    var `pubConnected`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeLinkHealth: FfiConverterRustBuffer<LinkHealth> {
+    override fun read(buf: ByteBuffer): LinkHealth {
+        return LinkHealth(
+            FfiConverterBoolean.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: LinkHealth) = (
+            FfiConverterBoolean.allocationSize(value.`relayConnected`) +
+            FfiConverterUInt.allocationSize(value.`peers`) +
+            FfiConverterUInt.allocationSize(value.`pubs`) +
+            FfiConverterBoolean.allocationSize(value.`pubConnected`)
+    )
+
+    override fun write(value: LinkHealth, buf: ByteBuffer) {
+            FfiConverterBoolean.write(value.`relayConnected`, buf)
+            FfiConverterUInt.write(value.`peers`, buf)
+            FfiConverterUInt.write(value.`pubs`, buf)
+            FfiConverterBoolean.write(value.`pubConnected`, buf)
     }
 }
 
@@ -13755,6 +13944,38 @@ public object FfiConverterOptionalTypeJamView: FfiConverterRustBuffer<JamView?> 
         } else {
             buf.put(1)
             FfiConverterTypeJamView.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeLinkHealth: FfiConverterRustBuffer<LinkHealth?> {
+    override fun read(buf: ByteBuffer): LinkHealth? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeLinkHealth.read(buf)
+    }
+
+    override fun allocationSize(value: LinkHealth?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeLinkHealth.allocationSize(value)
+        }
+    }
+
+    override fun write(value: LinkHealth?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeLinkHealth.write(value, buf)
         }
     }
 }

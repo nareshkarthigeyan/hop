@@ -498,6 +498,35 @@ impl HopNode {
         }))
     }
 
+    /// chat lane: the tick of my app record at `seq` (a game move), the same way a message at
+    /// that seq gets its tick, and which recipients' phones hold it.
+    fn record_delivery(
+        &self,
+        seq: u64,
+        recipients: &[PublicKey],
+        acks: &HashMap<PublicKey, Ack>,
+        group_seen: Option<&HashMap<PublicKey, u64>>,
+        receipts: bool,
+    ) -> (Option<ChatTick>, Vec<String>) {
+        let t = hop_store::tick(seq, recipients, acks, group_seen);
+        let t = if t == Tick::Seen && !receipts {
+            Tick::Delivered
+        } else {
+            t
+        };
+        let holds = |p: &PublicKey| {
+            let a = acks.get(p).copied().unwrap_or_default();
+            let g = group_seen.and_then(|g| g.get(p).copied()).unwrap_or(0);
+            a.seq >= seq || a.seen >= seq || g >= seq
+        };
+        let delivered = recipients
+            .iter()
+            .filter(|p| holds(p))
+            .map(|p| p.to_feed_id())
+            .collect();
+        (Some(to_tick(t)), delivered)
+    }
+
     fn shared_post_view(&self, ctx: &Ctx, raw: &[u8]) -> Option<SharedPostView> {
         let msg = chat::shared_post(raw).ok()?;
         let Content::Post { text, images, .. } = &msg.content else {
@@ -616,13 +645,30 @@ impl HopNode {
                     .apps
                     .iter()
                     .filter(|a| !hidden.contains(&a.author))
-                    .map(|a| crate::chat_apps::ChatAppView {
-                        author_feed: a.author.to_feed_id(),
-                        from_me: a.author == self.inner.me,
-                        ts: a.ts,
-                        seq: a.seq,
-                        kind: a.kind,
-                        data: a.data.clone(),
+                    .map(|a| {
+                        let mine = a.author == self.inner.me;
+                        let (tick, delivered_to) = if mine {
+                            self.record_delivery(
+                                a.seq,
+                                &recipients,
+                                &acks,
+                                group_seen.as_ref(),
+                                receipts,
+                            )
+                        } else {
+                            (None, Vec::new())
+                        };
+                        crate::chat_apps::ChatAppView {
+                            author_feed: a.author.to_feed_id(),
+                            from_me: mine,
+                            ts: a.ts,
+                            seq: a.seq,
+                            kind: a.kind,
+                            data: a.data.clone(),
+                            tick,
+                            delivered_to,
+                            recipients: if mine { recipients.len() as u32 } else { 0 },
+                        }
                     })
                     .collect(),
             });

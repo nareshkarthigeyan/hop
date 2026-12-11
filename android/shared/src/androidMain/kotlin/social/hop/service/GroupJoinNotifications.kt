@@ -33,7 +33,7 @@ object GroupJoinNotifications {
         val content = PendingIntent.getActivity(context, id, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val n = NotificationCompat.Builder(context, HopNotifier.messagesChannel(context))
             .setSmallIcon(R.drawable.ic_stat_hop)
-            .setColor(0xFFFF5B2E.toInt())
+            .setColor(social.hop.ui.theme.Fixed.NOTIFICATION_ACCENT)
             .setContentTitle(title)
             .setContentText("Tap to let them in or decline.")
             .setAutoCancel(true)

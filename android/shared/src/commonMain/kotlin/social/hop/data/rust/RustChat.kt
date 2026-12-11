@@ -124,6 +124,6 @@ internal object RustChat {
         jam = RustJam.invite(jam, chat),
         forwarded = forwarded,
         appCard = appCard?.toInt(),
-        apps = apps.map { social.hop.data.model.ChatApp(it.authorFeed, it.fromMe, it.ts, it.seq.toLong(), it.kind.toInt(), appData(it.kind.toInt(), it.data)) },
+        apps = apps.map { social.hop.data.model.ChatApp(it.authorFeed, it.fromMe, it.ts, it.seq.toLong(), it.kind.toInt(), appData(it.kind.toInt(), it.data), it.tick?.toApp(), it.deliveredTo, it.recipients.toInt()) },
     )
 }

@@ -784,6 +784,8 @@ class FakeBackend(
     }
 
     override suspend fun chatAppSend(chat: String, target: String, kind: Int, data: String) {
+        chatAppGate?.await()
+        chatAppFailure?.let { throw it }
         if (!social.hop.data.model.ChatAppKind.isApp(kind)) throw HopException.Invalid("Unknown app record kind")
         if (data.toByteArray().size > social.hop.data.model.ChatAppKind.MAX_DATA) throw HopException.Invalid("That's too large to send in a chat")
         io {
@@ -792,6 +794,28 @@ class FakeBackend(
             addChatEntryLocked(chat, requireMe(), social.hop.data.ChatResolver.Body.App(target, kind, data))
         }
         emitChat(chat)
+    }
+
+    /**
+     * fix091: test hooks for game moves. [appDelivery] pins a record's tick and who holds it (by
+     * its seq); [chatAppGate], when set, holds every [chatAppSend] until it completes (a slow
+     * network); [chatAppFailure], when set, makes it throw.
+     */
+    val appDelivery = java.util.concurrent.ConcurrentHashMap<Long, Pair<social.hop.data.model.ChatTick, List<FeedId>>>()
+    @Volatile var chatAppGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+    @Volatile var chatAppFailure: HopException? = null
+
+    /** The seq of my newest app record in [chat] (tests pin its delivery with [appDelivery]). */
+    fun lastAppSeq(chat: String): Long? = synchronized(lock) { chatEntriesLocked(chat).filter { it.author == me && it.body is social.hop.data.ChatResolver.Body.App }.maxOfOrNull { it.seq } }
+
+    /** Demo: like a message's tick, by age; everyone has it once delivered. */
+    private fun fakeAppDelivery(ts: Long, others: List<FeedId>): Pair<social.hop.data.model.ChatTick, List<FeedId>> {
+        val age = clock() - ts
+        return when {
+            age < 800 -> social.hop.data.model.ChatTick.Pending to emptyList()
+            age < 2_500 -> social.hop.data.model.ChatTick.Sent to emptyList()
+            else -> social.hop.data.model.ChatTick.Delivered to others
+        }
     }
 
     /** Test and demo hook: someone in [chat] sends an app record about [target]. */
@@ -2304,7 +2328,12 @@ class FakeBackend(
                 forwarded = r.forwarded,
                 appCard = r.appCard,
                 apps = r.apps.filter { it.author !in blocked && it.author !in chatHidden }
-                    .map { social.hop.data.model.ChatApp(it.author, it.author == me, it.ts, it.seq, it.kind, it.data) },
+                    .map { a ->
+                        val mine = a.author == me
+                        val others = if (mine) chatRecipientsLocked(chat) else emptyList()
+                        val d = if (mine) appDelivery[a.seq] ?: fakeAppDelivery(a.ts, others) else null
+                        social.hop.data.model.ChatApp(a.author, mine, a.ts, a.seq, a.kind, a.data, d?.first, d?.second.orEmpty(), others.size)
+                    },
             )
         }
     }
@@ -2630,9 +2659,12 @@ class FakeBackend(
             val clean = title.trim().replace(Regex("\\s+"), " ").take(social.hop.data.model.JamLimits.TITLE_MAX_CHARS).ifEmpty { "Jam" }
             val room = FakeIds.base32(FakeIds.sha256("jam:${++chatSeq}:${clock()}")).take(32)
             jam = JamRec(room, "", clean, m, mutableListOf(m), personal = true)
+            // 0.9.1: my own is listed with friends' ones (as their phones see it).
+            if (showToFriends) friendJams[m] = FriendJamRec(room, m, clean, null, false, listOf(m), true, clock()) // I can always go back into mine
             jamViewLocked(jam!!)
         }
         emit(HopEvent.JamChanged(view))
+        if (showToFriends) emit(HopEvent.FriendsJamsChanged)
         return view
     }
 
@@ -2641,13 +2673,13 @@ class FakeBackend(
 
     override suspend fun friendsJams(): List<social.hop.data.model.FriendJam> = io {
         val m = me ?: return@io emptyList()
-        friendJams.values.filter { isFriendLocked(m, it.host) && it.host !in blocked }.map(::friendJamViewLocked).reversed()
+        friendJams.values.filter { (it.host == m || isFriendLocked(m, it.host)) && it.host !in blocked }.map(::friendJamViewLocked).reversed()
     }
 
     override suspend fun jamJoinFriend(host: FeedId): social.hop.data.model.Jam {
         val view = io {
             val m = requireMe()
-            if (!isFriendLocked(m, host)) throw HopException.Invalid("Only their friends can join their Jams")
+            if (host != m && !isFriendLocked(m, host)) throw HopException.Invalid("Only their friends can join their Jams")
             val f = friendJams[host] ?: throw HopException.Invalid("This Jam has ended")
             if (!f.canJoin) throw HopException.Invalid("They haven't let friends join this Jam")
             jam?.let { if (it.room == f.room) return@io jamViewLocked(it) else throw HopException.Invalid("Leave your Jam first") }
@@ -2775,6 +2807,11 @@ class FakeBackend(
             val m = requireMe()
             jam = null
             val over = j.host == m && (endForEveryone || j.members.none { it != m })
+            // 0.9.1: my own personal Jam stays listed while others are still in it.
+            friendJams[m]?.takeIf { it.room == j.room }?.let { f ->
+                if (over) friendJams.remove(m)
+                else friendJams[m] = FriendJamRec(f.room, f.host, f.title, f.track, f.playing, j.members.filter { it != m }, f.canJoin, f.startedMs)
+            }
             if (over) {
                 jamEnded += j.room
                 if (!j.personal) addChatEntryLocked(j.chat, m, social.hop.data.ChatResolver.Body.JamEnded(j.room))

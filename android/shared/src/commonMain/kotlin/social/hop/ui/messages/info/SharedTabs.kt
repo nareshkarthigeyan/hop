@@ -107,16 +107,16 @@ private fun PhotoCell(p: ChatShared.Photo, ctx: ChatInfoContext, modifier: Modif
     val bmp = decoded
     if (open && bmp != null) {
         Dialog(onDismissRequest = { open = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-            Box(Modifier.fillMaxSize().background(Color.Black).testTag("info-photo-viewer")) {
+            Box(Modifier.fillMaxSize().background(HopTheme.colors.stage).testTag("info-photo-viewer")) {
                 Image(bmp, "Photo", Modifier.fillMaxSize().clickable { open = false }, contentScale = ContentScale.Fit)
                 Row(
                     Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).padding(4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    HopIconButton(HopIcons.Close, "Close", { open = false }, tint = Color.White)
+                    HopIconButton(HopIcons.Close, "Close", { open = false }, tint = HopTheme.colors.onStage)
                     Column(Modifier.weight(1f)) {
-                        Text(p.item.author.name, style = HopTheme.type.label, color = Color.White, maxLines = 1)
-                        Text(Format.chat(p.item.ts, LocalNow.current), style = HopTheme.type.caption, color = Color.White.copy(alpha = 0.7f))
+                        Text(p.item.author.name, style = HopTheme.type.label, color = HopTheme.colors.onStage, maxLines = 1)
+                        Text(Format.chat(p.item.ts, LocalNow.current), style = HopTheme.meta(HopTheme.type.caption), color = HopTheme.colors.onStage.copy(alpha = 0.7f))
                     }
                 }
                 Box(Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.navigationBars).padding(Space.l)) {

@@ -198,3 +198,4 @@ object JamPlayback {
 
     private const val EXTRA_OPEN = "social.hop.jam.open"
 }
+actual fun jamHeldHere(): Boolean = JamPlayback.heldHere

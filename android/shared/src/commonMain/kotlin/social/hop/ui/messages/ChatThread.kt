@@ -5,6 +5,7 @@ import social.hop.media.asImageBitmap
 import social.hop.media.height
 import social.hop.media.recycle
 import social.hop.media.width
+import social.hop.data.withOutbox
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -734,11 +735,15 @@ fun ChatThread(
     }
     // chat lane (#104): the game open full screen (from its card, or just started).
     var gameFor by remember { mutableStateOf<String?>(null) }
+    // fix091: moves on their way, and cards started twice (each opens the game it continues in).
+    val gameOutbox by container.gameOutbox.entries.collectAsState()
+    val gameDups = remember(state.items) { social.hop.data.GameSessions.duplicates(gameCards(state.items)) }
     LaunchedEffect(gameAsk, state.items) {
         val a = gameAsk ?: return@LaunchedEffect
         if (a.first == vm.chat && state.items.any { it.id == a.second && it.appCard == social.hop.data.model.ChatAppKind.GAME }) { gameFor = a.second; GameOpen.clear() }
     }
-    gameFor?.let { id ->
+    gameFor?.let { asked ->
+        val id = gameDups[asked] ?: asked
         val live = state.items.firstOrNull { it.id == id }
         if (live == null) gameFor = null else GameScreen(vm.chat, live, state.items, myFeed, noticeNames, onDismiss = { gameFor = null })
     }
@@ -809,7 +814,7 @@ fun ChatThread(
                                 val cardLongPress = { b: androidx.compose.ui.geometry.Rect -> if (!row.pending && !m.removed) { haptics.longPress(); overlay = OverlayTarget(m, b) } }
                                 val list = if (m.appCard == social.hop.data.model.ChatAppKind.LIST) m.sharedList() else null
                                 val countdown = if (m.appCard == social.hop.data.model.ChatAppKind.COUNTDOWN) m.countdown(admins) else null
-                                val game = if (m.appCard == social.hop.data.model.ChatAppKind.GAME) m.game() else null
+                                val game = if (m.appCard == social.hop.data.model.ChatAppKind.GAME) m.withOutbox(gameOutbox, myFeed).game() else null
                                 val canvas = if (m.appCard == social.hop.data.model.ChatAppKind.CANVAS) m.canvasStrokes() else null
                                 if (moneyPeople.inFileBurst(m.id)) {
                                     // money lane (#94): drawn in the grouped card of the files sent with it.
@@ -820,10 +825,19 @@ fun ChatThread(
                                     CardRow(m, vm.isGroup && !m.fromMe, cardLongPress) {
                                         ViewOnceCardFor(vm.chat, m, once, myFeed, names, if (vm.isGroup) members.count { !it.isMe } else 1)
                                     }
+                                } else if (social.hop.jam.PlaylistCards.of(m) != null) { // jam (#125): a shared playlist
+                                    val card = social.hop.jam.PlaylistCards.of(m)!!
+                                    CardRow(m, vm.isGroup && !m.fromMe, cardLongPress) { social.hop.ui.jam.PlaylistCardFor(vm.chat, m, card) }
                                 } else if (canvas != null) {
                                     CardRow(m, vm.isGroup && !m.fromMe, cardLongPress) { CanvasCard(canvas) { canvasFor = m.id } }
                                 } else if (game != null) {
-                                    CardRow(m, vm.isGroup && !m.fromMe, cardLongPress) { GameCardView(m, game, myFeed, noticeNames, if (vm.isGroup) null else vm.chat) { gameFor = m.id } }
+                                    val winner = gameDups[m.id]
+                                    if (winner != null) {
+                                        DuplicateGameNote(game.card.type) { gameFor = winner }
+                                    } else {
+                                        val delivery = social.hop.data.GameDelivery.mine(m.id, m.apps, gameOutbox)
+                                        CardRow(m, vm.isGroup && !m.fromMe, cardLongPress) { GameCardView(m, game, myFeed, noticeNames, if (vm.isGroup) null else vm.chat, delivery) { gameFor = m.id } }
+                                    }
                                 } else if (list != null) {
                                     CardRow(m, vm.isGroup && !m.fromMe, cardLongPress) { ListCard(vm.chat, m, list, names) { listFor = m.id } }
                                 } else if (countdown != null) {
@@ -877,7 +891,8 @@ fun ChatThread(
         // chat lane (#121): a view-once photo is never quoted, copied, forwarded or drawn on.
         val viewOnce = social.hop.data.ViewOnce.isViewOnce(item)
         val cardMoney = social.hop.ui.money.moneyCardReads(item) // money lane (#95)
-        val isCard = cardList != null || cardCountdown != null || cardGame != null || cardCanvas != null || viewOnce || cardMoney
+        val cardPlaylist = social.hop.jam.PlaylistCards.of(item) != null // jam (#125)
+        val isCard = cardList != null || cardCountdown != null || cardGame != null || cardCanvas != null || viewOnce || cardMoney || cardPlaylist
         MessageOverlay(
             target.copy(item = item),
             OverlayActions(
@@ -1090,8 +1105,8 @@ private fun Bubble(
     } else {
         RoundedCornerShape(topStart = if (startsGroup) big else small, topEnd = big, bottomEnd = big, bottomStart = if (endsGroup) big else small)
     }
-    val ink = if (m.fromMe) c.background else c.text
-    val fill = if (m.fromMe) c.text.copy(alpha = if (pending) 0.6f else 1f) else c.raised
+    val ink = if (m.fromMe) c.onBubbleMine else c.onBubbleTheirs
+    val fill = if (m.fromMe) c.bubbleMine.copy(alpha = if (pending) 0.6f else 1f) else c.bubbleTheirs
     if (m.removed) {
         Text(
             "Message removed",
@@ -1225,7 +1240,7 @@ private fun MetaLine(m: ChatItem, pending: Boolean, seenBy: Int, seenLabel: Bool
 
 /** One tick: a pub has it. Two: their phone has it (every member's). Two in accent: seen (by everyone). */
 @Composable
-internal fun Ticks(tick: ChatTick, modifier: Modifier = Modifier) {
+internal fun Ticks(tick: ChatTick, modifier: Modifier = Modifier, seenText: Boolean = true) {
     val c = HopTheme.colors
     val label = when (tick) {
         ChatTick.Pending -> "Sending"
@@ -1247,7 +1262,7 @@ internal fun Ticks(tick: ChatTick, modifier: Modifier = Modifier) {
                 }
             }
         }
-        if (tick == ChatTick.Seen) Text(" Seen", style = HopTheme.type.caption, color = c.tertiary)
+        if (tick == ChatTick.Seen && seenText) Text(" Seen", style = HopTheme.type.caption, color = c.tertiary)
     }
 }
 
@@ -1309,14 +1324,14 @@ private fun ChatPhoto(media: ChatMedia, shape: RoundedCornerShape) {
         }
         // A GIF plays over its first frame once its frames are ready.
         moving?.let { Image(it, "GIF", Modifier.fillMaxSize().testTag("chat-gif"), contentScale = ContentScale.Crop) }
-        if (decoded == null && slow) ThinSpinner(18.dp, Color.White)
+        if (decoded == null && slow) ThinSpinner(18.dp, HopTheme.colors.onStage)
     }
     if (open && bitmap != null) {
         Dialog(onDismissRequest = { open = false }, properties = androidx.compose.ui.window.DialogProperties(
             usePlatformDefaultWidth = false,
         )) {
             Box(
-                Modifier.fillMaxSize().background(Color.Black).clickable { open = false }.testTag("chat-photo-viewer"),
+                Modifier.fillMaxSize().background(HopTheme.colors.stage).clickable { open = false }.testTag("chat-photo-viewer"),
                 contentAlignment = Alignment.Center,
             ) {
                 if (moving != null) {
@@ -1428,7 +1443,7 @@ private fun SharedPostCard(post: SharedPost, ink: Color, onOpen: () -> Unit, onA
             Avatar(post.author, 20.dp)
             Spacer(Modifier.width(6.dp))
             Text(post.author.name, style = HopTheme.type.caption.copy(fontWeight = FontWeight.Medium), color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, false))
-            Text(" @${post.author.handle}", style = HopTheme.type.caption, color = ink.copy(alpha = 0.6f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(" @${post.author.handle}", style = HopTheme.meta(HopTheme.type.caption), color = ink.copy(alpha = 0.6f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (post.text.isNotEmpty()) {
             Text(post.text, style = HopTheme.type.callout, color = ink, maxLines = 6, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
@@ -1450,6 +1465,7 @@ private fun SharedPostCard(post: SharedPost, ink: Color, onOpen: () -> Unit, onA
 
 @Composable
 private fun ChatComposer(vm: ChatThreadViewModel, state: ChatThreadState, enabled: Boolean, members: List<Profile>) {
+    val composerMe = rememberMyFeed()
     val c = HopTheme.colors
     val context = LocalPlatformContext.current
     val haptics = rememberHaptics()
@@ -1531,10 +1547,15 @@ private fun ChatComposer(vm: ChatThreadViewModel, state: ChatThreadState, enable
         PlusAction.Game -> GamePickerSheet(
             onPick = { t ->
                 plusAction = null
-                if (t == social.hop.data.GameType.CHESS) { chessSetup = true; return@GamePickerSheet }
-                // Today's Hop Words: one per chat a day, so open it if it's there.
+                // fix091: one game of each kind per chat. One going opens instead (asking first
+                // if it has gone quiet); today's Hop Words is one per chat a day.
                 val today = java.time.LocalDate.now().toEpochDay()
-                val existing = if (t == social.hop.data.GameType.WORDS) state.items.lastOrNull { (it.game() as? GameView.Words)?.card?.day == today } else null
+                val going = social.hop.data.GameSessions.going(gameCards(state.items), t, today)
+                // A quiet game I can't abandon (a group game I'm not in) doesn't hold up a new one.
+                val existing = going?.takeIf { e ->
+                    !e.staleAt(GameClock.now(container)) || state.items.firstOrNull { it.id == e.id }?.game()?.leaveLabel(composerMe, vm.isGroup) != null
+                }
+                if (existing == null && t == social.hop.data.GameType.CHESS) { chessSetup = true; return@GamePickerSheet }
                 if (existing != null) {
                     GameOpen.request(vm.chat, existing.id)
                 } else {
@@ -1743,4 +1764,4 @@ fun ChatSearchBar(state: ChatThreadState, onQuery: (String) -> Unit, onOlder: ()
 
 /** Kept for the time divider used by both chat screens. */
 @Composable
-internal fun ChatTime(ts: Long) = Text(Format.chat(ts, LocalNow.current), style = HopTheme.type.caption, color = HopTheme.colors.secondary)
+internal fun ChatTime(ts: Long) = Text(Format.chat(ts, LocalNow.current), style = HopTheme.meta(HopTheme.type.caption), color = HopTheme.colors.secondary)

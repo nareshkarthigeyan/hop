@@ -185,7 +185,7 @@ internal fun ReactorsSheet(reactions: List<ChatReaction>, onDismiss: () -> Unit,
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(if (r.author.isMe) "You" else r.author.name, style = HopTheme.type.callout.copy(fontWeight = FontWeight.Medium), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(if (r.author.isMe) "Tap to remove" else "@${r.author.handle}", style = HopTheme.type.caption, color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(if (r.author.isMe) "Tap to remove" else "@${r.author.handle}", style = HopTheme.meta(HopTheme.type.caption), color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     Text(r.emoji, style = HopTheme.type.title)
                 }

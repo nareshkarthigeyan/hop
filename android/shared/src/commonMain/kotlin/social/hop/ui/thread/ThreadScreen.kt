@@ -191,7 +191,7 @@ private fun FocalPost(post: Post, actions: PostActions, sharedKey: String?, conn
                         .testTag("focal-author"),
                 ) {
                     Text(post.author.name, style = HopTheme.type.headline, color = c.text, maxLines = 1)
-                    Text("@${post.author.handle}", style = HopTheme.type.callout, color = c.secondary, maxLines = 1)
+                    Text("@${post.author.handle}", style = HopTheme.meta(HopTheme.type.callout), color = c.secondary, maxLines = 1)
                 }
             }
             Box {

@@ -15,6 +15,13 @@
 //! [`REANNOUNCE_MS`], so a Jam that is just quiet (paused, one long video,
 //! nobody's picked a song yet) doesn't drop off my friends' screens: the
 //! newest announcement's time counts as activity.
+//!
+//! Rooms are hostless, so a Jam goes on after its opener leaves. Then whoever
+//! hosts it now says "still here" every [`REANNOUNCE_MS`] instead (a `Join`
+//! while present: an event that changes nothing, carried by their feed like
+//! any other), and the room's own log says when it is over: ended, or nobody
+//! left in it. My own Jam is listed too (its `host` is me), so I can go back
+//! into one I left.
 
 use std::collections::HashSet;
 
@@ -75,9 +82,16 @@ struct Live {
 }
 
 impl HopNode {
-    /// Posts the announcement of my room to my friends (sealed, in batches).
+    /// Posts the announcement of my room to my friends (sealed, in batches;
+    /// every batch opens for me too). With no friends yet it is sealed to me
+    /// alone, so my own Jam is still listed on my phone.
     fn announce_live(&self, body: &LiveBody) -> Result<(), HopError> {
         let friends = self.my_friends()?;
+        if friends.is_empty() {
+            let sealed = jam_room::seal_live(&self.inner.identity, &[], body)?;
+            self.publish_raw(Content::JamLive { sealed })?;
+            return Ok(());
+        }
         for chunk in friends.chunks(MAX_LIVE_RECIPIENTS) {
             let sealed = jam_room::seal_live(&self.inner.identity, chunk, body)?;
             self.publish_raw(Content::JamLive { sealed })?;
@@ -165,15 +179,30 @@ impl HopNode {
         }
     }
 
-    /// Is `live` still going, as far as this phone can tell?
+    /// Is `live` still going, as far as this phone can tell? Not when it
+    /// ended, when everyone in it has left (once its log is here: an
+    /// announcement can arrive before the room's first events), or when
+    /// nothing happened in it for the quiet window. Nor when the only one
+    /// it says is in is me, though I'm not (my phone dropped out of it
+    /// without a word: closed, killed, restarted): nobody holds it.
     fn is_live(&self, live: &Live, now: i64) -> bool {
         let quiet = self.live_times().0;
-        !live.log.view().ended && now.saturating_sub(Self::active_ms(live)) < quiet
+        let v = live.log.view();
+        let present = v.present();
+        let me = self.inner.me.0;
+        let only_me_gone = !present.is_empty()
+            && present.iter().all(|k| *k == me)
+            && lock(&self.inner.jam).current.as_ref().map(|c| c.room) != Some(live.body.room);
+        !v.ended
+            && !(v.opened && (present.is_empty() || only_me_gone))
+            && now.saturating_sub(Self::active_ms(live)) < quiet
     }
 
-    /// Tells my friends again, every [`REANNOUNCE_MS`], that my personal
-    /// Jam `room` is on, for as long as I'm in it.
-    fn keep_announcing(&self, body: LiveBody) {
+    /// While I'm in the personal Jam `room`, every [`REANNOUNCE_MS`]: with
+    /// `body` (I opened it and announced it) I tell my friends again that it's
+    /// on; otherwise, while I host it, I say "still here" in the room, so
+    /// it doesn't drop off after its opener left.
+    fn keep_announcing(&self, room: RoomId, body: Option<LiveBody>) {
         let every = std::time::Duration::from_millis(self.live_times().1.max(1) as u64);
         let weak = std::sync::Arc::downgrade(&self.inner);
         self.inner.handle.spawn(async move {
@@ -184,18 +213,26 @@ impl HopNode {
                 };
                 let node = HopNode { inner };
                 let mine = lock(&node.inner.jam).current.as_ref().map(|c| c.room);
-                let here = node
+                let snap = node
                     .with_net(|n| n.jam_snapshot())
                     .flatten()
-                    .is_some_and(|s| s.room == body.room);
-                if mine != Some(body.room) || !here {
+                    .filter(|s| s.room == room);
+                let Some(snap) = snap else {
+                    return;
+                };
+                if mine != Some(room) {
                     return;
                 }
+                let Some(b) = body.clone() else {
+                    if snap.am_host {
+                        node.with_net(|n| n.jam_touch());
+                    }
+                    continue;
+                };
                 let n = HopNode {
                     inner: node.inner.clone(),
                 };
                 drop(node);
-                let b = body.clone();
                 // Sealing and posting block: off the runtime's worker.
                 let _ = tokio::task::spawn_blocking(move || {
                     if let Err(e) = n.announce_live(&b) {
@@ -279,6 +316,7 @@ impl HopNode {
         {
             let mut jam = lock(&self.inner.jam);
             jam.remember_relay(room, &token);
+            jam.remember_opened(room, token);
             jam.current = Some(Current {
                 room,
                 chat: None,
@@ -310,22 +348,35 @@ impl HopNode {
             if let Err(e) = self.announce_live(&body) {
                 tracing::debug!("jam: could not tell friends: {e}");
             }
-            self.keep_announcing(body);
+            self.keep_announcing(room, Some(body));
         }
         self.current_view()?
             .ok_or_else(|| HopError::invalid("the Jam closed"))
     }
 
-    /// My friends' personal Jams going on now, most recently active first.
+    /// My friends' personal Jams going on now, and mine (its host is me:
+    /// listed while it goes on, also after I left it), most recently active
+    /// first.
     pub fn friends_jams(&self) -> Result<Vec<FriendJamView>, HopError> {
         let friends = self.my_friends()?;
         let now = hop_proto::now_ms();
-        let mine = lock(&self.inner.jam).current.as_ref().map(|c| c.room);
+        let me = self.inner.me;
+        let (mine, opened) = {
+            let jam = lock(&self.inner.jam);
+            (jam.current.as_ref().map(|c| c.room), jam.opened.clone())
+        };
         // Read first: the store is locked while the views are made.
-        let lives: Vec<Live> = friends
-            .iter()
+        let lives: Vec<Live> = std::iter::once(&me)
+            .chain(friends.iter().filter(|f| **f != me))
             .filter_map(|f| self.live_of(f, &friends))
             .filter(|l| self.is_live(l, now))
+            .map(|mut l| {
+                // My own: I can go back in with the token I opened it with.
+                if l.body.host == me.0 && l.body.token.is_none() {
+                    l.body.token = opened.get(&l.body.room).copied();
+                }
+                l
+            })
             .collect();
         let store = self.store();
         let blobs = self.blobs();
@@ -338,12 +389,14 @@ impl HopNode {
         Ok(out)
     }
 
-    /// Joins `host_feed`'s personal Jam (it must let friends join). Blocks
-    /// while someone in it is found: up to ~30 s.
+    /// Joins `host_feed`'s personal Jam (it must let friends join), or goes
+    /// back into my own (`host_feed` is me) while others are still in it.
+    /// Blocks while someone in it is found: up to ~30 s.
     pub fn jam_join_friend(&self, host_feed: String) -> Result<JamView, HopError> {
         let host = parse_feed(&host_feed)?;
         let friends = self.my_friends()?;
-        if !friends.contains(&host) {
+        let own = host == self.inner.me;
+        if !own && !friends.contains(&host) {
             return Err(HopError::invalid("only their friends can join their Jams"));
         }
         let live = self
@@ -353,6 +406,10 @@ impl HopNode {
         let token = live
             .body
             .token
+            .or_else(|| {
+                own.then(|| lock(&self.inner.jam).opened.get(&live.body.room).copied())
+                    .flatten()
+            })
             .ok_or_else(|| HopError::invalid("they haven't let friends join this Jam"))?;
         let room = live.body.room;
         if let Some(snap) = self.with_net(|n| n.jam_snapshot()).flatten() {
@@ -364,7 +421,8 @@ impl HopNode {
             return Err(HopError::invalid("leave your Jam first"));
         }
         let relay: Vec<Event> = live.log.events().cloned().collect();
-        // Whoever is in, the host first: any of them lets me in.
+        // Whoever is in, the host first: any of them lets me in. When the host
+        // is me, the network knows I don't hold the room and asks the others.
         let mut candidates = vec![host];
         for k in live.log.view().present() {
             if k != host.0 && k != self.inner.me.0 {
@@ -395,6 +453,8 @@ impl HopNode {
             lock(&self.inner.jam).current = None;
             return Err(net_err(e));
         }
+        // Back in my own: tell friends again it's on (as when I started it).
+        self.keep_announcing(room, own.then(|| live.body.clone()));
         self.current_view()?
             .ok_or_else(|| HopError::invalid("the Jam closed"))
     }

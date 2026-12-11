@@ -466,6 +466,8 @@ fun ProfileScreen(feed: String?, sharedKey: String?, isTab: Boolean = false) {
             showDivider = list.firstVisibleItemIndex > 0,
             actions = {
                 if (p?.isMe == true) {
+                    // jam (#125): my music library.
+                    HopIconButton(HopIcons.Note, "Music", { nav.go(social.hop.ui.jam.MusicRoutes.LIBRARY) }, modifier = Modifier.testTag("profile-music"))
                     HopIconButton(HopIcons.PersonAdd, "Invite a friend", { nav.go(Routes.INVITE) }, modifier = Modifier.testTag("profile-invite"))
                     Box {
                         HopIconButton(HopIcons.Settings, "Settings", { nav.go(Routes.SETTINGS) }, modifier = Modifier.testTag("open-settings"))
@@ -566,8 +568,8 @@ fun ProfileScreen(feed: String?, sharedKey: String?, isTab: Boolean = false) {
                                 links = if (p.blocked) emptyList() else state.links,
                                 birthday = state.birthday.takeIf { !p.blocked },
                             )
-                            // jam (#92): they're in a Jam I can see (theirs or a friend's), with Join.
-                            if (!p.isMe) social.hop.ui.jam.FriendJamBar(listOf(p.feed), divider = false)
+                            // jam (#92): they're in a Jam I can see (theirs or a friend's; on mine, my own), with Join.
+                            social.hop.ui.jam.FriendJamBar(listOf(p.feed), divider = false)
                         }
                     }
                     stickyHeader("tabs") {
@@ -768,7 +770,7 @@ private fun ProfileHeader(
             social.hop.ui.karma.FeedKarmaPill(p.feed, p.isMe, Modifier.padding(start = 8.dp).alignByBaseline(), exact = true, large = true)
         }
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
-            Text("@${p.handle}", style = HopTheme.type.callout, color = c.secondary)
+            Text("@${p.handle}", style = HopTheme.meta(HopTheme.type.callout), color = c.secondary)
             if (friendState == social.hop.data.FriendState.Incoming) {
                 Spacer(Modifier.width(8.dp))
                 Text(

@@ -90,13 +90,13 @@ internal fun GroupCall(calls: CallManager, call: CallUi, accept: (Boolean) -> Un
     val ringing = call.state == CallState.Incoming
     // While it rings, show who is calling; once in, show everyone still in the call.
     val legs = if (call.ended) call.legs.take(3) else call.liveLegs.take(3)
-    Box(Modifier.fillMaxSize().background(VideoInk).testTag("group-call")) {
+    Box(Modifier.fillMaxSize().background(HopTheme.colors.stage).testTag("group-call")) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-            TopRow(onMinimize = { calls.minimized.value = true }, tint = Color.White, hidden = call.ended)
+            TopRow(onMinimize = { calls.minimized.value = true }, tint = HopTheme.colors.onStage, hidden = call.ended)
             Text(
                 call.groupName ?: "Group call",
                 style = HopTheme.type.title,
-                color = Color.White,
+                color = HopTheme.colors.onStage,
                 textAlign = TextAlign.Center,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -105,7 +105,7 @@ internal fun GroupCall(calls: CallManager, call: CallUi, accept: (Boolean) -> Un
             Text(
                 callStatus(call, now),
                 style = HopTheme.type.callout.copy(fontFeatureSettings = "tnum"),
-                color = Color.White.copy(alpha = 0.85f),
+                color = HopTheme.colors.onStage.copy(alpha = 0.85f),
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().testTag("call-status"),
             )
@@ -139,7 +139,8 @@ private fun TileGrid(count: Int, tile: @Composable (Int) -> Unit) {
     }
 }
 
-private val TileColor = Color(0xFF1C1E20)
+/** A tile before its video arrives: the stage, a touch lifted. */
+private val TileColor: Color @androidx.compose.runtime.Composable get() = androidx.compose.ui.graphics.lerp(HopTheme.colors.stage, HopTheme.colors.onStage, 0.06f)
 
 @Composable
 private fun RemoteTile(calls: CallManager, leg: Leg, showName: Boolean) {
@@ -173,7 +174,7 @@ private fun SelfTile(calls: CallManager, call: CallUi) {
         if (call.cameraOn) {
             LocalPreview(calls, Modifier.fillMaxSize())
         } else {
-            Icon(HopIcons.VideoOff, null, Modifier.align(Alignment.Center).size(34.dp), tint = Color.White.copy(alpha = 0.45f))
+            Icon(HopIcons.VideoOff, null, Modifier.align(Alignment.Center).size(34.dp), tint = HopTheme.colors.onStage.copy(alpha = 0.45f))
         }
         TileLabel(name = "You", status = null, muted = call.muted, modifier = Modifier.align(Alignment.BottomStart))
     }
@@ -184,18 +185,18 @@ private fun TileLabel(name: String, status: String?, muted: Boolean, modifier: M
     Row(
         modifier
             .fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f))))
+            .background(Brush.verticalGradient(listOf(Color.Transparent, HopTheme.colors.stage.copy(alpha = 0.55f))))
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (muted) {
-            Icon(HopIcons.MicOff, null, Modifier.size(14.dp), tint = Color.White)
+            Icon(HopIcons.MicOff, null, Modifier.size(14.dp), tint = HopTheme.colors.onStage)
             Spacer(Modifier.size(5.dp))
         }
         Text(
             listOfNotNull(name.ifEmpty { null }, status).joinToString(" · "),
             style = HopTheme.type.caption,
-            color = Color.White,
+            color = HopTheme.colors.onStage,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )

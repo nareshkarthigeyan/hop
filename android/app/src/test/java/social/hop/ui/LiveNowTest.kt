@@ -1,6 +1,7 @@
 package social.hop.ui
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import social.hop.call.OngoingGroupCall
 import social.hop.data.model.Conversation
@@ -34,9 +35,31 @@ class LiveNowTest {
     }
 
     @Test
-    fun myOwnJamAndRepeatsAreLeftOut() {
-        val items = LiveNow.items(emptyList(), listOf(jam("a", me, maya), jam("b", fern), jam("b", fern)), me.feed)
-        assertEquals(listOf("jam-b"), items.map { it.key })
+    fun myOwnJamIsListedFirstAndRepeatsAreLeftOut() {
+        // 0.9.1: my own Jam was left out, so one I'd left had no way back in.
+        val items = LiveNow.items(emptyList(), listOf(jam("b", fern, ama, theo), jam("a", me, maya), jam("b", fern)), me.feed)
+        assertEquals(listOf("jam-a", "jam-b"), items.map { it.key })
+        val mine = (items.first() as LiveItem.Jam).jam
+        assertTrue(mine.mine)
+        assertEquals("Your Jam", LiveNowCopy.jamTitle(mine))
+        assertEquals("Rejoin", LiveNowCopy.action(mine))
+        // The one I'm in comes first of all.
+        val inFern = jam("b", fern, me).copy(joined = true)
+        assertEquals(listOf("jam-b", "jam-a"), LiveNow.items(emptyList(), listOf(jam("a", me, maya), inFern), me.feed).map { it.key })
+    }
+
+    @Test
+    fun myJamWords() {
+        val mine = jam("a", me).copy(mine = true)
+        assertEquals("Your Jam", LiveNowCopy.jamTitle(mine))
+        assertEquals("Jam", LiveNowCopy.badge(mine))
+        assertEquals("You're in it", LiveNowCopy.badge(mine.copy(joined = true)))
+        assertEquals("Open", LiveNowCopy.action(mine.copy(joined = true)))
+        val group = jam("g", me, kind = LiveJamKind.Group).copy(mine = true)
+        assertEquals("Kiln Fridays", LiveNowCopy.jamTitle(group))
+        assertEquals("Your Jam", LiveNowCopy.badge(group))
+        assertEquals("Join", LiveNowCopy.action(jam("b", fern)))
+        assertEquals("Jam", LiveNowCopy.badge(jam("b", fern)))
     }
 
     @Test
@@ -59,6 +82,8 @@ class LiveNowTest {
         val j = jam("a", fern, ama)
         assertEquals(listOf(fern, ama), LiveItem.Jam(j).people)
         assertEquals(listOf(fern, ama), LiveItem.Jam(j.copy(listeners = listOf(ama, fern))).people)
+        // Its host left; Ama is still in it.
+        assertEquals(listOf(ama), LiveItem.Jam(j.copy(listeners = listOf(ama))).people)
     }
 
     @Test

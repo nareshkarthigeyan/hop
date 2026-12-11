@@ -86,6 +86,6 @@ internal fun CardRow(m: ChatItem, showAuthor: Boolean, onLongPress: (Rect) -> Un
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp).testTag("card-reactions"),
             )
         }
-        Text(Format.chat(m.ts, LocalNow.current), style = HopTheme.type.caption, color = c.tertiary, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp))
+        Text(Format.chat(m.ts, LocalNow.current), style = HopTheme.meta(HopTheme.type.caption), color = c.tertiary, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp))
     }
 }

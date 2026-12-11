@@ -97,7 +97,7 @@ private fun AccountSettings() {
                 Spacer(Modifier.width(Space.m))
                 Column {
                     Text(me.name, style = HopTheme.type.title, color = c.text)
-                    Text("@${me.handle}", style = HopTheme.type.callout, color = c.secondary)
+                    Text("@${me.handle}", style = HopTheme.meta(HopTheme.type.callout), color = c.secondary)
                 }
             }
         }
@@ -494,7 +494,7 @@ private fun ContributorRow(person: Contributor) {
         Spacer(Modifier.width(Space.m))
         Column(Modifier.weight(1f)) {
             Text(person.name, style = HopTheme.type.headline, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("@${person.login}", style = HopTheme.type.callout, color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("@${person.login}", style = HopTheme.meta(HopTheme.type.callout), color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.width(Space.m))
         Text(Contributors.caption(person), style = HopTheme.type.caption.copy(fontFeatureSettings = "tnum"), color = c.tertiary)

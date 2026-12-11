@@ -96,6 +96,15 @@ fun JamStartSheet(chat: String, onDismiss: () -> Unit) {
     var title by rememberSaveable { mutableStateOf("") }
     val actives by m.activeInChat.collectAsStateWithLifecycle()
     val active = actives[chat]?.takeIf { jam == null }
+    // #125: start with one of my playlists.
+    val library by LocalAppContainer.current.music.state.collectAsStateWithLifecycle()
+    var picked by rememberSaveable { mutableStateOf<String?>(null) }
+    val playlist = picked?.let { library.playlist(it) }
+    val start = {
+        haptics.tick()
+        m.startOrJoin(chat, title.ifBlank { playlist?.name?.take(JamLimits.TITLE_MAX_CHARS) ?: "Jam" }, actives[chat], playlist?.songs?.inputs().orEmpty())
+        onDismiss()
+    }
     HopSheet(onDismiss, tag = "jam-start") {
         Row(verticalAlignment = Alignment.CenterVertically) {
             JamLogo(44.dp, bobbing = true)
@@ -149,7 +158,7 @@ fun JamStartSheet(chat: String, onDismiss: () -> Unit) {
                         cursorBrush = SolidColor(c.accent),
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                        keyboardActions = KeyboardActions(onGo = { haptics.tick(); m.startOrJoin(chat, title.ifBlank { "Jam" }, actives[chat]); onDismiss() }),
+                        keyboardActions = KeyboardActions(onGo = { start() }),
                     )
                 }
                 Spacer(Modifier.height(8.dp))
@@ -158,10 +167,11 @@ fun JamStartSheet(chat: String, onDismiss: () -> Unit) {
                     style = HopTheme.type.caption,
                     color = c.secondary,
                 )
+                StartWithPlaylist(library.playlists, picked, { picked = it }, Modifier.padding(top = 14.dp))
                 Spacer(Modifier.height(16.dp))
                 PillButton(
-                    if (busy == chat) "Starting…" else "Start a Jam",
-                    { haptics.tick(); m.startOrJoin(chat, title.ifBlank { "Jam" }, actives[chat]); onDismiss() },
+                    if (busy == chat) "Starting…" else if (playlist != null) "Start with ${songCountShort(playlist.songs.size)}" else "Start a Jam",
+                    start,
                     Modifier.fillMaxWidth().testTag("jam-start-go"),
                     style = ButtonStyle.Accent,
                     enabled = busy == null,

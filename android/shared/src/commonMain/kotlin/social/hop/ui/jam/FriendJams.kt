@@ -65,8 +65,9 @@ import social.hop.util.rememberHaptics
 
 /** The words of a friend's Jam, kept apart from the drawing (unit-tested). */
 object FriendJamCopy {
-    /** "Maya", "Maya and Sam", "Maya and 3 others" (the host first; me not counted). */
+    /** "Maya", "Maya and Sam", "Maya and 3 others" (the host first; me not counted); "Your Jam" for mine. */
     fun who(f: FriendJam): String {
+        if (f.mine) return "Your Jam"
         val others = f.listeners.filter { it.feed != f.host.feed && !it.isMe }
         // With others, first names keep the line short enough to read whole.
         fun first(p: social.hop.data.model.Profile) = p.name.substringBefore(' ')
@@ -77,8 +78,20 @@ object FriendJamCopy {
         }
     }
 
-    /** "is in a Jam", "are in a Jam", or, once I'm in, "· you're in". */
+    /**
+     * "is in a Jam", "are in a Jam", "… with you" once I'm in. Mine: "· you're in it", or, after I
+     * left it, who's still in it ("· Maya is in it", "· 3 are in it").
+     */
     fun verb(f: FriendJam): String {
+        if (f.mine) {
+            val others = f.listeners.filter { !it.isMe }
+            return when {
+                f.joined -> "· you're in it"
+                others.size == 1 -> "· ${others[0].name.substringBefore(' ')} is in it"
+                others.isNotEmpty() -> "· ${others.size} are in it"
+                else -> "· going on"
+            }
+        }
         val many = f.listeners.count { it.feed != f.host.feed && !it.isMe } > 0
         val base = if (many) "are in a Jam" else "is in a Jam"
         return if (f.joined) "$base with you" else base
@@ -91,9 +104,10 @@ object FriendJamCopy {
         return if (f.playing) line else "Paused · $line"
     }
 
-    /** The button: Open (I'm in), Join, or none when they haven't let friends join. */
+    /** The button: Open (I'm in), Rejoin (mine, which I left), Join, or none when they haven't let friends join. */
     fun action(f: FriendJam): String? = when {
         f.joined -> "Open"
+        f.mine && f.canJoin -> "Rejoin"
         f.canJoin -> "Join"
         else -> null
     }
@@ -151,6 +165,7 @@ fun FriendJamRow(f: FriendJam, busy: Boolean, onJoin: () -> Unit, onOpen: () -> 
             busy -> ThinSpinner(18.dp, c.accent)
             action == "Open" -> PillButton("Open", onOpen, small = true, style = ButtonStyle.Outline, modifier = Modifier.testTag("friend-jam-open"))
             action == "Join" -> PillButton("Join", onJoin, small = true, style = ButtonStyle.Accent, modifier = Modifier.testTag("friend-jam-join"))
+            action == "Rejoin" -> PillButton("Rejoin", onJoin, small = true, style = ButtonStyle.Accent, modifier = Modifier.testTag("friend-jam-rejoin"))
             else -> Unit
         }
     }
@@ -163,7 +178,7 @@ private fun headline(f: FriendJam): AnnotatedString = buildAnnotatedString {
     append(FriendJamCopy.verb(f))
 }
 
-/** Home, top of Friends: the Jams my friends are in now (none: nothing at all). */
+/** Home, top of Friends: the Jams my friends are in now, and mine (none: nothing at all). */
 @Composable
 fun FriendJamsHome(modifier: Modifier = Modifier) {
     val m = LocalAppContainer.current.jam
@@ -233,9 +248,13 @@ fun JamPersonalSheetContent(onDismiss: () -> Unit) = Column(Modifier.fillMaxWidt
     val haptics = rememberHaptics()
     var title by rememberSaveable { mutableStateOf("") }
     var canJoin by rememberSaveable { mutableStateOf(true) }
+    // #125: start with one of my playlists.
+    val library by container.music.state.collectAsStateWithLifecycle()
+    var picked by rememberSaveable { mutableStateOf<String?>(null) }
+    val playlist = picked?.let { library.playlist(it) }
     val go = {
         haptics.tick()
-        m.startPersonal(title.ifBlank { "Jam" }, canJoin)
+        m.startPersonal(title.ifBlank { playlist?.name?.take(JamLimits.TITLE_MAX_CHARS) ?: "Jam" }, canJoin, playlist?.songs?.inputs().orEmpty())
         onDismiss()
     }
     run {
@@ -302,9 +321,10 @@ fun JamPersonalSheetContent(onDismiss: () -> Unit) = Column(Modifier.fillMaxWidt
             style = HopTheme.type.caption,
             color = c.secondary,
         )
+        StartWithPlaylist(library.playlists, picked, { picked = it }, Modifier.padding(top = 14.dp))
         Spacer(Modifier.height(16.dp))
         PillButton(
-            if (busy == JamManager.PERSONAL) "Starting…" else "Start",
+            if (busy == JamManager.PERSONAL) "Starting…" else if (playlist != null) "Start with ${songCountShort(playlist.songs.size)}" else "Start",
             go,
             Modifier.fillMaxWidth().testTag("jam-personal-go"),
             style = ButtonStyle.Accent,

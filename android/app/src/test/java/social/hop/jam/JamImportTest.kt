@@ -53,7 +53,7 @@ class JamImportTest {
         return Setup(b, m, said, job)
     }
 
-    private fun continuation(body: String): String? = when (org.json.JSONObject(body).getString("continuation")) {
+    private fun continuation(body: String): String? = when (org.json.JSONObject(body).optString("continuation")) {
         "TOKEN-PAGE-2" -> page("yt_playlist_continuation_2.json")
         "TOKEN-PAGE-3" -> page("yt_playlist_continuation_3.json")
         else -> null

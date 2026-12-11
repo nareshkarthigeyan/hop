@@ -420,6 +420,20 @@ private fun TitleRow(m: JamManager, j: Jam, t: Float, onAdd: () -> Unit, menu: B
             )
         }
         Spacer(Modifier.width(8.dp))
+        // #125: save the song playing to my library.
+        if (track != null) {
+            val container = social.hop.ui.common.LocalAppContainer.current
+            val library by container.music.state.collectAsStateWithLifecycle()
+            val saved = track.videoId in library.savedIds
+            RoundButton(
+                if (saved) HopIcons.BookmarkFilled else HopIcons.Bookmark,
+                if (saved) "Remove from Saved" else "Save",
+                { if (container.music.toggleSave(social.hop.jam.Song.of(track))) container.toast("Saved") },
+                lerp(34.dp, 40.dp, t),
+                Modifier.testTag("jam-save-now"),
+            )
+            Spacer(Modifier.width(6.dp))
+        }
         // Short of room (a small phone, large text): the plus alone, so the title keeps its words.
         val roomDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp / LocalDensity.current.fontScale
         if (roomDp < 330) {
@@ -768,7 +782,7 @@ private fun LowerArea(
                             Box(
                                 Modifier.heightIn(min = 18.dp).widthIn(min = 18.dp).background(c.accent, CircleShape).padding(horizontal = 5.dp).testTag("jam-chat-unread"),
                                 contentAlignment = Alignment.Center,
-                            ) { Text(if (unread > 9) "9+" else "$unread", style = HopTheme.type.caption.copy(fontWeight = FontWeight.SemiBold), color = Color.White) }
+                            ) { Text(if (unread > 9) "9+" else "$unread", style = HopTheme.type.caption.copy(fontWeight = FontWeight.SemiBold), color = c.onAccent) }
                         }
                     }
                 }
@@ -848,10 +862,3 @@ private fun PeekLine(text: String) {
     Text(text, style = HopTheme.type.caption, color = HopTheme.colors.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
-internal fun jamClock(ms: Long): String {
-    val t = (ms / 1000).coerceAtLeast(0)
-    val h = t / 3600
-    val mm = (t % 3600) / 60
-    val s = t % 60
-    return if (h > 0) "%d:%02d:%02d".format(h, mm, s) else "%d:%02d".format(mm, s)
-}

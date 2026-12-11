@@ -14,6 +14,10 @@ import social.hop.service.BirthdayWorker
 import social.hop.service.KeystoreKeyWrap
 import social.hop.service.MemoryKeyWrap
 
+actual fun infoLog(tag: String, message: String) {
+    runCatching { android.util.Log.i(tag, message) }
+}
+
 actual fun debugLog(tag: String, message: String) {
     runCatching { android.util.Log.d(tag, message) }
 }

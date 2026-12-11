@@ -200,7 +200,7 @@ private fun ChatIntro(peer: Profile) {
         Avatar(peer, 64.dp)
         Spacer(Modifier.size(10.dp))
         Text(peer.name, style = HopTheme.type.title, color = c.text)
-        Text("@${peer.handle}" + (Format.hops(peer.hop)?.let { " · $it" } ?: ""), style = HopTheme.type.callout, color = c.secondary)
+        Text("@${peer.handle}" + (Format.hops(peer.hop)?.let { " · $it" } ?: ""), style = HopTheme.meta(HopTheme.type.callout), color = c.secondary)
         Spacer(Modifier.size(12.dp))
         Text(
             if (peer.reachable) "Sealed with ${peer.name.substringBefore(' ')}'s key. Phones in between carry it but can't open it."

@@ -21,6 +21,10 @@ data class LiveJam(
     val groupName: String? = null,
     /** The invite message to join through, for JamManager.join(chatId, inviteId). */
     val inviteId: String,
+    /** I started it (0.9.1: my own Jams are listed too, so I can go back into one I left). */
+    val mine: Boolean = false,
+    /** I'm in it now. */
+    val joined: Boolean = false,
 )
 
 enum class LiveJamKind {

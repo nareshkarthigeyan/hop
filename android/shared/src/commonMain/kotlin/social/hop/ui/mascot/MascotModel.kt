@@ -1,5 +1,7 @@
 package social.hop.ui.mascot
 
+import androidx.compose.ui.graphics.toArgb
+
 /**
  * Hop's mascot: round friends with dot eyes and a small smile, from the Jam logo
  * (ui/jam/JamLogo.kt). Plain data here; [Mascot] draws it and [drawMascot] is the
@@ -62,7 +64,22 @@ data class MascotHead(
     val cheeks: MascotCheeks = MascotCheeks.None,
     val accessory: MascotAccessory = MascotAccessory.None,
     val accessoryColor: Long = 0xFFFF5B2E,
-)
+    /** Blush on the cheeks and the tongue: the theme's in scenes, the default pink on avatars. */
+    val blush: Long = MascotHead.BLUSH,
+    /** The flower's heart and the party hat's pompom. */
+    val sunny: Long = MascotHead.SUNNY,
+) {
+    companion object {
+        val BLUSH: Long = social.hop.ui.theme.DefaultMascotAccents.blush.argbLong()
+        val SUNNY: Long = social.hop.ui.theme.DefaultMascotAccents.sunny.argbLong()
+
+        /** Avatars' headphones: the same dark band and persimmon buds in every theme (identity, like the head colours). */
+        val HEADPHONE_BAND: Long = 0xFF16171A
+        val HEADPHONE_BUDS: Long = 0xFFFF5B2E
+    }
+}
+
+internal fun androidx.compose.ui.graphics.Color.argbLong(): Long = toArgb().toLong() and 0xFFFFFFFFL
 
 object MascotLimits {
     /** More heads than this collapse into a '+N' disc. */

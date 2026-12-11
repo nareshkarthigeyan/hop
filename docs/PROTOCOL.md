@@ -429,8 +429,11 @@ Pubs are never friends or requests.
 ### Delivery ticks and read receipts
 
 No log entry is written per received message. Ticks are inferred from
-replication: a peer's `Hello` heads (and what we pushed to it) say how far it
-holds my feed. The app samples this every 2 s for connected peers and keeps
+replication: a peer's `Hello` heads, what it sent us, and what we pushed to it
+say how far it holds my feed. A push counts only once the peer's QUIC stack has
+acknowledged a packet sent after it (0.9.1; before, a push to a dead link, a
+phone gone into airplane mode whose connection had not timed out yet, counted at
+once and showed *delivered*). The app samples this every 2 s for connected peers and keeps
 the highest value per peer (`feed_acks`). My message at seq `s` is *sent*
 when any peer holds `s`, *delivered* when the recipient (every current member,
 in a group) holds `s`. Approximations: a recipient that got the message
@@ -1296,7 +1299,7 @@ ChatBody = … | 30..=49 App { target: MsgId, data: bytes ≤ 4096 }   // the va
   (0.3 format) written for apps without the card ("Ana started a game of tic-tac-toe" /
   "Update Hop to play"); newer apps show only its first line in the inbox and in quotes.
   Kinds 40-49 are moves and edits on a card, or a nudge's kind on a nudge.
-- In use: 30 shared list, 31 countdown, 32 game, 33 live canvas; 40 nudge kind, 41 list edit,
+- In use: 30 shared list, 31 countdown, 32 game, 33 live canvas, 34 view once, 35 playlist; 40 nudge kind, 41 list edit,
   42 countdown edit, 43 game move, 44 canvas strokes. `data` is the app's JSON; the core only
   checks the kind and size. Every phone checks records against the feature's rules when it
   draws them (a move that breaks the game's rules is ignored), so editing one app can't cheat.
@@ -1316,6 +1319,21 @@ ChatBody = … | 30..=49 App { target: MsgId, data: bytes ≤ 4096 }   // the va
   only the author's round; a seated chess player resigns, and while a chess seat is open anyone
   unseated ends the game with no winner. `{"ping": true, "next": feed or "*"}` asks someone (or
   anyone, `*`) to play; it is not a move. Apps before 0.9.1 ignore both when playing the moves.
+  **Play order (0.9.1).** The core lists a card's records by (author's clock, author, seq).
+  Clocks on two phones disagree, so that order can put my reply before the move it answers
+  (0.9.0 then dropped the reply as out of turn, on every phone). From 0.9.1 every record the app
+  sends carries `"mid"` (16 random hex chars) and, for tic-tac-toe, Connect Four and chess,
+  `"ply"` (moves played when it was made; chess moves always had it). Apps play: each author's
+  records in feed-seq order; a second record with the same author and `mid` is ignored; a
+  record whose `ply` is ahead of the game waits until the game reaches it; a move whose `ply`
+  has passed is dropped. Records without `ply` (0.9.0) play where their time puts them, as
+  before. Older apps ignore both fields.
+  **One game per chat (0.9.1).** Cards are taken oldest first (card time, then id). A card is a
+  duplicate of an earlier one of the same game (Hop Words: the same `day`) that was going and
+  not stale when the later card was started, provided nobody but the later card's creator has
+  played in it. Duplicates show as a note opening the earlier game; Hop Words duplicates' guesses
+  count in the earlier card. Stale: nothing played for 3 days (chess 7; Hop Words never).
+  Abandoning a stale game is the usual `leave` (or `resign`) record. Nothing on the wire changes.
 - **Live canvas** (card 33, strokes 44): strokes stream as `{"id", "i" piece index, "c" ARGB,
   "w" width in 1/10000 of the canvas, "p": [x, y, ...] in 0..10000, "e" eraser}`; pieces of one
   stroke repeat their joining point. `{"undo": id}` takes back the author's stroke; `{"clear":
@@ -1325,6 +1343,13 @@ ChatBody = … | 30..=49 App { target: MsgId, data: bytes ≤ 4096 }   // the va
   ciphertext is a chat-media blob (same cipher and AAD as attachments). Stores keep the record
   with the key zeroed; the app gets it once from the arrival event. `45` and `46` carry `{}`.
   Older apps show the card's text and never learn the key. See docs/SECURITY.md.
+- **Playlist** (card 35, since 0.10, #125): `{"v": 1, "t": name, "n": song count, "s": [[videoId,
+  title, artist, seconds], ...], "src": YouTube playlist id or absent}`. `s` holds as many songs as
+  fit in 4096 bytes, in order; `n` is the playlist's full size. A phone saving
+  an incomplete card with `src` reads the whole playlist from YouTube itself. There are no records
+  on it. The message text is "Ana shared a playlist: Road trip · 24 songs" and a link that opens
+  the songs on YouTube (`music.youtube.com/playlist?list=` or `watch_videos?video_ids=`), so older
+  apps show something usable.
 - **Money lane kinds (60-79)**: a second block with exactly the same rules: 60-69 are cards,
   70-79 records. 59 and 80+ stay unknown. Apps that only know 30-49 skip these quietly. In use:
   60 expense, 61 settle-up payment, 70 expense or payment edit/delete, 71 my UPI ID (see

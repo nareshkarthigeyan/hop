@@ -83,8 +83,17 @@ pub(crate) struct Peer {
     pub outbound: bool,
     pub conn: Connection,
     pub since: Instant,
-    /// Feeds the peer asked for and the seq we believe it has.
+    /// Feeds the peer asked for and the seq we believe it has (counting what we
+    /// have written to it: that is what we don't send again).
     pub wants: Mutex<HashMap<PublicKey, u64>>,
+    /// What the peer is known to hold: its Hello, what it sent us, and what we
+    /// wrote to it once its QUIC stack acknowledged packets sent after that
+    /// write. Delivery ticks read this, never `wants`: a dead link (the phone
+    /// in airplane mode, its connection not timed out yet) takes our writes
+    /// without a word, and those must not count as delivered.
+    pub held: Mutex<HashMap<PublicKey, u64>>,
+    /// Writes waiting for that proof: `(feed, seq, acks received when written)`.
+    pub unconfirmed: Mutex<Vec<(PublicKey, u64, u64)>>,
     pub got_hello: AtomicBool,
     pub is_pub: AtomicBool,
     /// chat: the peer's Hello set `HELLO_FLAG_RECEIPTS` (it decodes `Seen`).
@@ -115,6 +124,50 @@ impl Peer {
     pub fn wants(&self) -> MutexGuard<'_, HashMap<PublicKey, u64>> {
         self.wants.lock().unwrap_or_else(|e| e.into_inner())
     }
+
+    pub fn held(&self) -> MutexGuard<'_, HashMap<PublicKey, u64>> {
+        self.held.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The peer holds `feed` up to `seq` (only ever goes up).
+    pub fn confirm(&self, feed: PublicKey, seq: u64) {
+        let mut h = self.held();
+        let e = h.entry(feed).or_insert(0);
+        *e = (*e).max(seq);
+    }
+
+    /// ACK frames received on the connection so far.
+    pub fn acks_received(&self) -> u64 {
+        let s = self.conn.stats();
+        s.frame_rx.acks + s.frame_rx.path_acks
+    }
+
+    /// We wrote `feed` up to `seq`: it counts once the peer acknowledges a packet sent after.
+    pub fn wrote(&self, feed: PublicKey, seq: u64) {
+        let at = self.acks_received();
+        let mut u = self.unconfirmed.lock().unwrap_or_else(|e| e.into_inner());
+        u.retain(|(f, s, _)| !(*f == feed && *s <= seq));
+        u.push((feed, seq, at));
+    }
+
+    /// What the peer is known to hold of `feed`, after promoting acknowledged writes.
+    pub fn holds(&self, feed: &PublicKey) -> Option<u64> {
+        let now = self.acks_received();
+        let done: Vec<(PublicKey, u64)> = {
+            let mut u = self.unconfirmed.lock().unwrap_or_else(|e| e.into_inner());
+            let done = u
+                .iter()
+                .filter(|(_, _, at)| now > *at)
+                .map(|(f, s, _)| (*f, *s))
+                .collect();
+            u.retain(|(_, _, at)| now <= *at);
+            done
+        };
+        for (f, s) in done {
+            self.confirm(f, s);
+        }
+        self.held().get(feed).copied()
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -122,6 +175,17 @@ pub(crate) struct Backoff {
     pub failures: u32,
     pub next: Instant,
 }
+
+/// reconnect (#124): a flapping network sends many changes in a row. The
+/// first redials at once, the rest fold into one more redial once the network
+/// has been quiet for [`NET_CHANGE_QUIET`] and iroh has re-checked its paths.
+#[derive(Default)]
+pub(crate) struct NetChange {
+    quiet_until: Option<Instant>,
+    trailing: bool,
+}
+
+pub(crate) const NET_CHANGE_QUIET: std::time::Duration = std::time::Duration::from_millis(1500);
 
 pub(crate) struct Shared {
     pub me: PublicKey,
@@ -140,6 +204,10 @@ pub(crate) struct Shared {
     /// 0.6: group members behind on my group messages (dialer; shorter back-off).
     pub(crate) group_behind: Mutex<HashSet<PublicKey>>,
     pub dial_notify: Notify,
+    /// reconnect (#124): debounce for network changes (see `network_changed`).
+    pub(crate) net_change: Mutex<NetChange>,
+    /// reconnect (#124): redials started by network changes (tests check the debounce).
+    pub(crate) net_redials: AtomicU64,
     pub cancel: CancellationToken,
     pub next_conn_id: AtomicU64,
     blobs: Arc<Mutex<BlobStore>>,
@@ -216,6 +284,8 @@ impl Shared {
             urgent: Mutex::new(Vec::new()),
             group_behind: Mutex::new(HashSet::new()),
             dial_notify: Notify::new(),
+            net_change: Mutex::new(NetChange::default()),
+            net_redials: AtomicU64::new(0),
             cancel: CancellationToken::new(),
             next_conn_id: AtomicU64::new(1),
             blobs,
@@ -379,8 +449,14 @@ impl Shared {
     pub fn unregister(&self, remote: &PublicKey, id: u64) {
         let mut conns = lock(&self.conns);
         if conns.get(remote).is_some_and(|p| p.id == id) {
-            conns.remove(remote);
+            let was_pub = conns
+                .remove(remote)
+                .is_some_and(|p| p.is_pub.load(std::sync::atomic::Ordering::Relaxed));
             drop(conns);
+            if was_pub && !self.cancel.is_cancelled() {
+                // reconnect (#124): one line, so reconnects can be timed from logcat.
+                tracing::info!(pub_ = ?remote, "pub lost");
+            }
             lock(&self.disconnected_at).insert(*remote, Instant::now());
             self.emit(NetEvent::PeersChanged);
         }
@@ -412,10 +488,103 @@ impl Shared {
             .next()
             .map(|u| u.to_string());
         NetStatus {
-            online: peers > 0 || relay_url.is_some(),
+            // reconnect (#124): a known home relay is not a live one; the
+            // phone that looked online while nobody could reach it had one.
+            online: peers > 0 || self.relay_connected(),
             peers,
             relay_url,
         }
+    }
+
+    /// reconnect (#124): connected to a home relay right now.
+    pub fn relay_connected(&self) -> bool {
+        use iroh::Watcher as _;
+        self.endpoint
+            .home_relay_status()
+            .get()
+            .iter()
+            .any(|s| s.is_connected())
+    }
+
+    /// reconnect (#124): what this node reaches right now.
+    pub fn link_health(&self) -> crate::LinkHealth {
+        let pubs = self.pinned();
+        let (peers, pub_connected) = {
+            let conns = lock(&self.conns);
+            (
+                conns.len() as u32,
+                pubs.iter().any(|p| conns.contains_key(p)),
+            )
+        };
+        crate::LinkHealth {
+            relay_connected: self.relay_connected(),
+            peers,
+            pubs: pubs.len() as u32,
+            pub_connected,
+        }
+    }
+
+    /// reconnect (#124): the phone's network changed (Android cannot tell iroh
+    /// itself). Redials now, and once more after the network has settled and
+    /// iroh has re-checked its paths; any number of changes in between add
+    /// nothing (at most two redials per burst).
+    pub(crate) fn network_changed(self: &Arc<Self>) {
+        if self.cancel.is_cancelled() {
+            return;
+        }
+        let now = Instant::now();
+        let mut nc = lock(&self.net_change);
+        let in_burst = nc.quiet_until.is_some_and(|t| now < t);
+        nc.quiet_until = Some(now + NET_CHANGE_QUIET);
+        let spawn_trailing = !nc.trailing;
+        nc.trailing = true;
+        drop(nc);
+        if !in_burst {
+            tracing::info!("network changed: redialing");
+            let shared = self.clone();
+            self.rt
+                .spawn(async move { shared.endpoint.network_change().await });
+            self.redial_after_network_change();
+        }
+        if spawn_trailing {
+            let shared = self.clone();
+            self.rt.spawn(async move {
+                loop {
+                    let until = lock(&shared.net_change).quiet_until;
+                    let Some(until) = until else { break };
+                    tokio::time::sleep_until(until.into()).await;
+                    let mut nc = lock(&shared.net_change);
+                    if nc.quiet_until.is_none_or(|t| Instant::now() >= t) {
+                        nc.trailing = false;
+                        break;
+                    }
+                }
+                if shared.cancel.is_cancelled() {
+                    return;
+                }
+                let t = Instant::now();
+                shared.endpoint.network_change().await;
+                tracing::info!(
+                    took_ms = t.elapsed().as_millis() as u64,
+                    "network settled: paths re-checked, redialing"
+                );
+                shared.redial_after_network_change();
+            });
+        }
+    }
+
+    fn redial_after_network_change(&self) {
+        add(&self.net_redials, 1);
+        self.forget_dial_failures();
+        self.dial_notify.notify_one();
+    }
+
+    /// reconnect (#124): dial failures from before a network change say
+    /// nothing about the peers (most were "no network"), so their back-off
+    /// goes: pubs (at most 30 s away) and friends (up to 10 min) are dialed
+    /// at once, as on a cold start.
+    pub(crate) fn forget_dial_failures(&self) {
+        lock(&self.backoff).clear();
     }
 
     // ------------------------------------------------------------- addresses
@@ -501,6 +670,7 @@ impl Shared {
                         if let Some(w) = wants.get_mut(&i.author) {
                             *w = (*w).max(i.seq);
                         }
+                        from.confirm(i.author, i.seq);
                         graph |= i.graph_changed;
                         new.push(i);
                     }
@@ -509,6 +679,7 @@ impl Shared {
                         if let Some(w) = wants.get_mut(&i.author) {
                             *w = (*w).max(i.seq);
                         }
+                        from.confirm(i.author, i.seq);
                     }
                     Err(hop_store::StoreError::Rejected(hop_store::Reject::Gap { .. })) => {
                         add(&self.stats.msgs_rejected, 1);

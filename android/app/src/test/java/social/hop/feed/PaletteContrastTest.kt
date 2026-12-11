@@ -23,8 +23,9 @@ class PaletteContrastTest {
         return (hi + 0.05) / (lo + 0.05)
     }
 
+    /** Every version of every palette: both modes, or the one a fixed-mode palette has. */
     private fun all(): List<Triple<String, HopPalette, HopColors>> =
-        HopPalette.entries.flatMap { p -> listOf(Triple("${p.name} light", p, p.light), Triple("${p.name} dark", p, p.dark)) }
+        HopPalette.entries.flatMap { p -> p.versions.map { c -> Triple("${p.name} ${if (c.isDark) "dark" else "light"}", p, c) } }
 
     private fun check(name: String, fg: Color, bg: Color, min: Double) {
         val r = contrast(fg, bg)
@@ -79,8 +80,87 @@ class PaletteContrastTest {
     @Test
     fun lightAndDarkAreLabelled() {
         for (p in HopPalette.entries) {
-            assertTrue(p.dark.isDark)
-            assertTrue(!p.light.isDark)
+            when (p.fixedDark) {
+                null -> {
+                    assertTrue(p.name, p.dark.isDark)
+                    assertTrue(p.name, !p.light.isDark)
+                    assertEquals(2, p.versions.size)
+                }
+                true -> {
+                    assertTrue(p.name, p.dark.isDark)
+                    assertSame(p.dark, p.light)
+                    assertTrue(p.name, p.isDark(false) && p.isDark(true))
+                }
+                false -> {
+                    assertTrue(p.name, !p.light.isDark)
+                    assertSame(p.light, p.dark)
+                    assertTrue(p.name, !p.isDark(false) && !p.isDark(true))
+                }
+            }
+        }
+    }
+
+    @Test
+    fun theNewThemesAreThereWithTheirModes() {
+        val expected = mapOf(
+            HopPalette.Desktop to null, HopPalette.Blaze to true, HopPalette.Invert to true, HopPalette.Terminal to true,
+            HopPalette.GameBoy to false, HopPalette.Bubblegum to null, HopPalette.Vapor to true, HopPalette.Lemon to null,
+            HopPalette.Newsprint to false, HopPalette.Amoled to true,
+        )
+        for ((p, fixed) in expected) assertEquals(p.name, fixed, p.fixedDark)
+        // Old palettes keep both modes, and a stored name still finds its palette.
+        for (p in listOf(HopPalette.Hop, HopPalette.Ocean, HopPalette.Forest, HopPalette.Plum, HopPalette.Mono)) assertEquals(null, p.fixedDark)
+        for (p in HopPalette.entries) assertEquals(p, HopPalette.byName(p.name))
+        // Key colours from the issue (#98).
+        assertEquals(Color(0xFF0078D4), HopPalette.Desktop.light.bar)
+        assertEquals(Color(0xFF39FF14), HopPalette.Desktop.dark.accent)
+        assertEquals(Color(0xFFFF6A00), HopPalette.Blaze.dark.accent)
+        assertEquals(Color(0xFF000000), HopPalette.Amoled.dark.background)
+        assertTrue(HopPalette.Terminal.dark.monoMeta)
+        assertTrue(HopPalette.entries.filter { it != HopPalette.Terminal }.none { p -> p.versions.any { it.monoMeta } })
+    }
+
+    @Test
+    fun barsAndBubblesAreReadable() {
+        for ((name, _, c) in all()) {
+            check("$name onBar on bar", c.onBar, c.bar, 4.5)
+            if (c.bar != c.background) {
+                check("$name barAccent on bar", c.barAccent, c.bar, 3.0)
+                check("$name onAccent on barAccent", c.onAccent, c.barAccent, 4.5)
+            }
+            check("$name my bubble", c.onBubbleMine, c.bubbleMine, 4.5)
+            check("$name their bubble", c.onBubbleTheirs, c.bubbleTheirs, 4.5)
+            check("$name onStage on stage", c.onStage, c.stage, 4.5)
+            // The bar's own colours, as top bars and the tab bar draw them.
+            val bar = c.onBarColors()
+            check("$name bar text", bar.text, bar.background, 4.5)
+            check("$name bar secondary", bar.secondary, bar.background, 4.5)
+        }
+    }
+
+    @Test
+    fun gameInkIsReadableOnItsFill() {
+        for ((name, _, c) in all()) {
+            with(c.game) {
+                check("$name hit", onHit, hit, 4.5)
+                check("$name near", onNear, near, 4.5)
+                check("$name miss", onMiss, miss, 4.5)
+                check("$name wrong", onWrong, wrong, 4.5)
+                // The board's squares stay apart (pieces carry their own ink outline).
+                check("$name squares", boardLight, boardDark, 1.15)
+            }
+        }
+    }
+
+    @Test
+    fun karmaChipInkIsReadable() {
+        for ((name, _, c) in all()) {
+            with(c.karma) {
+                listOf(bronze, silver, gold, platinum, diamond).forEachIndexed { i, t ->
+                    // The tier name on the chip's middle stop (bold, small: 4.5:1).
+                    check("$name karma tier $i", t.ink, t.stops[1], 4.5)
+                }
+            }
         }
     }
 }

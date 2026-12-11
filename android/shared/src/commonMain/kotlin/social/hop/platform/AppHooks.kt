@@ -12,6 +12,9 @@ import social.hop.jam.NowPlayingSource
 /** A debug log line. */
 expect fun debugLog(tag: String, message: String)
 
+/** An info line in the system log (logcat on Android, stderr on the desktop). */
+expect fun infoLog(tag: String, message: String)
+
 /** Buzzes [pattern] (off/on milliseconds) at [amplitudes] (0..255 per segment). */
 expect fun vibrate(context: PlatformContext, pattern: LongArray, amplitudes: IntArray)
 

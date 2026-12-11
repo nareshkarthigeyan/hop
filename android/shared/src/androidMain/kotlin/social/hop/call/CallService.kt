@@ -104,7 +104,7 @@ class CallService : android.app.Service() {
             }
             return NotificationCompat.Builder(context, CallNotifications.CHANNEL_ONGOING)
                 .setSmallIcon(R.drawable.ic_stat_hop)
-                .setColor(0xFFFF5B2E.toInt())
+                .setColor(social.hop.ui.theme.Fixed.NOTIFICATION_ACCENT)
                 .setContentTitle(if (call.isGroup) call.groupName ?: "Group call" else call.peer.name)
                 .setContentText(if (call.isGroup && call.state == CallState.Active) "Group call · ${call.liveLegs.size + 1} people" else text)
                 .setOngoing(true)

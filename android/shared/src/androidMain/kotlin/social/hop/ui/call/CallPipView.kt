@@ -49,7 +49,7 @@ internal fun pipLeg(call: CallUi, speaker: String?): Leg? {
 fun PipCallView(calls: CallManager, call: CallUi) {
     val speaker by calls.activeSpeaker.collectAsStateWithLifecycle()
     val now = rememberNow(call.state == CallState.Active)
-    Box(Modifier.fillMaxSize().background(VideoInk).testTag("call-pip")) {
+    Box(Modifier.fillMaxSize().background(HopTheme.colors.stage).testTag("call-pip")) {
         val name: String
         if (call.isGroup) {
             val leg = pipLeg(call, speaker)
@@ -71,18 +71,18 @@ fun PipCallView(calls: CallManager, call: CallUi) {
             Modifier
                 .align(Alignment.BottomStart)
                 .fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f))))
+                .background(Brush.verticalGradient(listOf(Color.Transparent, HopTheme.colors.stage.copy(alpha = 0.55f))))
                 .padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (call.muted) {
-                Icon(HopIcons.MicOff, "You're muted", Modifier.size(12.dp), tint = Color.White)
+                Icon(HopIcons.MicOff, "You're muted", Modifier.size(12.dp), tint = HopTheme.colors.onStage)
                 Spacer(Modifier.width(4.dp))
             }
             Text(
                 "$name · ${callStatus(call, now)}",
                 style = HopTheme.type.caption.copy(fontFeatureSettings = "tnum"),
-                color = Color.White,
+                color = HopTheme.colors.onStage,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

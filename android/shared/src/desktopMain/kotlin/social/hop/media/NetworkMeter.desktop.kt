@@ -8,5 +8,10 @@ import social.hop.platform.PlatformContext
 actual class NetworkMeter actual constructor(context: PlatformContext) {
     actual val metered: StateFlow<Boolean> = MutableStateFlow(false)
 
+    /** The core watches the computer's network itself (no reports from the app). */
+    actual val changes: kotlinx.coroutines.flow.SharedFlow<String> = kotlinx.coroutines.flow.MutableSharedFlow()
+
+    actual fun hasValidatedNetwork(): Boolean = true
+
     actual fun start() {}
 }

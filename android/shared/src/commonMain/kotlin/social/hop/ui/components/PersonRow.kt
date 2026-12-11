@@ -49,7 +49,7 @@ fun PersonRow(
                     Text(person.name, style = HopTheme.type.headline, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                     social.hop.ui.karma.FeedKarmaPill(person.feed, person.isMe, Modifier.padding(start = 5.dp))
                 }
-                Text("@${person.handle}", style = HopTheme.type.callout, color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("@${person.handle}", style = HopTheme.meta(HopTheme.type.callout), color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (context != null) {
                     Text(context, style = HopTheme.type.caption, color = c.secondary, modifier = Modifier.padding(top = 3.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }

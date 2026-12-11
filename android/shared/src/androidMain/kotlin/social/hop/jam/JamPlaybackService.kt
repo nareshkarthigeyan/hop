@@ -195,7 +195,7 @@ class JamPlaybackService : Service() {
     private fun build(j: Jam?): Notification {
         val b = Notification.Builder(this, CHANNEL)
         b.setSmallIcon(R.drawable.ic_stat_hop)
-            .setColor(0xFFFF5B2E.toInt())
+            .setColor(social.hop.ui.theme.Fixed.NOTIFICATION_ACCENT)
             .setContentIntent(openIntent())
             .setOngoing(true)
             .setOnlyAlertOnce(true)

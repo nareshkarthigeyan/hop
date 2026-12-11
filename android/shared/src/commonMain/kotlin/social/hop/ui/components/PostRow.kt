@@ -277,11 +277,11 @@ private fun PhotoCard(post: Post, actions: PostActions, modifier: Modifier, divi
                 Text(
                     "${pager.currentPage + 1}/${post.images.size}",
                     style = HopTheme.type.caption.copy(fontFeatureSettings = "tnum"),
-                    color = Color.White,
+                    color = HopTheme.colors.onStage,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(10.dp)
-                        .background(Color(0x99111214), androidx.compose.foundation.shape.CircleShape)
+                        .background(HopTheme.colors.mediaScrim, androidx.compose.foundation.shape.CircleShape)
                         .padding(horizontal = 9.dp, vertical = 3.dp),
                 )
             }
@@ -337,14 +337,14 @@ private fun PostHeader(author: Profile, ts: Long, post: Post, actions: PostActio
             Spacer(Modifier.width(5.dp))
             Text(
                 "@${author.handle}",
-                style = HopTheme.type.callout,
+                style = HopTheme.meta(HopTheme.type.callout),
                 color = c.secondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false),
             )
         }
-        Text(" · ${Format.relative(ts, now)}", style = HopTheme.type.callout, color = c.secondary, maxLines = 1)
+        Text(" · ${Format.relative(ts, now)}", style = HopTheme.meta(HopTheme.type.callout), color = c.secondary, maxLines = 1)
         Spacer(Modifier.weight(0.001f))
         Box {
             Box(
@@ -474,7 +474,7 @@ fun QuoteCard(
             Avatar(q.author, 18.dp)
             Spacer(Modifier.width(6.dp))
             Text(q.author.name, style = HopTheme.type.label.copy(fontWeight = FontWeight.SemiBold), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-            Text(" @${q.author.handle} · ${Format.relative(q.ts, now)}", style = HopTheme.type.caption, color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(" @${q.author.handle} · ${Format.relative(q.ts, now)}", style = HopTheme.meta(HopTheme.type.caption), color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         // links: like a post, a quoted post with no pictures shows its first link as a card
         // (a YouTube video, a picture, or a page preview), and the trailing URL is left out of the text.
@@ -648,7 +648,7 @@ fun HopMenuItem(text: String, icon: ImageVector?, destructive: Boolean = false, 
 
 /** The heart that pops over a photo when it's double-tapped; [count] going up plays it once. */
 @Composable
-internal fun HeartBurst(count: Int, modifier: Modifier, size: androidx.compose.ui.unit.Dp = 96.dp, tint: Color = Color.White) {
+internal fun HeartBurst(count: Int, modifier: Modifier, size: androidx.compose.ui.unit.Dp = 96.dp, tint: Color = HopTheme.colors.onStage) {
     if (count == 0) return
     val scale = remember { androidx.compose.animation.core.Animatable(0f) }
     val alpha = remember { androidx.compose.animation.core.Animatable(0f) }

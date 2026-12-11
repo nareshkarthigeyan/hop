@@ -383,6 +383,18 @@ data class NodeStatus(
     val relayUrl: String?,
 )
 
+/** reconnect (#124): what the running node reaches right now (core: `LinkHealth`). */
+data class LinkHealth(
+    /** Connected to its home relay (reachable by anyone who knows its id). */
+    val relayConnected: Boolean,
+    /** Live sync connections. */
+    val peers: Int,
+    /** Pubs this phone uses. */
+    val pubs: Int,
+    /** At least one of them is connected. */
+    val pubConnected: Boolean,
+)
+
 sealed interface HopEvent {
     data object TimelineChanged : HopEvent
     data object NotificationsChanged : HopEvent

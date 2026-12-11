@@ -10,5 +10,11 @@ import social.hop.platform.PlatformContext
 expect class NetworkMeter(context: PlatformContext) {
     val metered: StateFlow<Boolean>
 
+    /** A new default network, its loss, or it reaching the internet (the reason). */
+    val changes: kotlinx.coroutines.flow.SharedFlow<String>
+
+    /** There is a network that reaches the internet and Hop may use it. */
+    fun hasValidatedNetwork(): Boolean
+
     fun start()
 }
