@@ -148,7 +148,7 @@ internal fun GameView.status(me: FeedId?, names: Map<FeedId, String>, dm: FeedId
             s.leftBy != null -> left(s.leftBy)
             s.winner != 0 -> if (s.player(s.winner) == me) "You won 🎉" else "${name(s.player(s.winner)).replaceFirstChar { it.uppercase() }} won"
             s.draw -> "It's a draw"
-            me != null && s.canMove(me) -> "Your move!"
+            me != null && s.canMove(me) -> "Your move"
             s.turn == 2 && s.player(2) == null -> if (dm != null && dm != me) "${name(dm).replaceFirstChar { it.uppercase() }}'s move" else "Who's up for a game?"
             else -> "${name(s.player(s.turn)).replaceFirstChar { it.uppercase() }}'s move"
         }
@@ -169,7 +169,7 @@ internal fun GameView.status(me: FeedId?, names: Map<FeedId, String>, dm: FeedId
                 e != null && e.winner == null -> "Draw by ${e.reason.text}"
                 e != null -> (if (e.winner == me) "You won" else "${name(e.winner).replaceFirstChar { it.uppercase() }} won") + " by ${e.reason.text}" + (if (e.winner == me) "! 🎉" else "")
                 game.drawOffer != null && game.drawOffer != me && game.colorOf(me) != 0 -> "${name(game.drawOffer).replaceFirstChar { it.uppercase() }} offers a draw"
-                me != null && game.canMove(me) -> if (game.position.inCheck()) "Check! Your move" else "Your move!"
+                me != null && game.canMove(me) -> if (game.position.inCheck()) "Check. Your move" else "Your move"
                 game.playerOf(game.position.side) == null && dm != null && dm != me -> "${name(dm).replaceFirstChar { it.uppercase() }}'s move"
                 game.playerOf(game.position.side) == null -> "Waiting for someone to play ${if (game.position.side > 0) "white" else "black"}"
                 else -> "${name(game.playerOf(game.position.side)).replaceFirstChar { it.uppercase() }}'s move"
