@@ -80,7 +80,8 @@ fn newest_card(n: &HopNode, chat: &str) -> Option<String> {
     n.chat_messages(chat.to_string(), 50)
         .ok()?
         .into_iter()
-        .rfind(|i| i.app_card == Some(62))
+        .filter(|i| i.app_card == Some(62) && !i.from_me)
+        .max_by_key(|i| i.ts)
         .map(|i| i.id)
 }
 

@@ -100,7 +100,8 @@ fn main() {
                         .chat_messages(arg[0].clone(), 50)
                         .unwrap_or_default()
                         .into_iter()
-                        .rfind(|i| i.app_card == Some(62))
+                        .filter(|i| i.app_card == Some(62) && !i.from_me)
+                        .max_by_key(|i| i.ts)
                         .map(|i| i.id);
                     if let Some(card) = card {
                         break node
