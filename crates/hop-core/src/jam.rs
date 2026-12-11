@@ -83,8 +83,10 @@ pub(crate) struct QuietCheck {
     ///   only I am in it, though I'm not (my phone dropped out of it alone),
     ///   or (for [`EMPTY_SETTLE_MS`]) that nobody is.
     over: bool,
-    /// #130: private, and I haven't been in it.
-    private: bool,
+    /// #130: private, and I haven't been in it: since when (the newest
+    /// event that made it private). A card posted after that is an invite
+    /// made while it is private, which lets me in.
+    private_since: Option<i64>,
     /// Its relay tag and the chat whose card it is: a relay record with this
     /// tag makes the card look again at once.
     tag: [u8; 16],
@@ -529,7 +531,8 @@ impl HopNode {
             host: ctx.profile(&PublicKey(invite.host))?,
             ended,
             joined,
-            is_private: !ended && check.is_some_and(|c| c.private),
+            is_private: !ended
+                && check.is_some_and(|c| c.private_since.is_some_and(|t| item.ts < t)),
         })
     }
 
@@ -569,7 +572,7 @@ impl HopNode {
             at: now,
             quiet: false,
             over: false,
-            private: false,
+            private_since: None,
             tag,
             chat: *key,
         };
@@ -605,23 +608,32 @@ impl HopNode {
                     .iter()
                     .any(|m| matches!(&m.content, Content::JamRelay { tag: t, .. } if *t == tag))
             });
-        let over = !active || {
-            // Something happened lately: who does its log say is in it?
-            let mut log = jam_room::RoomLog::new(room, &invite.token, invite.host);
-            for e in relay_events_in(store, &rkey, &tag, &authors, RELAY_READ_LIMIT) {
-                let _ = log.insert(e);
-            }
-            let v = log.view();
-            check.private = v.modes.private && !v.has_been_in(&self.inner.me.0);
-            let present = v.present();
-            let only_me = !present.is_empty() && present.iter().all(|k| *k == self.inner.me.0);
-            // Mine are always here: "only me, and I'm not in" is sure. Nobody
-            // in it is sure once it has settled: the last ones out leaving at
-            // the same moment don't end it, but right after a Leave an empty
-            // room may only be one whose newer members' records are on the way.
-            let settled = now.saturating_sub(v.last_ts) >= EMPTY_SETTLE_MS;
-            v.ended || (v.opened && (only_me || (present.is_empty() && settled)))
-        };
+        let over = !active
+            || {
+                // Something happened lately: who does its log say is in it?
+                let mut log = jam_room::RoomLog::new(room, &invite.token, invite.host);
+                for e in relay_events_in(store, &rkey, &tag, &authors, RELAY_READ_LIMIT) {
+                    let _ = log.insert(e);
+                }
+                let v = log.view();
+                if v.modes.private && !v.has_been_in(&self.inner.me.0) {
+                    check.private_since = Some(
+                    log.events()
+                        .filter(|e| matches!(&e.body.action, jam_room::Action::Cmd(c) if c.modes().any(|m| m == Mode::Private(true))))
+                        .map(|e| e.body.ts)
+                        .max()
+                        .unwrap_or(i64::MAX),
+                );
+                }
+                let present = v.present();
+                let only_me = !present.is_empty() && present.iter().all(|k| *k == self.inner.me.0);
+                // Mine are always here: "only me, and I'm not in" is sure. Nobody
+                // in it is sure once it has settled: the last ones out leaving at
+                // the same moment don't end it, but right after a Leave an empty
+                // room may only be one whose newer members' records are on the way.
+                let settled = now.saturating_sub(v.last_ts) >= EMPTY_SETTLE_MS;
+                v.ended || (v.opened && (only_me || (present.is_empty() && settled)))
+            };
         check.quiet = !active;
         check.over = over;
         let mut jam = lock(&self.inner.jam);
@@ -629,7 +641,7 @@ impl HopNode {
             return QuietCheck {
                 quiet: false,
                 over: false,
-                private: false,
+                private_since: None,
                 ..check
             };
         }

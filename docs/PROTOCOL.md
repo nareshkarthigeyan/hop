@@ -1201,7 +1201,8 @@ RoomKind  = 0 Chat | 1 Personal { friends_can_join }
   phones that know only Shuffle and Keep it going skip Private the same way.
 - **Private (#130).** A private room is left off friends' Live now and
   Discover (a phone that hasn't been in it drops it once a relay record says
-  so), its chat cards lose Join, and a member admits a `Hello` only from
+  so), its chat cards posted before it went private lose Join (one posted
+  after is an invite made while private), and a member admits a `Hello` only from
   someone the log says has been in the room, or whom this member's own phone
   invited while it was private (`Refused(Private)` otherwise; a 0.8 joiner is
   told `NoRoom`). People already in stay. Older members don't know the mode

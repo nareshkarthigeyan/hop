@@ -141,15 +141,17 @@ fn private_hides_the_jam_and_refuses_new_people_but_members_stay() {
     let v = a.jam_start_personal("Jam".into(), true, true).unwrap();
     let code = a.jam_share_link(false).unwrap();
     member.jam_join_link(code.clone()).unwrap();
-    assert!(
-        wait_until(T, || friend
-            .friends_jams()
-            .unwrap()
-            .iter()
-            .any(|j| j.room == v.room))
-        .is_some(),
-        "listed for friends while public"
-    );
+    for f in [&friend, &invited] {
+        assert!(
+            wait_until(T, || f
+                .friends_jams()
+                .unwrap()
+                .iter()
+                .any(|j| j.room == v.room))
+            .is_some(),
+            "listed for friends while public"
+        );
+    }
 
     a.jam_command(JamCommand::SetPrivate { on: true }).unwrap();
     let mine = jam(&a).unwrap();
@@ -171,10 +173,24 @@ fn private_hides_the_jam_and_refuses_new_people_but_members_stay() {
     assert!(e.contains("private"), "{e}");
     let e = err(friend.jam_join_friend(a.feed_id()));
     assert!(e.contains("ended") || e.contains("private"), "{e}");
-    // Someone invited while it is private gets in with their card.
+    // Someone invited while it is private gets in with their card: their
+    // phone knows the room is private (it's off their list), but the card
+    // came after, so it offers Join.
+    assert!(
+        wait_until(T, || !invited
+            .friends_jams()
+            .unwrap()
+            .iter()
+            .any(|j| j.room == v.room))
+        .is_some()
+    );
     a.jam_invite(invited.feed_id()).unwrap();
     assert!(wait_until(T, || invite(&invited, &a.feed_id()).is_some()).is_some());
     let card = invite(&invited, &a.feed_id()).unwrap();
+    assert!(
+        !card.jam.as_ref().unwrap().is_private,
+        "an invite made while private"
+    );
     invited.jam_join(a.feed_id(), card.id).unwrap();
     // The member who was in stays.
     assert!(jam(&member).is_some_and(|j| j.room == v.room));
