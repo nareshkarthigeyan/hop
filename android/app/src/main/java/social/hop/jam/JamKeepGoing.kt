@@ -10,13 +10,13 @@ import social.hop.data.model.JamTrackInput
  * "Keep it going" (#125): when the queue is down to its last song, the room's acting phone adds
  * [ADD] songs from YouTube's radio for that song, marked "Suggested".
  *
- * Nothing about it is new on the wire, so 0.9 phones in the room keep working:
+ * - The switch is the room's ([Jam.keepGoing], #129), so every phone shows the same, and a phone
+ *   that joins late or stands in as host has it too. Switching it needs control.
+ * - 0.9.1 phones go by a line in the room's chat that starts with [MARK]: "Turned on Keep it
+ *   going". This app says that line too when it switches, and doesn't show such lines; one from a
+ *   0.9.1 phone is put into the room by the room's acting phone ([fold]).
  * - A suggested track carries [MARK], an invisible separator (U+2063), at the end of its artist.
  *   Older apps show the artist as it is; this one draws a small spark and leaves the mark out.
- * - The switch is a line in the room's chat that starts with [MARK]: "Turned on Keep it going".
- *   Older apps show it as said by whoever switched it; this one folds it into the switch (from
- *   someone who may control the player, as the room's rules say) and shows it as an activity line.
- *   Late joiners get it with the chat's history.
  * - Only one phone adds: the host, which every phone in the room agrees on (the designated host
  *   while present, else the earliest-joined member still there). The host may always control.
  */
@@ -37,16 +37,17 @@ object JamKeepGoing {
         else -> null
     }
 
-    /** How the room's chat shows a switch line. */
+    /** How the room's chat shows a switch. */
     fun activity(on: Boolean): String = if (on) "turned on Keep it going" else "turned off Keep it going"
 
-    /** Was [line] (a switch) said by someone who may control [j]'s player? */
-    fun allowed(j: Jam, line: JamChatLine): Boolean =
-        line.author.isMe && j.canControl || JamControl.canControl(j.control, j.controllers, line.author.feed, j.host.feed)
-
-    /** The switch as the room's chat leaves it: its latest allowed switch line, else off. */
-    fun state(j: Jam, lines: List<JamChatLine>): Boolean =
-        lines.lastOrNull { switchOf(it.text) != null && allowed(j, it) }?.let { switchOf(it.text) } ?: false
+    /**
+     * Should this phone put a switch line ([on]) into [j]? Only the room's acting phone does, for
+     * a line from someone else who may control the player that says otherwise than the room: a
+     * 0.9.1 phone's switch. This app's own line comes after its switch, so it never differs.
+     */
+    fun fold(j: Jam, line: JamChatLine, on: Boolean): Boolean =
+        j.amHost && !line.author.isMe && on != j.keepGoing &&
+            JamControl.canControl(j.control, j.controllers, line.author.feed, j.host.feed)
 
     /** [t] marked as a suggestion (its artist ends with [MARK]). */
     fun mark(t: JamTrackInput): JamTrackInput = t.copy(artist = clean(t.artist).take(59) + MARK)
@@ -57,13 +58,13 @@ object JamKeepGoing {
     fun clean(artist: String): String = artist.removeSuffix(MARK.toString())
 
     /**
-     * Should this phone add suggestions now? Only with the switch [on], on the room's acting phone
-     * ([Jam.amHost]), connected, while it plays (never while paused or stopped), down to its last
-     * song ([removing]: tracks swiped away here), and only if someone listens: this phone
+     * Should this phone add suggestions now? Only with the room's switch on, on the room's acting
+     * phone ([Jam.amHost]), connected, while it plays (never while paused or stopped), down to its
+     * last song ([removing]: tracks swiped away here), and only if someone listens: this phone
      * ([listeningHere]) or anyone else in the room.
      */
-    fun shouldAdd(j: Jam, on: Boolean, removing: Set<Int>, listeningHere: Boolean): Boolean {
-        if (!on || !j.amHost || !j.connected || !j.playing || j.finished) return false
+    fun shouldAdd(j: Jam, removing: Set<Int>, listeningHere: Boolean): Boolean {
+        if (!j.keepGoing || !j.amHost || !j.connected || !j.playing || j.finished) return false
         val current = j.currentTrack ?: return false
         if (current.id in removing) return false
         if (!listeningHere && j.members.size <= 1) return false

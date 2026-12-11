@@ -69,6 +69,12 @@ data class Jam(
     val canControl: Boolean = true,
     /** A personal Jam (#92): not tied to a chat ([chat] is empty); friends of its host can join. */
     val personal: Boolean = false,
+    /** #129: shuffle is on for the room (every phone in it shows the same). */
+    val shuffle: Boolean = false,
+    /** While [shuffle] is on: Up next (ids) as it was before, the order to put back. */
+    val unshuffled: List<Int> = emptyList(),
+    /** #125, #129: Keep it going is on for the room. */
+    val keepGoing: Boolean = false,
 ) {
     val currentIndex: Int get() = queue.indexOfFirst { it.id == current }
     val currentTrack: JamTrack? get() = queue.firstOrNull { it.id == current }
@@ -192,6 +198,10 @@ sealed interface JamCommand {
     data object Clear : JamCommand
     /** Puts what's after the current track in this [order] (track ids): a shuffle, for everyone. Needs control. */
     data class Shuffle(val order: List<Int>) : JamCommand
+    /** Turns shuffle [on] or off for the room, putting what's after the current track in [order]. Needs control. */
+    data class SetShuffle(val on: Boolean, val order: List<Int>) : JamCommand
+    /** Turns Keep it going [on] or off for the room. Needs control. */
+    data class SetKeepGoing(val on: Boolean) : JamCommand
 }
 
 object JamLimits {

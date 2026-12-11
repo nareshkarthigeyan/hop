@@ -33,6 +33,10 @@ object JamActivity {
             "prev" -> if (a.title != null) "$n went back to ${q(a.title)}" else "$n went back"
             "cleared" -> "$n cleared the queue"
             "shuffled" -> "$n shuffled up next"
+            "shuffle_on" -> "$n turned on shuffle"
+            "shuffle_off" -> "$n turned off shuffle"
+            "keep_going_on" -> "$n ${JamKeepGoing.activity(true)}"
+            "keep_going_off" -> "$n ${JamKeepGoing.activity(false)}"
             else -> "$n changed the queue"
         }
         return Entry(a.by, a.fromMe, text, a.kind, a.count, a.title)

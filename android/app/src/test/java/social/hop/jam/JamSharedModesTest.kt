@@ -44,15 +44,15 @@ class JamSharedModesTest {
         val before = r.b.jamCurrent()!!.queue.map { it.id }
         r.one.toggleShuffle(Random(7))
         advanceTimeBy(1_000)
-        assertTrue(r.one.shuffled.value)
-        assertTrue("the other phone shows shuffle on too", r.two.shuffled.value)
+        assertTrue(r.one.jam.value!!.shuffle)
+        assertTrue("the other phone shows shuffle on too", r.two.jam.value!!.shuffle)
         assertTrue(r.b.jamCurrent()!!.queue.map { it.id } != before)
 
         // The other phone turns it off: the queue goes back to how it was before the shuffle.
         r.two.toggleShuffle(Random(8))
         advanceTimeBy(1_000)
-        assertFalse(r.one.shuffled.value)
-        assertFalse(r.two.shuffled.value)
+        assertFalse(r.one.jam.value!!.shuffle)
+        assertFalse(r.two.jam.value!!.shuffle)
         assertEquals(before, r.b.jamCurrent()!!.queue.map { it.id })
         r.job.cancel()
     }

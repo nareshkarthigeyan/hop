@@ -146,7 +146,7 @@ class MusicLibraryShots : ScreenshotTest() {
         c.music.save(lib.saved)
         lib.playlists.forEach { p -> c.music.createPlaylist(p.name, p.songs, p.source) }
         lib.recent.reversed().forEach { c.music.played(it.song, it.by, it.byMe) }
-        if (j != null) c.jam.preview(j, keepGoing = true)
+        if (j != null) c.jam.preview(j.copy(keepGoing = true))
         return c
     }
 

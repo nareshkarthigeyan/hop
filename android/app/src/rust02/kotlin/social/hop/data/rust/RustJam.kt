@@ -91,6 +91,9 @@ internal object RustJam {
         controllers = controllers,
         canControl = canControl,
         personal = personal,
+        shuffle = shuffle,
+        unshuffled = unshuffled.map { it.toInt() },
+        keepGoing = keepGoing,
     )
 
     private fun JamControlMode.toCore(): CoreControl = when (this) {
@@ -117,5 +120,7 @@ internal object RustJam {
         is JamCommand.Ended -> CoreCommand.Ended(item.toUInt())
         JamCommand.Clear -> CoreCommand.Clear
         is JamCommand.Shuffle -> CoreCommand.Shuffle(order.map { it.toUInt() })
+        is JamCommand.SetShuffle -> CoreCommand.SetShuffle(on, order.map { it.toUInt() })
+        is JamCommand.SetKeepGoing -> CoreCommand.SetKeepGoing(on)
     }
 }

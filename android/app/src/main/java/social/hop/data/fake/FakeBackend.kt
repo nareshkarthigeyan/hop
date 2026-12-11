@@ -2648,6 +2648,7 @@ class FakeBackend(
             control = j.control, controllers = j.controllers,
             canControl = social.hop.data.model.JamControl.canControl(j.control, j.controllers, me ?: "", j.host),
             personal = j.personal,
+            shuffle = q.shuffle, unshuffled = q.unshuffled, keepGoing = q.keepGoing,
         )
     }
 

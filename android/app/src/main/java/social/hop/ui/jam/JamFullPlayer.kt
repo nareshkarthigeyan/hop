@@ -564,10 +564,10 @@ private fun TransportRow(m: JamManager, j: Jam, t: Float, onQueue: () -> Unit) {
     val haptics = rememberHaptics()
     val track = j.currentTrack
     val may = j.canControl
-    val shuffled by m.shuffled.collectAsStateWithLifecycle()
+    val shuffled = j.shuffle
     var lastShuffle by remember { mutableLongStateOf(0L) }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        // Shuffle: on while I hold Up next shuffled; tapped again it puts the old order back.
+        // Shuffle: on while the room is shuffled; tapped again it puts the old order back.
         Box(
             Modifier.size(44.dp).clip(CircleShape).background(if (shuffled && may) c.accentSoft else Color.Transparent),
             contentAlignment = Alignment.Center,

@@ -141,10 +141,9 @@ class JamManager(
 
     /** Screenshots and previews: show [jam] and [lines] as they are, with nothing sent or heard. */
     @androidx.annotation.VisibleForTesting
-    internal fun preview(jam: Jam?, lines: List<JamChatLine> = emptyList(), keepGoing: Boolean = false) {
+    internal fun preview(jam: Jam?, lines: List<JamChatLine> = emptyList()) {
         _jam.value = jam
         _lines.value = lines
-        _keepGoing.value = keepGoing
     }
 
     /** The "Leave Jam?" sheet is up. */
@@ -209,16 +208,6 @@ class JamManager(
     /** The playing song's tempo (beats a minute) while I'm in a Jam, once known; null otherwise. */
     val tempo: StateFlow<Int?> = _tempo.asStateFlow()
 
-    private val _keepGoing = MutableStateFlow(false)
-    /** #125: "Keep it going" is on in this room (its latest switch line in the chat, see [JamKeepGoing]). */
-    val keepGoing: StateFlow<Boolean> = _keepGoing.asStateFlow()
-
-    private val _shuffled = MutableStateFlow(false)
-    /** I shuffled Up next and haven't turned it back: the shuffle button shows on. */
-    val shuffled: StateFlow<Boolean> = _shuffled.asStateFlow()
-    /** Up next's order before my shuffle (ids), to put back ([JamShuffle.restoreOrder]). */
-    private var unshuffled: List<Int> = emptyList()
-
     fun start() {
         scope.launch {
             backend.events.collect { e ->
@@ -254,7 +243,11 @@ class JamManager(
         }
     }
 
-    /** A line said in the room: a "Keep it going" switch turns into its activity line. */
+    /**
+     * A line said in the room. A Keep it going switch line is for 0.9.1 phones (the switch is the
+     * room's, [Jam.keepGoing]) and isn't shown; one from a 0.9.1 phone is put into the room by its
+     * acting phone ([JamKeepGoing.fold]).
+     */
     private fun heard(line: JamChatLine) {
         val on = JamKeepGoing.switchOf(line.text)
         if (on == null) {
@@ -262,27 +255,17 @@ class JamManager(
             return
         }
         val j = _jam.value ?: return
-        if (_lines.value.any { it.id == line.id } || !JamKeepGoing.allowed(j, line)) return
-        _keepGoing.value = on
-        _lines.update { l -> (l + switchLine(line, on)).takeLast(LINES_KEPT) }
+        if (JamKeepGoing.fold(j, line, on)) scope.launch { runCatching { backend.jamCommand(JamCommand.SetKeepGoing(on)) } }
     }
-
-    private fun switchLine(line: JamChatLine, on: Boolean) =
-        line.copy(text = "${if (line.fromMe) "You" else line.author.name} ${JamKeepGoing.activity(on)}", system = true)
 
     /** The room's chat as the core keeps it (joining, or back after a restart). */
     private fun setLines(lines: List<JamChatLine>) {
-        val j = _jam.value
-        _keepGoing.value = j != null && JamKeepGoing.state(j, lines)
-        _lines.value = lines.mapNotNull { l ->
-            val on = JamKeepGoing.switchOf(l.text) ?: return@mapNotNull l
-            if (j != null && JamKeepGoing.allowed(j, l)) switchLine(l, on) else null
-        }
+        _lines.value = lines.filter { JamKeepGoing.switchOf(it.text) == null }
     }
 
     /**
-     * #125: turns "Keep it going" on or off for the room (needs control): a switch line in its
-     * chat, which every phone folds in the same way.
+     * #125: turns "Keep it going" on or off for the room (needs control), and says so in its chat
+     * for 0.9.1 phones, which go by that line.
      */
     fun setKeepGoing(on: Boolean) {
         val j = _jam.value ?: return
@@ -290,13 +273,11 @@ class JamManager(
             messages.tryEmit(JamControl.hint(j))
             return
         }
-        if (_keepGoing.value == on) return
-        _keepGoing.value = on
+        if (j.keepGoing == on) return
         scope.launch {
-            runCatching { backend.jamChat(JamKeepGoing.line(on)) }.onFailure {
-                _keepGoing.value = !on
-                messages.tryEmit(it.friendly())
-            }
+            runCatching { backend.jamCommand(JamCommand.SetKeepGoing(on)) }
+                .onSuccess { runCatching { backend.jamChat(JamKeepGoing.line(on)) } }
+                .onFailure { if (!closeIfGone()) messages.tryEmit(it.friendly()) }
         }
     }
 
@@ -328,9 +309,6 @@ class JamManager(
         if (was == null || was.room != j.room) {
             startedAt = clock()
             resetPanels()
-            _keepGoing.value = false
-            _shuffled.value = false
-            unshuffled = emptyList()
         }
         _jam.value = j
         if (was != null) JamActivity.diff(was, j).forEach(::note)
@@ -380,9 +358,6 @@ class JamManager(
         removals.clear()
         _removing.value = emptySet()
         _undo.value = null
-        _shuffled.value = false
-        _keepGoing.value = false
-        unshuffled = emptyList()
         resetPanels()
         expanded.value = false
         zen.value = false
@@ -754,9 +729,10 @@ class JamManager(
     }
 
     /**
-     * The shuffle button. On: Up next is shuffled once, for everyone (the current song plays on;
-     * the next one stays if it is about to start). Off: the songs still queued go back to the
-     * order they were in before, anything added since after them ([JamShuffle]).
+     * The shuffle button, for the room (#129): every phone shows it the same and anyone with
+     * control turns it off. On: Up next is shuffled (the current song plays on; the next one
+     * stays if it is about to start). Off: the songs still queued go back to the order the room
+     * had before, anything added since after them ([JamShuffle]).
      */
     fun toggleShuffle(random: kotlin.random.Random = kotlin.random.Random.Default) {
         val j = _jam.value ?: return
@@ -771,25 +747,20 @@ class JamManager(
         val keep = JamShuffle.pinned(pos, j.currentTrack?.durationMs ?: 0, j.playing).coerceAtMost(all.size)
         val head = all.take(keep)
         val order = all.drop(keep)
-        if (_shuffled.value) {
-            _shuffled.value = false
-            val restored = head + JamShuffle.restoreOrder(order, unshuffled)
-            unshuffled = emptyList()
-            if (restored != all) command(JamCommand.Shuffle(restored))
+        if (j.shuffle) {
+            command(JamCommand.SetShuffle(false, head + JamShuffle.restoreOrder(order, j.unshuffled)))
             return
         }
         if (order.size < 2) {
             messages.tryEmit("Nothing to shuffle")
             return
         }
-        unshuffled = all
-        _shuffled.value = true
-        command(JamCommand.Shuffle(head + JamShuffle.shuffled(order, random)))
+        command(JamCommand.SetShuffle(true, head + JamShuffle.shuffled(order, random)))
     }
 
-    /** Shuffles Up next once, for everyone (the shuffle button while it is off). */
+    /** Shuffles Up next, for everyone (the shuffle button while it is off). */
     fun shuffle(random: kotlin.random.Random = kotlin.random.Random.Default) {
-        if (!_shuffled.value) toggleShuffle(random)
+        if (_jam.value?.shuffle != true) toggleShuffle(random)
     }
 
     /** Hosting: who may control the player. */

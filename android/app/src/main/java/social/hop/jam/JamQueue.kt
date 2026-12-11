@@ -21,6 +21,10 @@ data class JamQueue(
     val atMs: Long = 0,
     val rev: Long = 0,
     val nextId: Int = 0,
+    /** The room's modes, as the core's `Modes`: shuffle, the order before it, Keep it going. */
+    val shuffle: Boolean = false,
+    val unshuffled: List<Int> = emptyList(),
+    val keepGoing: Boolean = false,
 ) {
     data class Track(val id: Int, val videoId: String, val title: String, val artist: String, val durationMs: Long, val addedBy: String)
 
@@ -117,6 +121,16 @@ data class JamQueue(
                 val placed = cmd.order.mapNotNull { id -> rest.indexOfFirst { it.id == id }.takeIf { it >= 0 }?.let { rest.removeAt(it) } }
                 copy(tracks = tracks.take(start) + placed + rest)
             }
+            is JamCommand.SetShuffle -> {
+                // Same as the core's `Modes::take`: turning it on keeps the order Up next was in.
+                val moded = when {
+                    cmd.on && !shuffle -> copy(shuffle = true, unshuffled = tracks.drop(currentIndex + 1).map { it.id })
+                    !cmd.on && shuffle -> copy(shuffle = false, unshuffled = emptyList())
+                    else -> this
+                }
+                moded.apply(JamCommand.Shuffle(cmd.order), by, now, controls)
+            }
+            is JamCommand.SetKeepGoing -> copy(keepGoing = cmd.on)
         }
         // Same rule as the core: any change bumps the revision.
         val same = next.copy(rev = rev) == this
