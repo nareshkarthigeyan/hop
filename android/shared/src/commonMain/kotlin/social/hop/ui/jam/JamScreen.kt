@@ -30,7 +30,6 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.union
@@ -80,7 +79,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.asImageBitmap
+import social.hop.media.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -92,12 +91,11 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.testTagsAsResourceId
+import social.hop.ui.common.testTagsAsResourceId
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -126,7 +124,6 @@ import social.hop.jam.JamImport
 import social.hop.jam.JamLinks
 import social.hop.jam.JamManager
 import social.hop.jam.JamMode
-import social.hop.jam.JamPip
 import social.hop.jam.JamPlayback
 import social.hop.jam.JamProgress
 import social.hop.jam.JamResolveException
@@ -157,8 +154,13 @@ import social.hop.util.rememberHaptics
  * screen when open, the "someone started a Jam" banner, and the leave and save-chat sheets.
  * Placed once, at the root.
  */
+/**
+ * Everything Jam over the app's screens: the player (for as long as I'm in a Jam), the Jam
+ * screen when open, the "someone started a Jam" banner, and the leave and save-chat sheets.
+ * Placed once, at the root.
+ */
 @Composable
-actual fun JamOverlay() {
+fun JamOverlay() {
     val container = LocalAppContainer.current
     val m = container.jam
     val jam by m.jam.collectAsStateWithLifecycle()
@@ -166,17 +168,12 @@ actual fun JamOverlay() {
     val ended by m.ended.collectAsStateWithLifecycle()
     val leaving by m.leaveAsk.collectAsStateWithLifecycle()
     val zen by m.zen.collectAsStateWithLifecycle()
-    val pip by JamPip.active.collectAsStateWithLifecycle()
-    val view = LocalView.current
+    val pip by social.hop.jam.jamPipActive.collectAsStateWithLifecycle()
     val inJam = jam != null
     // The player outlives this screen and the activity (JamPlayback owns it): it is only laid
     // into this activity's window while the activity is here.
     val player = JamPlayback.player.collectAsStateWithLifecycle().value
-    DisposableEffect(player, view) {
-        val p = player
-        p?.attachTo(view)
-        onDispose { p?.detachFrom(view) }
-    }
+    JamPlayerHost(player)
     LaunchedEffect(expanded) { if (!expanded) m.zen.value = false }
     val fullscreen by m.fullscreen.collectAsStateWithLifecycle()
     val mode by m.mode.collectAsStateWithLifecycle()
@@ -210,7 +207,16 @@ actual fun JamOverlay() {
             val last = remember { mutableStateOf(jam) }
             if (jam != null) last.value = jam
             last.value?.let { j ->
-                Box(Modifier.fillMaxSize().offset { IntOffset(0, motion.held.roundToInt()) }) { JamScreen(m, j, player, motion) }
+                Box(Modifier.fillMaxSize().offset { IntOffset(0, motion.held.roundToInt()) }) {
+                    if (social.hop.ui.LocalRootFrame.current == social.hop.ui.RootFrame.Desktop) {
+                        // Desktop: the phone's player in a column, like the chat.
+                        Box(Modifier.fillMaxSize().background(HopTheme.colors.background), contentAlignment = Alignment.TopCenter) {
+                            Box(Modifier.widthIn(max = social.hop.ui.DesktopLayout.ChatColumn).fillMaxSize()) { JamScreen(m, j, player, motion) }
+                        }
+                    } else {
+                        JamScreen(m, j, player, motion)
+                    }
+                }
                 // Over everything, the same player (it only moves, so playback never restarts).
                 if (full) JamFullscreenHost(m, j, player)
             }
@@ -311,14 +317,14 @@ internal fun ColumnScope.JamLeaveContent(j: Jam, onLeave: () -> Unit, onEndAll: 
  */
 @OptIn(ExperimentalLayoutApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-actual fun JamMiniBar(aboveKeyboard: Boolean, showVideo: Boolean) {
+fun JamMiniBar(aboveKeyboard: Boolean = false, showVideo: Boolean = true) {
     val c = HopTheme.colors
     val m = LocalAppContainer.current.jam
     val jam by m.jam.collectAsStateWithLifecycle()
     val expanded by m.expanded.collectAsStateWithLifecycle()
-    val pip by JamPip.active.collectAsStateWithLifecycle()
+    val pip by social.hop.jam.jamPipActive.collectAsStateWithLifecycle()
     val player by JamPlayback.player.collectAsStateWithLifecycle()
-    val compact = aboveKeyboard && WindowInsets.isImeVisible
+    val compact = aboveKeyboard && imeVisible()
     AnimatedVisibility(jam != null && !expanded, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
         val last = remember { mutableStateOf(jam) }
         if (jam != null) last.value = jam
@@ -519,11 +525,13 @@ internal fun JamVideoArea(
                 ) { ThinSpinner(18.dp, HopTheme.colors.onStage) }
             }
         }
-        if (player == null && overlay != null) overlay()
+        if ((player == null || !player.carriesOverlays) && overlay != null) overlay()
+        // Desktop: the video player is still being set up (or couldn't be): say so, with "Open in browser".
+        if (active && slot != JamSlot.Mini) JamEngineNotice(videoId, Modifier.align(Alignment.BottomCenter))
     }
     LaunchedEffect(player, active) { if (!active) player?.release(slot) }
     DisposableEffect(player, slot) { onDispose { player?.release(slot) } }
-    if (player != null) {
+    if (player != null && player.carriesOverlays) {
         val parent = androidx.compose.runtime.rememberCompositionContext()
         val latest = androidx.compose.runtime.rememberUpdatedState(overlay)
         val has = overlay != null
@@ -628,27 +636,6 @@ private fun ZenScreen(m: JamManager, j: Jam, player: JamPlayer?, mode: JamMode, 
             Text("Tap around the player to bring everything back", style = HopTheme.type.caption, color = HopTheme.colors.onStage.copy(alpha = 0.5f))
         }
     }
-}
-
-/** Hides the status and navigation bars while [on] (swipe from an edge shows them for a moment). */
-@Composable
-private fun ZenSystemBars(on: Boolean) {
-    val view = LocalView.current
-    DisposableEffect(on, view) {
-        val window = view.context.findActivity()?.window
-        val controller = window?.let { androidx.core.view.WindowCompat.getInsetsController(it, view) }
-        if (on && controller != null) {
-            controller.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            controller.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
-        }
-        onDispose { if (on) controller?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars()) }
-    }
-}
-
-internal tailrec fun android.content.Context.findActivity(): android.app.Activity? = when (this) {
-    is android.app.Activity -> this
-    is android.content.ContextWrapper -> baseContext.findActivity()
-    else -> null
 }
 
 /**
@@ -1724,7 +1711,7 @@ private fun ChatInput(m: JamManager, modifier: Modifier) {
     val lines by m.lines.collectAsStateWithLifecycle()
     var draft by rememberSaveable { mutableStateOf("") }
     val haptics = rememberHaptics()
-    val typing = WindowInsets.isImeVisible
+    val typing = imeVisible()
     fun send() {
         val t = draft.trim()
         if (t.isEmpty() || t.length > JamLimits.CHAT_MAX_CHARS) return

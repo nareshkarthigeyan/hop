@@ -84,6 +84,12 @@ kotlin {
                 api(libs.kotlinx.coroutines.swing)
                 // org.json is part of Android; the desktop needs the jar.
                 api(libs.org.json)
+                // The Jam's player: KCEF fetches Chromium (JetBrains' CEF build) on first use.
+                implementation(libs.kcef.get().toString()) {
+                    // JOGL is for Chromium drawn off screen; the player uses the native view.
+                    exclude(group = "org.jogamp.jogl")
+                    exclude(group = "org.jogamp.gluegen")
+                }
             }
         }
     }

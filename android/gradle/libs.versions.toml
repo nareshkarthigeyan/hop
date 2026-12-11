@@ -30,6 +30,8 @@ composeMultiplatform = "1.8.2"
 jetbrainsLifecycle = "2.9.1"
 jetbrainsNavigation = "2.9.0"
 jna = "5.17.0"
+# Desktop: Chromium for the Jam's YouTube player, downloaded on first use (docs/DESKTOP.md).
+kcef = "2025.03.23"
 
 [libraries]
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
@@ -84,6 +86,7 @@ datastore-preferences-core = { module = "androidx.datastore:datastore-preference
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
 kotlinx-coroutines-swing = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-swing", version.ref = "coroutines" }
 jna = { module = "net.java.dev.jna:jna", version.ref = "jna" }
+kcef = { module = "dev.datlag:kcef", version.ref = "kcef" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

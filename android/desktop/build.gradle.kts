@@ -17,6 +17,13 @@ dependencies {
 compose.desktop {
     application {
         mainClass = "social.hop.desktop.MainKt"
+        // KCEF (Chromium for the Jam) reaches into AWT's peers.
+        jvmArgs += listOf(
+            "--add-opens", "java.desktop/sun.awt=ALL-UNNAMED",
+            "--add-opens", "java.desktop/java.awt.peer=ALL-UNNAMED",
+            "--add-opens", "java.desktop/sun.lwawt=ALL-UNNAMED",
+            "--add-opens", "java.desktop/sun.lwawt.macosx=ALL-UNNAMED",
+        )
         nativeDistributions {
             targetFormats(
                 org.jetbrains.compose.desktop.application.dsl.TargetFormat.Dmg,
@@ -30,7 +37,7 @@ compose.desktop {
             // hop-core (libhop_core) goes in resources/<os>-<arch>/ (CI copies it there; see
             // .github/workflows/desktop.yml); main() points JNA at it.
             appResourcesRootDir.set(project.layout.projectDirectory.dir("resources"))
-            modules("java.instrument", "java.management", "jdk.unsupported", "java.naming")
+            modules("java.instrument", "java.management", "jdk.unsupported", "java.naming", "jdk.crypto.ec")
             macOS {
                 bundleID = "social.hop.desktop"
                 // Calls (phase 2) use the microphone; macOS asks once with this text (from #18).

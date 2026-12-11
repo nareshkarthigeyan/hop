@@ -28,42 +28,42 @@ import kotlin.math.roundToInt
  * player's slider. Only this phone: nobody else in the Jam hears a change.
  */
 @Stable
-class JamVolume(context: Context) {
+actual class JamVolume(context: Context) {
     private val audio = context.getSystemService(AudioManager::class.java)
 
     /** The device's own steps (often 15 or 25). */
-    val max: Int = audio?.getStreamMaxVolume(AudioManager.STREAM_MUSIC)?.coerceAtLeast(1) ?: 15
+    actual val max: Int = audio?.getStreamMaxVolume(AudioManager.STREAM_MUSIC)?.coerceAtLeast(1) ?: 15
 
     /** False where the volume is fixed (some TVs and cars): no slider then. */
-    val adjustable: Boolean = audio != null && !audio.isVolumeFixed
+    actual val adjustable: Boolean = audio != null && !audio.isVolumeFixed
 
-    var level by mutableIntStateOf(read())
-        private set
+    private var current by mutableIntStateOf(read())
+    actual val level: Int get() = current
 
     /** 0..1. */
-    val fraction: Float get() = level.toFloat() / max
+    actual val fraction: Float get() = level.toFloat() / max
 
     fun read(): Int = audio?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: 0
 
-    fun refresh() {
-        level = read()
+    actual fun refresh() {
+        current = read()
     }
 
     /** Sets the volume to [fraction] (0..1) of the maximum, without the system's own panel. */
-    fun set(fraction: Float) {
+    actual fun set(fraction: Float) {
         val to = (fraction.coerceIn(0f, 1f) * max).roundToInt()
         if (to == level) return
-        level = to
+        current = to
         runCatching { audio?.setStreamVolume(AudioManager.STREAM_MUSIC, to, 0) }
         // Do-not-disturb or a fixed stream can refuse: show what it really is.
-        level = read()
+        current = read()
     }
 }
 
 /** The media volume, kept in step with the hardware keys while composed. */
 @Composable
-fun rememberJamVolume(): JamVolume {
-    val context = LocalContext.current
+actual fun rememberJamVolume(): JamVolume {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val v = remember(context) { JamVolume(context.applicationContext) }
     DisposableEffect(v) {
         v.refresh()

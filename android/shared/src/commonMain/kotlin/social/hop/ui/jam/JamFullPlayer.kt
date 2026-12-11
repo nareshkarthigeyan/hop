@@ -372,7 +372,7 @@ private fun Header(m: JamManager, j: Jam, bpm: Int, onPeople: () -> Unit, modifi
         // On narrow phones the pill keeps to its icons so the Jam's name stays readable.
         // On narrow phones (or with large text) the pill keeps to its icons so the Jam's name
         // stays readable, and the faces give way to Leave (People is a tab below anyway).
-        val widthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+        val widthDp = windowWidthDp()
         val fontScale = LocalDensity.current.fontScale
         val narrow = widthDp < 400 || widthDp / fontScale < 340
         JamModeSwitch(m, iconsOnly = widthDp < 480 || fontScale > 1.15f)
@@ -435,7 +435,7 @@ private fun TitleRow(m: JamManager, j: Jam, t: Float, onAdd: () -> Unit, menu: B
             Spacer(Modifier.width(6.dp))
         }
         // Short of room (a small phone, large text): the plus alone, so the title keeps its words.
-        val roomDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp / LocalDensity.current.fontScale
+        val roomDp = windowWidthDp() / LocalDensity.current.fontScale
         if (roomDp < 330) {
             AddRound(onAdd, lerp(34.dp, 40.dp, t), Modifier.testTag("jam-add-open"))
         } else {
@@ -576,7 +576,7 @@ private fun TransportRow(m: JamManager, j: Jam, t: Float, onQueue: () -> Unit) {
                 HopIcons.Shuffle,
                 if (shuffled) "Shuffle on, turn off" else "Shuffle",
                 {
-                    val t = android.os.SystemClock.uptimeMillis()
+                    val t = uptimeMs()
                     if (t - lastShuffle >= JamShuffle.TAP_WINDOW_MS) {
                         lastShuffle = t
                         haptics.tick()
@@ -745,7 +745,7 @@ private fun LowerArea(
                 val removing by m.removing.collectAsStateWithLifecycle()
                 val upNext = j.upNext.count { it.id != j.current && it.id !in removing }
                 // A small phone with large text: the tabs keep their words and counts, not their icons.
-                val tabIcons = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp / LocalDensity.current.fontScale >= 330
+                val tabIcons = windowWidthDp() / LocalDensity.current.fontScale >= 330
                 for ((p, label, icon) in listOf(
                     Triple(JamSheet.Queue, if (upNext > 0) "Up next $upNext" else "Up next", HopIcons.Queue),
                     Triple(JamSheet.Chat, "Chat", HopIcons.Messages),

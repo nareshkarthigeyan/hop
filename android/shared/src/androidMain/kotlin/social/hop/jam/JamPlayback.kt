@@ -43,13 +43,13 @@ import social.hop.ui.jam.JamPlayer
  */
 // Holds the application context and the app-wide container only, which live as long as the process.
 @android.annotation.SuppressLint("StaticFieldLeak")
-object JamPlayback {
+actual object JamPlayback {
     private val main = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var app: Context? = null
     private var container: AppContainer? = null
 
     private val _player = MutableStateFlow<JamPlayer?>(null)
-    val player: StateFlow<JamPlayer?> = _player.asStateFlow()
+    actual val player: StateFlow<JamPlayer?> = _player.asStateFlow()
 
     /** MainActivity is started (on screen, or a picture-in-picture window). */
     private val visible = MutableStateFlow(false)
@@ -64,10 +64,10 @@ object JamPlayback {
 
     private val _held = MutableStateFlow(false)
     /** Held back on this phone right now (paused here, not for the room): the Jam screen offers Play. */
-    val held: StateFlow<Boolean> = _held.asStateFlow()
+    actual val held: StateFlow<Boolean> = _held.asStateFlow()
 
     /** Held back on this phone right now (paused here, not for the room). */
-    val heldHere: Boolean get() = _held.value
+    actual val heldHere: Boolean get() = _held.value
 
     fun start(context: Context, container: AppContainer) {
         if (app != null) return
@@ -118,7 +118,7 @@ object JamPlayback {
      * Play while the room is already playing and this phone is held back: the notification, the
      * lock screen, a headset, or the Jam screen's Play.
      */
-    fun playHere() {
+    actual fun playHere() {
         _player.value?.playHere()
         apply()
         sync()
@@ -160,7 +160,7 @@ object JamPlayback {
         _changes.tryEmit(Unit)
     }
 
-    fun sync() {
+    actual fun sync() {
         val p = _player.value ?: return
         val c = container ?: return
         p.sync(c.jam.jam.value, System.currentTimeMillis(), c.jam::command) { c.toast(it) }
@@ -198,4 +198,4 @@ object JamPlayback {
 
     private const val EXTRA_OPEN = "social.hop.jam.open"
 }
-actual fun jamHeldHere(): Boolean = JamPlayback.heldHere
+actual val jamPipActive: StateFlow<Boolean> get() = JamPip.active

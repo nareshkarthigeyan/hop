@@ -31,34 +31,6 @@ import social.hop.data.model.Jam
 import social.hop.data.model.JamCommand
 import social.hop.jam.JamClock
 
-/** What the page reports about the YouTube player. */
-@Stable
-class JamPlayerState {
-    var ready by mutableStateOf(false)
-    /** YT.PlayerState: -1 unstarted, 0 ended, 1 playing, 2 paused, 3 buffering, 5 cued. */
-    var state by mutableIntStateOf(-1)
-    var position by mutableFloatStateOf(0f)
-    var duration by mutableFloatStateOf(0f)
-    var videoId by mutableStateOf("")
-    /**
-     * The video that has shown a picture (played past its start); until the current one has,
-     * the player stays see-through and its slot shows the thumbnail (a joiner's video is black
-     * for a few seconds while YouTube loads).
-     */
-    var framed by mutableStateOf("")
-    /** The picture is up for [id]. */
-    fun showsPicture(id: String?): Boolean = id != null && id.isNotEmpty() && framed == id && videoId == id
-    /** (YouTube error code, video id), e.g. 101/150 when the owner doesn't allow embedding. */
-    var error by mutableStateOf<Pair<Int, String>?>(null)
-    /**
-     * Called on the main thread after each report from the page, with the player state before
-     * it ([JamPlayer.observe] and the media session follow it).
-     */
-    var onReport: ((before: Int) -> Unit)? = null
-    /** After each report: the picture may have come or gone ([JamPlayer] fades it in). */
-    internal var onPicture: (() -> Unit)? = null
-}
-
 /**
  * The player's web view. With [keepAlive] it tells the page it is visible whatever the window
  * does, so the video goes on with the screen off or the activity gone (the page would
@@ -77,11 +49,6 @@ class JamWebView(context: Context) : WebView(context) {
     }
 }
 
-/**
- * Where the player's picture may go, highest priority last: the mini-player's thumbnail, the
- * Jam screen's video area, Zen's big player, full screen, and the picture-in-picture window.
- */
-enum class JamSlot { Mini, Screen, Zen, Full, Pip }
 
 /**
  * The Jam's one YouTube player, for as long as I'm in the Jam. A web view's video shows no
@@ -100,18 +67,15 @@ enum class JamSlot { Mini, Screen, Zen, Full, Pip }
  * outside the app is picture-in-picture ([JamSlot.Pip]). Elsewhere it plays on like a music
  * app ([keepAlive]), with [social.hop.jam.JamPlaybackService] in the foreground.
  */
-class JamPlayer(context: Context) {
-    val state = JamPlayerState()
+actual class JamPlayer(context: Context) : JamPlayerCore() {
+    actual val carriesOverlays: Boolean = true
     private val base = MutableContextWrapper(context.applicationContext)
     private var content: FrameLayout? = null
     private var web: JamWebView? = null
     private var holder: FrameLayout? = null
-    private var loaded: String? = null
-    private var endedFor: Int? = null
-    private var failedFor: Int? = null
 
     init {
-        val w = create(base, state)
+        val w = create(base, this)
         val h = object : FrameLayout(base) {
             // The page never gets a touch; the slot's controls ([overlay]) do, while it shows.
             override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
@@ -215,13 +179,13 @@ class JamPlayer(context: Context) {
     private val claims = java.util.EnumMap<JamSlot, LayoutCoordinates>(JamSlot::class.java)
 
     /** [slot] shows the picture at [c] (call again whenever it moves). */
-    fun claim(slot: JamSlot, c: LayoutCoordinates) {
+    actual fun claim(slot: JamSlot, c: LayoutCoordinates) {
         claims[slot] = c
         arrange()
     }
 
     /** [slot] no longer shows the picture. */
-    fun release(slot: JamSlot) {
+    actual fun release(slot: JamSlot) {
         if (claims.remove(slot) != null) arrange()
     }
 
@@ -247,7 +211,7 @@ class JamPlayer(context: Context) {
     private val shownOverlay = mutableStateOf<(@androidx.compose.runtime.Composable () -> Unit)?>(null)
 
     /** [content] over the picture while [slot] shows it, composed as part of [parent]; null takes it away. */
-    fun overlay(slot: JamSlot, parent: androidx.compose.runtime.CompositionContext, content: (@androidx.compose.runtime.Composable () -> Unit)?) {
+    actual fun overlay(slot: JamSlot, parent: androidx.compose.runtime.CompositionContext, content: (@androidx.compose.runtime.Composable () -> Unit)?) {
         if (content == null) {
             if (overlays.remove(slot) == null) return
         } else {
@@ -290,60 +254,7 @@ class JamPlayer(context: Context) {
         removeOverlayView()
     }
 
-    /** Not on screen: paused here (not for the room) until [resume]. */
-    var suspended = false
-        private set
-
-    fun suspend() {
-        if (suspended) return
-        suspended = true
-        pauseOwn()
-    }
-
-    fun resume() {
-        suspended = false
-    }
-
-    /**
-     * The player paused itself while the room plays: the web view gave the sound up (a call,
-     * another app took the audio focus; Chromium does its own focus). Paused here only, and
-     * left paused until it plays again by itself (the focus came back) or [playHere].
-     */
-    var heldByPlayer = false
-        private set
-
-    /** When this code last paused the player (elapsedRealtime), to tell its own pauses from the player's. */
-    private var ownPauseAt = Long.MIN_VALUE / 2
-
-    /**
-     * The web view is moving between windows: the page pauses the video when it leaves one.
-     * That pause is ours, not the web view giving the sound up, so the sync plays it again.
-     */
-    private fun moving() {
-        ownPauseAt = SystemClock.elapsedRealtime()
-    }
-
-    private fun pauseOwn() {
-        ownPauseAt = SystemClock.elapsedRealtime()
-        js("player.pauseVideo()")
-    }
-
-    /** After a report from the page that the state went from [before] to [JamPlayerState.state]. */
-    fun observe(before: Int, roomPlaying: Boolean) {
-        val after = state.state
-        heldByPlayer = social.hop.jam.JamSession.heldByPlayer(
-            held = heldByPlayer,
-            before = before,
-            after = after,
-            roomPlaying = roomPlaying,
-            sinceOwnPauseMs = SystemClock.elapsedRealtime() - ownPauseAt,
-        )
-    }
-
-    /** Play again here after the player held itself back (the notification's or the Jam screen's Play). */
-    fun playHere() {
-        heldByPlayer = false
-    }
+    override fun monotonicMs(): Long = SystemClock.elapsedRealtime()
 
     /** Lays the video over [c]. */
     private fun place(c: LayoutCoordinates) {
@@ -425,115 +336,39 @@ class JamPlayer(context: Context) {
         holder = null
         web = null
         content = null
-        loaded = null
+        forgetLoaded()
         claims.clear()
     }
 
-    private fun js(code: String) {
-        web?.evaluateJavascript("if(window.player&&player.getPlayerState){$code}", null)
-    }
-
-    /**
-     * Brings the player onto the shared timeline: the right video, playing or paused like the
-     * room, and within [social.hop.data.model.JamLimits.DRIFT_MS] of where it should be.
-     * [send] reports the end of a track (and, for the host, a video that can't play here).
-     */
-    fun sync(j: Jam?, now: Long, send: (JamCommand) -> Unit, onUnplayable: (String) -> Unit) {
-        if (!state.ready) return
-        if (suspended || heldByPlayer) {
-            if (state.state == 1 || state.state == 3) pauseOwn()
-            return
-        }
-        val t = j?.currentTrack
-        if (t == null) {
-            if (state.state == 1 || state.state == 3) pauseOwn()
-            return
-        }
-        val expected = JamClock.expected(j.positionMs, j.atMs, j.playing, now, t.durationMs)
-        if (loaded != t.videoId) {
-            loaded = t.videoId
-            endedFor = null
-            val s = expected / 1000.0
-            js(if (j.playing) "player.loadVideoById({videoId:'${t.videoId}',startSeconds:$s})" else "player.cueVideoById({videoId:'${t.videoId}',startSeconds:$s})")
-            return
-        }
-        state.error?.let { (code, id) ->
-            if (id == t.videoId && failedFor != t.id) {
-                failedFor = t.id
-                onUnplayable(if (code == 101 || code == 150) "“${t.title}” can't be played outside YouTube" else "Couldn't play “${t.title}”")
-                if (j.amHost) send(JamCommand.Ended(t.id))
-            }
-            if (id == t.videoId) return
-        }
-        if (state.videoId.isNotEmpty() && state.videoId != t.videoId) return // still switching
-        // The same track playing again (Play after the end, or picked again): its end counts again.
-        if (endedFor == t.id && j.playing && (t.durationMs <= 0 || expected < t.durationMs - 2_000)) endedFor = null
-        // A player that stalls at the very end never says so: the host ends the track once the
-        // room's timeline is well past its length.
-        if (j.amHost && j.playing && t.durationMs > 0 && endedFor != t.id &&
-            j.positionMs + (now - j.atMs) > t.durationMs + END_GRACE_MS
-        ) {
-            endedFor = t.id
-            send(JamCommand.Ended(t.id))
-            return
-        }
-        when {
-            state.state == 0 -> {
-                if (endedFor != t.id) {
-                    endedFor = t.id
-                    send(JamCommand.Ended(t.id))
-                }
-                return
-            }
-            j.playing && (state.state == 2 || state.state == 5 || state.state == -1) -> js("player.playVideo()")
-            !j.playing && (state.state == 1 || state.state == 3) -> pauseOwn()
-        }
-        if (state.state == 3) return
-        JamClock.correction((state.position * 1000).toLong(), expected)?.let { at ->
-            js("player.seekTo(${at / 1000.0},true)")
-        }
+    override fun evaluate(code: String) {
+        web?.evaluateJavascript(code, null)
     }
 
     private companion object {
         const val PARKED = 2
         const val REVEAL_MS = 260L
-        const val END_GRACE_MS = 5_000L
         val main = Handler(Looper.getMainLooper())
 
         /** Called from the page (on a web view thread): numbers and ids only. */
-        class Bridge(private val state: JamPlayerState) {
+        class Bridge(private val player: JamPlayerCore) {
             @JavascriptInterface
             fun ready() {
-                main.post { state.ready = true }
+                main.post { player.reportReady() }
             }
 
             @JavascriptInterface
             fun state(s: Int, pos: Double, dur: Double, id: String) {
-                val clean = id.takeIf { social.hop.jam.JamLinks.isVideoId(it) }.orEmpty()
-                main.post {
-                    val before = state.state
-                    state.state = s
-                    state.position = pos.toFloat()
-                    if (dur > 0) state.duration = dur.toFloat()
-                    if (clean.isNotEmpty() && clean != state.videoId) {
-                        state.videoId = clean
-                        state.error = null
-                    }
-                    // Playing and past its start: there is a picture.
-                    if (s == 1 && pos > 0.05 && clean.isNotEmpty()) state.framed = clean
-                    state.onPicture?.invoke()
-                    state.onReport?.invoke(before)
-                }
+                main.post { player.reportState(s, pos, dur, id) }
             }
 
             @JavascriptInterface
             fun error(code: Int, id: String) {
-                main.post { state.error = code to id }
+                main.post { player.reportError(code, id) }
             }
         }
 
         @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
-        fun create(context: Context, state: JamPlayerState): JamWebView = JamWebView(context).apply {
+        fun create(context: Context, player: JamPlayerCore): JamWebView = JamWebView(context).apply {
             setBackgroundColor(AndroidColor.BLACK)
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
@@ -545,7 +380,7 @@ class JamPlayer(context: Context) {
             settings.javaScriptCanOpenWindowsAutomatically = false
             settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
-            addJavascriptInterface(Bridge(state), "HopJam")
+            addJavascriptInterface(Bridge(player), "HopJam")
             webChromeClient = object : WebChromeClient() {
                 override fun onPermissionRequest(request: PermissionRequest) = request.deny()
                 override fun getDefaultVideoPoster() = null
@@ -553,7 +388,7 @@ class JamPlayer(context: Context) {
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = request.isForMainFrame
             }
-            loadDataWithBaseURL("https://social.hop/", PAGE, "text/html", "utf-8", null)
+            loadDataWithBaseURL("https://social.hop/", JamPlayerCore.PAGE, "text/html", "utf-8", null)
         }
 
         fun release(web: WebView) {
@@ -565,23 +400,5 @@ class JamPlayer(context: Context) {
             web.destroy()
         }
 
-        // Video ids reach the page only after JamLinks.isVideoId (letters, digits, - and _).
-        const val PAGE = """<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
-<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}#p,iframe{border:0;width:100%;height:100%}</style></head>
-<body><div id="p"></div>
-<script>
-var player;
-function vid(){try{return (player.getVideoData&&player.getVideoData().video_id)||''}catch(e){return ''}}
-function report(){try{HopJam.state(player.getPlayerState(),player.getCurrentTime()||0,player.getDuration()||0,vid())}catch(e){}}
-function onYouTubeIframeAPIReady(){
- player=new YT.Player('p',{host:'https://www.youtube-nocookie.com',
-  playerVars:{autoplay:0,controls:0,playsinline:1,rel:0,iv_load_policy:3,fs:0,disablekb:1,modestbranding:1},
-  events:{onReady:function(){HopJam.ready();setInterval(report,400)},
-          onStateChange:report,
-          onError:function(e){HopJam.error(e.data,vid())}}});
-}
-</script>
-<script src="https://www.youtube.com/iframe_api"></script>
-</body></html>"""
     }
 }
