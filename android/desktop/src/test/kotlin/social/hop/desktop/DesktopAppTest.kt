@@ -37,7 +37,7 @@ class DesktopAppTest {
         try {
             val base = Files.createTempDirectory("hop-engine").toFile()
             engine.baseDir = base
-            val bundle = File(base, "jam-player/bundle")
+            val bundle = File(base, "jam-player/${engine.RELEASE}/bundle")
             assertFalse("nothing downloaded yet", engine.installed())
             bundle.mkdirs()
             File(bundle, "part-of-chromium").writeText("x")

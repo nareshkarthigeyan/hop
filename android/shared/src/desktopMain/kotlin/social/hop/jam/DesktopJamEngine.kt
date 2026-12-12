@@ -55,7 +55,7 @@ object DesktopJamEngine {
      * our classes: it starts, then every page load fails (NoSuchMethodError, missing
      * CefResourceReadCallback_N). Change this together with the kcef version.
      */
-    internal const val RELEASE = "jbr-release-21.0.6b895.97"
+    const val RELEASE = "jbr-release-21.0.6b895.97"
 
     /** Each release in its own folder, so a mismatched older download is never picked up. */
     private fun engineDir(base: File) = File(base, "jam-player/$RELEASE/bundle")
