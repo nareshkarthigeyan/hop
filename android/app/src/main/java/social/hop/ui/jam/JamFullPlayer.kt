@@ -570,9 +570,10 @@ private fun TransportRow(m: JamManager, j: Jam, t: Float, onQueue: () -> Unit) {
     val shuffled = j.shuffle
     var lastShuffle by remember { mutableLongStateOf(0L) }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        // Shuffle: on while the room is shuffled; tapped again it puts the old order back.
+        // Shuffle: lit for everyone while the room is shuffled; tapped again (with control) it
+        // puts the old order back.
         Box(
-            Modifier.size(44.dp).clip(CircleShape).background(if (shuffled && may) c.accentSoft else Color.Transparent),
+            Modifier.size(44.dp).clip(CircleShape).background(if (shuffled) c.accentSoft else Color.Transparent),
             contentAlignment = Alignment.Center,
         ) {
             HopIconButton(
