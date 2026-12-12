@@ -515,6 +515,11 @@ class RustBackend(
         RustDevices.awaiting(dataDir.path, name, kind, waitMs, config.toCore(), onDialed)
     }
 
+    // Deliberately outside [openWith] and off [io]: the wait this stops is holding openLock and
+    // one io thread until it comes back, so anything this took would be the thing it waits for.
+    // The core only sets a flag here, and returns.
+    override suspend fun linkCancel() = guard { RustDevices.cancelAwaiting(dataDir.path) }
+
     // ---- plumbing --------------------------------------------------------
 
     private suspend fun <T> call(block: HopNode.() -> T): T = withContext(io) {

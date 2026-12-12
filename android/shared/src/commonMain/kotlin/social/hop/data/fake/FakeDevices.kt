@@ -1,10 +1,11 @@
 package social.hop.data.fake
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import social.hop.data.DeviceBackend
 import social.hop.data.DeviceInfo
 import social.hop.data.DeviceKind
@@ -31,6 +32,9 @@ open class FakeDevices(private val clock: () -> Long) : DeviceBackend {
     private var waiting: Pair<String, String>? = null
     private var next = 1
     private var request: LinkRequest? = null
+
+    /** The wait to be scanned that is in flight, for [linkCancel] to stop. */
+    private var stopWaiting: CompletableDeferred<Unit>? = null
 
     /** The six digits a code leads to, as the core derives them from the secret. */
     private fun digits(code: String): String = (100000 + (code.hashCode() and 0x7fffffff) % 900000).toString()
@@ -91,13 +95,28 @@ open class FakeDevices(private val clock: () -> Long) : DeviceBackend {
         config: NodeConfig,
         onDialed: (account: String, digits: String) -> Unit,
     ): Profile {
-        val code = linkRequestCode().code
-        delay(DEMO_ASK_AFTER_MS.coerceAtMost(waitMs))
-        if (waitMs <= DEMO_ASK_AFTER_MS) throw HopException.Invalid("nobody scanned this code in time")
-        onDialed(FakeIds.feedId(FakeIds.sha256("demo-main-device")), digits(code))
-        // The demo network is the main device, so nobody here can approve this one: the screen's
-        // job from now on is to wait, and it waits until the person leaves.
-        awaitCancellation()
+        val stop = CompletableDeferred<Unit>()
+        synchronized(this) { stopWaiting = stop }
+        try {
+            val code = linkRequestCode().code
+            // As the core: the wait ends when a device dials, when the code runs out, or when
+            // [linkCancel] stops it. The demo dials after a moment.
+            if (withTimeoutOrNull(DEMO_ASK_AFTER_MS.coerceAtMost(waitMs)) { stop.await() } != null) {
+                throw HopException.Invalid("this device stopped waiting to be scanned")
+            }
+            if (waitMs <= DEMO_ASK_AFTER_MS) throw HopException.Invalid("nobody scanned this code in time")
+            onDialed(FakeIds.feedId(FakeIds.sha256("demo-main-device")), digits(code))
+            // The demo network is the main device, so nobody here can approve this one: the
+            // screen's job from now on is to wait, and it waits until the person leaves.
+            stop.await()
+            throw HopException.Invalid("this device stopped waiting to be scanned")
+        } finally {
+            synchronized(this) { if (stopWaiting === stop) stopWaiting = null }
+        }
+    }
+
+    override suspend fun linkCancel() {
+        synchronized(this) { stopWaiting }?.complete(Unit)
     }
 
     override suspend fun linkApprove(device: String, history: Int, session: SessionChoice) {

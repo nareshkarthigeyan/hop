@@ -71,6 +71,8 @@ internal object RustDevices {
     fun requestCode(dataDir: String): LinkRequest =
         uniffi.hop.linkRequestCode(dataDir).let { LinkRequest(it.code, it.qr, it.expiresMs) }
 
+    fun cancelAwaiting(dataDir: String) = uniffi.hop.linkCancel(dataDir)
+
     fun awaiting(
         dataDir: String,
         name: String,

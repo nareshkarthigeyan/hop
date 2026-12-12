@@ -113,6 +113,11 @@ interface DeviceBackend {
      * Waits up to [waitMs] to be dialed by a main device that scanned [linkRequestCode], then
      * waits for its approval and opens the node. [onDialed] gets the account and the six digits
      * to compare, off the caller's thread.
+     *
+     * One call waits for the code's whole life: the endpoint it listens on lives as long as the
+     * call, and waiting in shorter calls would rebind it under a device that is dialing. Use
+     * [linkCancel] to get out of it; cancelling the coroutine alone does not, since the call
+     * does not come back before the core stops waiting.
      */
     suspend fun linkAwaiting(
         name: String,
@@ -121,6 +126,9 @@ interface DeviceBackend {
         config: NodeConfig,
         onDialed: (account: String, digits: String) -> Unit,
     ): Profile = needsCore()
+
+    /** Stops a [linkAwaiting] that is in flight, in about a second. Does nothing if none is. */
+    suspend fun linkCancel(): Unit = needsCore()
     suspend fun sessionLeftMs(): Long? = null
     suspend fun appUsed() {}
     /** True if the session said to sign out on close (the device is being erased). */
