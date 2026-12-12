@@ -231,6 +231,103 @@ The offline phase first failed: the move showed Delivered while B was in airplan
 counted anything written to the connection as held, and a dead link takes writes until it times
 out. Fixed in hop-net: a write counts once the peer's QUIC stack acknowledges a later packet.
 
+## 0.9.2 multi-device: a computer and a phone, both ways round (`scripts/e2e/desktop_link.py`)
+
+The desktop app linked to a phone's account, over iroh's public relays and discovery. The
+computer is the `:desktop` `LiveLinkTest` (DesktopApp and the real core, no window); the phone is
+an emulator driven through its test tags. Both directions run in turn against one phone and one
+throwaway pub, as twenty named steps, and each ends with the phone signing the computer out:
+
+1. **The phone shows a code** (Devices → Link a device → Show a code) and the computer is given
+   it: `hopd1.…`, 165 characters.
+2. **The computer shows a code** (`hopr1.…`, 94 characters) and waits to be dialed; the phone
+   scans it (Link a device → Scan a code). This is the direction a computer takes, and the one
+   the QR exists for.
+
+```sh
+source ~/hop-setup/env.sh
+export CARGO_TARGET_DIR=…                 # :desktop:test loads libhop_core from $CARGO_TARGET_DIR/release
+cd android && ./gradlew :app:assembleDebug && cd ..
+cargo build -p hop-pub
+python3 -u scripts/e2e/desktop_link.py --apk android/app/build/outputs/apk/debug/app-debug.apk \
+    --phone emulator-5570 --pub "$CARGO_TARGET_DIR/debug/hop-pub" --shots DIR
+```
+
+2026-12-12, AVD `atdA` (`emulator-5570`, Android ATD arm64, headless), debug APK and
+debug-profile core on both sides, throwaway pub on 7791: **20/20 PASS**, 359 s of step time.
+
+| Step | Given a code | Scanning a code |
+|---|---|---|
+| The computer starts headless | PASS | PASS |
+| The code crosses | PASS 29.1 s (phone mints, 165 chars) | PASS 3.7 s + 44.7 s (computer mints 94 chars; phone reads it) |
+| Both screens show the same digits; the phone approves | PASS 6.4 s (743301) | PASS 5.2 s (296704) |
+| The computer opens as the same account | PASS (`@cheerfulcinder.hilm`) | PASS (same account) |
+| A post from the computer is published by the phone | PASS 28.3 s | PASS 31.1 s |
+| A post from the phone reaches the computer | PASS 0.7 s | PASS 1.2 s |
+| Signing the computer out from the phone wipes it | PASS 33.0 s | PASS 31.6 s |
+| The desktop test exits 0 | PASS | PASS |
+
+Before the directions: the pub (4.8 s), the install (6.0 s) and the phone's account and pub join
+(102.8 s).
+
+What the run showed:
+
+- The reversed handshake works over the real network on the first dial. The request code carries
+  no relay URL by design, so the phone has only discovery to find the computer's listening
+  endpoint: the computer showed its code at 15:54:49 and was dialed at 15:55:34, 45 s later,
+  which is how long the phone's own UI took. The run proves 45 s is enough; it does not say how
+  much less would be.
+- The account is not in the request code. The computer learns it from the QUIC identity of
+  whoever dialed, and the test asserts that this is the account it ends up on.
+- A linked device stays signed in until signed out, so no step hangs on a session timer.
+- 94 characters against 165 is what the direction saves anyone who has to type instead of scan.
+
+### Phone to phone (`scripts/e2e/multi_device.py`)
+
+The same forward direction between two phones, which is what the desktop suite's first direction
+mirrors. AVDs `atdA` (`emulator-5570`, main) and `atdB` (`emulator-5572`, the new device), debug
+APK, no pub:
+
+```sh
+emulator -avd atdB -port 5572 -no-window -no-audio -no-snapshot &
+python3 -u scripts/e2e/multi_device.py --apk android/app/build/outputs/apk/debug/app-debug.apk \
+    --main emulator-5570 --linked emulator-5572 --shots DIR
+```
+
+2026-12-12: **10/10 PASS**, 301 s. Install 19.9 s; main onboards 62.7 s; main shows a code
+27.9 s; the new device takes it and shows digits 54.5 s (236 652); main sees the same digits and
+approves 50.6 s; the new device opens as the account 15.2 s; a post from main reaches it in
+2.1 s; a post from it is published by main in 2.2 s; main lists it 21.8 s; signing out erases it
+in 2.2 s.
+
+### Bugs found and fixed
+
+All three are in the drivers, from the screens the scan direction added. Nothing in the protocol
+or the app failed in either run.
+
+| Bug | Fix | Regression test |
+|---|---|---|
+| `desktop_link.py` tapped "Link a device" and waited for the code. With the choice of direction in between, it waited on a screen that shows no code | Tap `link-show-code` first | the forward direction of this suite |
+| `multi_device.py` did the same on the main device, which the live run found only by running it: `FAIL main shows a link code: waited 60s for link-code` | Tap `link-show-code` first | `multi_device.py`, step "main shows a link code" |
+| `multi_device.py` typed the main device's code into the new device's screen, which now shows a code of its own first | Tap `link-paste-instead` first | `multi_device.py`, step "linked enters the code and shows digits" |
+
+### Not covered by this suite
+
+- The camera. On a phone "Scan a code" opens it at once, and an ATD emulator has none, so the
+  driver closes the scanner and types into the paste field on that same screen. `LinkQrScanTest`
+  pins what the QR costs to resolve (49 × 49 modules against 69 × 69 for a `hopd1.` code) by
+  rendering and decoding it, but nothing here or there points a real camera at a real screen.
+- Screenshots, on this AVD. `adb exec-out screencap` on the ATD image returns a black frame, so
+  every PNG the driver saved in this run, including the one it would save on a failure, is blank
+  (eight files, one checksum). The assertions read `uiautomator dump`, which works, so the result
+  stands; but a failure here has to be read from that dump and from logcat, not from a picture.
+- The shipping UI waits to be dialed in 60-second turns, rebinding its endpoint each turn
+  (`LinkThisViewModel.showCode`). The live test takes a single 300-second turn, so a scan that
+  lands just after a turn boundary, on an endpoint that is being rebound, is not exercised.
+- A release-profile core on the computer: `:desktop:test` reads `jna.library.path` from
+  `$CARGO_TARGET_DIR/release`, and this run pointed that at the debug `libhop_core.dylib` to match
+  the debug APK on the phone.
+
 ## Not covered by the emulators
 
 The two emulators share one Mac and one uplink, so this suite proves the relay path works but not NAT traversal between different carriers. See the risk list in the hand-off notes. In short:
