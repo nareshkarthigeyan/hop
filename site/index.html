@@ -15,15 +15,20 @@
   <svg class="mark" viewBox="0 0 24 24" aria-label="Hop"><path class="ink" d="M4,22V2H8V8.072A8,8 0 0 1 20,15H16A4,4 0 0 0 8,15V22Z"/><path class="dot" d="M15.8,20A2.2,2.2 0 1 0 20.2,20A2.2,2.2 0 1 0 15.8,20Z"/></svg>
   <div class="fade">
     <h1>Social, without the servers.</h1>
-    <p>Hop runs on your friends' phones. Posts, chats and calls hop from phone to phone, with no company in between.</p>
+    <p>Hop runs on your friends' phones and computers. Posts, chats and calls hop from device to device, with no company in between.</p>
     <div class="buttons">
-      <a class="btn primary" id="get" href="https://github.com/nareshkarthigeyan/hop/releases/latest">Get Hop for Android</a>
+      <a class="btn primary" id="get" href="download/">Get Hop</a>
+      <a class="btn" href="download/">Other devices</a>
     </div>
-    <p class="small" id="version"></p>
+    <p class="small" id="version">For Android, Mac, Windows and Linux. Open source.</p>
   </div>
   <footer><a href="https://github.com/nareshkarthigeyan/hop">Open source on GitHub</a></footer>
 </main>
 <script src="hop.js"></script>
-<script>wireDownload(document.getElementById("get"), document.getElementById("version"));</script>
+<script>
+  wireDownload(document.getElementById("get"), document.getElementById("version"));
+  // On an iPhone there's no Hop to install here yet: point them at their other devices.
+  if (detectSystem() === "ios") document.getElementById("version").textContent = "Hop isn't on iPhone yet. Get it on your Mac, PC or an Android phone.";
+</script>
 </body>
 </html>

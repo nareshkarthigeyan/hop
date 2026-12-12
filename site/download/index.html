@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Download Hop</title>
+<meta name="description" content="Get Hop for Android, Mac, Windows or Linux. Open source, GPL-3.0.">
+<meta property="og:title" content="Download Hop">
+<meta property="og:description" content="Hop for Android, Mac, Windows and Linux.">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../hop.css">
+</head>
+<body class="wide">
+<main>
+  <a href="../" aria-label="Hop home"><svg class="mark small-mark" viewBox="0 0 24 24" aria-hidden="true"><path class="ink" d="M4,22V2H8V8.072A8,8 0 0 1 20,15H16A4,4 0 0 0 8,15V22Z"/><path class="dot" d="M15.8,20A2.2,2.2 0 1 0 20.2,20A2.2,2.2 0 1 0 15.8,20Z"/></svg></a>
+  <div class="fade">
+    <h1 id="title">Download Hop</h1>
+    <p id="lead">Free, open source, and no account to make.</p>
+
+    <div class="tabs" role="tablist" aria-label="System">
+      <button role="tab" data-os="android">Android</button>
+      <button role="tab" data-os="mac">Mac</button>
+      <button role="tab" data-os="windows">Windows</button>
+      <button role="tab" data-os="linux">Linux</button>
+      <button role="tab" data-os="ios">iPhone</button>
+    </div>
+
+    <!-- Android -->
+    <section class="panel" data-os="android" role="tabpanel">
+      <div class="get">
+        <a class="btn primary" data-download>Download for Android</a>
+        <p class="meta" data-meta></p>
+        <a class="alt" data-alt href="#"></a>
+      </div>
+      <div class="started" hidden>
+        <div class="badge">Downloading <span data-name></span></div>
+        <p class="meta">Didn't start? <a data-again href="#">Download again</a></p>
+      </div>
+      <div class="steps">
+        <h2>Installing on Android</h2>
+        <p class="note">Hop isn't on the Play Store yet, so Android shows a few warnings the first time. They're about where the app came from, not about Hop. Here's each one.</p>
+        <ol>
+          <li><strong>"File might be harmful."</strong> Chrome says this about every app downloaded from the web. Tap <em>Download anyway</em>.</li>
+          <li>Open the download. If you see <strong>"For your security, your phone isn't allowed to install unknown apps from this source"</strong>, tap <em>Settings</em>, turn on <em>Allow from this source</em>, then go back.</li>
+          <li>Tap <em>Install</em>.</li>
+          <li>If Play Protect asks to <strong>scan the app</strong>, tap <em>Scan app</em>. It checks Hop and lets you install it. If it says it doesn't recognise the developer, tap <em>More details</em>, then <em>Install anyway</em>.</li>
+          <li>Open Hop. From now on Hop updates itself, and checks every update against Hop's signing key before installing it.</li>
+        </ol>
+      </div>
+    </section>
+
+    <!-- Mac -->
+    <section class="panel" data-os="mac" role="tabpanel">
+      <div class="get">
+        <a class="btn primary" data-download>Download for Mac</a>
+        <p class="meta" data-meta></p>
+        <a class="alt" data-alt href="#"></a>
+      </div>
+      <div class="started" hidden>
+        <div class="badge">Downloading <span data-name></span></div>
+        <p class="meta">Didn't start? <a data-again href="#">Download again</a></p>
+      </div>
+      <div class="soon" hidden>
+        <p class="note"><strong>The Mac app is on its way.</strong> It ships with the next release. Until then you can <a href="#build">build it yourself</a>.</p>
+      </div>
+      <div class="steps">
+        <h2>Installing on a Mac</h2>
+        <ol>
+          <li>Open the downloaded <code>.dmg</code> and drag <strong>Hop</strong> into <strong>Applications</strong>.</li>
+          <li>Open Hop. The first time, macOS says <strong>"Apple could not verify Hop is free of malware"</strong>. That's because Hop isn't registered with Apple yet. Click <em>Done</em>.</li>
+          <li>Open <em>System Settings</em>, then <em>Privacy &amp; Security</em>. Scroll down to the line about Hop and click <em>Open Anyway</em>, then confirm with your password.</li>
+          <li>Hop opens. macOS remembers your choice, so you only do this once.</li>
+        </ol>
+        <p class="note">Apple silicon (M1 and later) and Intel Macs have their own downloads. This page picks yours.</p>
+      </div>
+    </section>
+
+    <!-- Windows -->
+    <section class="panel" data-os="windows" role="tabpanel">
+      <div class="get">
+        <a class="btn primary" data-download>Download for Windows</a>
+        <p class="meta" data-meta></p>
+      </div>
+      <div class="started" hidden>
+        <div class="badge">Downloading <span data-name></span></div>
+        <p class="meta">Didn't start? <a data-again href="#">Download again</a></p>
+      </div>
+      <div class="soon" hidden>
+        <p class="note"><strong>The Windows app is on its way.</strong> It ships with the next release. Until then you can <a href="#build">build it yourself</a>.</p>
+      </div>
+      <div class="steps">
+        <h2>Installing on Windows</h2>
+        <ol>
+          <li>If your browser says the file <strong>isn't commonly downloaded</strong>, open the download's menu (<em>…</em>), choose <em>Keep</em>, then <em>Keep anyway</em>.</li>
+          <li>Open the <code>.msi</code>. Windows may show <strong>"Windows protected your PC"</strong>. Click <em>More info</em>, then <em>Run anyway</em>. It says this about apps without a paid Microsoft certificate.</li>
+          <li>Follow the installer, then open Hop from the Start menu.</li>
+        </ol>
+      </div>
+    </section>
+
+    <!-- Linux -->
+    <section class="panel" data-os="linux" role="tabpanel">
+      <div class="get">
+        <a class="btn primary" data-download>Download for Linux (.deb)</a>
+        <p class="meta" data-meta></p>
+      </div>
+      <div class="started" hidden>
+        <div class="badge">Downloading <span data-name></span></div>
+        <p class="meta">Didn't start? <a data-again href="#">Download again</a></p>
+      </div>
+      <div class="soon" hidden>
+        <p class="note"><strong>The Linux app is on its way.</strong> It ships with the next release. Until then you can <a href="#build">build it yourself</a>.</p>
+      </div>
+      <div class="steps">
+        <h2>Installing on Linux</h2>
+        <p class="note">On Ubuntu, Debian, Mint, Pop!_OS and other Debian-based systems:</p>
+        <ol>
+          <li>Open a terminal in the folder you downloaded to.</li>
+          <li>Run <code data-deb>sudo apt install ./hop-linux-x64.deb</code></li>
+          <li>Open Hop from your apps menu.</li>
+        </ol>
+        <p class="note">On Fedora, Arch and others, <a href="#build">build it from source</a>. It's a few commands.</p>
+        <p class="note">Want an always-on server for your friends instead? <a data-pubs href="https://github.com/nareshkarthigeyan/hop/releases/latest">Run a pub</a>: Linux (x86_64, arm64, Raspberry Pi), Mac and Windows builds are on the release page.</p>
+      </div>
+    </section>
+
+    <!-- iPhone -->
+    <section class="panel" data-os="ios" role="tabpanel">
+      <div class="steps">
+        <h2>Hop isn't on iPhone yet</h2>
+        <p class="note">Apple only allows apps from its App Store, and Hop isn't there yet. You can use Hop on any other device you have: an Android phone, a Mac, a Windows PC or a Linux computer.</p>
+        <div class="buttons">
+          <button class="btn primary" id="send">Send this page to my computer</button>
+          <button class="btn" data-go="mac">See the Mac download</button>
+          <button class="btn" data-go="windows">See the Windows download</button>
+        </div>
+        <p class="meta" id="sent"></p>
+      </div>
+    </section>
+
+    <section class="trust" id="safe">
+      <h2>Is it safe?</h2>
+      <p>Hop is open source under the <a href="https://github.com/nareshkarthigeyan/hop/blob/main/LICENSE">GNU GPL-3.0</a>. Every line of the app is <a href="https://github.com/nareshkarthigeyan/hop">on GitHub</a> for anyone to read, and every release is built by <a href="https://github.com/nareshkarthigeyan/hop/actions/workflows/main.yml">GitHub Actions</a> from that public code, in the open.</p>
+      <details>
+        <summary>Check your download</summary>
+        <p>Each release lists the SHA-256 of every file in <a data-sums href="https://github.com/nareshkarthigeyan/hop/releases/latest">SHA256SUMS</a>. Compare it with yours:</p>
+        <p><strong>Mac / Linux</strong> <code>shasum -a 256 &lt;file&gt;</code><br><strong>Windows</strong> <code>certutil -hashfile &lt;file&gt; SHA256</code></p>
+        <p>The Android app is signed with Hop's key. Its certificate's SHA-256 is<br><code>1040ce006fbbbcd9d98ddbed2c9b4694489414db27ff0470b17b6a6357a6dd46</code><br>Hop's updater refuses any update signed with a different key.</p>
+      </details>
+      <details id="build">
+        <summary>Build it yourself</summary>
+        <p>You can build Hop from the same code and get the same app. You need Rust, JDK 17, and for Android the Android SDK with NDK 27.</p>
+        <p><code>git clone https://github.com/nareshkarthigeyan/hop</code><br>
+        <strong>Android</strong> <code>scripts/build-release.sh</code><br>
+        <strong>Desktop</strong> <code>cargo build -p hop-core --release</code>, then <code>cd android &amp;&amp; ./gradlew :desktop:run</code></p>
+        <p>The full guide is in the <a href="https://github.com/nareshkarthigeyan/hop#build-from-source">README</a>.</p>
+      </details>
+    </section>
+  </div>
+  <footer><a href="../">What is Hop?</a> · <a href="https://github.com/nareshkarthigeyan/hop/releases">All releases</a></footer>
+</main>
+<script src="../hop.js"></script>
+<script>
+  const params = new URLSearchParams(location.search);
+  const tabs = [...document.querySelectorAll(".tabs [role=tab]")];
+  const panels = [...document.querySelectorAll(".panel")];
+  const pageUrl = location.href.split(/[?#]/)[0];
+
+  function show(os) {
+    if (!SYSTEMS[os]) os = detectSystem();
+    tabs.forEach(t => t.setAttribute("aria-selected", t.dataset.os === os));
+    panels.forEach(p => (p.hidden = p.dataset.os !== os));
+    history.replaceState(null, "", `${location.pathname}${location.search}#${os}`);
+  }
+
+  // Each system's button: its file in the latest release, the other build as a link, and the
+  // "downloading" view once it starts.
+  async function wire(panel) {
+    const os = panel.dataset.os;
+    const button = panel.querySelector("[data-download]");
+    if (!button) return;
+    button.href = RELEASES;
+    const alt = wantsAlt(os);
+    const main = (await fileFor(os, alt)) || (await fileFor(os, !alt));
+    const other = main && SYSTEMS[os].alt ? await fileFor(os, !main.name.includes("x86_64-") && !main.name.includes("macos-x64")) : null;
+    const rel = await latestRelease();
+    if (!main) {
+      // This release has no build for this system yet; the release page still has everything.
+      if (rel && os !== "android") {
+        panel.querySelector(".get").hidden = true;
+        panel.querySelector(".steps").classList.add("dim");
+        panel.querySelector(".soon").hidden = false;
+      }
+      return;
+    }
+    button.href = main.url;
+    panel.querySelector("[data-meta]").textContent = `Hop ${main.version} · ${megabytes(main.size)}`;
+    const deb = panel.querySelector("[data-deb]");
+    if (deb) deb.textContent = `sudo apt install ./${main.name}`;
+    const altLink = panel.querySelector("[data-alt]");
+    if (altLink && other && other.url !== main.url) {
+      const isAlt = other.name.includes("x86_64-") || other.name.includes("macos-x64");
+      altLink.textContent = isAlt ? `For ${SYSTEMS[os].alt(main.version).label}` : (os === "mac" ? "For Apple silicon" : "For phones (arm64)");
+      altLink.href = other.url;
+      altLink.addEventListener("click", () => started(panel, other));
+    } else if (altLink) altLink.hidden = true;
+    button.addEventListener("click", () => started(panel, main));
+    if (params.get("start") === os) {
+      const f = params.get("alt") === "1" && other ? other : main;
+      started(panel, f);
+      location.href = f.url;
+    }
+  }
+
+  // The download has begun: say so, and keep the steps for this system in view.
+  function started(panel, f) {
+    panel.querySelector(".get").hidden = true;
+    const s = panel.querySelector(".started");
+    s.hidden = false;
+    s.querySelector("[data-name]").textContent = f.name;
+    s.querySelector("[data-again]").href = f.url;
+    document.getElementById("title").textContent = `Installing Hop on ${SYSTEMS[panel.dataset.os].name}`;
+    document.getElementById("lead").textContent = "Your download has started. Here's what happens next.";
+    panel.querySelector(".steps").classList.add("lit");
+  }
+
+  tabs.forEach(t => t.addEventListener("click", () => show(t.dataset.os)));
+  document.querySelectorAll("[data-go]").forEach(b => b.addEventListener("click", () => show(b.dataset.go)));
+
+  document.getElementById("send").addEventListener("click", async () => {
+    const sent = document.getElementById("sent");
+    try {
+      if (navigator.share) { await navigator.share({ title: "Download Hop", url: pageUrl }); return; }
+      await navigator.clipboard.writeText(pageUrl);
+      sent.textContent = "Link copied. Open it on your computer.";
+    } catch (_) { sent.textContent = pageUrl; }
+  });
+
+  show(params.get("start") || location.hash.slice(1));
+  panels.forEach(wire);
+  latestRelease().then(rel => {
+    if (!rel) return;
+    document.querySelectorAll("[data-sums]").forEach(a => {
+      const sums = `https://github.com/${REPO}/releases/download/v${rel.version}/SHA256SUMS`;
+      a.href = sums;
+    });
+  });
+</script>
+</body>
+</html>

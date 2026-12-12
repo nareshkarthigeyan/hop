@@ -46,3 +46,33 @@ p { color: var(--secondary); margin: 0 0 28px; }
 code { font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; word-break: break-all; }
 footer { margin-top: 40px; font-size: 13px; color: var(--secondary); }
 footer a { color: var(--secondary); }
+
+/* The download page. */
+body.wide main { max-width: 560px; }
+.small-mark { width: 48px; height: 48px; margin-bottom: 20px; }
+h2 { font-size: 17px; margin: 0 0 10px; color: var(--ink); }
+.tabs { display: flex; gap: 4px; padding: 4px; margin: 0 0 24px; border: 1px solid var(--hairline); border-radius: 999px; background: var(--surface); overflow-x: auto; }
+.tabs button { flex: 1 0 auto; padding: 9px 12px; border: 0; border-radius: 999px; background: none; color: var(--secondary); font: inherit; font-size: 15px; font-weight: 600; white-space: nowrap; cursor: pointer; transition: background 160ms ease, color 160ms ease; }
+.tabs button[aria-selected="true"] { background: var(--ink); color: var(--paper); }
+.panel { animation: hop 360ms cubic-bezier(.2,.9,.25,1) both; }
+.get, .started { margin-bottom: 8px; }
+.meta { font-size: 14px; color: var(--secondary); margin: 10px 0 0; }
+.meta a, .note a, .trust a { color: var(--ink); }
+.alt { display: inline-block; margin-top: 6px; font-size: 14px; color: var(--secondary); }
+.badge { display: inline-flex; align-items: center; gap: 10px; padding: 12px 18px; border-radius: 999px; background: var(--surface); border: 1px solid var(--hairline); font-weight: 600; word-break: break-all; }
+.badge::before { content: ""; width: 10px; height: 10px; flex: none; border-radius: 50%; background: var(--accent); animation: pulse 1.2s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .35; transform: scale(.8); } }
+.panel .steps { margin-top: 24px; transition: border-color 300ms ease, box-shadow 300ms ease; }
+.panel .steps.lit { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
+.panel .steps.dim { opacity: .55; }
+.steps li strong, .steps li em { color: var(--ink); }
+.note { font-size: 14px; margin: 10px 0 0; }
+.steps .buttons { margin-top: 16px; }
+.steps button.btn { width: 100%; font: inherit; font-weight: 600; cursor: pointer; }
+.trust { text-align: left; margin-top: 36px; font-size: 15px; }
+.trust p { margin: 0 0 12px; }
+details { border-top: 1px solid var(--hairline); padding: 12px 0; }
+details summary { cursor: pointer; font-weight: 600; color: var(--ink); }
+details[open] summary { margin-bottom: 10px; }
+@media (max-width: 460px) { .tabs { gap: 0; } .tabs button { padding: 8px 8px; font-size: 14px; } }
+@media (prefers-reduced-motion: reduce) { .mark, .mark .dot, .fade, .panel, .badge::before { animation: none; } }
