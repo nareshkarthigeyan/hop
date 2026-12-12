@@ -27,7 +27,7 @@ actual fun rememberHopCursors(colors: HopColors): HopCursors {
 }
 
 /**
- * Draws the pointers on a 24-unit grid (the brand's grid), as a multi-resolution image so they
+ * Draws Hop's arrow on a 24-unit grid (the brand's grid), as a multi-resolution image so they
  * stay sharp on Retina screens: 32 px for 1x and 64 px for 2x.
  */
 object HopCursorArt {
@@ -43,10 +43,14 @@ object HopCursorArt {
 
     enum class Kind { Arrow, Link, Text }
 
+    /**
+     * The arrow is Hop's own; links and text fields use the system's pointing hand and I-beam,
+     * which everyone already reads (and which never vanish on an accent-coloured button).
+     */
     fun cursors(fill: Color, ink: Color, paper: Color): HopCursors = HopCursors(
         arrow = icon(Kind.Arrow, fill, ink, paper, Point(3, 2), "hop-arrow"),
-        link = icon(Kind.Link, fill, ink, paper, Point(3, 2), "hop-link"),
-        text = icon(Kind.Text, fill, ink, paper, Point(12, 11), "hop-text"),
+        link = PointerIcon.Hand,
+        text = PointerIcon.Text,
     )
 
     private fun icon(kind: Kind, fill: Color, ink: Color, paper: Color, hot: Point, name: String): PointerIcon {
@@ -68,20 +72,19 @@ object HopCursorArt {
         val paperC = java.awt.Color(paper.toArgb(), true)
         when (kind) {
             Kind.Arrow, Kind.Link -> {
+                // The arrow in the theme's ink, outlined in the page colour, so it shows on
+                // anything, accent buttons included; the dot that has landed sits at its tail.
                 val a = arrow()
-                g.color = fillC; g.fill(a)
-                g.color = inkC; g.stroke = BasicStroke(1.4f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND); g.draw(a)
-                if (kind == Kind.Link) {
-                    // The post that has landed: a dot in ink, ringed in the page colour.
-                    val dot = Ellipse2D.Float(17.6f - 2.6f, 8.4f - 2.6f, 5.2f, 5.2f)
-                    g.color = inkC; g.fill(dot)
-                    g.color = paperC; g.stroke = BasicStroke(1f); g.draw(dot)
-                }
+                g.color = inkC; g.fill(a)
+                g.color = paperC; g.stroke = BasicStroke(1.6f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND); g.draw(a)
+                val dot = Ellipse2D.Float(17.8f - 2.5f, 19.4f - 2.5f, 5f, 5f)
+                g.color = fillC; g.fill(dot)
+                g.color = paperC; g.stroke = BasicStroke(1.3f); g.draw(dot)
             }
             Kind.Text -> {
                 val b = beam()
-                g.color = inkC; g.stroke = BasicStroke(4f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND); g.draw(b)
-                g.color = fillC; g.stroke = BasicStroke(2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND); g.draw(b)
+                g.color = paperC; g.stroke = BasicStroke(4f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND); g.draw(b)
+                g.color = inkC; g.stroke = BasicStroke(2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND); g.draw(b)
             }
         }
         g.dispose()
