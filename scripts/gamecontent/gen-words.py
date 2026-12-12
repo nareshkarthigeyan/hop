@@ -167,11 +167,11 @@ def scowl_taboo(misc_dir):
 
 
 def kotlin_answers(path):
-    """The words in HopWords.ANSWERS, the list Hop ships today."""
+    """The words in HopWords.ANSWERS_V1, content 1's frozen list."""
     src = open(path, encoding="utf-8").read()
-    m = re.search(r'val ANSWERS\s*:\s*List<String>\s*=\s*"""(.*?)"""', src, re.S)
+    m = re.search(r'val ANSWERS_V1\s*:\s*List<String>\s*=\s*"""(.*?)"""', src, re.S)
     if not m:
-        sys.exit(f"could not find the ANSWERS \"\"\"...\"\"\" block in {path}")
+        sys.exit(f"could not find the ANSWERS_V1 \"\"\"...\"\"\" block in {path}")
     pat = re.compile(r"[a-z]{%d}" % LENGTH)
     words = [w for w in m.group(1).split() if pat.fullmatch(w)]
     return list(dict.fromkeys(words))

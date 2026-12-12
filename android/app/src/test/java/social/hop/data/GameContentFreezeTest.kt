@@ -73,26 +73,44 @@ class GameContentFreezeTest {
 
     @Test
     fun theWordListIsFrozen() {
-        assertEquals(652, HopWords.ANSWERS.size)
-        assertEquals("about", HopWords.ANSWERS.first())
-        assertEquals("zesty", HopWords.ANSWERS.last())
-        assertEquals("b21bed821c02ed5b329881b793b7bb401a2c9b40a37523a57bb5b9ac3b7d6ad2", sha256(HopWords.ANSWERS.joinToString(" ")))
+        assertEquals(652, HopWords.ANSWERS_V1.size)
+        assertEquals("about", HopWords.ANSWERS_V1.first())
+        assertEquals("zesty", HopWords.ANSWERS_V1.last())
+        assertEquals("b21bed821c02ed5b329881b793b7bb401a2c9b40a37523a57bb5b9ac3b7d6ad2", sha256(HopWords.ANSWERS_V1.joinToString(" ")))
+        assertEquals(HopWords.ANSWERS_V1, HopWords.answers(1))
     }
 
     @Test
     fun theWordOfTheDayIsFrozen() {
-        assertEquals("skirt", HopWords.wordFor(LocalDate.of(2026, 1, 1)))
-        assertEquals("tribe", HopWords.wordFor(LocalDate.of(2026, 1, 2)))
-        assertEquals("spike", HopWords.wordFor(LocalDate.of(2026, 6, 15)))
-        assertEquals("token", HopWords.wordFor(LocalDate.of(2026, 12, 11)))
-        assertEquals("apron", HopWords.wordFor(LocalDate.of(2026, 12, 12)))
-        assertEquals("muddy", HopWords.wordFor(LocalDate.of(2027, 3, 1)))
+        assertEquals("skirt", HopWords.wordFor(LocalDate.of(2026, 1, 1), 1)!!)
+        assertEquals("tribe", HopWords.wordFor(LocalDate.of(2026, 1, 2), 1)!!)
+        assertEquals("spike", HopWords.wordFor(LocalDate.of(2026, 6, 15), 1)!!)
+        assertEquals("token", HopWords.wordFor(LocalDate.of(2026, 12, 11), 1)!!)
+        assertEquals("apron", HopWords.wordFor(LocalDate.of(2026, 12, 12), 1)!!)
+        assertEquals("muddy", HopWords.wordFor(LocalDate.of(2027, 3, 1), 1)!!)
         // Before day 1 and far ahead: the formula wraps either way.
-        assertEquals("plate", HopWords.wordFor(LocalDate.of(2025, 12, 31)))
-        assertEquals("ivory", HopWords.wordFor(LocalDate.of(2030, 7, 4)))
-        // The puzzle number everyone shares.
+        assertEquals("plate", HopWords.wordFor(LocalDate.of(2025, 12, 31), 1)!!)
+        assertEquals("ivory", HopWords.wordFor(LocalDate.of(2030, 7, 4), 1)!!)
+        // The puzzle number everyone shares, whichever content their card plays.
         assertEquals(1L, HopWords.number(LocalDate.of(2026, 1, 1)))
         assertEquals(345L, HopWords.number(LocalDate.of(2026, 12, 11)))
+    }
+
+    @Test
+    fun theContentTwoWordOfTheDayIsFrozen() {
+        GameContent.install(GameContentTest::assetBytes)
+        assertEquals("fudge", HopWords.wordFor(LocalDate.of(2026, 1, 1), 2))
+        assertEquals("douse", HopWords.wordFor(LocalDate.of(2026, 1, 2), 2))
+        assertEquals("huger", HopWords.wordFor(LocalDate.of(2026, 6, 15), 2))
+        assertEquals("yoked", HopWords.wordFor(LocalDate.of(2026, 12, 11), 2))
+        assertEquals("throb", HopWords.wordFor(LocalDate.of(2026, 12, 12), 2))
+        assertEquals("fewer", HopWords.wordFor(LocalDate.of(2027, 3, 1), 2))
+        // Before day 1 and far ahead: the formula wraps either way.
+        assertEquals("karat", HopWords.wordFor(LocalDate.of(2025, 12, 31), 2))
+        assertEquals("rough", HopWords.wordFor(LocalDate.of(2030, 7, 4), 2))
+        assertEquals(2_035, HopWords.answers(2)!!.size)
+        assertEquals("aback", HopWords.answers(2)!!.first())
+        assertEquals("zoned", HopWords.answers(2)!!.last())
     }
 
     @Test

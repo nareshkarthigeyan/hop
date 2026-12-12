@@ -7,7 +7,12 @@ import java.time.LocalDate
 /**
  * chat lane (#104): Hop Words, the daily five-letter word. Six tries; each letter turns green
  * (right place), yellow (in the word, elsewhere) or grey. Everyone gets the same word on the same
- * day ([wordFor], from Hop's own list). In a chat it's a duel: everyone's grid side by side.
+ * day ([wordFor]). In a chat it's a duel: everyone's grid side by side.
+ *
+ * A card says which content set it plays. Content 1 is [ANSWERS_V1], the 652 words frozen in this
+ * file, and takes any five letters as a guess; content 2 is the 2,035 answers in `assets/games`
+ * ([GameContent]) and takes only the 11,423 words on its guess list. [EPOCH] and [number] are
+ * shared, so "Hop Words #345" is the same puzzle number whichever content a card plays.
  */
 object HopWords {
     const val LENGTH = 5
@@ -16,8 +21,11 @@ object HopWords {
     /** Day 1 of Hop Words. */
     val EPOCH: LocalDate = LocalDate.of(2026, 1, 1)
 
-    /** Hop's own list of everyday five-letter words (the answers). */
-    val ANSWERS: List<String> = """
+    /**
+     * Content 1's answers, frozen: Hop's own list of everyday five-letter words. Cards still name
+     * this content, and the word of the day is an index into this list, so nothing here may move.
+     */
+    val ANSWERS_V1: List<String> = """
         about above acorn actor adapt adult after again agree ahead alarm album alert alike alive allow alone along alpha amber
         amuse angel anger angle angry ankle apple apron arena argue arise armor aroma arrow aside asset atlas attic audio avoid
         awake award aware bacon badge bagel baker basic basil batch beach beard beast begin being bench berry birth black
@@ -53,18 +61,43 @@ object HopWords {
         whisk white whole witty woman world worry worth wrist write yacht yearn yield young youth zebra zesty
     """.trimIndent().split(Regex("\\s+")).filter { it.length == LENGTH && it.all { c -> c in 'a'..'z' } }.distinct()
 
-    /** Days since [EPOCH] (Hop Words #1 is 1 Jan 2026). */
+    /** Days since [EPOCH] (Hop Words #1 is 1 Jan 2026), the same for every content set. */
     fun number(day: LocalDate): Long = java.time.temporal.ChronoUnit.DAYS.between(EPOCH, day) + 1
 
-    /** The word for [day]: the same everywhere, stepping through the list in a fixed shuffle. */
-    fun wordFor(day: LocalDate): String {
-        val n = ANSWERS.size
-        val i = Math.floorMod(number(day) * 7919L + 104729L, n.toLong()).toInt()
-        return ANSWERS[i]
+    /** [content]'s answers, or null when the content is not available. */
+    fun answers(content: Int): List<String>? = when (content) {
+        1 -> ANSWERS_V1
+        2 -> GameContent.answers()
+        else -> null
+    }
+
+    /**
+     * The word for [day] in [content]: the same everywhere, stepping through that content's list
+     * in a fixed shuffle. Null when the content is not available, which leaves the card showing
+     * its text rather than scoring guesses against some other list's word.
+     */
+    fun wordFor(day: LocalDate, content: Int): String? {
+        val list = answers(content) ?: return null
+        return list[Math.floorMod(number(day) * 7919L + 104729L, list.size.toLong()).toInt()]
     }
 
     /** A guess is five letters, a-z. */
     fun clean(guess: String): String? = guess.trim().lowercase().takeIf { it.length == LENGTH && it.all { c -> c in 'a'..'z' } }
+
+    /**
+     * The guess [content] accepts, or null. Content 1 takes any five a-z letters, which is what
+     * it has always taken: an old app and a new one have to replay a content-1 game's recorded
+     * guesses to the same board, so this stays as loose as it was. Content 2 also asks that the
+     * word be one of its 11,423, so "zzzzz" is turned away before it costs a try.
+     */
+    fun valid(guess: String, content: Int): String? {
+        val w = clean(guess) ?: return null
+        return when (content) {
+            1 -> w
+            2 -> w.takeIf { it in (GameContent.validGuesses() ?: return null) }
+            else -> null
+        }
+    }
 
     /** 2 green, 1 yellow, 0 grey per letter, counting repeated letters only as often as they occur. */
     fun score(guess: String, answer: String): IntArray {
@@ -90,9 +123,13 @@ object HopWords {
         val result: String get() = if (solved) "${guesses.size}/$TRIES" else if (left) "left" else if (done) "X/$TRIES" else "${guesses.size}/$TRIES"
     }
 
-    /** Each player's guesses ({"w": word}), up to six, stopping once solved. Bad guesses are ignored. */
-    fun play(day: LocalDate, moves: List<Pair<FeedId, JSONObject>>): Map<FeedId, Player> {
-        val answer = wordFor(day)
+    /**
+     * Each player's guesses ({"w": word}), up to six, stopping once solved. A guess [content]
+     * would not accept is ignored, so every phone replaying the same records lands on the same
+     * board whatever a peer sent.
+     */
+    fun play(day: LocalDate, content: Int, moves: List<Pair<FeedId, JSONObject>>): Map<FeedId, Player> {
+        val answer = wordFor(day, content) ?: return emptyMap()
         val out = LinkedHashMap<FeedId, Player>()
         for ((who, m) in moves) {
             if (GameRecords.isLeave(m)) { // #124: stops their round
@@ -100,7 +137,7 @@ object HopWords {
                 if (!p.done) out[who] = p.copy(left = true)
                 continue
             }
-            val w = clean(m.optString("w")) ?: continue
+            val w = valid(m.optString("w"), content) ?: continue
             val p = out[who] ?: Player(who, emptyList(), false)
             if (p.done) continue
             out[who] = p.copy(guesses = p.guesses + w, solved = w == answer)
@@ -108,9 +145,12 @@ object HopWords {
         return out
     }
 
-    /** "Hop Words #345 3/6" and the emoji grid, to post in a chat. */
-    fun share(day: LocalDate, p: Player): String {
-        val answer = wordFor(day)
+    /**
+     * "Hop Words #345 3/6" and the emoji grid, to post in a chat. Takes the [answer] the board
+     * was played against rather than a content version, so what is shared is always the grid the
+     * player is looking at.
+     */
+    fun share(day: LocalDate, answer: String, p: Player): String {
         val grid = p.guesses.joinToString("\n") { g -> score(g, answer).joinToString("") { s -> listOf("⬜", "🟨", "🟩")[s] } }
         return "Hop Words #${number(day)} ${p.result}\n$grid"
     }

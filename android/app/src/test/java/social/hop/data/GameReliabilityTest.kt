@@ -100,11 +100,11 @@ class GameOrderTest {
     @Test
     fun oneSendersRecordsKeepTheirOrderWhenTheirClockJumpsBack() {
         val day = LocalDate.of(2026, 12, 11)
-        val answer = HopWords.wordFor(day)
-        val other = HopWords.ANSWERS.first { it != answer }
+        val answer = HopWords.wordFor(day, 1)!!
+        val other = HopWords.ANSWERS_V1.first { it != answer }
         // Ana's clock went back a minute between her two guesses.
         val apps = core(rec(ana, 120_000, JSONObject().put("w", other)), rec(ana, 60_000, JSONObject().put("w", answer)))
-        val p = HopWords.play(day, gameMoves(apps))
+        val p = HopWords.play(day, 1, gameMoves(apps))
         assertEquals(listOf(other, answer), p.getValue(ana).guesses)
         assertTrue(p.getValue(ana).solved)
     }

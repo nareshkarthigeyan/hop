@@ -68,7 +68,7 @@ class GameContentTest {
         GameContent.answers()!!.forEach { assertTrue(it, it in valid) }
         // And every word of the frozen list is still a word content 2 accepts, so a player who
         // learned the old answers can still type them.
-        HopWords.ANSWERS.forEach { assertTrue(it, it in valid) }
+        HopWords.ANSWERS_V1.forEach { assertTrue(it, it in valid) }
     }
 
     @Test

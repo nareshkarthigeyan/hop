@@ -127,8 +127,8 @@ class Fix091Shots : ScreenshotTest() {
     )
     private fun words(mine: Int): ChatItem {
         val day = LocalDate.now(ZoneId.systemDefault())
-        val answer = HopWords.wordFor(day)
-        val others = HopWords.ANSWERS.filter { it != answer }
+        val answer = HopWords.wordFor(day, 1)!!
+        val others = HopWords.ANSWERS_V1.filter { it != answer }
         val my = others.take(mine).map { rec(me, ChatAppKind.GAME_MOVE, JSONObject().put("w", it).toString()) }
         val hers = listOf(others[7], others[11], answer).map { rec(maya, ChatAppKind.GAME_MOVE, JSONObject().put("w", it).toString()) }
         return card(me, GameCard(GameType.WORDS, day = day.toEpochDay()).encode(), my + hers)
