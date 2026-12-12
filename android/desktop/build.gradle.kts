@@ -78,6 +78,8 @@ tasks.withType<JavaExec>().configureEach {
 }
 
 tasks.test {
+    // CI only shows the log: print a failure's message and stack, not just its line.
+    testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL; events("failed") }
     // Headless: screenshots render offscreen (ImageComposeScene), no window ever opens.
     // The engine's live check needs a real (non-headless) AWT, as Chromium does in the app.
     val engineLive = providers.gradleProperty("hop.engineLive").orElse("").get()

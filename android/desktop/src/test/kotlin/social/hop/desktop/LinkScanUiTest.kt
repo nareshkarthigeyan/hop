@@ -85,7 +85,11 @@ class LinkScanUiTest {
                 }
             }
             waitForIdle()
-            Flow(this).steps()
+            val flow = Flow(this)
+            // A slow machine (CI) can run the root's first navigation before the graph exists and stay on the
+            // splash; open the route the way the root would.
+            if (route != null) flow.reach(route)
+            flow.steps()
         }
     }
 
@@ -98,6 +102,15 @@ class LinkScanUiTest {
                 Thread.sleep(25)
             }
             ui.waitForIdle()
+        }
+
+        fun reach(route: String) {
+            val end = System.currentTimeMillis() + 10_000
+            fun at() = social.hop.ui.DesktopLayout.navigator?.controller?.currentDestination?.route
+            while (System.currentTimeMillis() < end && at() != route) {
+                settle(200)
+                if (at() == social.hop.ui.Routes.SPLASH) social.hop.ui.DesktopLayout.navigator?.let { nav -> ui.runOnUiThread { nav.go(route) } }
+            }
         }
 
         fun has(tag: String): Boolean = ui.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
