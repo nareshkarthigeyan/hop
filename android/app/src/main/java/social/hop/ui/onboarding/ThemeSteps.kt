@@ -37,6 +37,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
@@ -197,9 +198,12 @@ private fun WipeTour(
             Modifier
                 .fillMaxSize()
                 .clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = if (paused) "Play" else "Pause", onClick = onPause)
-                .semantics {
-                    contentDescription = "Theme ${shown + 1} of ${palettes.size}: ${current.title}. ${current.feel}"
+                // One node for the whole stage, still while it plays: a tree that changed with every
+                // wipe would keep accessibility services (and uiautomator) from ever seeing it idle.
+                .clearAndSetSemantics {
+                    contentDescription = if (paused) "Theme ${shown + 1} of ${palettes.size}: ${current.title}. ${current.feel}" else "Theme tour"
                     stateDescription = if (paused) "Paused" else "Playing"
+                    onClick(if (paused) "Play" else "Pause") { onPause(); true }
                     customActions = listOf(
                         CustomAccessibilityAction("Next theme") { onNext(); true },
                         CustomAccessibilityAction("Previous theme") { onPrevious(); true },
@@ -275,10 +279,7 @@ private fun TourScreen(palette: HopPalette, colors: HopColors, bottomRoom: Dp, m
         Column(
             modifier
                 .background(colors.background)
-                // The stage describes the theme on show; these would repeat it.
-                .clearAndSetSemantics { }
-                .padding(start = Space.page, end = Space.page, top = TOGGLE_ROOM, bottom = bottomRoom)
-                .testTag("theme-tour-${palette.name}"),
+                .padding(start = Space.page, end = Space.page, top = TOGGLE_ROOM, bottom = bottomRoom),
         ) {
             FitMiniHop(Modifier.weight(1f).fillMaxWidth())
             Spacer(Modifier.height(Space.l))

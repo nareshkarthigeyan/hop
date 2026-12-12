@@ -125,9 +125,13 @@ fun HopTheme(
         }.getOrDefault(false)
     }
     // Fixed-mode palettes (Blaze is dark only, Game Boy light only) win over the mode.
-    val colors = crossfaded(palette.colors(darkTheme), reduced)
+    val target = palette.colors(darkTheme)
+    val colors = crossfaded(target, reduced)
     val dark = colors.isDark
-    SystemBarIcons(dark, colors.background)
+    // The window's own background sits behind the app and is never seen fading: set it once per
+    // theme, not on every frame of the crossfade (each set redraws the window and tells
+    // accessibility services the screen changed, which the theme tour would do non-stop).
+    SystemBarIcons(dark, target.background)
     val material = if (dark) {
         darkColorScheme(
             primary = colors.accent, onPrimary = colors.onAccent,
