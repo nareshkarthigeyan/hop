@@ -49,7 +49,24 @@ object DesktopJamEngine {
 
     val ready: Boolean get() = _status.value == Status.Ready
 
-    private fun engineDir(base: File) = File(base, "jam-player/bundle")
+    /**
+     * The engine release that matches the JCEF classes Hop is built with (KCEF 2025.03.23). Left
+     * to itself KCEF fetches JetBrains' newest runtime, whose Chromium speaks a newer JCEF than
+     * our classes: it starts, then every page load fails (NoSuchMethodError, missing
+     * CefResourceReadCallback_N). Change this together with the kcef version.
+     */
+    internal const val RELEASE = "jbr-release-21.0.6b895.97"
+
+    /** Each release in its own folder, so a mismatched older download is never picked up. */
+    private fun engineDir(base: File) = File(base, "jam-player/$RELEASE/bundle")
+
+    /** Earlier downloads (other releases, or the unversioned folder) are 500 MB each: gone. */
+    private fun sweep(base: File) {
+        val root = File(base, "jam-player")
+        root.listFiles()?.forEach { f ->
+            if (f.name != RELEASE && f.name != "cache" && f.name != "restarted") runCatching { f.deleteRecursively() }
+        }
+    }
 
     /**
      * KCEF writes `install.lock` as the last step of a good install, and reads it to decide
@@ -71,20 +88,53 @@ object DesktopJamEngine {
 
     internal fun macPaths(bundle: File): MacPaths? {
         if (!System.getProperty("os.name").orEmpty().lowercase().contains("mac")) return null
-        val app = File(bundle, "Frameworks/cef_server.app")
-        val frameworks = File(app, "Contents/Frameworks")
-        val framework = File(frameworks, "Chromium Embedded Framework.framework")
+        // JetBrains has shipped two layouts: the framework straight in Frameworks/, or inside a
+        // cef_server.app there. Find it rather than assume one.
+        val framework = File(bundle, "Frameworks").walkTopDown().maxDepth(4)
+            .firstOrNull { it.isDirectory && it.name == "Chromium Embedded Framework.framework" } ?: return null
+        var frameworks = framework.parentFile
+        if (!File(frameworks, "jcef Helper.app/Contents/MacOS/jcef Helper").isFile) return null
+        // Chromium's helpers find the main process by the bundle id of the app around them, and
+        // the main process registers under its main bundle's id. With no .app around the
+        // framework the two disagree and every helper quits ("Mach rendezvous failed"). So when
+        // the download has none, wrap it in a tiny one and use its paths for both sides.
+        var app = frameworks.parentFile?.parentFile?.takeIf { it.name.endsWith(".app") }
+        if (app == null) {
+            app = wrapper(bundle, frameworks) ?: return null
+            frameworks = File(app, "Contents/Frameworks")
+        }
+        val fw = File(frameworks, framework.name)
         val helper = File(frameworks, "jcef Helper.app/Contents/MacOS/jcef Helper")
-        if (!framework.isDirectory || !helper.isFile) return null
-        return MacPaths(
-            arrayOf(
-                "--framework-dir-path=${framework.absolutePath}",
-                "--main-bundle-path=${app.absolutePath}",
-                "--browser-subprocess-path=${helper.absolutePath}",
-            ),
-            helper.absolutePath,
+        val args = arrayListOf(
+            "--framework-dir-path=${fw.absolutePath}",
+            "--main-bundle-path=${app.absolutePath}",
+            "--browser-subprocess-path=${helper.absolutePath}",
         )
+        return MacPaths(args.toTypedArray(), helper.absolutePath)
     }
+
+    /** `HopJam.app` beside the download: an Info.plist and a link to its Frameworks. */
+    private fun wrapper(bundle: File, frameworks: File): File? = runCatching {
+        val app = File(bundle, "HopJam.app")
+        // The helpers look the main process up under their own id, so the wrapper carries it.
+        val helperPlist = File(frameworks, "jcef Helper.app/Contents/Info.plist").readText()
+        val id = Regex("<key>CFBundleIdentifier</key>\\s*<string>([^<]+)</string>").find(helperPlist)
+            ?.groupValues?.get(1) ?: "org.jcef.jcef.helper"
+        val contents = File(app, "Contents").apply { mkdirs() }
+        File(contents, "Info.plist").writeText(
+            """<?xml version="1.0" encoding="UTF-8"?>
+            |<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+            |<plist version="1.0"><dict>
+            |<key>CFBundleIdentifier</key><string>$id</string>
+            |<key>CFBundleName</key><string>Hop</string>
+            |<key>CFBundlePackageType</key><string>APPL</string>
+            |</dict></plist>
+            |""".trimMargin(),
+        )
+        val link = File(contents, "Frameworks").toPath()
+        if (!java.nio.file.Files.exists(link)) java.nio.file.Files.createSymbolicLink(link, frameworks.toPath())
+        app
+    }.getOrNull()
 
     /**
      * Once per install: the marker says this install already restarted Hop, so a second failure
@@ -111,20 +161,30 @@ object DesktopJamEngine {
             runCatching {
                 KCEF.init(
                     builder = {
+                        sweep(base)
                         installDir(engineDir(base))
-                        macPaths(engineDir(base))?.let { m ->
-                            addArgs(*m.args)
-                            // The loader reads the startup args; Chromium itself reads its command
-                            // line, which JCEF builds from the app handler's args.
-                            appHandler(KCEF.AppHandler(m.args))
-                            settings { browserSubProcessPath = m.helper }
+                        download { github { release(RELEASE) } }
+                        // Before Chromium starts: now if it's already here, otherwise the moment
+                        // the download is unpacked (KCEF starts it in this same process).
+                        val builder = this
+                        var pathsSet = false
+                        val setPaths = {
+                            if (!pathsSet) macPaths(engineDir(base))?.let { m ->
+                                pathsSet = true
+                                builder.addArgs(*m.args)
+                                // The loader reads the startup args; Chromium itself reads its
+                                // command line, which JCEF builds from the app handler's args.
+                                builder.appHandler(KCEF.AppHandler(m.args))
+                                builder.settings { browserSubProcessPath = m.helper }
+                            }
                         }
+                        setPaths()
                         progress {
                             onLocating { _status.value = Status.Locating }
                             onDownloading { p -> _status.value = Status.Downloading(p.toInt().coerceIn(0, 100)) }
                             onExtracting { _status.value = Status.Preparing }
-                            onInstall { _status.value = Status.Preparing }
-                            onInitializing { _status.value = Status.Preparing }
+                            onInstall { setPaths(); _status.value = Status.Preparing }
+                            onInitializing { setPaths(); _status.value = Status.Preparing }
                             onInitialized {
                                 clearRestartMarker(base)
                                 _status.value = Status.Ready

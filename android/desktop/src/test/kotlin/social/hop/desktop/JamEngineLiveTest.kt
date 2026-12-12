@@ -28,9 +28,11 @@ class JamEngineLiveTest {
         check(s == DesktopJamEngine.Status.Ready) { "engine: $s" }
         // A real page in a real window, and its script answering: what the Jam's player needs.
         val client = dev.datlag.kcef.KCEF.newClientBlocking()
-        val browser = client.createBrowser(
-            "https://www.youtube.com/embed/jNQXAC9IVRw", org.cef.browser.CefRendering.DEFAULT, false,
-        )
+        // As the Jam loads it: its own page at https://social.hop/jam, YouTube's player API inside.
+        val html = "<html><body><div id=p></div><script src='https://www.youtube.com/iframe_api'></script>" +
+            "<script>function onYouTubeIframeAPIReady(){window.pl=new YT.Player('p',{videoId:'jNQXAC9IVRw',playerVars:{autoplay:1,mute:1},events:{onReady:function(e){window.rdy=1;e.target.mute();e.target.playVideo()},onError:function(e){window.err=e.data}}})}</script></body></html>"
+        social.hop.ui.jam.JamPageServer.serve(client, "https://social.hop/jam", html)
+        val browser = client.createBrowser("https://social.hop/jam", org.cef.browser.CefRendering.DEFAULT, false)
         val frame = javax.swing.JFrame("hop engine check")
         javax.swing.SwingUtilities.invokeAndWait {
             frame.contentPane.add(browser.uiComponent)
@@ -38,18 +40,18 @@ class JamEngineLiveTest {
             frame.isVisible = true
         }
         var title: String? = null
-        val until = System.currentTimeMillis() + 60_000
+        val until = System.currentTimeMillis() + 90_000
         while (System.currentTimeMillis() < until) {
             Thread.sleep(2_000)
             title = runCatching {
-                runBlocking { withTimeout(5_000) { browser.evaluateJavaScript("return document.title + ' | ' + !!document.querySelector('video')") } }
+                runBlocking { withTimeout(5_000) { browser.evaluateJavaScript("return (window.pl && pl.getPlayerState ? 'state ' + pl.getPlayerState() + ' at ' + Math.floor(pl.getCurrentTime()) : 'loading') + ' ready=' + window.rdy + ' err=' + window.err + ' at=' + location.href + ' origin=' + location.origin") } }
             }.getOrNull()
             println("hop/jam page: $title")
-            if (title?.contains("true") == true) break
+            if (title?.let { Regex("state 1 at [2-9]").containsMatchIn(it) } == true) break
         }
         javax.swing.SwingUtilities.invokeAndWait { frame.dispose() }
         browser.dispose()
-        check(title?.contains("true") == true) { "the embed didn't come up: $title" }
+        check(title?.let { Regex("state 1 at [2-9]").containsMatchIn(it) } == true) { "the embed didn't come up: $title" }
         DesktopJamEngine.shutdown()
     }
 }

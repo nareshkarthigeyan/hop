@@ -68,7 +68,8 @@ actual class JamPlayer : JamPlayerCore() {
             }
         }, true)
         c.addMessageRouter(r)
-        val b = c.createBrowserWithHtml(PAGE.replace("<body>", "<body>$SHIM"), URL, CefRendering.DEFAULT, false)
+        JamPageServer.serve(c, URL, PAGE.replace("<body>", "<body>$SHIM"))
+        val b = c.createBrowser(URL, CefRendering.DEFAULT, false)
         client = c
         router = r
         browser = b
