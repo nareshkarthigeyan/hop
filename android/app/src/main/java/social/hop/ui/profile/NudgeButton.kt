@@ -20,8 +20,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.launch
+import social.hop.data.NudgeMark
 import social.hop.data.NudgeRules
+import social.hop.data.model.FeedId
 import social.hop.ui.common.LocalAppContainer
 import social.hop.ui.components.ButtonStyle
 import social.hop.ui.components.PillButton
@@ -33,28 +37,41 @@ import social.hop.util.rememberHaptics
  * 42 min" and is disabled until the hour is up. A tap gives a small wiggle and a haptic tick;
  * with reduced motion there is only the haptic.
  */
-/** Milliseconds until [lastSent]'s cool-down ends, counting down while the screen is up. */
+/**
+ * Milliseconds until I can nudge [feed] (0: now), counting down while the screen is up: an hour
+ * after my last nudge, or at once to answer theirs in a nudge war (#99). It follows every nudge
+ * between us, whichever screen or phone it came from.
+ */
 @Composable
-fun rememberNudgeWait(lastSent: Long?): Long {
-    val clock = LocalAppContainer.current.clock
-    var now by remember { mutableLongStateOf(clock()) }
-    val wait = NudgeRules.waitMs(lastSent, now)
-    // Count the minutes down while waiting.
-    LaunchedEffect(lastSent) {
-        while (true) {
-            now = clock()
-            if (NudgeRules.waitMs(lastSent, now) <= 0) break
-            delay(15_000)
+fun rememberNudgeWait(feed: FeedId): Long {
+    val container = LocalAppContainer.current
+    var marks by remember(feed) { mutableStateOf(emptyList<NudgeMark>()) }
+    var now by remember { mutableLongStateOf(container.clock()) }
+    LaunchedEffect(feed) {
+        container.nudges.changes.onSubscription { emit(feed) }.filter { it == feed }.collect {
+            marks = container.nudges.marks(feed)
+            now = container.clock()
         }
     }
-    return wait
+    // Count the minutes down, and notice a war reply's window closing (the hourly wait is back).
+    LaunchedEffect(marks) {
+        while (true) {
+            now = container.clock()
+            val mine = marks.lastOrNull { it.fromMe }?.ts
+            val theirs = marks.lastOrNull { !it.fromMe }?.ts
+            val wait = NudgeRules.waitMs(now, mine, theirs)
+            val replyEnds = if (theirs != null && NudgeRules.isReply(now, mine, theirs)) theirs + NudgeRules.WAR_WINDOW_MS - now else null
+            val next = if (wait > 0) wait else replyEnds ?: break
+            delay(next.coerceIn(1_000, 15_000))
+        }
+    }
+    return NudgeRules.waitMs(now, marks)
 }
 
 @Composable
 fun NudgeButton(name: String, wait: Long, onNudge: () -> Unit, modifier: Modifier = Modifier, feed: String? = null) {
     val haptics = rememberHaptics()
-    // chat lane (#99): a long press picks a kind (wave, hug, high five…); it works during a
-    // cool-down too, since a reply in a nudge war is always allowed.
+    // chat lane (#99): a long press picks a kind (wave, hug, high five…).
     var kinds by remember { mutableStateOf(false) }
     val container = LocalAppContainer.current
     val send = social.hop.ui.messages.rememberNudgeSender()
@@ -62,6 +79,7 @@ fun NudgeButton(name: String, wait: Long, onNudge: () -> Unit, modifier: Modifie
         social.hop.ui.messages.NudgeKindSheet(
             name,
             container.nudges.wakeUsed(feed),
+            wait,
             onPick = { k -> kinds = false; send(feed, name, k) },
             onDismiss = { kinds = false },
         )

@@ -7,7 +7,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -29,6 +33,7 @@ import social.hop.data.NudgeKind
 import social.hop.data.fake.FakeBackend
 import social.hop.data.model.FeedId
 import social.hop.ui.common.LocalAppContainer
+import social.hop.ui.theme.HopTheme
 
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [35], application = Application::class)
@@ -72,5 +77,20 @@ class NudgeSenderTest {
         collecting.cancel()
         assertEquals(listOf("You waved at Maya"), toasts.toList())
         assertNotNull(runBlocking { fake.lastNudgeSent(maya) })
+    }
+
+    /** The chat's nudge sheet offered every kind during the hour's wait, then toasted the wait after a pick. */
+    @Test
+    fun theKindSheetSaysHowLongToWait() {
+        val picked = mutableListOf<NudgeKind>()
+        rule.setContent {
+            HopTheme(darkTheme = false, reducedMotion = true) {
+                NudgeKindSheet("Maya", wakeUsed = false, wait = 59 * 60_000L, onPick = { picked += it }, onDismiss = {})
+            }
+        }
+        rule.onNodeWithTag("nudge-kinds-note").assertTextEquals("You can nudge again in 59 min")
+        rule.onNodeWithTag("nudge-kind-wave").assertIsNotEnabled().performClick()
+        rule.waitForIdle()
+        assertEquals(emptyList<NudgeKind>(), picked)
     }
 }

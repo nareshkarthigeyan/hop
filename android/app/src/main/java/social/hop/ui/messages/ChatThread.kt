@@ -1593,7 +1593,7 @@ private fun ChatComposer(vm: ChatThreadViewModel, state: ChatThreadState, enable
         PlusAction.Nudge -> {
             val name by androidx.compose.runtime.produceState("them", vm.chat) { value = runCatching { container.backend.profile(vm.chat).name }.getOrDefault("them") }
             val send = rememberNudgeSender()
-            NudgeKindSheet(name, container.nudges.wakeUsed(vm.chat), onPick = { k -> plusAction = null; send(vm.chat, name, k) }, onDismiss = { plusAction = null })
+            NudgeKindSheet(name, container.nudges.wakeUsed(vm.chat), social.hop.ui.profile.rememberNudgeWait(vm.chat), onPick = { k -> plusAction = null; send(vm.chat, name, k) }, onDismiss = { plusAction = null })
         }
         PlusAction.List -> NewListSheet(vm.chat, onDismiss = { plusAction = null })
         PlusAction.ViewOnce -> LaunchedEffect(Unit) { plusAction = null; oncePicker.pick(1) }

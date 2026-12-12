@@ -60,6 +60,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import social.hop.data.NudgeKind
 import social.hop.data.NudgeMark
+import social.hop.data.NudgeRules
 import social.hop.data.NudgeWar
 import social.hop.data.nudgeKind
 import social.hop.data.model.ChatItem
@@ -195,17 +196,25 @@ private fun WarChip(war: Int, modifier: Modifier = Modifier) {
     )
 }
 
-/** Pick a kind: a poke is the plain one. "Wake up" goes once a day. */
+/**
+ * Pick a kind: a poke is the plain one. "Wake up" goes once a day. While I have to [wait] (ms),
+ * it says how long and nothing can be picked.
+ */
 @Composable
-internal fun NudgeKindSheet(name: String, wakeUsed: Boolean, onPick: (NudgeKind) -> Unit, onDismiss: () -> Unit) {
+internal fun NudgeKindSheet(name: String, wakeUsed: Boolean, wait: Long, onPick: (NudgeKind) -> Unit, onDismiss: () -> Unit) {
     val c = HopTheme.colors
     HopSheet(onDismiss = onDismiss, tag = "nudge-kinds") {
         Text("Nudge $name", style = HopTheme.type.headline, color = c.text)
-        Text("They'll feel it, wherever they are in Hop.", style = HopTheme.type.caption, color = c.secondary, modifier = Modifier.padding(top = 2.dp, bottom = Space.m))
+        Text(
+            NudgeRules.waitText(wait) ?: "They'll feel it, wherever they are in Hop.",
+            style = HopTheme.type.caption,
+            color = c.secondary,
+            modifier = Modifier.padding(top = 2.dp, bottom = Space.m).testTag("nudge-kinds-note"),
+        )
         NudgeKind.entries.chunked(3).forEach { row ->
             Row(Modifier.fillMaxWidth().padding(bottom = Space.s), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
                 row.forEach { k ->
-                    val off = k == NudgeKind.WAKE && wakeUsed
+                    val off = wait > 0 || (k == NudgeKind.WAKE && wakeUsed)
                     var run by remember { mutableStateOf(0) }
                     Column(
                         Modifier
@@ -215,14 +224,14 @@ internal fun NudgeKindSheet(name: String, wakeUsed: Boolean, onPick: (NudgeKind)
                             .clickable(enabled = !off) { run++; onPick(k) }
                             .padding(vertical = 14.dp)
                             .graphicsLayer { alpha = if (off) 0.4f else 1f }
-                            .semantics { contentDescription = if (off) "${k.label}, again tomorrow" else k.label }
+                            .semantics { contentDescription = if (wait > 0) "${k.label}, not yet" else if (off) "${k.label}, again tomorrow" else k.label }
                             .testTag("nudge-kind-${k.id}"),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         KindEmoji(k, run, 28)
                         Spacer(Modifier.height(4.dp))
                         Text(k.label, style = HopTheme.type.label, color = c.text)
-                        if (off) Text("Tomorrow", style = HopTheme.type.caption, color = c.tertiary)
+                        if (wait <= 0 && off) Text("Tomorrow", style = HopTheme.type.caption, color = c.tertiary)
                     }
                 }
             }
