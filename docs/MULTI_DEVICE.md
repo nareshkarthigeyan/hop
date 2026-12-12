@@ -556,8 +556,9 @@ too, either order works, and this is the one that shipped first.
    node and dials the main device. Typical pairs: phone main → desktop; desktop main → Android
    phone (a desktop-only user adding a phone later); phone → tablet.
 3. The main device shows a sheet: "Link *MacBook Air* (desktop)? Check it shows **472 091**."
-   Choices: history **Last 3 months** (default) · Everything · Nothing; stay signed in **Until
-   I sign out** · 30 days · 7 days · 1 day, plus a **Sign out when Hop closes** switch (9.4);
+   Choices: history **Last 3 months** (default) · Everything · Nothing; stay signed in, one of
+   five, **Until I sign out** (default) · 30 days · 7 days · 1 day · **Until Hop closes**
+   (9.4);
    and, when the new device is a phone and the main is a computer, **Make it the main device**
    (runs the handover of 9.3 right after linking). Buttons: Link / Don't link.
 4. On Link: the main device publishes the new `Devices`, sends `Welcome`, then streams history.
@@ -691,6 +692,17 @@ SessionPolicy = {
     on_close: bool,       // "Sign out when Hop closes" (shared computers)
 }
 ```
+
+**The default is no expiry**: `SessionPolicy::FOREVER`, which is `max_age_ms: 0`, `idle_ms: 0`
+and `on_close: false`. A linked device is a device of the account, so it stays signed in until
+somebody signs it out. The fixed lengths and `on_close` are there for a device the user does
+not own alone, such as a shared or office computer. `SessionChoice.FOREVER` is the first entry
+in `SessionChoice.OPTIONS` and the initial value of the approval sheet, so the user picks a
+timer only on purpose.
+
+The sheet offers the five policies in `SessionChoice.OPTIONS` as one exclusive choice, so it
+cannot produce `on_close` together with a fixed length. The wire format and `device_session`
+both accept that combination, so a later UI can offer it without a protocol change.
 
 The policy is private: it travels sealed (`Welcome.policy`, `SyncItem::Session`), never in the
 public `Devices` record. Changing it from the main device publishes a new `Session` for that
@@ -979,6 +991,11 @@ event Wiped                                                         // linked: s
 - **`link_scan` returns as soon as the device answers `Me`**, with the approval sheet already
   raised; the approval and the history run on a task from there, because the user needs the
   sheet while it waits.
+- **A linked device never expires unless the user asks** (9.4). The approval sheet starts on
+  "Until I sign out" (`SessionPolicy::FOREVER`), so two devices of one account behave like one
+  account. The one-day floor in 9.4 reads as if every session had an idle limit;
+  `SessionPolicy::validate` applies it only to a nonzero `idle_ms`, so the default's `idle_ms:
+  0` means no idle limit rather than one day.
 - **Handover leaves the old main device signed out.** After `Go`, the old main device deletes
   its account key and erases itself instead of carrying on as a linked device; it can be linked
   again from the new main device. This keeps the handover a single, simple state machine (old
