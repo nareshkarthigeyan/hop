@@ -68,6 +68,13 @@ data class DeviceInfo(
 /** What a new device shows while linking: compare [confirmCode] with the main device's. */
 data class LinkPreview(val account: String, val confirmCode: String)
 
+/**
+ * The code a new device shows to be scanned (`hopr1.…`), the other direction of linking.
+ * [code] is the text to show and copy; [qr] is the same code uppercase, which is what the QR
+ * encoder wants (alphanumeric mode, not byte mode).
+ */
+data class LinkRequest(val code: String, val qr: String, val expiresMs: Long)
+
 /** Something a linked device asked its main device to do that isn't done yet. */
 data class PendingRequest(val id: String, val createdMs: Long, val failed: Boolean, val reason: String?, val summary: String)
 
@@ -80,6 +87,9 @@ interface DeviceBackend {
 
     // main device
     suspend fun linkCode(): String = needsCore()
+
+    /** Links the device whose request code this one scanned: the approval sheet follows. */
+    suspend fun linkScan(code: String): Unit = needsCore()
     suspend fun linkApprove(device: String, history: Int, session: SessionChoice): Unit = needsCore()
     suspend fun linkDeny(device: String): Unit = needsCore()
     suspend fun devices(): List<DeviceInfo> = emptyList()
@@ -95,6 +105,30 @@ interface DeviceBackend {
     suspend fun linkPrepare(code: String): LinkPreview = needsCore()
     /** Step 2: waits for the main device's approval, then opens the node. */
     suspend fun linkThisDevice(code: String, name: String, kind: Int, config: NodeConfig): Profile = needsCore()
+
+    /** The code this device shows to be scanned. The same one back while it lives. */
+    suspend fun linkRequestCode(): LinkRequest = needsCore()
+
+    /**
+     * Waits up to [waitMs] to be dialed by a main device that scanned [linkRequestCode], then
+     * waits for its approval and opens the node. [onDialed] gets the account and the six digits
+     * to compare, off the caller's thread.
+     *
+     * One call waits for the code's whole life: the endpoint it listens on lives as long as the
+     * call, and waiting in shorter calls would rebind it under a device that is dialing. Use
+     * [linkCancel] to get out of it; cancelling the coroutine alone does not, since the call
+     * does not come back before the core stops waiting.
+     */
+    suspend fun linkAwaiting(
+        name: String,
+        kind: Int,
+        waitMs: Long,
+        config: NodeConfig,
+        onDialed: (account: String, digits: String) -> Unit,
+    ): Profile = needsCore()
+
+    /** Stops a [linkAwaiting] that is in flight, in about a second. Does nothing if none is. */
+    suspend fun linkCancel(): Unit = needsCore()
     suspend fun sessionLeftMs(): Long? = null
     suspend fun appUsed() {}
     /** True if the session said to sign out on close (the device is being erased). */

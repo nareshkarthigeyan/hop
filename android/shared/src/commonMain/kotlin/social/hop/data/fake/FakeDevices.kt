@@ -1,20 +1,26 @@
 package social.hop.data.fake
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import social.hop.data.DeviceBackend
 import social.hop.data.DeviceInfo
 import social.hop.data.DeviceKind
 import social.hop.data.LinkPreview
+import social.hop.data.LinkRequest
 import social.hop.data.SessionChoice
 import social.hop.data.model.HopEvent
 import social.hop.data.model.HopException
+import social.hop.data.model.NodeConfig
+import social.hop.data.model.Profile
 
 /**
  * multi-device (#126) for the demo network: this device is the main device; a link code
- * brings in a pretend laptop that asks to be approved a moment later.
+ * brings in a pretend laptop that asks to be approved a moment later, and scanning a code
+ * brings in the same laptop the other way round.
  */
 open class FakeDevices(private val clock: () -> Long) : DeviceBackend {
     var emit: (HopEvent) -> Unit = {}
@@ -25,21 +31,92 @@ open class FakeDevices(private val clock: () -> Long) : DeviceBackend {
     )
     private var waiting: Pair<String, String>? = null
     private var next = 1
+    private var request: LinkRequest? = null
+
+    /** The wait to be scanned that is in flight, for [linkCancel] to stop. */
+    private var stopWaiting: CompletableDeferred<Unit>? = null
+
+    /** The six digits a code leads to, as the core derives them from the secret. */
+    private fun digits(code: String): String = (100000 + (code.hashCode() and 0x7fffffff) % 900000).toString()
 
     @Synchronized private fun snapshot() = list.toList()
 
     override suspend fun devices(): List<DeviceInfo> = snapshot()
 
     override suspend fun linkCode(): String {
-        if (list.count { !it.isMain } >= 4) throw HopException.Invalid("you can link up to 4 devices")
-        val id = "demo-device-${next++}"
-        val digits = (100000 + (id.hashCode() and 0x7fffffff) % 900000).toString()
+        val id = synchronized(this) { newDeviceLocked() }
+        val digits = digits(id)
         synchronized(this) { waiting = id to digits }
         scope.launch {
             delay(DEMO_ASK_AFTER_MS)
             emit(HopEvent.DeviceLinkRequest(id, "Laptop", DeviceKind.DESKTOP, digits))
         }
         return "hopd1.demo${id.hashCode().toUInt().toString(36)}"
+    }
+
+    /**
+     * Links the pretend laptop the other way round: the demo dials the device whose code was
+     * scanned and raises the same request the forward flow raises, so one sheet serves both.
+     */
+    override suspend fun linkScan(code: String) {
+        val text = code.trim()
+        if (!text.lowercase().startsWith(REQUEST_PREFIX)) {
+            throw HopException.Invalid("that isn't the code a device shows to be linked")
+        }
+        val digits = digits(text)
+        val id = synchronized(this) {
+            // As the core does: it refuses before it dials anything, since one sheet at a time.
+            if (waiting != null) throw HopException.Invalid("your other device is busy; try again")
+            newDeviceLocked().also { waiting = it to digits }
+        }
+        delay(DEMO_DIAL_MS) // the real one dials and reads the device's name first
+        emit(HopEvent.DeviceLinkRequest(id, "Laptop", DeviceKind.DESKTOP, digits))
+    }
+
+    /** The next pretend device to link, with the device cap the core applies. Hold the lock. */
+    private fun newDeviceLocked(): String {
+        if (list.count { !it.isMain } >= 4) throw HopException.Invalid("you can link up to 4 devices")
+        return "demo-device-${next++}"
+    }
+
+    override suspend fun linkRequestCode(): LinkRequest = synchronized(this) {
+        request?.takeIf { it.expiresMs > clock() } ?: run {
+            // The shape and the length of a real one (94 characters), so the QR is as dense.
+            val body = (FakeIds.base32(FakeIds.sha256("link-request-$next")) + FakeIds.base32(FakeIds.sha256("link-request-$next-b"))).take(88)
+            val code = "$REQUEST_PREFIX$body"
+            LinkRequest(code, code.uppercase(), clock() + CODE_LIFE_MS).also { request = it }
+        }
+    }
+
+    override suspend fun linkAwaiting(
+        name: String,
+        kind: Int,
+        waitMs: Long,
+        config: NodeConfig,
+        onDialed: (account: String, digits: String) -> Unit,
+    ): Profile {
+        val stop = CompletableDeferred<Unit>()
+        synchronized(this) { stopWaiting = stop }
+        try {
+            val code = linkRequestCode().code
+            // As the core: the wait ends when a device dials, when the code runs out, or when
+            // [linkCancel] stops it. The demo dials after a moment.
+            if (withTimeoutOrNull(DEMO_ASK_AFTER_MS.coerceAtMost(waitMs)) { stop.await() } != null) {
+                throw HopException.Invalid("this device stopped waiting to be scanned")
+            }
+            if (waitMs <= DEMO_ASK_AFTER_MS) throw HopException.Invalid("nobody scanned this code in time")
+            onDialed(FakeIds.feedId(FakeIds.sha256("demo-main-device")), digits(code))
+            // The demo network is the main device, so nobody here can approve this one: the
+            // screen's job from now on is to wait, and it waits until the person leaves.
+            stop.await()
+            throw HopException.Invalid("this device stopped waiting to be scanned")
+        } finally {
+            synchronized(this) { if (stopWaiting === stop) stopWaiting = null }
+        }
+    }
+
+    override suspend fun linkCancel() {
+        synchronized(this) { stopWaiting }?.complete(Unit)
     }
 
     override suspend fun linkApprove(device: String, history: Int, session: SessionChoice) {
@@ -99,5 +176,14 @@ open class FakeDevices(private val clock: () -> Long) : DeviceBackend {
     companion object {
         const val DAY_MS = 24L * 3600 * 1000
         const val DEMO_ASK_AFTER_MS = 2_500L
+
+        /** How long the demo's dial takes before the approval sheet appears. */
+        const val DEMO_DIAL_MS = 400L
+
+        /** `hop_proto::device_link::REQUEST_PREFIX`. */
+        const val REQUEST_PREFIX = "hopr1."
+
+        /** `hop_proto::device_link::CODE_TTL_MS`. */
+        const val CODE_LIFE_MS = 10 * 60 * 1000L
     }
 }

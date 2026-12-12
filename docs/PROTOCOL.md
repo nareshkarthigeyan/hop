@@ -1470,8 +1470,15 @@ DM envelope version 4 = 0x04 ‖ eph ‖ n ‖ slot·n ‖ nonce ‖ body,  info
                         body = postcard(ChatPlain)                 // sealed to devices too
 Hello.flags & 16 = HELLO_FLAG_DEVICES
 ALPN hop/link/1: LinkFrame (Hello, Waiting, Denied, Welcome, History, HistoryDone, Ack,
-                 HandoverOffer, HandoverSeed, Ready, Have, Go, Abort)
-link code "hopd1." ‖ base32(postcard({ account, code_id[8], secret[16], relay_url, expires_ms }))
+                 HandoverOffer, HandoverSeed, Ready, Have, Go, Abort, Offer, Me)
+link code    "hopd1." ‖ base32(postcard({ account, code_id[8], secret[16], relay_url, expires_ms }))
+                       // the main device shows it; the new device dials and proves with Hello
+link request "hopr1." ‖ base32(postcard({ device, secret[16], relay_url, expires_ms }))
+                       // the new device shows it; the main device dials and proves with Offer,
+                       // which the new device checks against the dialer's own node key, then
+                       // answers Me{name, kind}. Uppercased for the QR (alphanumeric mode).
+offer    = keyed_blake3(key = derive_key("hop/link/1/offer", secret), device ‖ account)
+rconfirm = u32_le(derive_key("hop/link/1/rconfirm", secret ‖ device ‖ account)[..4]) % 1_000_000
 ```
 
 0.9.1 keeps ext 60-69 as opaque `Dm` content and skips DM version 4

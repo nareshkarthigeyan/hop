@@ -35,7 +35,7 @@ class InviteQrScanTest : ScreenshotTest() {
         for (dark in listOf(false, true)) {
             for (size in listOf(180, 280)) {
                 val name = "invite-qr-$size-${if (dark) "dark" else "light"}"
-                shot(name, dark = dark, frame = Frame.Component) { QrCode(text, Modifier.size(size.dp)) }
+                shot(name, dark = dark, frame = Frame.Component) { QrCode(text, "Invite QR code", Modifier.size(size.dp)) }
                 val file = outputFile(name)
                 assertEquals("$name decodes", text, decode(file))
             }

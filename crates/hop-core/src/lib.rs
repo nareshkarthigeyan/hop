@@ -38,7 +38,10 @@ pub use chat::{
     PREVIEW_PHOTO, PREVIEW_POST, PREVIEW_REMOVED, PREVIEW_TEXT, PREVIEW_VOICE, SharedPostView,
 };
 pub use chat_apps::{ChatAppView, WAR_REPLY_GAP_MS, WAR_WINDOW_MS};
-pub use devices::{DeviceView, LinkPreview, PendingRequestView, SessionView, link_prepare}; // multi-device (#126)
+pub use devices::{
+    DeviceView, LinkPreview, LinkRequestView, LinkWatcher, PendingRequestView, SessionView,
+    link_cancel, link_prepare, link_request_code,
+}; // multi-device (#126)
 pub use files::FileTransferView;
 pub use friends::{NUDGE_EVERY_MS, NudgeView};
 pub use group_links::{

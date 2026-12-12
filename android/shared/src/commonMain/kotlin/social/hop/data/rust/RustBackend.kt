@@ -507,6 +507,25 @@ class RustBackend(
     }
     override suspend fun linkThisDevice(code: String, name: String, kind: Int, config: NodeConfig): Profile =
         openWith(replace = true) { RustDevices.link(dataDir.path, code.trim(), name, kind, config.toCore()) }
+    override suspend fun linkScan(code: String) = call { RustDevices.scan(this, code.trim()) }
+    override suspend fun linkRequestCode(): social.hop.data.LinkRequest = withContext(io) {
+        dataDir.mkdirs()
+        guard { RustDevices.requestCode(dataDir.path) }
+    }
+    override suspend fun linkAwaiting(
+        name: String,
+        kind: Int,
+        waitMs: Long,
+        config: NodeConfig,
+        onDialed: (account: String, digits: String) -> Unit,
+    ): Profile = openWith(replace = true) {
+        RustDevices.awaiting(dataDir.path, name, kind, waitMs, config.toCore(), onDialed)
+    }
+
+    // Deliberately outside [openWith] and off [io]: the wait this stops is holding openLock and
+    // one io thread until it comes back, so anything this took would be the thing it waits for.
+    // The core only sets a flag here, and returns.
+    override suspend fun linkCancel() = guard { RustDevices.cancelAwaiting(dataDir.path) }
 
     // ---- plumbing --------------------------------------------------------
 

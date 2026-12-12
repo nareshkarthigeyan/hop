@@ -69,6 +69,8 @@ def main():
     def show_code():
         open_devices(m)
         m.tap(tag="link-device")
+        # "Link a device" asks which way round first: this is the direction where main shows.
+        m.tap(tag="link-show-code")
         st["code"] = m.wait(tag="link-code", timeout=60).get("text").strip()
         tp.shot(m, "md-01-main-link-code")
         return st["code"][:16] + "…"
@@ -77,6 +79,8 @@ def main():
         l.launch()
         l.tap(tag="link-this-device-open", timeout=60)
         l.agree_consent()
+        # The new device shows its own code first; typing one in is behind "Paste a code instead".
+        l.tap(tag="link-paste-instead")
         l.type_into("link-code-input", st["code"])
         l.key("KEYCODE_BACK")
         l.tap(tag="link-this-go")
