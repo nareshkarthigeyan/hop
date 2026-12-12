@@ -24,7 +24,7 @@ reviews:
     drafts: false
     base_branches: ["main"]
   path_filters:
-    - "!android/app/src/main/java/uniffi/hop/hop.kt"
+    - "!android/shared/src/commonMain/kotlin/uniffi/hop/hop.kt"
     - "!brand/**/*.png"
     - "!brand/screenshots/**"
     - "!brand/explorations/**"
@@ -62,7 +62,7 @@ reviews:
       instructions: |
         This is the uniffi API. Names must match docs/ARCHITECTURE.md, which must change in
         the same PR. Errors map to HopError; no panics across the FFI. If the exported API
-        changes, the committed bindings (android/app/src/main/java/uniffi/hop/hop.kt) must be
+        changes, the committed bindings (android/shared/src/commonMain/kotlin/uniffi/hop/hop.kt) must be
         regenerated and HopBackend, RustBackend and FakeBackend updated.
     - path: "crates/hop-media/**"
       instructions: |

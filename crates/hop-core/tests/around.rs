@@ -44,7 +44,7 @@ fn popular_with_friends_counts_friends_and_leaves_out_my_own_posts() {
 
     assert!(
         wait_until(T, || {
-            let p = me.popular_with_friends(10).unwrap();
+            let p = me.popular_with_friends(10, false).unwrap();
             p.len() == 2
                 && p[0].reposted_by.len() == 1
                 && p[0].liked_by.len() == 1
@@ -52,13 +52,13 @@ fn popular_with_friends_counts_friends_and_leaves_out_my_own_posts() {
         })
         .is_some(),
         "both of D's posts show up: {:?}",
-        me.popular_with_friends(10)
+        me.popular_with_friends(10, false)
             .unwrap()
             .iter()
             .map(|p| p.post.text.clone())
             .collect::<Vec<_>>()
     );
-    let top = me.popular_with_friends(10).unwrap();
+    let top = me.popular_with_friends(10, false).unwrap();
     // Two friends on the first, one on the second; never my own post or a reply.
     assert_eq!(top[0].post.id, hot.id);
     assert_eq!(
@@ -75,7 +75,7 @@ fn popular_with_friends_counts_friends_and_leaves_out_my_own_posts() {
 
     // Blocking a liker drops what only they liked.
     me.block(c.feed_id()).unwrap();
-    let after = me.popular_with_friends(10).unwrap();
+    let after = me.popular_with_friends(10, false).unwrap();
     assert_eq!(after.len(), 1);
     assert_eq!(after[0].post.id, hot.id);
     assert!(after[0].reposted_by.is_empty());

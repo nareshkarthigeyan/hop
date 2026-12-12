@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds hop-core for Android (arm64-v8a, x86_64) into android/app/src/main/jniLibs
-# and generates Kotlin bindings (package uniffi.hop) into android/app/src/main/java.
+# and generates Kotlin bindings (package uniffi.hop) into android/shared/src/commonMain/kotlin
+# (shared by the Android and desktop apps, docs/DESKTOP.md).
 # HOP_ABIS="arm64-v8a" builds only the ABIs listed (F-Droid builds one per APK).
 #
 # Requirements: rustup targets aarch64-linux-android + x86_64-linux-android,
@@ -13,7 +14,8 @@ cd "$ROOT"
 # Override with ANDROID_APP_MAIN=/path/to/app/src/main.
 APP="${ANDROID_APP_MAIN:-$ROOT/android/app/src/main}"
 JNI="$APP/jniLibs"
-JAVA="$APP/java"
+# Override with HOP_BINDINGS_DIR=/path/to/kotlin.
+JAVA="${HOP_BINDINGS_DIR:-$ROOT/android/shared/src/commonMain/kotlin}"
 PROFILE="${PROFILE:-release}"
 read -r -a ABIS <<<"${HOP_ABIS:-arm64-v8a x86_64}"
 TARGETS=()

@@ -188,9 +188,16 @@ jobs:
     with:
       version: ${{ needs.plan.outputs.version }}
 
+  desktop:
+    name: Desktop
+    needs: plan
+    uses: ./.github/workflows/desktop.yml
+    with:
+      version: ${{ needs.plan.outputs.version }}
+
   release:
     name: Release
-    needs: [plan, rust, android, scripts, pubs]
+    needs: [plan, rust, android, scripts, pubs, desktop]
     # Every check must pass. Pubs is judged by its "ok" output rather than its
     # result: one of its two macOS builds may be cancelled when GitHub has no
     # runner for it, while the other supplies the archives (pub-build.yml).
@@ -204,7 +211,7 @@ jobs:
       ${{ always() && needs.plan.outputs.mode != 'none'
           && needs.plan.result == 'success' && needs.rust.result == 'success'
           && needs.android.result == 'success' && needs.scripts.result == 'success'
-          && needs.pubs.outputs.ok == 'true' }}
+          && needs.pubs.outputs.ok == 'true' && needs.desktop.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     # The signing key lives in this environment, used only when the plan says
@@ -363,18 +370,29 @@ jobs:
         with:
           name: release-plan
           path: plan
+      # The desktop installers (desktop.yml): Windows, macOS Apple silicon, Linux, and macOS Intel
+      # when its runner was available.
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: hop-desktop-${{ needs.plan.outputs.version }}-*
+          path: desktop
+          merge-multiple: true
 
       - name: Assemble the release assets
         run: |
           set -euo pipefail
           (cd pub && sha256sum -c SHA256SUMS)
           cp pub/*.tar.gz pub/*.zip dist/
+          (cd desktop && sha256sum -c ./*.sha256)
+          cp desktop/*.msi desktop/*.dmg desktop/*.deb dist/
           scripts/make-sums.sh dist
+          desktop=("hop-$VERSION-windows-x64.msi" "hop-$VERSION-macos-arm64.dmg" "hop-$VERSION-linux-x64.deb")
+          [[ -e "dist/hop-$VERSION-macos-x64.dmg" ]] && desktop+=("hop-$VERSION-macos-x64.dmg")
           expected="$(printf '%s\n' "hop-$VERSION.apk" "x86_64-hop-$VERSION.apk" SHA256SUMS version.txt \
             "hop-pub-$VERSION-"{linux-arm64,linux-armv7,linux-x86_64,macos-arm64,macos-x86_64}.tar.gz \
-            "hop-pub-$VERSION-windows-x86_64.zip" | LC_ALL=C sort)"
+            "hop-pub-$VERSION-windows-x86_64.zip" "${desktop[@]}" | LC_ALL=C sort)"
           [[ "$(ls -1 dist | LC_ALL=C sort)" == "$expected" ]] || { echo "::error::unexpected asset set"; ls -l dist; exit 1; }
-          [[ "$(wc -l < dist/SHA256SUMS)" -eq 9 ]] || { echo "::error::SHA256SUMS should list 9 files"; exit 1; }
+          [[ "$(wc -l < dist/SHA256SUMS)" -eq $((9 + ${#desktop[@]})) ]] || { echo "::error::SHA256SUMS should list $((9 + ${#desktop[@]})) files"; exit 1; }
           (cd dist && sha256sum -c SHA256SUMS)
           tar -xzf "dist/hop-pub-$VERSION-linux-x86_64.tar.gz" -C "$RUNNER_TEMP"
           [[ "$("$RUNNER_TEMP/hop-pub-$VERSION-linux-x86_64/hop-pub" --version)" == "hop-pub $VERSION" ]]

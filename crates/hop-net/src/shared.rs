@@ -188,7 +188,14 @@ pub(crate) struct NetChange {
 pub(crate) const NET_CHANGE_QUIET: std::time::Duration = std::time::Duration::from_millis(1500);
 
 pub(crate) struct Shared {
+    /// This node's key (the endpoint id): the account key on a main device, the device key
+    /// on a linked one (multi-device, #126).
     pub me: PublicKey,
+    /// multi-device (#126): the account this node belongs to (`me` unless linked).
+    pub account: PublicKey,
+    /// multi-device (#126): where incoming `hop/link/1` connections go (the node's pairing
+    /// handler); refused while unset.
+    pub link_tx: Mutex<Option<tokio::sync::mpsc::UnboundedSender<iroh::endpoint::Connection>>>,
     pub cfg: NetConfig,
     pub endpoint: Endpoint,
     pub lookup: MemoryLookup,
@@ -269,8 +276,11 @@ impl Shared {
     ) -> Result<(Arc<Shared>, tokio::sync::mpsc::UnboundedReceiver<[u8; 32]>), NetError> {
         let (events, _) = broadcast::channel(4096);
         let (fetcher, fetch_rx) = crate::blob::Fetcher::new();
+        let account = lock(&store).me();
         let shared = Arc::new(Shared {
             me,
+            account,
+            link_tx: Mutex::new(None),
             cfg,
             endpoint,
             lookup,
@@ -714,21 +724,54 @@ impl Shared {
         gap
     }
 
-    /// Inviter side: `remote` proves it holds one of my invite nonces.
+    /// Inviter side: `remote` proves it holds one of my invite nonces. A
+    /// nonce that isn't one may be one of my Jam links (#130): the app
+    /// decides ([`NetEvent::InviteKnock`]) and answers with
+    /// [`SharedState::confirm_invite`] or [`SharedState::decline_invite`].
     pub fn handle_accept_invite(&self, peer: &Arc<Peer>, nonce: [u8; 16]) {
+        let known = {
+            let store = self.store();
+            // Open pubs accept anyone (joining by node id alone); otherwise
+            // the nonce must be one of my invites.
+            store.has_invite(&nonce).unwrap_or(false)
+                || (self.cfg.is_pub
+                    && (self.cfg.open_joins
+                        || nonce == hop_proto::invite::pub_nonce(store.identity())))
+        };
+        if known {
+            self.admit_invite(peer, nonce);
+        } else if !self.cfg.is_pub {
+            self.emit(NetEvent::InviteKnock {
+                peer: peer.remote,
+                nonce,
+            });
+        } else {
+            tracing::info!("unknown invite nonce from {:?}", peer.remote);
+        }
+    }
+
+    /// The app let `remote` in with `nonce` (a Jam link): as for an invite of
+    /// mine, I follow them and confirm. Needs the connection the knock came on.
+    pub fn confirm_invite(&self, remote: PublicKey, nonce: [u8; 16]) {
+        let peer = lock(&self.conns).get(&remote).cloned();
+        if let Some(p) = peer {
+            self.admit_invite(&p, nonce);
+        }
+    }
+
+    /// The app turned `remote`'s knock with `nonce` down, saying why.
+    pub fn decline_invite(&self, remote: PublicKey, nonce: [u8; 16], reason: u8) {
+        let peer = lock(&self.conns).get(&remote).cloned();
+        if let Some(p) = peer {
+            let _ = p.control.try_send(Frame::InviteDeclined { nonce, reason });
+        }
+    }
+
+    /// Lets `peer` in through `nonce`: I follow them, note it, and confirm.
+    fn admit_invite(&self, peer: &Arc<Peer>, nonce: [u8; 16]) {
         let remote = peer.remote;
         let published = {
             let mut store = self.store();
-            // Open pubs accept anyone (joining by node id alone); otherwise
-            // the nonce must be one of my invites.
-            let known = store.has_invite(&nonce).unwrap_or(false)
-                || (self.cfg.is_pub
-                    && (self.cfg.open_joins
-                        || nonce == hop_proto::invite::pub_nonce(store.identity())));
-            if !known {
-                tracing::info!("unknown invite nonce from {remote:?}");
-                return;
-            }
             if self.restoring.load(Ordering::Relaxed) {
                 tracing::info!("invite accept from {remote:?} deferred until my feed is restored");
                 lock(&self.deferred_accepts).push((remote, nonce));
@@ -834,6 +877,21 @@ impl Shared {
         }
     }
 
+    /// #130: `remote` turned down my knock with `nonce` (one of its Jam links).
+    pub fn handle_invite_declined(&self, remote: PublicKey, nonce: [u8; 16], reason: u8) {
+        let removed = self
+            .store()
+            .remove_pending_accept(&remote, &nonce)
+            .unwrap_or(false);
+        if removed {
+            self.emit(NetEvent::InviteDeclined {
+                inviter: remote,
+                nonce,
+                reason,
+            });
+        }
+    }
+
     /// A DM hint: if it is a valid DM to me from an unblocked author, start
     /// replicating the author. 0.6: a group message may also be passed on by
     /// someone other than its author (another member introducing me to a
@@ -845,7 +903,7 @@ impl Shared {
         };
         let author = msg.author;
         let forwarded = author != remote;
-        if author == self.me
+        if author == self.account
             || (forwarded && !matches!(msg.content, Content::GroupMsg { .. }))
             || self.wants_feed(&author)
         {
@@ -857,12 +915,13 @@ impl Shared {
                 return;
             }
             let readable = match &msg.content {
-                Content::Dm { envelope } => match dm::open_any(store.identity(), &author, envelope)
-                {
-                    Some(dm::Opened::Text(o)) => o.to == self.me,
-                    Some(dm::Opened::Chat(o)) => o.to == self.me,
-                    None => false,
-                },
+                Content::Dm { envelope } => {
+                    match dm::open_any_as(store.identity(), &self.account, &author, envelope) {
+                        Some(dm::Opened::Text(o)) => o.to == self.account,
+                        Some(dm::Opened::Chat(o)) => o.to == self.account,
+                        None => false,
+                    }
+                }
                 // A group message wrapped for me: someone added me to a group.
                 Content::GroupMsg { envelope } => {
                     hop_proto::group::open_any(store.identity(), &author, envelope).is_some()
@@ -894,8 +953,11 @@ impl Shared {
     /// After sending a group message: hand it directly to members that do
     /// not replicate us (dialing those we are not connected to).
     pub fn group_sent(&self, members: &[PublicKey], raw: Vec<u8>) {
+        if raw.is_empty() {
+            return; // multi-device: a request my main device will publish
+        }
         for m in members {
-            if *m != self.me {
+            if *m != self.account {
                 self.dm_sent(*m, raw.clone());
             }
         }
@@ -904,9 +966,12 @@ impl Shared {
     /// After sending a DM: if connected to the recipient and they do not
     /// replicate us, hand them a hint so they start doing so.
     pub fn dm_sent(&self, to: PublicKey, raw: Vec<u8>) {
+        if raw.is_empty() {
+            return; // multi-device: a request my main device will publish
+        }
         let peer = lock(&self.conns).get(&to).cloned();
         if let Some(p) = peer {
-            if p.got_hello.load(Ordering::Relaxed) && !p.wants().contains_key(&self.me) {
+            if p.got_hello.load(Ordering::Relaxed) && !p.wants().contains_key(&self.account) {
                 let _ = p.control.try_send(Frame::DmNotify(raw));
             }
         } else {

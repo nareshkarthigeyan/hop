@@ -28,6 +28,57 @@ says so in its header and names its BitChord source:
 The Jam queue's latest-only undo follows the idea of BitChord's
 app/src/main/java/com/music/bitchord/playback/QueueScreenUndo.kt.
 
+Hop's trivia game ships questions from the Open Trivia Database
+(https://opentdb.com/), Copyright PIXELTAIL GAMES LLC, licensed under the
+Creative Commons Attribution-ShareAlike 4.0 International License
+(CC-BY-SA-4.0). The site states that all data from its API is available under
+that licence (https://opentdb.com/api_config.php). The questions were filtered
+and reformatted by scripts/gamecontent/gen-trivia.py, and no question's wording
+was changed:
+
+    android/app/src/main/assets/games/trivia-v2.tsv
+        4,494 questions in 24 categories: 1,431 easy, 2,068 medium, 995 hard.
+        Hop's own 40 questions are in the same file, under Hop's own licence.
+
+Because of ShareAlike, trivia-v2.tsv and every adaptation of it stay under
+CC BY-SA 4.0 even though the rest of Hop is GPL-3.0. The full licence text
+ships with the app as
+android/app/src/main/assets/licenses/OpenTriviaDB-CC-BY-SA-4.0.txt.
+
+Hop Words' word lists are built from SCOWL (Spell Checker Oriented Word Lists)
+release 2020.12.07 (http://wordlist.aspell.net/), Copyright 2000-2018
+Kevin Atkinson, licensed under a BSD-style notice that permits redistribution
+as long as the copyright notice and the permission notice appear in all copies
+and in supporting documentation:
+
+    android/app/src/main/assets/games/hopwords-valid-v2.txt
+        11,423 words Hop Words accepts as a guess.
+    android/app/src/main/assets/games/hopwords-answers-v2.txt
+        2,035 daily answers, a subset of the valid list.
+
+That notice ships with the app as
+android/app/src/main/assets/licenses/SCOWL.txt. The valid-guess list comes from
+SCOWL size 80, which includes the UK Advanced Cryptics Dictionary, Copyright
+J Ross Beresford 1993-2000. Its licence asks that its copyright notice be
+prominently displayed and that the text of its document be included verbatim,
+so the document ships as android/app/src/main/assets/licenses/UKACD.txt.
+
+Hop is set in Inter (https://github.com/rsms/inter), Copyright 2016 The Inter
+Project Authors, licensed under the SIL Open Font License, Version 1.1
+(OFL-1.1):
+
+    android/shared/src/androidMain/res/font/inter_regular.ttf
+    android/shared/src/androidMain/res/font/inter_medium.ttf
+    android/shared/src/androidMain/res/font/inter_semibold.ttf
+    android/shared/src/androidMain/res/font/inter_bold.ttf
+
+The licence text ships with the app as
+android/app/src/main/assets/licenses/Inter-OFL.txt.
+
+The Licences screen in Settings, under About & support, lists the Open Trivia
+Database, SCOWL, the UK Advanced Cryptics Dictionary, and Inter, and shows each
+licence text named above from inside the app.
+
 Versions 0.7.0 and 0.8.0 were released under the Apache License, Version 2.0.
 Those releases remain available under its terms.
 

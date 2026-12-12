@@ -12,6 +12,7 @@ import social.hop.data.model.KarmaChanged
 import social.hop.data.model.KarmaKind
 import social.hop.data.model.KarmaMath
 import social.hop.data.model.KarmaTier
+import social.hop.data.model.Limits
 import java.util.Locale
 
 class KarmaTest {
@@ -134,5 +135,50 @@ class KarmaTest {
             if (second != inviter) assertEquals(0L, invited(b.karma(second)))
             assertEquals(0L, invited(b.karma(b.me().feed)))
         }
+    }
+
+    // ---- karma: how much room each tier gives a post ----
+
+    @Test
+    fun eachTierWritesLongerPosts() {
+        assertEquals(Limits.POST_MAX_CHARS, KarmaTier.Bronze.postLimit)
+        assertEquals(750, KarmaTier.Silver.postLimit)
+        assertEquals(1_000, KarmaTier.Gold.postLimit)
+        assertEquals(1_500, KarmaTier.Platinum.postLimit)
+        assertEquals(Limits.POST_MAX_CHARS_TOP, KarmaTier.Diamond.postLimit)
+        // It only grows, and never past the one limit every node enforces.
+        val limits = KarmaTier.entries.map { it.postLimit }
+        assertEquals(limits.sorted(), limits)
+        assertEquals(limits.distinct(), limits)
+        assertTrue(limits.all { it <= Limits.POST_MAX_CHARS_TOP })
+        // The tier a total lands in decides the room.
+        assertEquals(Limits.POST_MAX_CHARS, KarmaTier.forTotal(99).postLimit)
+        assertEquals(1_000, KarmaTier.forTotal(500).postLimit)
+    }
+
+    @Test
+    fun theComposerSaysWhatWouldEarnMoreRoom() {
+        val us = Locale.US
+        assertEquals("Reach Silver to write up to 750 characters", KarmaMath.roomHint(KarmaTier.Bronze, us))
+        assertEquals("Reach Gold to write up to 1,000 characters", KarmaMath.roomHint(KarmaTier.Silver, us))
+        assertEquals("Reach Platinum to write up to 1,500 characters", KarmaMath.roomHint(KarmaTier.Gold, us))
+        assertEquals("Reach Diamond to write up to 2,000 characters", KarmaMath.roomHint(KarmaTier.Platinum, us))
+        // Nothing left to earn at the top.
+        assertEquals(null, KarmaMath.roomHint(KarmaTier.Diamond, us))
+    }
+
+    @Test
+    fun theLimitFollowsMyTierAndIsEnforcedOnPosting() = runTest(StandardTestDispatcher()) {
+        val b = FakeBackend(startOnboarded = true)
+        val me = b.me().feed
+        val tier = b.karma(me).tier
+        assertEquals(tier.postLimit, b.myPostLimit())
+
+        // One character over my own limit is refused, and the limit itself goes through.
+        val over = "x".repeat(b.myPostLimit() + 1)
+        val failed = runCatching { b.post(over, null, null) }.exceptionOrNull()
+        assertTrue("posting over the limit should fail, got $failed", failed != null)
+        val atLimit = "y".repeat(b.myPostLimit())
+        assertEquals(atLimit, b.post(atLimit, null, null).text)
     }
 }

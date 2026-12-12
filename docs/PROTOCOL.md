@@ -34,9 +34,10 @@ version, `seq == 0`, `prev` present iff `seq > 1` violated, any limit below,
 **non-canonical encodings** (the decoder re-encodes and requires identical
 bytes, so ids are unique), bad or malleable signatures, weak keys.
 
-Limits: post text ≤ 500 chars, non-empty unless quoting, no control
-characters except `\n`/`\t`; `root` requires `reply_to`; display name ≤ 50
-chars single line; bio ≤ 300 chars; DM envelope ≤ 12 KiB (plaintext ≤ 2000 chars).
+Limits: post text in **this wire variant** ≤ 500 chars (frozen: see "Long
+posts" below), non-empty unless quoting, no control characters except
+`\n`/`\t`; `root` requires `reply_to`; display name ≤ 50 chars single line;
+bio ≤ 300 chars; DM envelope ≤ 12 KiB (plaintext ≤ 2000 chars).
 
 ## Ingest (store)
 
@@ -123,6 +124,7 @@ Frame = 0 Hello { version: u16 (=1), heads: Vec<([u8;32], u64)>, flags: u32 }  /
       | 7 Seen { seq }                // 0.4, only to peers with Hello flags & 2
       | 8 SeenGroup { group: [u8;16], seq }  // 0.6, only to peers with Hello flags & 4
       | 9 Typing { group: Option<[u8;16]> }  // 0.7, only to peers with Hello flags & 8
+      | 10 InviteDeclined { nonce, reason: u8 }  // #130, only to a peer that knocked with a Jam link
 ```
 
 Both sides run the same symmetric state machine with **independent reader and
@@ -231,6 +233,38 @@ envelope would itself parse as an extension, so content always round-trips.
 `crates/hop-proto/tests/compat_v01.rs` embeds the frozen 0.1 decoder verbatim
 and checks this both ways (plus fuzzing with mutated and arbitrary payloads).
 Unknown future `Ext` variants likewise stay opaque on 0.2.
+
+### Long posts (karma tiers)
+
+The 0.1 `Post` variant's 500-char limit is **frozen**: raising it would make
+new posts invalid for every node already out there, and a rejected message
+breaks the author's chain for that reader. So a post longer than 500
+characters goes out as `Ext::Post` instead, exactly as a post with images
+already does, and `to_wire` picks the carrier:
+
+| Post | Wire | What an older node does |
+|---|---|---|
+| ≤ 500 chars, no images | `Post` (variant 0) | reads it as a post, as always |
+| > 500 chars, or any image | `Dm{0x02 ‖ Ext::Post}` | keeps it as an opaque `Dm` |
+
+An older node (0.1 through 0.9) **accepts, stores and relays** a long post:
+`Message::decode` checks only the frozen wire rules, which for a `Dm` are the
+envelope's size. It then tries `from_ext`, decodes the `Ext::Post`, applies
+its own 500-char limit, and gets nothing back — `from_ext` returns an
+`Option`, not an error — so the message stays the opaque `Dm` it already
+accepted. **No rejection, no crash, no broken chain**: the only loss is that
+such a node does not render it as a post.
+
+How long a post may be is a **karma tier** rule, not a wire rule
+(`hop_store::karma::Tier::post_limit`): Bronze 500, Silver 750, Gold 1,000,
+Platinum 1,500, Diamond 2,000. A node enforces the tier **only on what it
+publishes itself**. On the receiving side it enforces one global limit,
+`MAX_POST_CHARS_EXT` = 2,000 chars, and nothing about the author's tier:
+karma is computed from the messages a phone happens to hold, so it is a
+partial view of anyone far away, and a reader who had less of the author's
+feed would compute a lower tier, reject a post the author was entitled to
+write, and stall that feed. The global limit keeps the whole message within
+the 16 KiB cap and the envelope within 12 KiB.
 
 Content kinds in the store: rich posts are indexed as posts (kind 0),
 profiles as profiles (9), group messages as `GroupMsg` (12). A one-time
@@ -987,7 +1021,7 @@ messages it kept (`reindexed_ext_v5`). `compat_v01.rs` covers both messages.
 
 ## Jam `hop/jam/1`
 
-Listening to music and watching YouTube together, with a chat. A Jam is
+Watching and listening to YouTube together, with a chat. A Jam is
 fleeting: only its invite (and, at the end, an "ended" marker) is written to a
 feed; the room, its queue, player state and chat live in memory on the phones
 in it.
@@ -1190,6 +1224,23 @@ RoomKind  = 0 Chat | 1 Personal { friends_can_join }
 - **Size.** An encoded event is at most 10 KiB; long `Add`s and shuffles go
   out as several events.
 
+- **Modes (#129, #130).** Shuffle, Keep it going and Private are set on the
+  room, the same on every phone, by a `Cmd(Shuffle { order })` that carries
+  ids no track has (track ids stay below 2^30), one per mode, after the order
+  (if any): `u32::MAX − 5 + n` with n = 0 Private off, 1 Private on, 2 Shuffle
+  off, 3 Shuffle on, 4 Keep it going off, 5 Keep it going on. They count only
+  from someone with control, like any command. 0.9.0 and 0.9.1 phones apply
+  `Shuffle` by skipping ids no track has, so their queue comes out the same;
+  phones that know only Shuffle and Keep it going skip Private the same way.
+- **Private (#130).** A private room is left off friends' Live now and
+  Discover (a phone that hasn't been in it drops it once a relay record says
+  so), its chat cards posted before it went private lose Join (one posted
+  after is an invite made while private), and a member admits a `Hello` only from
+  someone the log says has been in the room, or whom this member's own phone
+  invited while it was private (`Refused(Private)` otherwise; a 0.8 joiner is
+  told `NoRoom`). People already in stay. Older members don't know the mode
+  and still admit anyone with the token.
+
 **Links.** Members keep a full mesh of `hop/jam/3` connections (≤ 32 people),
 one bi-stream of length-prefixed postcard `Frame3`s:
 
@@ -1197,6 +1248,7 @@ one bi-stream of length-prefixed postcard `Frame3`s:
 Frame3 = 0 Hello { room, proof, have: Vec<u64> }   // first frame of the dialer
        | 1 Hi { have: Vec<u64>, chat }             // answer
        | 2 Refused(Refusal3)                       // 0 NoRoom | 1 BadToken | 2 Full | 3 Ended
+                                                   // | 4 Private (#130)
        | 3 Events(Vec<Event>)                      // whatever the other side lacks; new events
        | 4 Chat(SignedChat)                        // room chat, never stored
        | 5 Ping { t_ms } | 6 Pong { t_ms, room_ms } | 7 Bye
@@ -1249,6 +1301,36 @@ host posts the same announcement again every 8 minutes while it is in the
 room, so a quiet Jam (no song yet, paused, one long video) stays on. Only
 friends can open it, so only friends of the host can join. "Show my Jams to
 friends" off: nothing is posted.
+
+**Jam links (#130).** Someone in a Jam can share it as a link:
+
+```
+code    = "hopj1." ‖ base32_lower(token)     // shared as https://hop.nareshkarthigeyan.com/j#<code>
+token   = postcard(JamLink) ‖ sig[64]        // ≤ 600 bytes, code ≤ 1024 chars
+sig     = ed25519_sign(from, "hop/jam-link/1" ‖ postcard(JamLink))
+JamLink = { from: [u8;32], room: [u8;16], id: [u8;16], title (≤ 64 chars),
+            name (≤ 50 chars, the sharer's name), relay_url: Option<String> }
+```
+
+The link carries no room token and no IP address (`relay_url` is the
+sharer's home relay, a dialing hint; a URL whose host is an IP address is
+refused). It grants nothing by itself: the phone that opens it follows nobody
+yet, stores `(from, id)` as a pending accept and sends `AcceptInvite { nonce:
+id }` to `from`. `id` is not one of `from`'s recorded invites, so `from`'s
+phone looks it up in its own links (the last 16 it made, kept on the phone):
+it lets the opener in only if `id` is its newest link for that room, it is in
+the room now, the room is not private, and it may still share it (it has
+control, or the room is a personal Jam that lets friends join). Then it
+follows the opener and replies `InviteAccepted { nonce }` as for an invite,
+and sends the room's invite card (ChatBody `JamInvite`) in their private chat;
+the opener follows back and joins with that card. Otherwise it replies
+`InviteDeclined { nonce, reason }` (1 ended, 2 the link no longer works, 3
+private; unknown codes read as 2) and the opener drops the pending accept.
+A nonce that is not a link gets no answer, as before. So a link stops working
+when the Jam ends, when its sharer makes a new one, leaves the room, loses
+control, or the room goes private (for good: once it is public again, sharing
+makes a new link). Phones without Jam links never send a link's
+id, so they never see `InviteDeclined`.
 
 **Old phones (0.8 and 0.6).** A 0.9 phone serves `hop/jam/2` and `hop/jam/1`
 too, and dials `hop/jam/3` first:
@@ -1307,7 +1389,8 @@ ChatBody = … | 30..=49 App { target: MsgId, data: bytes ≤ 4096 }   // the va
   drops them.
 - **Games** (card 32, moves 43): the card is `{"g": "ttt"|"c4"|"words"|"trivia"|"chess", ...}`
   (`day` for Hop Words, `seed` for trivia, `cw` creator-plays-white and `tc` ms per move, 0 or
-  one day, for chess). Grid moves are `{"at": cell or column}`, Hop Words `{"w": guess}`,
+  one day, for chess). Hop Words and trivia also have the content-2 ids `words2` and `trivia2`:
+  see Content version below. Grid moves are `{"at": cell or column}`, Hop Words `{"w": guess}`,
   trivia `{"q": i, "a": j}` (first answer counts), chess `{"m": "e2e4", "ply": n}` plus
   `{"draw": "offer"|"accept"|"decline"}`, `{"resign": true}` and `{"claim": "time"}`. The
   starter takes the first side; the first other mover takes the second. Moves may carry
@@ -1334,6 +1417,33 @@ ChatBody = … | 30..=49 App { target: MsgId, data: bytes ≤ 4096 }   // the va
   played in it. Duplicates show as a note opening the earlier game; Hop Words duplicates' guesses
   count in the earlier card. Stale: nothing played for 3 days (chess 7; Hop Words never).
   Abandoning a stale game is the usual `leave` (or `resign`) record. Nothing on the wire changes.
+  **Content version (0.10).** A game card's `"g"` carries the version of the bundled content it
+  was made from. Content 1 is `ttt`, `c4`, `words`, `trivia` and `chess`, all unchanged. Content
+  2 is `words2` and `trivia2`: only Hop Words and trivia have content, so the other three games
+  are always content 1 and their cards are byte-identical to before. A content-2 card also
+  carries `"v": 2`, the same `"v"` convention the playlist card and the file offer already use.
+  `"v"` is not authoritative: apps take the content version from the wire id, and a card whose
+  `"v"` disagrees with its id is unreadable. The version is in the id because apps before this
+  release read card fields with `optLong` and `optString` and silently ignore an unknown `"v"`.
+  A version field on its own would leave them computing the five questions from their old
+  40-question bank and the day's word from their old 652-word list: different questions and a
+  different word in the same game. An unknown `"g"` is the only thing an old app rejects, and
+  when it does it shows the card's fallback text, "Update Hop to play", by the card-kind rule
+  above. Move, ping and leave records are unchanged and keep the base id (`"g":"words"`,
+  `"g":"trivia"`), because content never affects a move. An older app can therefore still raise a
+  "your move" notification for a content-2 card it cannot open, and shows the card's text when
+  the user taps it. Content sets are frozen: a change to a bundled content file means a new
+  content version and a new wire id, never an edit in place, and a test pins each file's SHA-256
+  (the convention docs/AVATAR_SPEC.md already uses). Hop Words' `EPOCH` and puzzle number are
+  shared, so "Hop Words #N" means the same day for everyone, but the word for that day comes from
+  the card's content version. There is no date cutover: a new app makes content-2 cards from the
+  moment it ships, an older app cannot compute the content-2 word at all, and a date gate would
+  not make a mixed chat agree, only add a rule. In a mixed chat the older app shows "Update Hop
+  to play" and can still start a content-1 card, which new apps go on playing exactly as before.
+  Content-1 and content-2 cards for the same day are deliberately never the same game, because
+  their answers differ. Hop Words content 2 also checks guesses against the 11,423-word valid
+  list, so a guess that is not a word is refused by the keyboard and never sent. Content 1 keeps
+  accepting any five a-z letters, so an existing game replays identically on old and new apps.
 - **Live canvas** (card 33, strokes 44): strokes stream as `{"id", "i" piece index, "c" ARGB,
   "w" width in 1/10000 of the canvas, "p": [x, y, ...] in 0..10000, "e" eraser}`; pieces of one
   stroke repeat their joining point. `{"undo": id}` takes back the author's stroke; `{"clear":
@@ -1347,7 +1457,7 @@ ChatBody = … | 30..=49 App { target: MsgId, data: bytes ≤ 4096 }   // the va
   title, artist, seconds], ...], "src": YouTube playlist id or absent}`. `s` holds as many songs as
   fit in 4096 bytes, in order; `n` is the playlist's full size. A phone saving
   an incomplete card with `src` reads the whole playlist from YouTube itself. There are no records
-  on it. The message text is "Ana shared a playlist: Road trip · 24 songs" and a link that opens
+  on it. The message text is "Ana shared a playlist: Road trip · 24 videos" and a link that opens
   the songs on YouTube (`music.youtube.com/playlist?list=` or `watch_videos?video_ids=`), so older
   apps show something usable.
 - **Money lane kinds (60-79)**: a second block with exactly the same rules: 60-69 are cards,
@@ -1404,3 +1514,33 @@ and notifications locally and records a tombstone (`deleted_chats`, migration
 a timestamp at or before the tombstone are not stored again when peers resend
 them; a later re-add (newer `Welcome`) brings the group back, empty. Nothing is
 sent to the network.
+
+## Multi-device (#126)
+
+Design and rationale: `MULTI_DEVICE.md`. Formats (`hop_proto::devices`, `hop_proto::device_link`):
+
+```
+Ext = …
+    | 60 Devices { list: { version: u8 (=1), sync_key, devices: [{ key, added_ms, kind }] (≤ 4),
+                           revoked: [{ key, last_seq, at_ms }] (≤ 64), caps: u32 } }
+    | 61 DeviceSync { envelope }          // group layout v1, info "hop/devsync/1/wrap"
+    | 62 Handover { version (=1), to, at_ms }
+    | 63 HandoverCancelled { to }
+SyncPlain = { account, writer, items: Vec<postcard(SyncItem)> }   // unknown items skipped
+DM envelope version 4 = 0x04 ‖ eph ‖ n ‖ slot·n ‖ nonce ‖ body,  info "hop/dm/2/wrap",
+                        body = postcard(ChatPlain)                 // sealed to devices too
+Hello.flags & 16 = HELLO_FLAG_DEVICES
+ALPN hop/link/1: LinkFrame (Hello, Waiting, Denied, Welcome, History, HistoryDone, Ack,
+                 HandoverOffer, HandoverSeed, Ready, Have, Go, Abort, Offer, Me)
+link code    "hopd1." ‖ base32(postcard({ account, code_id[8], secret[16], relay_url, expires_ms }))
+                       // the main device shows it; the new device dials and proves with Hello
+link request "hopr1." ‖ base32(postcard({ device, secret[16], relay_url, expires_ms }))
+                       // the new device shows it; the main device dials and proves with Offer,
+                       // which the new device checks against the dialer's own node key, then
+                       // answers Me{name, kind}. Uppercased for the QR (alphanumeric mode).
+offer    = keyed_blake3(key = derive_key("hop/link/1/offer", secret), device ‖ account)
+rconfirm = u32_le(derive_key("hop/link/1/rconfirm", secret ‖ device ‖ account)[..4]) % 1_000_000
+```
+
+0.9.1 keeps ext 60-69 as opaque `Dm` content and skips DM version 4
+(`tests/compat_devices.rs`).

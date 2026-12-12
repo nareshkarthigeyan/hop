@@ -191,7 +191,7 @@ class JamShowcaseTest : ScreenshotTest() {
                     HopTopBar(maya.name, onBack = {})
                     Column(Modifier.padding(horizontal = 16.dp)) {
                         // Two earlier Jams, folded into one quiet line.
-                        JamsEndedRow(2, now - 26 * 3_600_000L, emptyList())
+                        JamsEndedRow(2, now - 26 * 3_600_000L, listOf(4, 7).map { social.hop.jam.JamLog("l$it", live.chat, live.title, now, now, emptyList(), songs = it) })
                         Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.CenterEnd) {
                             JamInviteCard(item, invite)
                         }

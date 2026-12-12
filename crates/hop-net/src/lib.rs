@@ -173,6 +173,17 @@ pub enum NetEvent {
     InviteAccepted { peer: PublicKey },
     /// We accepted `inviter`'s invite and they confirmed.
     InviteConfirmed { inviter: PublicKey },
+    /// #130: `peer` sent an invite nonce that isn't one of my invites: maybe
+    /// one of my Jam links. Answer with [`Net::confirm_invite`] or
+    /// [`Net::decline_invite`], or not at all.
+    InviteKnock { peer: PublicKey, nonce: [u8; 16] },
+    /// #130: `inviter` turned my knock with `nonce` down (`reason`: a
+    /// `hop_proto::jam_link::LinkRefusal` code).
+    InviteDeclined {
+        inviter: PublicKey,
+        nonce: [u8; 16],
+        reason: u8,
+    },
     /// A requested blob is now held locally.
     BlobReady { hash: [u8; 32] },
     /// A call changed state.
@@ -229,13 +240,7 @@ impl Net {
         identity: &Identity,
         cfg: NetConfig,
     ) -> Result<Net, NetError> {
-        let secret = SecretKey::from_bytes(&identity.seed());
         let lookup = cfg.shared_lookup.clone().unwrap_or_default();
-        let mut builder = if cfg.n0_discovery {
-            Endpoint::builder(presets::N0)
-        } else {
-            Endpoint::builder(presets::Minimal)
-        };
         let mut alpns = vec![
             hop_proto::wire::ALPN.to_vec(),
             hop_proto::blob::ALPN.to_vec(),
@@ -244,6 +249,8 @@ impl Net {
             hop_proto::call::PRESENCE_ALPN.to_vec(),
             // money lane (#94): direct file transfer between friends
             hop_proto::file::ALPN.to_vec(),
+            // multi-device (#126): pairing a new device
+            hop_proto::device_link::ALPN.to_vec(),
         ];
         // jam: listen and watch together; hop/jam/3 (0.9, hostless) first, then
         // hop/jam/2 (0.7) and hop/jam/1, which a 0.9 phone answers as a bridge.
@@ -254,37 +261,7 @@ impl Net {
             alpns.push(hop_proto::jam::ALPN_V2.to_vec());
         }
         alpns.push(hop_proto::jam::ALPN.to_vec());
-        builder = builder
-            .secret_key(secret)
-            .alpns(alpns)
-            .address_lookup(lookup.clone());
-        builder = match &cfg.relay {
-            RelayChoice::Disabled => builder.relay_mode(RelayMode::Disabled),
-            RelayChoice::Default => builder.relay_mode(RelayMode::Default),
-            RelayChoice::Custom(urls) => {
-                let parsed: Vec<iroh::RelayUrl> =
-                    urls.iter().filter_map(|u| u.parse().ok()).collect();
-                if parsed.is_empty() {
-                    builder.relay_mode(RelayMode::Default)
-                } else {
-                    builder.relay_mode(RelayMode::custom(parsed))
-                }
-            }
-        };
-        if cfg.mdns {
-            builder =
-                builder.address_lookup(iroh_mdns_address_lookup::MdnsAddressLookup::builder());
-        }
-        if let Some(addr) = cfg.bind_addr {
-            builder = builder
-                .clear_ip_transports()
-                .bind_addr(addr)
-                .map_err(|e| NetError::Bind(e.to_string()))?;
-        }
-        let endpoint = builder
-            .bind()
-            .await
-            .map_err(|e| NetError::Bind(e.to_string()))?;
+        let endpoint = bind_endpoint(identity, &cfg, &lookup, alpns).await?;
 
         let (shared, fetch_rx) =
             Shared::new(store, blobs, identity.public(), cfg, endpoint, lookup)?;
@@ -302,6 +279,16 @@ impl Net {
 
     pub fn me(&self) -> PublicKey {
         self.shared.me
+    }
+
+    /// multi-device (#126): incoming `hop/link/1` connections from now on (replaces an
+    /// earlier receiver).
+    pub fn link_incoming(
+        &self,
+    ) -> tokio::sync::mpsc::UnboundedReceiver<iroh::endpoint::Connection> {
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        *shared::lock(&self.shared.link_tx) = Some(tx);
+        rx
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<NetEvent> {
@@ -366,6 +353,16 @@ impl Net {
 
     pub fn accept_invite(&self, inviter: PublicKey, nonce: [u8; 16]) {
         self.shared.accept_invite(inviter, nonce);
+    }
+
+    /// #130: lets `peer` in after its [`NetEvent::InviteKnock`] (I follow it and confirm).
+    pub fn confirm_invite(&self, peer: PublicKey, nonce: [u8; 16]) {
+        self.shared.confirm_invite(peer, nonce);
+    }
+
+    /// #130: turns `peer`'s knock down, saying why (a `LinkRefusal` code).
+    pub fn decline_invite(&self, peer: PublicKey, nonce: [u8; 16], reason: u8) {
+        self.shared.decline_invite(peer, nonce, reason);
     }
 
     /// Deliver a DM hint directly if connected to `to`.
@@ -549,6 +546,29 @@ impl Net {
         }
     }
 
+    /// Tests: the phone goes silent without a word, as an app frozen in the
+    /// background or a network gone without a close does: the room stops
+    /// reading, writing, ticking and answering, but its links stay open.
+    /// `false` thaws it.
+    pub fn jam_freeze(&self, frozen: bool) {
+        self.shared
+            .jams
+            .frozen
+            .store(frozen, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// Before a restart: takes the 0.9 room I am in out of this network,
+    /// without a word, to carry on in the next one ([`Net::jam_resume`]).
+    /// None when I am in no room or in a 0.8 one.
+    pub fn jam_detach(&self) -> Option<jam_mesh::JamCarry> {
+        self.shared.mesh_detach()
+    }
+
+    /// After a restart: carries on in the room [`Net::jam_detach`] took out.
+    pub fn jam_resume(&self, carry: jam_mesh::JamCarry) -> Result<jam::JamSnapshot, String> {
+        self.shared.mesh_resume(carry)
+    }
+
     /// Events of the room I am in, read from a feed (the relay).
     pub fn jam_relay_in(
         &self,
@@ -601,6 +621,12 @@ impl Net {
     /// Hosting: hands the host role to `to` and stays in the room as a member.
     pub fn jam_make_host(&self, to: PublicKey) -> Result<(), String> {
         self.shared.jam_make_host(to)
+    }
+
+    /// #130: while the room I am in is private, this phone lets `who` in
+    /// (people I invited). No effect while it is public.
+    pub fn jam_allow(&self, who: &[PublicKey]) {
+        self.shared.mesh_allow(who)
     }
 
     /// Says "still here" in the 0.9 room I am in (see `jam_mesh`); false
@@ -746,6 +772,28 @@ fn call_id(s: &str) -> Result<hop_proto::call::CallId, String> {
 pub struct NetHandle(Arc<Shared>);
 
 impl NetHandle {
+    /// multi-device (#126): dials `peer` on `alpn` from this node's endpoint. `addr` is a
+    /// dialing hint (a scanned link request code's relay URL), used when discovery has not
+    /// published the peer yet; nothing is remembered about `peer` afterwards, so a device
+    /// that is never approved leaves nothing behind.
+    pub async fn connect_alpn(
+        &self,
+        peer: PublicKey,
+        alpn: &[u8],
+        addr: Option<&InviteAddr>,
+        timeout: Duration,
+    ) -> Option<iroh::endpoint::Connection> {
+        let id = iroh::PublicKey::from_bytes(peer.as_bytes()).ok()?;
+        let target = match addr {
+            Some(a) => to_endpoint_addr(&peer, a)?,
+            None => EndpointAddr::new(id),
+        };
+        tokio::time::timeout(timeout, self.0.endpoint.connect(target, alpn))
+            .await
+            .ok()?
+            .ok()
+    }
+
     /// Dials `peer` once on the sync ALPN and reports the handshake time,
     /// without registering a sync connection (pub health checks).
     pub async fn probe(&self, peer: PublicKey, timeout: Duration) -> Option<Duration> {
@@ -764,6 +812,141 @@ impl NetHandle {
         conn.close(0u32.into(), b"probe");
         Some(rtt)
     }
+}
+
+/// An endpoint with `identity`'s key, configured like the network's.
+async fn bind_endpoint(
+    identity: &Identity,
+    cfg: &NetConfig,
+    lookup: &MemoryLookup,
+    alpns: Vec<Vec<u8>>,
+) -> Result<Endpoint, NetError> {
+    let secret = SecretKey::from_bytes(&identity.seed());
+    let mut builder = if cfg.n0_discovery {
+        Endpoint::builder(presets::N0)
+    } else {
+        Endpoint::builder(presets::Minimal)
+    };
+    builder = builder
+        .secret_key(secret)
+        .alpns(alpns)
+        .address_lookup(lookup.clone());
+    builder = match &cfg.relay {
+        RelayChoice::Disabled => builder.relay_mode(RelayMode::Disabled),
+        RelayChoice::Default => builder.relay_mode(RelayMode::Default),
+        RelayChoice::Custom(urls) => {
+            let parsed: Vec<iroh::RelayUrl> = urls.iter().filter_map(|u| u.parse().ok()).collect();
+            if parsed.is_empty() {
+                builder.relay_mode(RelayMode::Default)
+            } else {
+                builder.relay_mode(RelayMode::custom(parsed))
+            }
+        }
+    };
+    if cfg.mdns {
+        builder = builder.address_lookup(iroh_mdns_address_lookup::MdnsAddressLookup::builder());
+    }
+    if let Some(addr) = cfg.bind_addr {
+        builder = builder
+            .clear_ip_transports()
+            .bind_addr(addr)
+            .map_err(|e| NetError::Bind(e.to_string()))?;
+    }
+    builder
+        .bind()
+        .await
+        .map_err(|e| NetError::Bind(e.to_string()))
+}
+
+/// multi-device (#126): a new device's one-off connection to the main device it is linking
+/// to, before it runs a network of its own. The endpoint closes when the connection is
+/// dropped and `endpoint` with it.
+pub async fn link_dial(
+    identity: &Identity,
+    cfg: &NetConfig,
+    target: PublicKey,
+    relay_url: Option<&str>,
+    timeout: Duration,
+) -> Result<(Endpoint, iroh::endpoint::Connection), NetError> {
+    let lookup = cfg.shared_lookup.clone().unwrap_or_default();
+    let endpoint = bind_endpoint(
+        identity,
+        cfg,
+        &lookup,
+        vec![hop_proto::device_link::ALPN.to_vec()],
+    )
+    .await?;
+    let addr = to_endpoint_addr(
+        &target,
+        &InviteAddr {
+            relay_url: relay_url.map(str::to_string),
+            direct: Vec::new(),
+        },
+    )
+    .ok_or_else(|| NetError::Bind("bad device key".into()))?;
+    let conn = tokio::time::timeout(
+        timeout,
+        endpoint.connect(addr, hop_proto::device_link::ALPN),
+    )
+    .await
+    .map_err(|_| NetError::Bind("timed out reaching your other device".into()))?
+    .map_err(|e| NetError::Bind(e.to_string()))?;
+    Ok((endpoint, conn))
+}
+
+/// multi-device (#126): the new device's one-off endpoint, waiting for the main device to
+/// dial it on `hop/link/1` (the reversed link flow, where the new device shows the code).
+/// Mirrors [`link_dial`]. Read the address to put in the request code off the returned
+/// endpoint with [`to_invite_addr`]; close the endpoint when the link is done.
+pub async fn link_listen(identity: &Identity, cfg: &NetConfig) -> Result<Endpoint, NetError> {
+    let lookup = cfg.shared_lookup.clone().unwrap_or_default();
+    let endpoint = bind_endpoint(
+        identity,
+        cfg,
+        &lookup,
+        vec![hop_proto::device_link::ALPN.to_vec()],
+    )
+    .await?;
+    // With a shared address book (tests, the simulator) there is no discovery to publish to,
+    // so register ourselves the way `Shared::publish_own_addr` does or nobody can find us.
+    if cfg.shared_lookup.is_some() {
+        let addr = endpoint.addr();
+        if !addr.is_empty() {
+            lookup.add_endpoint_info(addr);
+        }
+    }
+    Ok(endpoint)
+}
+
+/// How long a dialer gets to finish its handshake once it has arrived. Its own bound, not the
+/// caller's `timeout`: that one is a polling interval, and a QUIC handshake through a relay
+/// takes longer than a poll.
+const LINK_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// multi-device (#126): the next connection to a [`link_listen`] endpoint, or `Ok(None)` when
+/// `timeout` passes with nobody dialing.
+///
+/// Nobody dialing is an ordinary outcome, not an error, because the endpoint stays bound
+/// either way: a caller can poll with a short `timeout` and keep waiting on the same endpoint,
+/// instead of rebinding, which costs a dialer in flight its connection and makes the device
+/// unreachable until discovery has republished it.
+pub async fn link_accept(
+    endpoint: &Endpoint,
+    timeout: Duration,
+) -> Result<Option<iroh::endpoint::Connection>, NetError> {
+    let waiting = |e: &str| NetError::Bind(e.to_string());
+    let Ok(incoming) = tokio::time::timeout(timeout, endpoint.accept()).await else {
+        return Ok(None);
+    };
+    let incoming = incoming.ok_or_else(|| waiting("this device stopped waiting"))?;
+    let accepting = incoming
+        .accept()
+        .map_err(|e| NetError::Bind(e.to_string()))?;
+    let conn = tokio::time::timeout(LINK_HANDSHAKE_TIMEOUT, accepting)
+        .await
+        .map_err(|_| waiting("your other device stopped answering"))?
+        .map_err(|e| NetError::Bind(e.to_string()))?;
+    Ok(Some(conn))
 }
 
 pub fn to_invite_addr(addr: &EndpointAddr) -> InviteAddr {

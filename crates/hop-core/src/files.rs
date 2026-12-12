@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
-use hop_net::{FileConn, FileFetchError, FileSource};
+use hop_net::{FileFetchError, FileSource};
 use hop_proto::PublicKey;
 use hop_proto::file::{
     CAP_ZSTD, CHUNK_RAW, CHUNK_ZSTD, FileOffer, FilePart, FileResponse, HEAD_BYTES, chunk_count,
@@ -40,8 +40,12 @@ use crate::views::hex;
 pub const OFFER_KIND: u8 = 62;
 /// An answer on an offer card: `{"a":"accept"|"decline"|"done"|"cancel"}`.
 pub const ANSWER_KIND: u8 = 72;
-/// Chunks fetched at once.
+/// Most chunks asked for at once.
 const PARALLEL: usize = 4;
+/// Chunks asked for at once are what the path moves in this long (at least one).
+const WINDOW: Duration = Duration::from_secs(30);
+/// How often a download looks at its speed to ask for more at once.
+const WINDOW_TICK: Duration = Duration::from_millis(250);
 /// Progress events at most this often per transfer.
 const EVENT_GAP: Duration = Duration::from_millis(250);
 
@@ -116,28 +120,61 @@ impl State {
     }
 }
 
-/// Bytes per second over the last few seconds.
+/// Bytes per second over about the last 5 s, and since the piece before the last when pieces
+/// come further apart (a sender hears of whole chunks, seconds apart on a slow path). A burst
+/// after a quiet spell is spread over the quiet spell.
 #[derive(Default)]
-struct Rate(VecDeque<(Instant, u64)>);
+struct Rate {
+    since: Option<Instant>,
+    samples: VecDeque<(Instant, u64)>,
+}
 
 impl Rate {
+    const SPAN: Duration = Duration::from_secs(5);
+    /// Nothing for this long: 0.
+    const QUIET: Duration = Duration::from_secs(30);
+
     fn add(&mut self, n: u64) {
-        let now = Instant::now();
-        self.0.push_back((now, n));
-        while self
-            .0
-            .front()
-            .is_some_and(|(t, _)| now.duration_since(*t) > Duration::from_secs(3))
-        {
-            self.0.pop_front();
+        self.add_at(Instant::now(), n);
+    }
+
+    fn add_at(&mut self, now: Instant, n: u64) {
+        self.since.get_or_insert(now);
+        self.samples.push_back((now, n));
+        // Kept: the pieces of the last 5 s, the one before them, and the last two.
+        while self.samples.len() > 2 && now.duration_since(self.samples[1].0) >= Self::SPAN {
+            self.samples.pop_front();
         }
     }
+
     fn per_sec(&self) -> u64 {
-        let Some((first, _)) = self.0.front() else {
+        self.per_sec_at(Instant::now())
+    }
+
+    fn per_sec_at(&self, now: Instant) -> u64 {
+        let (Some(since), Some((last, _))) = (self.since, self.samples.back()) else {
             return 0;
         };
-        let span = first.elapsed().as_secs_f64().max(0.5);
-        (self.0.iter().map(|(_, n)| *n).sum::<u64>() as f64 / span) as u64
+        if now.duration_since(*last) > Self::QUIET {
+            return 0;
+        }
+        // A piece's bytes were on their way since the piece before it, so the pieces counted
+        // are those after `from`, over the time since `from`.
+        let older = self
+            .samples
+            .iter()
+            .rev()
+            .find(|(t, _)| now.duration_since(*t) >= Self::SPAN)
+            .map(|(t, _)| *t);
+        let before_last = self.samples.iter().rev().nth(1).map(|(t, _)| *t);
+        let from = older.unwrap_or(since).min(before_last.unwrap_or(since));
+        let bytes: u64 = self
+            .samples
+            .iter()
+            .filter(|(t, _)| *t > from)
+            .map(|(_, n)| n)
+            .sum();
+        (bytes as f64 / now.duration_since(from).as_secs_f64().max(1.0)) as u64
     }
 }
 
@@ -152,6 +189,9 @@ struct Transfer {
     /// Incoming: chunks verified and written.
     have: Vec<bool>,
     done: u64,
+    /// Incoming: bytes of chunks still on their way (shown as progress; dropped with an
+    /// attempt that fails).
+    arriving: u64,
     rate: Rate,
     direct: Option<bool>,
     error: Option<String>,
@@ -178,7 +218,7 @@ impl Transfer {
             name: self.offer.name.clone(),
             size: self.offer.size,
             mime: self.offer.mime.clone(),
-            done: self.done.min(self.offer.size),
+            done: (self.done + self.arriving).min(self.offer.size),
             bytes_per_sec: if self.state == State::Active {
                 self.rate.per_sec()
             } else {
@@ -349,6 +389,7 @@ impl Files {
                     manifest,
                     have,
                     done: if incoming { done } else { 0 },
+                    arriving: 0,
                     rate: Rate::default(),
                     direct: None,
                     error: v.get("error").and_then(|x| x.as_str()).map(String::from),
@@ -392,6 +433,15 @@ impl Files {
         if send && let Some(n) = self.node() {
             n.emit(vec![HopEvent::FileTransfer { id: hex(id) }]);
         }
+    }
+
+    /// `n` more bytes of a chunk arrived (counted in the speed as they come).
+    fn arriving(&self, id: &[u8; 32], n: usize) {
+        if let Some(t) = lock(&self.all).get_mut(id) {
+            t.arriving += n as u64;
+            t.rate.add(n as u64);
+        }
+        self.event(id, false);
     }
 
     fn save(&self, id: &[u8; 32]) {
@@ -654,25 +704,40 @@ impl FileSource for Files {
                     self.event(offer, true);
                     return Err(FileResponse::Unavailable);
                 }
-                let raw = bytes.len() as u64;
                 let bytes = if matches!(part, FilePart::ChunkZ(_)) {
                     encode_chunk(&bytes, compress)
                 } else {
                     bytes
                 };
-                if let Some(t) = lock(&self.all).get_mut(offer) {
-                    t.done += raw;
-                    t.wire += bytes.len() as u64;
-                    t.rate.add(raw);
-                    if t.state == State::Offered || t.state == State::Waiting {
-                        t.state = State::Active;
-                    }
+                if let Some(t) = lock(&self.all).get_mut(offer)
+                    && (t.state == State::Offered || t.state == State::Waiting)
+                {
+                    t.state = State::Active;
                 }
                 self.event(offer, false);
                 bytes
             }
         };
         Ok(bytes)
+    }
+
+    fn delivered(&self, who: &PublicKey, offer: &[u8; 32], part: FilePart, bytes: usize) {
+        let (FilePart::Chunk(i) | FilePart::ChunkZ(i)) = part else {
+            return;
+        };
+        {
+            let mut all = lock(&self.all);
+            let Some(t) = all.get_mut(offer).filter(|t| !t.incoming && t.peer == *who) else {
+                return;
+            };
+            let Some((a, b)) = t.offer.chunk_range(i as u64) else {
+                return;
+            };
+            t.done += b - a;
+            t.wire += bytes as u64;
+            t.rate.add(b - a);
+        }
+        self.event(offer, false);
     }
 }
 
@@ -695,6 +760,22 @@ fn file_from_fd(_fd: i32) -> Result<File, HopError> {
 impl HopNode {
     fn files(&self) -> &Arc<Files> {
         &self.inner.files
+    }
+
+    fn file_reopen_file(&self, id: String, f: File) -> Result<FileTransferView, HopError> {
+        let id = unhex32(&id).ok_or(HopError::NotFound)?;
+        let resume = {
+            let mut all = lock(&self.files().all);
+            let t = all.get_mut(&id).ok_or(HopError::NotFound)?;
+            t.file = Some(Arc::new(Mutex::new(f)));
+            let resume = t.incoming && t.interrupted;
+            t.interrupted = false;
+            resume
+        };
+        if resume {
+            self.file_start(id);
+        }
+        self.file_view(&id)
     }
 
     fn file_peer(&self, chat: &str) -> Result<PublicKey, HopError> {
@@ -764,6 +845,7 @@ impl HopNode {
             manifest: Some(Arc::new(manifest)),
             have: Vec::new(),
             done: 0,
+            arriving: 0,
             rate: Rate::default(),
             direct: None,
             error: None,
@@ -860,6 +942,7 @@ impl HopNode {
                             manifest: None,
                             have: vec![false; n],
                             done: 0,
+                            arriving: 0,
                             rate: Rate::default(),
                             direct: None,
                             error: None,
@@ -931,7 +1014,12 @@ impl HopNode {
         self.block_on(async move {
             let conn = handle.file_connect(peer).await.map_err(net_err)?;
             let head = conn
-                .fetch(offer.id, FilePart::Head, max_len(&offer, FilePart::Head))
+                .fetch(
+                    offer.id,
+                    FilePart::Head,
+                    max_len(&offer, FilePart::Head),
+                    |_| {},
+                )
                 .await
                 .map_err(net_err);
             conn.close();
@@ -974,9 +1062,17 @@ enum Outcome {
 
 /// Downloads incoming transfer `id` until it's done, failed or stopped, reconnecting after drops.
 async fn download(files: Arc<Files>, net: hop_net::NetHandle, id: [u8; 32]) {
-    let mut backoff = Duration::from_secs(1);
+    const FIRST_BACKOFF: Duration = Duration::from_secs(1);
+    let mut backoff = FIRST_BACKOFF;
+    let done = |files: &Files| lock(&files.all).get(&id).map_or(0, |t| t.done);
     loop {
-        match attempt(&files, &net, id).await {
+        let before = done(&files);
+        let outcome = attempt(&files, &net, id).await;
+        // An attempt that got chunks in was worth it: the next one comes as quickly.
+        if done(&files) > before {
+            backoff = FIRST_BACKOFF;
+        }
+        match outcome {
             Outcome::Done => break,
             Outcome::Stop(state, why) => {
                 if let Some(t) = lock(&files.all).get_mut(&id) {
@@ -1054,40 +1150,45 @@ async fn attempt(files: &Arc<Files>, net: &hop_net::NetHandle, id: [u8; 32]) -> 
         }
         Err(e) => return Outcome::Retry(format!("{e:?}")),
     };
+    // The manifest (unless we have it) and whether the sender can compress, both at once. An
+    // older sender can't read the question about compressing and drops it: then raw.
+    let had_manifest = manifest.is_some();
+    let caps = conn.fetch(id, FilePart::Caps, max_len(&offer, FilePart::Caps), |_| {});
+    let fetch_manifest = async {
+        match manifest {
+            Some(m) => Ok(m),
+            None => conn
+                .fetch(id, FilePart::Manifest, offer.manifest_len(), |_| {})
+                .await
+                .map(Arc::new),
+        }
+    };
+    let (caps, manifest) = tokio::join!(caps, fetch_manifest);
+    let zstd = matches!(caps, Ok(caps) if caps.first().is_some_and(|c| c & CAP_ZSTD != 0));
     let manifest = match manifest {
-        Some(m) => m,
-        None => match conn
-            .fetch(id, FilePart::Manifest, offer.manifest_len())
-            .await
+        Ok(m)
+            if m.len() == offer.manifest_len()
+                && blake3::hash(&m).as_bytes() == &offer.manifest =>
         {
-            Ok(m)
-                if m.len() == offer.manifest_len()
-                    && blake3::hash(&m).as_bytes() == &offer.manifest =>
-            {
-                let m = Arc::new(m);
+            if !had_manifest {
                 if let Some(t) = lock(&files.all).get_mut(&id) {
                     t.manifest = Some(m.clone());
                 }
                 files.save(&id);
-                m
             }
-            Ok(_) => {
-                return Outcome::Stop(State::Failed, "Their file didn't match its offer".into());
-            }
-            Err(FileFetchError::Refused) => {
-                return Outcome::Stop(
-                    State::Failed,
-                    "They aren't offering that file any more".into(),
-                );
-            }
-            Err(e) => return Outcome::Retry(format!("{e:?}")),
-        },
+            m
+        }
+        Ok(_) => {
+            return Outcome::Stop(State::Failed, "Their file didn't match its offer".into());
+        }
+        Err(FileFetchError::Refused) => {
+            return Outcome::Stop(
+                State::Failed,
+                "They aren't offering that file any more".into(),
+            );
+        }
+        Err(e) => return Outcome::Retry(format!("{e:?}")),
     };
-    // Can the sender compress? An older one can't read the question and drops it: then raw.
-    let zstd = matches!(
-        conn.fetch(id, FilePart::Caps, max_len(&offer, FilePart::Caps)).await,
-        Ok(caps) if caps.first().is_some_and(|c| c & CAP_ZSTD != 0)
-    );
     if let Some(t) = lock(&files.all).get_mut(&id) {
         t.state = State::Active;
         t.direct = Some(conn.is_direct());
@@ -1110,16 +1211,19 @@ async fn attempt(files: &Arc<Files>, net: &hop_net::NetHandle, id: [u8; 32]) -> 
     let mut running = tokio::task::JoinSet::new();
     let mut last_save = Instant::now();
     type Fetched = (u64, Result<(Vec<u8>, u64), FileFetchError>);
-    let spawn = |running: &mut tokio::task::JoinSet<Fetched>, i: u64, conn: &FileConn| {
+    let spawn = |running: &mut tokio::task::JoinSet<Fetched>, i: u64| {
         let conn = conn.clone();
         let o = offer.clone();
+        let files = files.clone();
         running.spawn(async move {
             let part = if zstd {
                 FilePart::ChunkZ(i as u32)
             } else {
                 FilePart::Chunk(i as u32)
             };
-            let got = conn.fetch(o.id, part, max_len(&o, part)).await;
+            let got = conn
+                .fetch(o.id, part, max_len(&o, part), |n| files.arriving(&id, n))
+                .await;
             let res = match got {
                 Ok(payload) if zstd => {
                     let wire = payload.len() as u64;
@@ -1141,14 +1245,29 @@ async fn attempt(files: &Arc<Files>, net: &hop_net::NetHandle, id: [u8; 32]) -> 
             (i, res)
         });
     };
-    for _ in 0..PARALLEL {
-        if let Some(i) = queue.next() {
-            spawn(&mut running, i, &conn);
-        }
-    }
+    let mut tick = tokio::time::interval(WINDOW_TICK);
     let mut failure: Option<Outcome> = None;
-    while let Some(done) = running.join_next().await {
-        let Ok((i, res)) = done else { continue };
+    loop {
+        // Keep as many chunks asked for as the path moves in WINDOW: on a fast path that's
+        // PARALLEL, on a slow one fewer, so no answer waits behind others long enough for an
+        // older sender to give up on it (it allowed 60 s per answer).
+        if failure.is_none() {
+            let rate = lock(&files.all).get(&id).map_or(0, |t| t.rate.per_sec());
+            let window = (rate * WINDOW.as_secs() / offer.chunk as u64).clamp(1, PARALLEL as u64);
+            while (running.len() as u64) < window
+                && let Some(i) = queue.next()
+            {
+                spawn(&mut running, i);
+            }
+        }
+        if running.is_empty() {
+            break;
+        }
+        let done = tokio::select! {
+            d = running.join_next() => d,
+            _ = tick.tick() => continue,
+        };
+        let Some(Ok((i, res))) = done else { continue };
         match res {
             Ok((bytes, wire)) => {
                 let Some((a, b)) = offer.chunk_range(i) else {
@@ -1174,19 +1293,14 @@ async fn attempt(files: &Arc<Files>, net: &hop_net::NetHandle, id: [u8; 32]) -> 
                         *h = true;
                     }
                     t.done += n;
+                    t.arriving = t.arriving.saturating_sub(wire);
                     t.wire += wire;
-                    t.rate.add(n);
                     t.direct = Some(conn.is_direct());
                 }
                 files.event(&id, false);
                 if last_save.elapsed() > Duration::from_secs(1) {
                     files.save(&id);
                     last_save = Instant::now();
-                }
-                if failure.is_none()
-                    && let Some(next) = queue.next()
-                {
-                    spawn(&mut running, next, &conn);
                 }
             }
             Err(FileFetchError::Refused) => {
@@ -1216,6 +1330,10 @@ async fn attempt(files: &Arc<Files>, net: &hop_net::NetHandle, id: [u8; 32]) -> 
         }
     }
     conn.close();
+    // Pieces of chunks that didn't finish are asked for again next time.
+    if let Some(t) = lock(&files.all).get_mut(&id) {
+        t.arriving = 0;
+    }
     files.save(&id);
     if let Some(f) = failure {
         return f;
@@ -1299,20 +1417,22 @@ impl HopNode {
     /// money lane: hands a transfer its file again after a restart (the original for an
     /// offer, the destination for a download), and resumes it unless it was paused.
     pub fn file_reopen(&self, id: String, fd: i32) -> Result<FileTransferView, HopError> {
-        let f = file_from_fd(fd)?;
-        let id = unhex32(&id).ok_or(HopError::NotFound)?;
-        let resume = {
-            let mut all = lock(&self.files().all);
-            let t = all.get_mut(&id).ok_or(HopError::NotFound)?;
-            t.file = Some(Arc::new(Mutex::new(f)));
-            let resume = t.incoming && t.interrupted;
-            t.interrupted = false;
-            resume
-        };
-        if resume {
-            self.file_start(id);
-        }
-        self.file_view(&id)
+        self.file_reopen_file(id, file_from_fd(fd)?)
+    }
+
+    /// money lane: [Self::file_reopen] with the file at `path` (desktop): the original for an
+    /// offer (read), the destination for a download (read and write).
+    pub fn file_reopen_path(&self, id: String, path: String) -> Result<FileTransferView, HopError> {
+        let key = unhex32(&id).ok_or(HopError::NotFound)?;
+        let incoming = lock(&self.files().all)
+            .get(&key)
+            .ok_or(HopError::NotFound)?
+            .incoming;
+        let f = std::fs::OpenOptions::new()
+            .read(true)
+            .write(incoming)
+            .open(path)?;
+        self.file_reopen_file(id, f)
     }
 
     /// money lane: pauses a transfer (mine or theirs). Nothing is lost.
@@ -1531,6 +1651,39 @@ mod tests {
     }
 
     #[test]
+    fn speed_is_steady_on_slow_and_bursty_paths() {
+        let t0 = Instant::now();
+        let at = |ms: u64| t0 + Duration::from_millis(ms);
+        // A receiver on a 40 KB/s path hears of 64 KiB every 1.6 s.
+        let mut r = Rate::default();
+        for i in 0..10 {
+            r.add_at(at(i * 1600), 64 << 10);
+        }
+        let v = r.per_sec_at(at(9 * 1600 + 100));
+        assert!((32_000..=48_000).contains(&v), "{v}");
+        // A sender on that path hears of a 256 KiB chunk every 6.5 s: never 0 in between.
+        let mut r = Rate::default();
+        for i in 0..4 {
+            r.add_at(at(i * 6500), 256 << 10);
+        }
+        for ms in [19_600, 22_000, 25_900] {
+            let v = r.per_sec_at(at(ms));
+            assert!((15_000..=45_000).contains(&v), "{ms}: {v}");
+        }
+        // Quiet for 30 s: nothing moves.
+        assert_eq!(r.per_sec_at(at(19_500 + 30_100)), 0);
+        // A relay holds bytes back for 10 s, then lets 256 KiB through in 0.3 s: that is
+        // 25 KB/s, not 0.8 MB/s.
+        let mut r = Rate::default();
+        r.add_at(at(0), 64 << 10);
+        for i in 0..4 {
+            r.add_at(at(10_000 + i * 100), 64 << 10);
+        }
+        let v = r.per_sec_at(at(10_300));
+        assert!(v <= 60_000, "{v}");
+    }
+
+    #[test]
     fn hashing_matches_the_chunks() {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("f");
@@ -1539,10 +1692,11 @@ mod tests {
         let mut f = File::open(&p).unwrap();
         let chunk = chunk_size_for(data.len() as u64);
         let (m, root, head) = hash_file(&mut f, data.len() as u64, chunk).unwrap();
-        assert_eq!(m.len(), 3 * 32);
+        let chunks = data.len().div_ceil(chunk as usize) as u64;
+        assert_eq!(m.len() as u64, chunks * 32);
         assert_eq!(&root, blake3::hash(&data).as_bytes());
         assert_eq!(&head, blake3::hash(&data[..HEAD_BYTES]).as_bytes());
-        for i in 0..3u64 {
+        for i in 0..chunks {
             let a = (i * chunk as u64) as usize;
             let b = (a + chunk as usize).min(data.len());
             assert!(chunk_ok(&m, i, &data[a..b]));

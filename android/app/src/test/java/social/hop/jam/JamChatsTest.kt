@@ -30,6 +30,13 @@ class JamChatsTest {
     }
 
     @Test
+    fun aJamMadePrivateIsNotTheChatsJam() {
+        val private = card("2", false).let { it.copy(jam = it.jam!!.copy(isPrivate = true)) }
+        assertNull("#130: it can't be joined from here", JamChats.active(listOf(card("1", false), private)))
+        assertEquals("3", JamChats.active(listOf(private, card("3", false)))?.id)
+    }
+
+    @Test
     fun startingJoinsUnlessItEnded() {
         assertTrue(JamChats.startInstead("this Jam has ended", mine = false))
         assertFalse("a host out of reach may come back", JamChats.startInstead("couldn't reach this Jam. Try again in a moment", mine = false))

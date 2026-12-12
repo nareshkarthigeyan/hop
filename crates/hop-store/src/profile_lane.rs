@@ -160,6 +160,29 @@ fn open_birthday(tx: &Connection, owner: &PublicKey) -> Result<bool> {
     Ok(true)
 }
 
+/// multi-device (#126): epoch keys of `owner` that my main device passed on (a linked device
+/// can't open grants sealed to the account). Opens what was waiting for them.
+pub(crate) fn add_epoch_keys(
+    tx: &Connection,
+    owner: &PublicKey,
+    keys: &[hop_proto::friend_keys::EpochKey],
+    out: &mut Ingested,
+) -> Result<()> {
+    for k in keys {
+        tx.execute(
+            "INSERT OR IGNORE INTO friend_keys (owner, epoch, key) VALUES (?1, ?2, ?3)",
+            params![&owner.0[..], k.epoch as i64, &k.key[..]],
+        )?;
+    }
+    if open_birthday(tx, owner)? {
+        out.profile_changed = true;
+    }
+    for k in keys {
+        open_waiting(tx, owner, k.epoch, out)?;
+    }
+    Ok(())
+}
+
 /// Opens `owner`'s private photos of `epoch` that were waiting for its key.
 fn open_waiting(tx: &Connection, owner: &PublicKey, epoch: u32, out: &mut Ingested) -> Result<()> {
     let Some(key) = epoch_key(tx, owner, epoch)? else {

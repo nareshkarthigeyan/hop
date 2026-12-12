@@ -172,6 +172,11 @@ class ThemePickerShots : ScreenshotTest() {
         rule.onNodeWithTag("theme-Light").assertIsNotEnabled()
     }
 
+    // Devices and Jam have rows of their own on the top level of Settings.
+    @Config(qualifiers = TALL) @Test fun settingsHome() = render("settings-home", container().first.look(HopPalette.Hop, ThemeMode.Light), 412, 1300) { social.hop.ui.settings.SettingsScreen() }
+
+    @Config(qualifiers = TALL) @Test fun settingsJam() = render("settings-jam", container().first.look(HopPalette.Hop, ThemeMode.Dark), 412, 1000) { SettingsSectionScreen("jam") }
+
     @Config(qualifiers = TALL) @Test fun pickerLightOnlyTheme() = render("picker-gameboy", container().first.look(HopPalette.GameBoy, ThemeMode.Dark), 412, 2000) { Appearance() }
 
     // ---- Every new theme on four screens -----------------------------------------------------

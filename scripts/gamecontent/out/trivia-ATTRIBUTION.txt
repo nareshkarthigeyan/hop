@@ -1,0 +1,16 @@
+trivia.tsv holds questions from the Open Trivia Database,
+https://opentdb.com/, created and maintained by PIXELTAIL GAMES LLC.
+
+The site states: "All data provided by the API is available under the
+Creative Commons Attribution-ShareAlike 4.0 International License."
+(https://opentdb.com/api_config.php)
+
+Licence: CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/
+
+The questions were filtered and reformatted by
+scripts/gamecontent/gen-trivia.py; no question's wording was changed.
+ShareAlike means this file and any further adaptation of it stay under
+CC BY-SA 4.0, whatever licence the rest of the app carries.
+
+Hop's own 40 questions, from Trivia.kt, are part of the same file and
+are the app's own work under the app's licence.

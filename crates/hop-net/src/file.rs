@@ -4,22 +4,86 @@
 //! pub, a stranger) gets [`FileResponse::Refused`] and nothing else.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::Duration;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
 
 use hop_proto::PublicKey;
 use hop_proto::file::{ALPN, FilePart, FileRequest, FileResponse, MAX_CHUNK, MAX_HEADER};
 use iroh::EndpointAddr;
-use iroh::endpoint::{Connection, RecvStream};
+use iroh::endpoint::{Connection, RecvStream, SendStream};
 
 use crate::shared::Shared;
 
-/// Each request (ask and answer, one chunk) is given this long.
-pub const FILE_TIMEOUT: Duration = Duration::from_secs(60);
+/// A connection is stalled, and its requests fail, when none of them moved a byte for this
+/// long. How long one answer takes doesn't matter: a slow path is fine, a stalled one isn't. (Up
+/// to 0.9.1 each request had 60 s in all, so on a path slower than a few chunks a minute nothing
+/// finished.) The connection, not each request, is the unit: on a slow relayed path a request
+/// can wait many seconds behind the others' bytes in the queues while the connection moves.
+pub const FILE_IDLE_TIMEOUT: Duration = Duration::from_secs(20);
 /// Dialing the sender is given this long.
 pub const FILE_DIAL_TIMEOUT: Duration = Duration::from_secs(25);
 /// Requests served at once (all peers); more are told to wait.
 const MAX_INFLIGHT: usize = 8;
+/// A fetch reports the bytes that arrived once they come to this many, or this long after its
+/// last report, and at its end.
+const REPORT_BYTES: usize = 64 * 1024;
+const REPORT_GAP: Duration = Duration::from_millis(200);
+
+/// When a connection last moved bytes of any of its requests.
+struct Pulse {
+    born: Instant,
+    /// Milliseconds after `born`.
+    last: AtomicU64,
+}
+
+impl Pulse {
+    fn new() -> Arc<Pulse> {
+        Arc::new(Pulse {
+            born: Instant::now(),
+            last: AtomicU64::new(0),
+        })
+    }
+
+    fn beat(&self) {
+        let now = self.born.elapsed().as_millis() as u64;
+        self.last.fetch_max(now, Ordering::Relaxed);
+    }
+
+    fn quiet_for(&self) -> Duration {
+        self.born
+            .elapsed()
+            .saturating_sub(Duration::from_millis(self.last.load(Ordering::Relaxed)))
+    }
+
+    /// `f`, unless it waits [`FILE_IDLE_TIMEOUT`] while the connection moves nothing.
+    async fn moving<T, E: ToString>(
+        &self,
+        f: impl std::future::Future<Output = Result<T, E>>,
+    ) -> Result<T, String> {
+        tokio::pin!(f);
+        let since = Instant::now();
+        loop {
+            let quiet = since.elapsed().min(self.quiet_for());
+            let left = FILE_IDLE_TIMEOUT.saturating_sub(quiet);
+            if left.is_zero() {
+                return Err("stalled".into());
+            }
+            if let Ok(r) = tokio::time::timeout(left, &mut f).await {
+                return r.map_err(|e| e.to_string());
+            }
+        }
+    }
+
+    /// Writes `bytes` while the connection keeps moving.
+    async fn write(&self, send: &mut SendStream, mut bytes: &[u8]) -> Result<(), String> {
+        while !bytes.is_empty() {
+            let n = self.moving(send.write(bytes)).await?;
+            self.beat();
+            bytes = &bytes[n..];
+        }
+        Ok(())
+    }
+}
 
 /// What the core serves on `hop/file/1`. Called off the network threads (it may read disk).
 pub trait FileSource: Send + Sync {
@@ -30,6 +94,10 @@ pub trait FileSource: Send + Sync {
         offer: &[u8; 32],
         part: FilePart,
     ) -> Result<Vec<u8>, FileResponse>;
+
+    /// The answer to `part` of `offer` (`bytes` on the wire) reached `who`: their QUIC stack
+    /// acknowledged all of it. This, not `serve`, is what a sender counts as sent.
+    fn delivered(&self, who: &PublicKey, offer: &[u8; 32], part: FilePart, bytes: usize);
 }
 
 #[derive(Default)]
@@ -72,6 +140,7 @@ impl Shared {
             conn.close(3u32.into(), b"no files");
             return;
         };
+        let pulse = Pulse::new();
         loop {
             let streams = tokio::select! {
                 s = conn.accept_bi() => s,
@@ -80,11 +149,14 @@ impl Shared {
             let Ok((mut send, mut recv)) = streams else {
                 break;
             };
+            pulse.beat();
             let me = self.clone();
             let source = source.clone();
+            let pulse = pulse.clone();
             tokio::spawn(async move {
                 let answer = async {
-                    let body = read_header(&mut recv).await?;
+                    let body = pulse.moving(read_header(&mut recv)).await?;
+                    pulse.beat();
                     let req = FileRequest::decode(&body).map_err(|e| e.to_string())?;
                     let inflight = &me.files.inflight;
                     let busy = inflight.fetch_add(1, Ordering::Relaxed) >= MAX_INFLIGHT;
@@ -93,33 +165,45 @@ impl Shared {
                         Err(FileResponse::Busy)
                     } else {
                         let src = source.clone();
-                        tokio::task::spawn_blocking(move || {
+                        let read = tokio::task::spawn_blocking(move || {
                             src.serve(&remote, &req.offer, req.part)
-                        })
-                        .await
-                        .unwrap_or(Err(FileResponse::Unavailable))
+                        });
+                        pulse
+                            .moving(read)
+                            .await
+                            .unwrap_or(Err(FileResponse::Unavailable))
                     };
-                    match reply {
-                        Ok(bytes) => {
-                            let head = FileResponse::Ok {
+                    let (head, bytes) = match reply {
+                        Ok(bytes) => (
+                            FileResponse::Ok {
                                 len: bytes.len() as u32,
-                            }
-                            .encode()
-                            .map_err(|e| e.to_string())?;
-                            send.write_all(&head).await.map_err(|e| e.to_string())?;
-                            send.write_all(&bytes).await.map_err(|e| e.to_string())?;
-                        }
-                        Err(no) => {
-                            let head = no.encode().map_err(|e| e.to_string())?;
-                            send.write_all(&head).await.map_err(|e| e.to_string())?;
-                        }
-                    }
+                            },
+                            bytes,
+                        ),
+                        Err(no) => (no, Vec::new()),
+                    };
+                    let head = head.encode().map_err(|e| e.to_string())?;
+                    pulse.write(&mut send, &head).await?;
+                    pulse.write(&mut send, &bytes).await?;
+                    // The rest goes out after us: a finished stream is delivered, not dropped.
                     send.finish().map_err(|e| e.to_string())?;
-                    let _ = send.stopped().await;
-                    Ok::<(), String>(())
+                    Ok::<_, String>((req, bytes.len()))
                 };
-                if let Ok(Err(e)) = tokio::time::timeout(FILE_TIMEOUT, answer).await {
-                    tracing::debug!(peer = ?remote, "file request failed: {e}");
+                let (req, len) = match answer.await {
+                    Ok(sent) => sent,
+                    Err(e) => {
+                        tracing::debug!(peer = ?remote, "file request failed: {e}");
+                        return;
+                    }
+                };
+                // Delivered once acknowledged; a dead path ends the connection, and this with it.
+                let acked = tokio::select! {
+                    s = send.stopped() => matches!(s, Ok(None)),
+                    _ = me.cancel.cancelled() => false,
+                };
+                if acked && len > 0 {
+                    pulse.beat();
+                    source.delivered(&remote, &req.offer, req.part, len);
                 }
             });
         }
@@ -143,46 +227,60 @@ pub enum FileFetchError {
 #[derive(Clone)]
 pub struct FileConn {
     conn: Connection,
+    pulse: Arc<Pulse>,
 }
 
 impl FileConn {
-    /// One part of an offer, at most `max_len` bytes.
+    /// One part of an offer, at most `max_len` bytes. `moved` hears how many bytes of the
+    /// answer arrived, as they arrive.
     pub async fn fetch(
         &self,
         offer: [u8; 32],
         part: FilePart,
         max_len: usize,
+        mut moved: impl FnMut(usize),
     ) -> Result<Vec<u8>, FileFetchError> {
-        let net = |e: String| FileFetchError::Network(e);
-        let run = async {
-            let (mut send, mut recv) = self.conn.open_bi().await.map_err(|e| net(e.to_string()))?;
-            let wire = FileRequest { offer, part }
-                .encode()
-                .map_err(|e| net(e.to_string()))?;
-            send.write_all(&wire)
-                .await
-                .map_err(|e| net(e.to_string()))?;
-            send.finish().map_err(|e| net(e.to_string()))?;
-            let head = read_header(&mut recv).await.map_err(net)?;
-            match FileResponse::decode(&head).map_err(|e| net(e.to_string()))? {
-                FileResponse::Ok { len } => {
-                    let len = len as usize;
-                    if len > max_len || len > MAX_CHUNK as usize * 2 {
-                        return Err(net("answer longer than asked".into()));
-                    }
-                    let mut buf = vec![0u8; len];
-                    recv.read_exact(&mut buf)
-                        .await
-                        .map_err(|e| net(e.to_string()))?;
-                    Ok(buf)
+        let net = FileFetchError::Network;
+        let pulse = &self.pulse;
+        let (mut send, mut recv) = pulse.moving(self.conn.open_bi()).await.map_err(net)?;
+        let wire = FileRequest { offer, part }
+            .encode()
+            .map_err(|e| net(e.to_string()))?;
+        pulse.write(&mut send, &wire).await.map_err(net)?;
+        send.finish().map_err(|e| net(e.to_string()))?;
+        let head = pulse.moving(read_header(&mut recv)).await.map_err(net)?;
+        pulse.beat();
+        match FileResponse::decode(&head).map_err(|e| net(e.to_string()))? {
+            FileResponse::Ok { len } => {
+                let len = len as usize;
+                if len > max_len || len > MAX_CHUNK as usize * 2 {
+                    return Err(net("answer longer than asked".into()));
                 }
-                FileResponse::Refused => Err(FileFetchError::Refused),
-                FileResponse::Unavailable | FileResponse::Busy => Err(FileFetchError::Unavailable),
+                let mut buf = vec![0u8; len];
+                let (mut got, mut unreported, mut reported) = (0, 0, Instant::now());
+                while got < len {
+                    let Some(n) = pulse
+                        .moving(recv.read(&mut buf[got..]))
+                        .await
+                        .map_err(net)?
+                    else {
+                        return Err(net("the answer ended early".into()));
+                    };
+                    pulse.beat();
+                    got += n;
+                    unreported += n;
+                    if unreported >= REPORT_BYTES || reported.elapsed() >= REPORT_GAP || got == len
+                    {
+                        moved(unreported);
+                        unreported = 0;
+                        reported = Instant::now();
+                    }
+                }
+                Ok(buf)
             }
-        };
-        tokio::time::timeout(FILE_TIMEOUT, run)
-            .await
-            .unwrap_or_else(|_| Err(net("timed out".into())))
+            FileResponse::Refused => Err(FileFetchError::Refused),
+            FileResponse::Unavailable | FileResponse::Busy => Err(FileFetchError::Unavailable),
+        }
     }
 
     /// True while the connection runs over a direct path (not through a relay).
@@ -214,7 +312,10 @@ impl crate::NetHandle {
             .map_err(|e| FileFetchError::Network(e.to_string()))?;
         let dial = self.0.endpoint.connect(EndpointAddr::new(id), ALPN);
         match tokio::time::timeout(FILE_DIAL_TIMEOUT, dial).await {
-            Ok(Ok(conn)) => Ok(FileConn { conn }),
+            Ok(Ok(conn)) => Ok(FileConn {
+                conn,
+                pulse: Pulse::new(),
+            }),
             Ok(Err(e)) => Err(FileFetchError::Network(e.to_string())),
             Err(_) => Err(FileFetchError::Network("couldn't reach them".into())),
         }

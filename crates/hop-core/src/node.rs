@@ -22,6 +22,17 @@ use tokio::task::JoinHandle;
 use crate::types::*;
 use crate::views::Ctx;
 
+/// Relays the app may use: Hop's own (fastest from here) and n0's public ones,
+/// which also give address discovery and keep working when Hop's is down.
+/// iroh makes the lowest-latency one this phone's home relay.
+pub(crate) const APP_RELAYS: &[&str] = &[
+    "https://hop-relay.nareshkarthigeyan.com/",
+    "https://use1-1.relay.n0.iroh.link/",
+    "https://usw1-1.relay.n0.iroh.link/",
+    "https://euc1-1.relay.n0.iroh.link/",
+    "https://aps1-1.relay.n0.iroh.link/",
+];
+
 pub(crate) const IDENTITY_FILE: &str = "identity.key";
 pub(crate) const DB_FILE: &str = "hop.db";
 const META_RESTORE: &str = "restore_pending";
@@ -84,10 +95,16 @@ pub(crate) struct Inner {
     pub(crate) dir: PathBuf,
     /// money lane (#94): file transfers (offers I made, files I'm receiving).
     pub(crate) files: Arc<crate::files::Files>,
+    /// multi-device (#126): this installation is a linked device of `me`.
+    pub(crate) linked: bool,
+    pub(crate) devices: crate::devices::DeviceCtx,
 }
 
 impl Drop for Inner {
     fn drop(&mut self) {
+        for t in lock(&self.devices.tasks).drain(..) {
+            t.abort();
+        }
         if let Some(p) = lock(&self.pump).take() {
             p.abort();
         }
@@ -249,8 +266,21 @@ impl HopNode {
         opts: NodeOptions,
         restoring: bool,
     ) -> Result<Arc<HopNode>, HopError> {
-        let me = identity.public();
-        let mut store = Store::open(&dir.join(DB_FILE), identity.clone())?;
+        // multi-device (#126): a linked device opens with its device key for the account.
+        let account = crate::devices::linked_account(dir)?;
+        let linked = account.is_some();
+        let restoring = restoring && !linked;
+        let me = account.unwrap_or_else(|| identity.public());
+        let feed_key = if linked {
+            Some(identity.clone())
+        } else {
+            crate::devices::load_sync_key(dir)?
+        };
+        let mut store = match account {
+            Some(a) => Store::open_linked(&dir.join(DB_FILE), a, identity.clone())?,
+            None => Store::open(&dir.join(DB_FILE), identity.clone())?,
+        };
+        store.set_device_feed(feed_key.as_ref().map(|k| k.public()));
         if restoring && store.head(&me)?.is_none() {
             store.meta_set(META_RESTORE, b"1")?;
         }
@@ -313,8 +343,12 @@ impl HopNode {
                 chat_hidden: Mutex::default(),
                 dir: dir.to_path_buf(),
                 files: crate::files::Files::open(dir.join("files")),
+                linked,
+                devices: crate::devices::DeviceCtx::default(),
             }),
         });
+        *lock(&node.inner.devices.feed) = feed_key;
+        node.finish_activation()?; // multi-device (#126): first record after a handover
         node.inner.files.attach(&node.inner);
         // chat: delivery-tick sampler.
         HopNode::spawn_ack_task(&node.inner);
@@ -397,8 +431,22 @@ impl HopNode {
 
     /// Publishes without the restore guard (internal bookkeeping).
     pub(crate) fn publish_raw(&self, content: Content) -> Result<Message, HopError> {
+        if self.inner.linked {
+            return self.request_publish(content); // multi-device (#126)
+        }
+        if self.frozen() {
+            return Err(HopError::invalid(
+                "moving the main role to your other device; finish or cancel it first",
+            ));
+        }
         let kind = content.kind();
         let msg = self.store().publish(content)?;
+        if matches!(kind, ContentKind::Dm | ContentKind::GroupMsg) {
+            self.forward_to_devices(std::slice::from_ref(&msg)); // multi-device (#126)
+        }
+        if kind == ContentKind::FriendKeys {
+            self.sync_friend_keys_of(&[self.inner.me]); // multi-device (#126)
+        }
         if crate::karma::affects_karma(kind)
             && let Some(e) = self.karma_event()
         {
@@ -578,7 +626,12 @@ impl HopNode {
         let mut cfg = match &self.inner.opts.net {
             Some(c) => c.clone(),
             None => {
-                let mut c = NetConfig::default();
+                let mut c = NetConfig {
+                    relay: hop_net::RelayChoice::Custom(
+                        APP_RELAYS.iter().map(|u| (*u).to_string()).collect(),
+                    ),
+                    ..NetConfig::default()
+                };
                 if self.inner.config.relay_mode {
                     c.max_outbound = 8;
                     c.max_inbound = 32;
@@ -678,19 +731,43 @@ impl HopNode {
         let mut join_requests: Vec<([u8; 16], hop_proto::MsgId)> = Vec::new(); // groups (0.8)
         let mut karma = false; // karma: something that may change my karma
         let mut friends_may_change = false; // profile: friend keys
+        let mut private_ids: Vec<hop_proto::MsgId> = Vec::new(); // multi-device (#126)
+        let mut device_inbox = false;
+        let mut key_authors: Vec<PublicKey> = Vec::new();
         for e in batch {
             match e {
                 NetEvent::Ingested(list) => {
                     for i in list {
                         karma |= i.new && crate::karma::affects_karma(i.kind);
                         friends_may_change |= i.new && crate::profile_lane::affects_friends(i.kind);
+                        // multi-device (#126)
+                        if i.new && matches!(i.kind, ContentKind::Dm | ContentKind::GroupMsg) {
+                            private_ids.push(i.id);
+                        }
+                        device_inbox |= i.sync_items;
+                        if i.new
+                            && i.kind == ContentKind::FriendKeys
+                            && !key_authors.contains(&i.author)
+                        {
+                            key_authors.push(i.author);
+                        }
+                        if i.kind == ContentKind::HandoverCancelled && i.author == self.inner.me {
+                            self.handover_cancelled(&i.id);
+                        }
+                        if i.devices_changed == Some(self.inner.me) {
+                            push(&mut out, HopEvent::DevicesChanged);
+                        }
                         // jam: a member's events of the room I am in, carried by a feed.
                         if i.new
                             && i.kind == ContentKind::JamRelay
                             && !self.jam_relay_ingested(&i.id)
                         {
-                            // Not my room: maybe a friend's personal Jam (#92).
+                            // Not my room: maybe a friend's personal Jam (#92),
+                            // or a chat Jam whose card should look again (#130).
                             push(&mut out, HopEvent::FriendsJamsChanged);
+                            for e in self.jam_relay_elsewhere(&i.id) {
+                                push(&mut out, e);
+                            }
                         }
                         if i.new && i.kind == ContentKind::JamLive {
                             push(&mut out, HopEvent::FriendsJamsChanged);
@@ -804,6 +881,9 @@ impl HopNode {
                     push(&mut out, HopEvent::TimelineChanged);
                 }
                 NetEvent::InviteConfirmed { .. } => push(&mut out, HopEvent::TimelineChanged),
+                // #130: someone opened one of my Jam links; or my knock was turned down.
+                NetEvent::InviteKnock { peer, nonce } => self.jam_link_knock(peer, nonce),
+                NetEvent::InviteDeclined { .. } => {}
                 NetEvent::BlobReady { hash } => {
                     // My own image fetched back (after a restore): pin it.
                     let mine = self
@@ -867,6 +947,17 @@ impl HopNode {
         }
         if friends_may_change {
             self.sync_friend_keys_soon(); // profile: new friends get my friend keys
+        }
+        // multi-device (#126): forward what my devices can't open; act on sync items.
+        self.forward_ids(&private_ids);
+        self.sync_friend_keys_of(&key_authors);
+        if device_inbox {
+            let weak = Arc::downgrade(&self.inner);
+            self.inner.handle.spawn_blocking(move || {
+                if let Some(inner) = weak.upgrade() {
+                    HopNode { inner }.process_device_inbox();
+                }
+            });
         }
         if restoring.load(Ordering::Relaxed)
             && online_since.is_some_and(|t| t.elapsed() > RESTORE_GRACE)
@@ -989,6 +1080,7 @@ impl HopNode {
         }
         let pump = self.spawn_pump(&net);
         *lock(&self.inner.pump) = Some(pump);
+        self.spawn_link_server(&net); // multi-device (#126)
         self.files_started(&net); // money lane (#94)
         let task = self.spawn_pub_task(self.pub_task_every());
         if let Some(old) = lock(&self.inner.pub_task).replace(task) {
@@ -1006,27 +1098,21 @@ impl HopNode {
         self.requeue_images();
         self.requeue_chat_media(); // chat
         self.sync_friend_keys_soon(); // profile
+        self.spawn_device_tasks(); // multi-device (#126)
         self.emit(vec![HopEvent::StatusChanged]);
         Ok(())
     }
 
     /// Stops networking gracefully. Idempotent.
     pub fn stop(&self) {
-        if let Some(p) = lock(&self.inner.pump).take() {
-            p.abort();
+        for t in lock(&self.inner.devices.tasks).drain(..) {
+            t.abort();
         }
-        if let Some(p) = lock(&self.inner.pub_task).take() {
-            p.abort();
+        // The room went with the network: the app hears so and closes its player.
+        // stop_net() aborts the pump and the pub task itself.
+        if let Some(cur) = self.stop_net() {
+            self.jam_gone(cur);
         }
-        self.inner.files.halt();
-        let net = lock(&self.inner.net).take();
-        if let Some(net) = net {
-            self.block_on(net.shutdown());
-        }
-        // The room went with the network: no invite card should still say I'm in it.
-        lock(&self.inner.jam).current = None;
-        let _ = self.store().checkpoint();
-        self.emit(vec![HopEvent::StatusChanged]);
     }
 
     pub fn set_listener(&self, listener: Box<dyn HopListener>) {
@@ -1060,9 +1146,17 @@ impl HopNode {
             ),
             None => None,
         };
-        let msg = self.publish(Content::post(text.trim(), reply_to, root, quote))?;
+        let text = text.trim();
+        // Karma tiers decide how long my own posts may be (hop_store::karma).
+        let limit = self.post_limit_of(&self.inner.me)?;
+        if text.chars().count() > limit {
+            return Err(HopError::invalid(format!(
+                "post is longer than {limit} characters"
+            )));
+        }
+        let msg = self.publish(Content::post(text, reply_to, root, quote))?;
         let store = self.store();
-        let row = store.post(&msg.id)?.ok_or(HopError::NotFound)?;
+        let row = crate::devices::post_row(&store, &msg)?; // multi-device: may be pending
         let blobs = self.blobs();
         Ctx::new(&store, &blobs)?.post(&row, None)
     }
@@ -1437,6 +1531,7 @@ impl HopNode {
 
     pub fn mark_notifications_read(&self) -> Result<(), HopError> {
         self.store().mark_notifications_read()?;
+        self.sync_read(hop_proto::devices::Convo::Notifications); // multi-device (#126)
         self.emit(vec![HopEvent::NotificationsChanged]);
         Ok(())
     }
@@ -1505,8 +1600,21 @@ impl HopNode {
                 ));
             }
         }
-        let envelope = dm::seal(&self.inner.identity, &to, text.trim())?;
-        let msg = self.publish(Content::Dm { envelope })?;
+        let msg = if self.is_linked() {
+            // multi-device (#126): the main device sends it.
+            self.request_chat(
+                &hop_store::ChatKey::Direct(to),
+                hop_proto::chat::ChatBody::Message(hop_proto::chat::ChatMessage {
+                    text: text.trim().to_string(),
+                    reply_to: None,
+                    media: Vec::new(),
+                    shared_post: None,
+                }),
+            )?
+        } else {
+            let envelope = dm::seal(&self.inner.identity, &to, text.trim())?;
+            self.publish(Content::Dm { envelope })?
+        };
         if let Some(net) = lock(&self.inner.net).as_ref() {
             net.dm_sent(to, msg.raw.clone());
         }
@@ -1639,6 +1747,33 @@ pub(crate) fn lag_events() -> Vec<HopEvent> {
             group_id: String::new(),
         },
     ]
+}
+
+impl HopNode {
+    /// Stops networking; the Jam room I was in, which went with it.
+    pub(crate) fn stop_net(&self) -> Option<crate::jam::Current> {
+        if let Some(p) = lock(&self.inner.pump).take() {
+            p.abort();
+        }
+        if let Some(p) = lock(&self.inner.pub_task).take() {
+            p.abort();
+        }
+        self.inner.files.halt();
+        // My last Jam events go to my feed (the pump that posts them is gone):
+        // whoever reads the room later sees what I did, and that I was in it.
+        if let Some(carry) = self.with_net(|n| n.jam_detach()).flatten() {
+            self.post_relay(carry.room, carry.pending());
+        }
+        let net = lock(&self.inner.net).take();
+        if let Some(net) = net {
+            self.block_on(net.shutdown());
+        }
+        // The room went with the network: no invite card should still say I'm in it.
+        let cur = lock(&self.inner.jam).current.take();
+        let _ = self.store().checkpoint();
+        self.emit(vec![HopEvent::StatusChanged]);
+        cur
+    }
 }
 
 #[cfg(test)]

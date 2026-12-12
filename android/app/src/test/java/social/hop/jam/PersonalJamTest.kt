@@ -117,7 +117,7 @@ class PersonalJamTest {
         assertEquals("are in a Jam", FriendJamCopy.verb(jam(listOf(maya, sam))))
         assertEquals("Maya and 2 others", FriendJamCopy.who(jam(listOf(maya, sam, kai, me))))
         assertEquals("is in a Jam with you", FriendJamCopy.verb(jam(listOf(maya, me), joined = true)))
-        assertEquals("Picking the first song", FriendJamCopy.playing(jam(listOf(maya))))
+        assertEquals("Picking what plays first", FriendJamCopy.playing(jam(listOf(maya))))
         assertEquals("Get Lucky · Daft Punk", FriendJamCopy.playing(jam(listOf(maya), t)))
         assertEquals("Paused · Get Lucky · Daft Punk", FriendJamCopy.playing(jam(listOf(maya), t, playing = false)))
         assertEquals("Join", FriendJamCopy.action(jam(listOf(maya))))
@@ -180,6 +180,20 @@ class PersonalJamTest {
         b.simulateFriendJam(me, "Mine", null)
         b.jamLeave(endForEveryone = true)
         assertTrue(LiveJams.read(b, 1_000_000L).isEmpty())
+    }
+
+    @Test
+    fun myJamFriendsCantJoinOffersRejoinOnHomeAsOnDiscover() = runTest {
+        val b = backend(testScheduler)
+        val me = b.me().feed
+        val maya = b.feedOf("maya")
+        // My Jam, friends can't join it, Maya still in it (I left): I can go back in.
+        b.simulateFriendJam(me, "Mine", JamTrackInput("CCHdMIEGaaM", "Get Lucky", "Daft Punk"), others = listOf(maya), canJoin = false)
+        val home = b.friendsJams().single()
+        val discover = LiveJams.read(b, 1_000_000L).single()
+        assertEquals("Rejoin", social.hop.ui.discover.LiveNowCopy.action(discover))
+        assertEquals("Rejoin", FriendJamCopy.action(home))
+        assertEquals(home.room, b.jamJoinFriend(me).room)
     }
 
     @Test

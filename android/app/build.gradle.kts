@@ -8,36 +8,11 @@ plugins {
 }
 
 // The Rust core ships as a uniffi-generated Kotlin file plus libhop_core.so.
-// core/scripts/build-android.sh drops the bindings into src/main/java/uniffi
-// (or put them in src/uniffi/kotlin) and the libraries into src/main/jniLibs.
-// When the bindings are present the real backend is compiled in; otherwise a
-// stub reports that the core is missing.
-//
-// The check runs in a ValueSource so the configuration cache notices when the
-// bindings appear or disappear.
-abstract class HasUniffiBindings : ValueSource<Boolean, HasUniffiBindings.Params> {
-    interface Params : ValueSourceParameters {
-        val dirs: ConfigurableFileCollection
-    }
-
-    override fun obtain(): Boolean = parameters.dirs.files.any { dir ->
-        dir.walkTopDown().any { it.extension == "kt" }
-    }
-}
-
-/** True when the bindings already carry the 0.2 API (images, groups, calls). */
-abstract class HasV02Bindings : ValueSource<Boolean, HasUniffiBindings.Params> {
-    override fun obtain(): Boolean = parameters.dirs.files.any { dir ->
-        dir.walkTopDown().any { it.extension == "kt" && it.readText().contains("fun `postWithImages`") }
-    }
-}
-
-val uniffiDirs = listOf("src/uniffi/kotlin", "src/main/java/uniffi")
-val hopCorePresent: Boolean =
-    providers.of(HasUniffiBindings::class) { parameters.dirs.from(uniffiDirs.map { file(it) }) }.get() ||
-        providers.gradleProperty("hop.core").orNull == "true"
-val hopCoreV02: Boolean =
-    providers.of(HasV02Bindings::class) { parameters.dirs.from(uniffiDirs.map { file(it) }) }.get()
+// core/scripts/build-android.sh drops the bindings into
+// shared/src/commonMain/kotlin/uniffi (they are checked in, with the code that maps them,
+// social.hop.data.rust, next to them in :shared) and the libraries into src/main/jniLibs.
+val hopCorePresent: Boolean = rootProject.file("shared/src/commonMain/kotlin/uniffi/hop/hop.kt").isFile ||
+    providers.gradleProperty("hop.core").orNull == "true"
 
 // Release signing: a keystore.properties file OUTSIDE the repo (storeFile,
 // storePassword, keyAlias, keyPassword). Its path comes from the env var or
@@ -105,7 +80,6 @@ android {
         // With splits on, the splits block picks the ABIs (AGP rejects both).
         if (!hopSplit) ndk { abiFilters += hopAbis }
         buildConfigField("boolean", "HOP_CORE", hopCorePresent.toString())
-        buildConfigField("boolean", "HOP_CORE_V02", hopCoreV02.toString())
         // Empty = GitHub Releases. Only the updateTest build type points elsewhere.
         buildConfigField("String", "UPDATE_FEED_URL", "\"\"")
         buildConfigField("boolean", "UPDATER", (!hopFdroid).toString())
@@ -189,13 +163,6 @@ android {
 
 androidComponents {
     onVariants { variant ->
-        val dirs = if (hopCorePresent) {
-            // The 0.2 mappings only compile against 0.2 bindings; older bindings get a stub that reports it.
-            listOf("src/rust/kotlin", "src/uniffi/kotlin", if (hopCoreV02) "src/rust02/kotlin" else "src/rust01/kotlin")
-        } else {
-            listOf("src/rustStub/kotlin")
-        }
-        dirs.forEach { variant.sources.kotlin?.addStaticSourceDirectory(it) }
         if (hopFdroid) variant.sources.manifests.addStaticManifestFile("src/fdroid/AndroidManifest.xml")
         // Instrumented tests over two real nodes need the core too.
         if (hopCorePresent) variant.androidTest?.sources?.kotlin?.addStaticSourceDirectory("src/androidTestRust/kotlin")
@@ -219,6 +186,7 @@ kotlin {
 }
 
 dependencies {
+    implementation(project(":shared"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     // Saving and reading the backup words through the system password manager (Android 14+, no Play services).
@@ -244,9 +212,6 @@ dependencies {
     implementation(libs.camerax.view)
     implementation(libs.zxing.core)
     implementation(libs.zxing.android.embedded)
-    if (hopCorePresent) {
-        implementation("net.java.dev.jna:jna:5.17.0@aar")
-    }
     debugImplementation(libs.compose.ui.tooling)
     debugImplementation(libs.compose.ui.test.manifest)
 
@@ -305,4 +270,15 @@ tasks.withType<Test>().configureEach {
         maxParallelForks = 2
         maxHeapSize = "2g"
     }
+}
+
+// Transitional (docs/DESKTOP.md): the app's unit and instrumented tests still exercise
+// `internal` code that moved to :shared, so they compile as friends of :shared's Android
+// classes. Goes away as those tests move to :shared.
+val sharedAndroidClasses = listOf(
+    rootProject.layout.projectDirectory.file("shared/build/intermediates/compile_library_classes_jar/androidMain/bundleAndroidMainClassesToCompileJar/classes.jar"),
+    rootProject.layout.projectDirectory.dir("shared/build/classes/kotlin/android/main"),
+)
+tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
+    if (name.contains("UnitTest") || name.contains("AndroidTest")) friendPaths.from(sharedAndroidClasses)
 }

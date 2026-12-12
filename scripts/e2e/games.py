@@ -180,7 +180,13 @@ class Games:
         self.open_chat(self.b)
         self.start_game(self.a, "ttt")
         self.a.wait(tag="game-screen", timeout=60)
+        before = self.bounds(self.a, 0)
         self.a.tap(tag="cell-4")
+        # The first move brings in the move's ticks above the board and "Waiting on…" under it:
+        # neither moves the board.
+        self.a.wait(tag="game-waiting", timeout=30)
+        after = self.bounds(self.a, 0)
+        assert after == before, f"A's board moved on the first move: {before} -> {after}"
         self.a.shell("input keyevent KEYCODE_BACK; am force-stop social.hop")
         tp.shot(self.a, "g01-a-killed")
         t0 = time.time()
@@ -205,13 +211,36 @@ class Games:
             d.tap(tag="game-close")
         return "cells 4 and 0 on both"
 
+    @tp.step("The board stays put as the turn goes back and forth")
+    def steady(self):
+        self.open_card(self.a, "Tic-tac-toe")
+        self.open_card(self.b, "Tic-tac-toe")
+        mine = self.bounds(self.a, 1)
+        self.a.tap(tag="cell-8")
+        self.a.wait(tag="game-waiting", timeout=30)
+        theirs = self.bounds(self.a, 1)
+        tp.shot(self.a, "g03b-a-waiting")
+        self.wait_taken(self.b, 8, timeout=120)
+        self.b.tap(tag="cell-2")
+        self.wait_taken(self.a, 2, timeout=120)
+        self.a.wait(tag="game-waiting", gone=True, timeout=30)
+        back = self.bounds(self.a, 1)
+        tp.shot(self.a, "g03c-a-my-turn-again")
+        for d in (self.a, self.b):
+            d.tap(tag="game-close")
+        assert mine == theirs == back, f"A's board moved: my turn {mine}, theirs {theirs}, mine again {back}"
+        return f"cell 1 at {mine} throughout"
+
+    def bounds(self, dev, cell):
+        return dev.wait(tag=f"cell-{cell}", timeout=30).get("bounds")
+
     # ---- 2. moves while the other phone is offline -----------------------------------------
     @tp.step("B offline: A's move shows Sent and 'waiting for B to get your move'")
     def offline(self):
         self.b.airplane(True)
         time.sleep(3)
         self.open_card(self.a, "Tic-tac-toe")
-        self.a.tap(tag="cell-8")
+        self.a.tap(tag="cell-6")
         got = self.wait_label(self.a, "Sent", timeout=120)
         turn = self.turn(self.a)
         assert "to get your move" in turn, turn
@@ -232,7 +261,7 @@ class Games:
         tp.shot(self.a, "g05-a-delivered")
         self.a.tap(tag="game-close")
         self.open_card(self.b, "Tic-tac-toe")
-        self.wait_taken(self.b, 8, timeout=60)
+        self.wait_taken(self.b, 6, timeout=60)
         tp.shot(self.b, "g06-b-has-it")
         self.b.tap(tag="game-close")
         return f"'{got}' {dt:.0f}s after B came back; '{turn}'"
@@ -398,7 +427,7 @@ def main():
     ap.add_argument("--pub-bin", required=True)
     ap.add_argument("--pub-port", type=int, default=7795)
     ap.add_argument("--reuse", default=None, help="NAME_A,NAME_B: phones already set up by an earlier run (same --workdir)")
-    ap.add_argument("--only", default="kill,restart,offline,back_online,race,stale")  # or "skew" (fresh phones)
+    ap.add_argument("--only", default="kill,restart,steady,offline,back_online,race,stale")  # or "skew" (fresh phones)
     args = ap.parse_args()
     os.makedirs(args.shots, exist_ok=True)
     os.makedirs(args.workdir, exist_ok=True)

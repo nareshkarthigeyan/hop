@@ -430,15 +430,8 @@ fn a_compressed_transfer_resumes_after_the_receiver_restarts() {
         "kept across the restart: {back:?} (before: {before:?})"
     );
     assert!(before.done <= data.len() as u64);
-    let f = std::fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(&dest)
-        .unwrap();
-    {
-        use std::os::fd::IntoRawFd;
-        b.file_reopen(offer.id.clone(), f.into_raw_fd()).unwrap();
-    }
+    // By path this time (the desktop on Windows has no file descriptors to hand over).
+    b.file_reopen_path(offer.id.clone(), dest.clone()).unwrap();
     assert!(
         wait_until(Duration::from_secs(120), || state(&b, &offer.id)
             .is_some_and(|t| t.state == "done"))

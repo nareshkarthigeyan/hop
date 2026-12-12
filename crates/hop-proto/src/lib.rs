@@ -4,6 +4,8 @@
 pub mod blob;
 pub mod call;
 pub mod chat;
+pub mod device_link; // multi-device (#126)
+pub mod devices; // multi-device (#126)
 pub mod dm;
 pub mod file;
 pub mod friend_keys; // profile
@@ -12,6 +14,7 @@ pub mod group_link;
 pub mod invite;
 pub mod jam;
 pub mod jam_ext;
+pub mod jam_link;
 pub mod jam_room;
 pub mod keys;
 pub mod message;

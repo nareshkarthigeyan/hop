@@ -12,7 +12,15 @@ use crate::keys::{Hash, Identity, MsgId, PublicKey, Signature};
 
 pub const MESSAGE_VERSION: u8 = 1;
 pub const MAX_MESSAGE_SIZE: usize = 16 * 1024;
+/// The longest post a 0.1 node accepts as plain wire content. Frozen: raising
+/// it would make new posts invalid for every node already out there, and a
+/// rejected message breaks the author's chain for that reader.
 pub const MAX_POST_CHARS: usize = 500;
+/// The longest post of all, carried in an extension envelope (karma tiers let
+/// an author write up to their own limit, at most this). A node that does not
+/// know this limit leaves the message an opaque `Dm`: it keeps and relays it,
+/// so the chain holds and only the rendering is lost.
+pub const MAX_POST_CHARS_EXT: usize = 2000;
 pub const MAX_DM_CHARS: usize = 2000;
 pub const MAX_DISPLAY_NAME_CHARS: usize = 50;
 pub const MAX_BIO_CHARS: usize = 300;
@@ -309,6 +317,25 @@ pub enum Content {
     SongOfDay {
         song: Option<crate::jam_ext::SongOfDay>,
     },
+    // devices: extension variants 60 to 69 (see `crate::devices`).
+    /// The account's linked devices (#126), published by the main device in the account
+    /// feed. The highest-seq one wins.
+    Devices {
+        list: crate::devices::DeviceList,
+    },
+    /// Own-device sync records, sealed to the account's devices; written in device feeds.
+    DeviceSync {
+        envelope: Vec<u8>,
+    },
+    /// The last record a main device writes before the main role moves to device `to`.
+    Handover {
+        to: PublicKey,
+        at_ms: i64,
+    },
+    /// A handover to `to` that didn't happen; the main device writes on.
+    HandoverCancelled {
+        to: PublicKey,
+    },
 }
 
 /// Most pubs a `PubDirectory` lists.
@@ -463,6 +490,11 @@ pub enum ContentKind {
     JamRelay = 80,
     JamLive = 81,
     SongOfDay = 82,
+    // devices: 60 to 69 (`crate::devices`).
+    Devices = 60,
+    DeviceSync = 61,
+    Handover = 62,
+    HandoverCancelled = 63,
 }
 
 // feed: poll limits.
@@ -603,6 +635,30 @@ impl Content {
         }
     }
 
+    /// The content alone, as its canonical wire encoding (used where content travels
+    /// unsigned, e.g. a linked device's request to its main device).
+    pub fn to_bytes(&self) -> Result<Vec<u8>, ProtoError> {
+        self.validate()?;
+        let wire = self.to_wire()?;
+        wire.validate()?;
+        if Content::from_wire(wire.clone()) != *self {
+            return Err(ProtoError::Invalid("content does not round-trip".into()));
+        }
+        postcard::to_allocvec(&wire).map_err(|e| ProtoError::Encoding(e.to_string()))
+    }
+
+    /// Reads [`Content::to_bytes`]: whole, canonical and within limits, or `None`.
+    pub fn from_bytes(bytes: &[u8]) -> Option<Content> {
+        let (wire, rest): (WireContent, &[u8]) = postcard::take_from_bytes(bytes).ok()?;
+        if !rest.is_empty() || postcard::to_allocvec(&wire).ok().as_deref() != Some(bytes) {
+            return None;
+        }
+        wire.validate().ok()?;
+        let c = Content::from_wire(wire);
+        c.validate().ok()?;
+        Some(c)
+    }
+
     pub fn kind(&self) -> ContentKind {
         match self {
             Content::Post { .. } => ContentKind::Post,
@@ -636,6 +692,10 @@ impl Content {
             Content::JamRelay { .. } => ContentKind::JamRelay,
             Content::JamLive { .. } => ContentKind::JamLive,
             Content::SongOfDay { .. } => ContentKind::SongOfDay,
+            Content::Devices { .. } => ContentKind::Devices,
+            Content::DeviceSync { .. } => ContentKind::DeviceSync,
+            Content::Handover { .. } => ContentKind::Handover,
+            Content::HandoverCancelled { .. } => ContentKind::HandoverCancelled,
         }
     }
 
@@ -650,7 +710,9 @@ impl Content {
                 quote,
                 images,
             } => {
-                if chars(text) > MAX_POST_CHARS {
+                // The content limit is the long one: anything over the 0.1
+                // limit rides the extension envelope (see `to_wire`).
+                if chars(text) > MAX_POST_CHARS_EXT {
                     return Err(ProtoError::Invalid("post too long".into()));
                 }
                 if text.trim().is_empty() && quote.is_none() && images.is_empty() {
@@ -729,6 +791,11 @@ impl Content {
                 crate::jam_ext::validate_sealed(sealed)
             }
             Content::SongOfDay { song: Some(s) } => s.validate(),
+            Content::Devices { list } => list.validate(),
+            Content::DeviceSync { envelope } => crate::devices::validate_sync(envelope),
+            Content::Handover { to, .. } | Content::HandoverCancelled { to } => {
+                crate::keys::x25519_public(to).map(|_| ())
+            }
             _ => Ok(()),
         }
     }
@@ -743,7 +810,10 @@ impl Content {
                 quote,
                 images,
             } => {
-                if images.is_empty() {
+                // A plain, short post stays plain wire content, which every
+                // node back to 0.1 reads. Images, or a post longer than 0.1
+                // accepts, ride the extension envelope instead.
+                if images.is_empty() && chars(&text) <= MAX_POST_CHARS {
                     WireContent::Post {
                         text,
                         reply_to,
@@ -886,6 +956,34 @@ impl Content {
                     &crate::jam_ext::SongBody { song },
                 )?,
             },
+            Content::Devices { list } => WireContent::Dm {
+                envelope: crate::devices::envelope(
+                    crate::devices::EXT_DEVICES,
+                    &crate::devices::DevicesBody { list },
+                )?,
+            },
+            Content::DeviceSync { envelope } => WireContent::Dm {
+                envelope: crate::devices::envelope(
+                    crate::devices::EXT_DEVICE_SYNC,
+                    &crate::devices::SyncBody { envelope },
+                )?,
+            },
+            Content::Handover { to, at_ms } => WireContent::Dm {
+                envelope: crate::devices::envelope(
+                    crate::devices::EXT_HANDOVER,
+                    &crate::devices::HandoverBody {
+                        version: crate::devices::DEVICES_VERSION,
+                        to,
+                        at_ms,
+                    },
+                )?,
+            },
+            Content::HandoverCancelled { to } => WireContent::Dm {
+                envelope: crate::devices::envelope(
+                    crate::devices::EXT_HANDOVER_CANCELLED,
+                    &crate::devices::CancelBody { to },
+                )?,
+            },
         })
     }
 
@@ -977,6 +1075,41 @@ impl Content {
                         group: b.group,
                         link: b.link,
                     }
+                }
+                _ => return None,
+            };
+            c.validate().ok()?;
+            return match c.to_wire() {
+                Ok(WireContent::Dm { envelope: e }) if e == envelope => Some(c),
+                _ => None,
+            };
+        }
+        // devices: explicit indices 60 to 69.
+        if let Some((index, rest)) = crate::devices::split(body) {
+            let c = match index {
+                crate::devices::EXT_DEVICES => {
+                    let b: crate::devices::DevicesBody = crate::devices::body(rest)?;
+                    Content::Devices { list: b.list }
+                }
+                crate::devices::EXT_DEVICE_SYNC => {
+                    let b: crate::devices::SyncBody = crate::devices::body(rest)?;
+                    Content::DeviceSync {
+                        envelope: b.envelope,
+                    }
+                }
+                crate::devices::EXT_HANDOVER => {
+                    let b: crate::devices::HandoverBody = crate::devices::body(rest)?;
+                    if b.version != crate::devices::DEVICES_VERSION {
+                        return None;
+                    }
+                    Content::Handover {
+                        to: b.to,
+                        at_ms: b.at_ms,
+                    }
+                }
+                crate::devices::EXT_HANDOVER_CANCELLED => {
+                    let b: crate::devices::CancelBody = crate::devices::body(rest)?;
+                    Content::HandoverCancelled { to: b.to }
                 }
                 _ => return None,
             };
@@ -1296,7 +1429,13 @@ mod tests {
     #[test]
     fn limits() {
         let id = Identity::generate();
-        assert!(Message::create(&id, 1, None, 1, post(&"a".repeat(501))).is_err());
+        // karma: past 500 a post rides the extension envelope, so it is made, not refused;
+        // MAX_POST_CHARS_EXT is where every node stops, whatever the author's tier.
+        assert!(Message::create(&id, 1, None, 1, post(&"a".repeat(501))).is_ok());
+        assert!(Message::create(&id, 1, None, 1, post(&"é".repeat(MAX_POST_CHARS_EXT))).is_ok());
+        assert!(
+            Message::create(&id, 1, None, 1, post(&"a".repeat(MAX_POST_CHARS_EXT + 1))).is_err()
+        );
         assert!(Message::create(&id, 1, None, 1, post(&"é".repeat(500))).is_ok());
         assert!(Message::create(&id, 1, None, 1, post("   ")).is_err());
         assert!(Message::create(&id, 1, None, 1, post("a\0b")).is_err());

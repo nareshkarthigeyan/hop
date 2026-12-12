@@ -55,7 +55,7 @@ use zeroize::Zeroizing;
 use crate::ProtoError;
 use crate::jam::{
     Command, Control, JamState, MAX_CHAT_CHARS, MAX_FRAME, MAX_MEMBERS, MAX_QUEUE, MAX_QUEUE_V2,
-    RoomId, Token, Track, room_title_ok,
+    Modes, RoomId, Token, Track, room_title_ok,
 };
 use crate::keys::{Identity, PublicKey, Signature, random_bytes, x25519_public};
 use crate::message::bad_chars;
@@ -343,6 +343,8 @@ pub struct RoomView {
     pub ended: bool,
     /// Room time of the newest applied event.
     pub last_ts: i64,
+    /// Shuffle and Keep it going (0.9.2): what the room is set to.
+    pub modes: Modes,
 }
 
 /// What a phone applies events with besides the events themselves.
@@ -371,6 +373,18 @@ impl RoomView {
 
     pub fn is_present(&self, k: &Key) -> bool {
         self.member(k).is_some_and(|m| m.present)
+    }
+
+    /// #130: `k` has been in the room (it may be back while the room is private).
+    pub fn has_been_in(&self, k: &Key) -> bool {
+        self.member(k).is_some()
+    }
+
+    /// #130: may `k` come in? Anyone while the room is public; while it is
+    /// private, people who have been in it, and people `invited` (by the
+    /// phone that answers) while it is.
+    pub fn lets_in(&self, k: &Key, invited: bool) -> bool {
+        !self.modes.private || invited || self.has_been_in(k)
     }
 
     /// The host now: the designated host while present, else the
@@ -479,6 +493,7 @@ impl RoomView {
             return false;
         }
         let controls = self.control.can_control(&who, &host);
+        let moded = self.modes.take(cmd, &self.state);
         let keep_next = self.state.next_id;
         if let Command::Add { tracks, .. } = cmd {
             self.state.next_id = self.fresh_ids(id, tracks.len());
@@ -496,7 +511,7 @@ impl RoomView {
         if matches!(cmd, Command::Add { .. }) {
             self.state.next_id = self.state.next_id.max(keep_next);
         }
-        changed
+        changed || moded
     }
 
     /// The first of `n` consecutive free track ids, derived from the event id.
@@ -885,6 +900,10 @@ pub enum Refusal3 {
     Full,
     /// The room is over (its host ended it).
     Ended,
+    /// #130: the room is private and the asker was neither in it nor invited
+    /// while it is. A phone without private Jams can't decode it and takes it
+    /// as no answer: it doesn't get in, and never takes the room for ended.
+    Private,
 }
 
 /// `hop/jam/3` frames: `u32 BE length ‖ postcard(Frame3)`, each ≤ [`MAX_FRAME`],

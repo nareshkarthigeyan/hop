@@ -105,8 +105,8 @@ jobs:
       # The generated bindings are committed; they must match the core.
       - name: Bindings are up to date
         run: |
-          if ! git diff --exit-code --stat -- android/app/src/main/java/uniffi; then
-            echo "::error::android/app/src/main/java/uniffi is stale: run scripts/build-android.sh and commit the result"
+          if ! git diff --exit-code --stat -- android/shared/src/commonMain/kotlin/uniffi; then
+            echo "::error::android/shared/src/commonMain/kotlin/uniffi is stale: run scripts/build-android.sh and commit the result"
             exit 1
           fi
 
@@ -192,8 +192,8 @@ jobs:
       # ones generated from this core.
       - name: Bindings are up to date
         run: |
-          if ! git diff --exit-code --stat -- android/app/src/main/java/uniffi; then
-            echo "::error::android/app/src/main/java/uniffi is stale: run scripts/build-android.sh and commit the result"
+          if ! git diff --exit-code --stat -- android/shared/src/commonMain/kotlin/uniffi; then
+            echo "::error::android/shared/src/commonMain/kotlin/uniffi is stale: run scripts/build-android.sh and commit the result"
             exit 1
           fi
 

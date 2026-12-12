@@ -25,7 +25,7 @@ class ViewOnceSecurityTest {
     }
 
     private fun source(name: String): String {
-        val f = listOf("src/main/java/social/hop/ui/messages/$name", "app/src/main/java/social/hop/ui/messages/$name").map(::File).first { it.exists() }
+        val f = listOf("androidMain", "commonMain").flatMap { listOf("../shared/src/$it/kotlin/social/hop/ui/messages/$name", "shared/src/$it/kotlin/social/hop/ui/messages/$name") }.map(::File).first { it.exists() }
         return f.readText()
     }
 

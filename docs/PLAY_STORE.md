@@ -161,14 +161,14 @@ which Play doesn't count as sharing. Link previews and YouTube embeds are
 fetched by the phone directly from the linked site when the person has them on
 (Settings → Privacy & safety), so that site sees the phone's IP address; the
 developer receives nothing. While the person is in a Jam, the phone looks up the
-playing song's tempo (for the head-bob animation) on Deezer's public API,
-sending only the song's title and artist; Deezer sees those and the phone's IP
-address, and the developer receives nothing. Song suggestions in a Jam ("Because
-<song>", Up next's Suggested and Keep it going), search completions and playlist
+playing video's tempo (for the head-bob animation) on Deezer's public API,
+sending only its title and artist; Deezer sees those and the phone's IP
+address, and the developer receives nothing. Suggestions in a Jam ("Because
+<title>", Up next's Suggested and Keep it going), search completions and playlist
 imports are fetched by the phone from YouTube and YouTube Music directly, the
 same way playback is: YouTube sees the video id or words asked about and the
-phone's IP address; there is no Hop server or API key in between. The music
-library (saved songs, playlists, Recently played) stays on the phone.
+phone's IP address; there is no Hop server or API key in between. The Jam
+library (saved videos, playlists, Recently played) stays on the phone.
 
 **Exchange rates**: for bill splits in more than one currency, Hop asks
 frankfurter.app (the European Central Bank's daily reference rates) for rates;

@@ -162,7 +162,7 @@ class JamImportTest {
         s.m.clearQueue()
         advanceTimeBy(1_000)
         assertTrue(s.m.undo.value!!.cleared)
-        assertEquals("Cleared 3 songs", s.m.undo.value!!.text)
+        assertEquals("Cleared 3 from the queue", s.m.undo.value!!.text)
         s.m.undoRemove()
         assertTrue(s.m.removing.value.isEmpty())
         advanceTimeBy(JamManager.UNDO_MS * 2)
@@ -188,7 +188,7 @@ class JamImportTest {
         val before = s.b.jamCurrent()!!.queue.map { it.id }
         s.m.toggleShuffle(kotlin.random.Random(7))
         advanceTimeBy(1_000)
-        assertTrue(s.m.shuffled.value)
+        assertTrue(s.m.jam.value!!.shuffle)
         val shuffled = s.b.jamCurrent()!!.queue.map { it.id }
         assertEquals("the current song stays first", before.first(), shuffled.first())
         assertTrue(shuffled != before)
@@ -197,7 +197,7 @@ class JamImportTest {
         advanceTimeBy(1_000)
         s.m.toggleShuffle()
         advanceTimeBy(1_000)
-        assertFalse(s.m.shuffled.value)
+        assertFalse(s.m.jam.value!!.shuffle)
         val after = s.b.jamCurrent()!!.queue
         assertEquals(before, after.dropLast(1).map { it.id })
         assertEquals("New", after.last().title)

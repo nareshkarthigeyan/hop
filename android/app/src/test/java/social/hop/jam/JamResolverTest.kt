@@ -32,7 +32,8 @@ class JamResolverTest {
         assertEquals("DtMF", out.tracks[0].title)
         assertEquals("Bad Bunny", out.tracks[0].artist)
         assertEquals("CCHdMIEGaaM", out.tracks[0].videoId)
-        assertEquals(237_117L, out.tracks[0].durationMs)
+        // As long as the video (4:08), not the song on Spotify (3:57).
+        assertEquals(248_000L, out.tracks[0].durationMs)
         assertEquals(JamProgress(5, 5, 4), seen.last())
         assertEquals(5, asked.size)
     }
@@ -121,7 +122,7 @@ class JamResolverTest {
         assertEquals(100, batches.sum())
         assertEquals(JamProgress(100, 100, 100), seen.last())
         assertEquals(1, opened)
-        assertEquals("Added the first 100 songs. Spotify only shares 100 without signing in.", out.note)
+        assertEquals("Added the first 100. Spotify only shares 100 without signing in.", out.note)
     }
 
     @Test
@@ -140,9 +141,48 @@ class JamResolverTest {
 
     @Test
     fun aSingleVideoUsesItsTitle() = runBlocking {
-        val r = JamResolver(fetch = { null }, videoTitle = { "Get Lucky" to "Daft Punk" })
+        val r = JamResolver(fetch = { null }, post = { _, _ -> null }, videoTitle = { "Get Lucky" to "Daft Punk" })
         val out = r.resolve(JamSource.YouTubeVideo("CCHdMIEGaaM"))
+        // YouTube couldn't be asked for its length: unknown (0).
         assertEquals(listOf(social.hop.data.model.JamTrackInput("CCHdMIEGaaM", "Get Lucky", "Daft Punk", 0)), out.tracks)
+    }
+
+    @Test
+    fun aPastedVideoGetsItsLengthFromYouTube() = runBlocking {
+        val asked = ArrayList<String>()
+        val r = JamResolver(
+            fetch = { null },
+            post = { url, body ->
+                asked += body
+                if (url.startsWith("https://www.youtube.com/youtubei/v1/player")) page("yt_player.json") else null
+            },
+            videoTitle = { "Me at the zoo" to "jawed" },
+        )
+        val out = r.resolve(JamSource.YouTubeVideo("jNQXAC9IVRw"))
+        assertEquals(listOf(social.hop.data.model.JamTrackInput("jNQXAC9IVRw", "Me at the zoo", "jawed", 19_000)), out.tracks)
+        assertTrue(asked.single().contains("\"videoId\":\"jNQXAC9IVRw\""))
+    }
+
+    @Test
+    fun aMatchedSongLastsAsLongAsTheVideoThatPlaysIt() = runBlocking {
+        // DtMF is 3:57 on Spotify; the video found for it runs 4:30 (a music video with an intro).
+        val video = """{"videoRenderer":{"videoId":"CCHdMIEGaaM","title":{"runs":[{"text":"DtMF (Official Video)"}]},"ownerText":{"runs":[{"text":"Bad Bunny"}]},"lengthText":{"simpleText":"4:30"}}}"""
+        val r = JamResolver(fetch = { url ->
+            when {
+                url.startsWith("https://open.spotify.com/embed/track/") -> page("spotify_track.html")
+                url.startsWith("https://www.youtube.com/results?") -> "<script>var ytInitialData = {\"contents\":[$video]};</script>"
+                else -> null
+            }
+        })
+        val out = r.resolve(JamSource.Spotify("track", "0d0YoHqUwQ5ZEuEAzt0AWm")).tracks.single()
+        assertEquals("DtMF", out.title)
+        assertEquals(270_000L, out.durationMs)
+    }
+
+    @Test
+    fun aRemovedVideoStaysOfUnknownLength() = runBlocking {
+        val r = JamResolver(fetch = { null }, post = { _, _ -> page("yt_player_removed.json") }, videoTitle = { null })
+        assertEquals(0L, r.resolve(JamSource.YouTubeVideo("a1Y73sPHKxw")).tracks.single().durationMs)
     }
 
     @Test(expected = JamResolveException::class)

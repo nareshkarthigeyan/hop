@@ -51,9 +51,9 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 use crate::jam::{
-    Answer, CLOCK_SAMPLES, HANDSHAKE_TIMEOUT, JAM_UNREACHABLE, JamEndReason, JamEvent, JamSnapshot,
-    Joined, MAX_PARALLEL_DIALS, MEMBER_SILENCE, WRITE_TIMEOUT, read_frame, title_after,
-    title_before, write_frame, writer,
+    Answer, CLOCK_SAMPLES, HANDSHAKE_TIMEOUT, JAM_PRIVATE, JAM_UNREACHABLE, JamEndReason, JamEvent,
+    JamSnapshot, Joined, MAX_PARALLEL_DIALS, MEMBER_SILENCE, WRITE_TIMEOUT, read_frame,
+    title_after, title_before, write_frame, writer,
 };
 use crate::shared::{Shared, lock};
 
@@ -73,6 +73,9 @@ const RELAY_FLUSH: Duration = Duration::from_millis(1500);
 /// "This track ended": the host says so at once, anyone else after this (plus a
 /// little per place in the room), unless someone already did.
 const ENDED_DELAY: Duration = Duration::from_millis(1500);
+/// A song whose end no player reported ends this long after the room's
+/// timeline passed it: a player a few seconds behind the room still plays it out.
+const OVERRUN_GRACE_MS: u64 = 5_000;
 /// Joining again after being marked gone, at most this often.
 const REJOIN_GAP: Duration = Duration::from_secs(5);
 /// Chat lines kept (for the app's log and for joiners).
@@ -136,6 +139,28 @@ pub(crate) struct Mesh {
     ended_due: Option<(u32, Instant)>,
     started: Instant,
     left: bool,
+    /// #130: people I invited while the room is private: I let them in.
+    invited: HashSet<Key>,
+}
+
+/// The 0.9 room I am in, taken out of a network that is going away (an
+/// in-process restart) to carry on in the next one: no `Leave`, no `Bye`;
+/// the other members see a link drop and come back.
+pub struct JamCarry {
+    pub room: RoomId,
+    token: Token,
+    log: RoomLog,
+    chat: VecDeque<SignedChat>,
+    offset_ms: i64,
+    /// My events not yet in my feed.
+    relay_out: Vec<Event>,
+}
+
+impl JamCarry {
+    /// My events of the room not yet in my feed.
+    pub fn pending(&self) -> &[Event] {
+        &self.relay_out
+    }
 }
 
 /// A `hop/jam/3` link that answered `Hi`, with the events it sent after it.
@@ -209,6 +234,7 @@ impl Mesh {
             ended_due: None,
             started: Instant::now(),
             left: false,
+            invited: HashSet::new(),
         }
     }
 
@@ -218,6 +244,25 @@ impl Mesh {
 
     fn host(&self) -> Key {
         self.log.view().host().unwrap_or(self.my)
+    }
+
+    /// `item` ended: the host says so at once; anyone else only if nobody
+    /// before them (the host first, then by when they joined) has, a moment
+    /// later. True if the room changed.
+    fn end(&mut self, item: u32) -> bool {
+        let v = self.log.view();
+        if v.state.current != Some(item) || v.state.finished() {
+            return false;
+        }
+        if self.host() == self.my {
+            return self.author(Action::Cmd(Command::Ended { item })).is_ok();
+        }
+        let rank = v.present().iter().position(|k| *k == self.my).unwrap_or(0) as u32;
+        let due = Instant::now() + ENDED_DELAY + Duration::from_millis(400) * rank;
+        if self.ended_due.is_none_or(|(i, _)| i != item) {
+            self.ended_due = Some((item, due));
+        }
+        false
     }
 
     fn snapshot(&self) -> JamSnapshot {
@@ -241,6 +286,7 @@ impl Mesh {
             connected: !others || !self.links.is_empty() || !self.legacy.is_empty(),
             control: v.control.clone(),
             kind: v.kind,
+            modes: v.modes.clone(),
         }
     }
 
@@ -502,12 +548,23 @@ impl Shared {
             .ok_or_else(|| "Jam is not set up".to_string())
     }
 
+    /// Tests: frozen ([`crate::Net::jam_freeze`]); waits until thawed.
+    async fn mesh_thawed(&self) {
+        while self.jams.frozen.load(std::sync::atomic::Ordering::SeqCst) {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }
+
     pub(crate) fn mesh_active(&self) -> bool {
         lock(&self.jams.mesh).is_some()
     }
 
     /// Tells the app what changed (once per real change) and 0.8 phones the new state.
     fn mesh_changed(&self, m: &mut Mesh) {
+        // #130: invites made while private count only while it stays private.
+        if !m.log.view().modes.private {
+            m.invited.clear();
+        }
         let mut snap = m.snapshot();
         let same = m.last_snap.as_ref().is_some_and(|old| {
             let mut o = old.clone();
@@ -759,24 +816,20 @@ impl Shared {
             return Err("only people with control can do that".into());
         }
         if let Command::Ended { item } = cmd {
-            if v.state.current != Some(item) || v.state.finished() {
-                return Ok(());
+            if m.end(item) {
+                self.mesh_changed(m);
             }
-            if host != m.my {
-                // Let the host (or someone before me) say it; say it myself if nobody does.
-                let rank = v.present().iter().position(|k| *k == m.my).unwrap_or(0) as u32;
-                let due = Instant::now() + ENDED_DELAY + Duration::from_millis(400) * rank;
-                if m.ended_due.is_none_or(|(i, _)| i != item) {
-                    m.ended_due = Some((item, due));
-                }
-                return Ok(());
-            }
+            return Ok(());
         }
         for part in split_command(cmd) {
             let before = title_before(&part, &m.log.view().state);
-            let changed_before = m.log.view().state.clone();
+            let v = m.log.view();
+            let changed_before = (v.state.clone(), v.modes.clone());
             m.author(Action::Cmd(part.clone()))?;
-            if m.log.view().state != changed_before && !matches!(part, Command::Ended { .. }) {
+            let v = m.log.view();
+            if (&v.state, &v.modes) != (&changed_before.0, &changed_before.1)
+                && !matches!(part, Command::Ended { .. })
+            {
                 let title = before.or_else(|| title_after(&part, &m.log.view().state));
                 self.jam_emit_pub(JamEvent::Did {
                     by: PublicKey(m.my),
@@ -933,6 +986,9 @@ impl Shared {
 
     /// Events from feeds (the relay) for the room I am in.
     pub(crate) fn mesh_relay_in(&self, room: RoomId, events: Vec<Event>) {
+        if self.jams.frozen.load(std::sync::atomic::Ordering::SeqCst) {
+            return;
+        }
         {
             let mut slot = lock(&self.jams.mesh);
             let Some(m) = slot.as_mut().filter(|m| m.room == room) else {
@@ -951,6 +1007,7 @@ impl Shared {
                 _ = cancel.cancelled() => return,
                 _ = tokio::time::sleep(TICK) => {}
             }
+            self.mesh_thawed().await;
             let mut dial = Vec::new();
             let mut relay = None;
             {
@@ -975,6 +1032,7 @@ impl Shared {
                 let ended = v.ended;
                 let current = v.state.current;
                 let finished = v.state.finished();
+                let overrun = v.state.overrun(m.room_now(), OVERRUN_GRACE_MS);
                 for x in &present {
                     m.seen_present.entry(*x).or_insert(now);
                 }
@@ -1039,6 +1097,13 @@ impl Shared {
                     m.last_rejoin = Some(now);
                     let proof = join_proof(m.log.join_key(), &my);
                     changed |= m.author(Action::Join { proof }).is_ok();
+                }
+                // A song no player said had ended ends on the room's timeline.
+                if let Some(item) = overrun
+                    && me_here
+                    && !ended
+                {
+                    changed |= m.end(item);
                 }
                 // A track end nobody else reported.
                 if let Some((item, due)) = m.ended_due
@@ -1269,6 +1334,7 @@ impl Shared {
             }
         });
         loop {
+            self.mesh_thawed().await;
             let next = tokio::select! {
                 _ = cancel.cancelled() => break,
                 f = tokio::time::timeout(LINK_SILENCE, frames.recv()) => f,
@@ -1330,6 +1396,7 @@ impl Shared {
 
     /// An inbound `hop/jam/3` connection.
     pub(crate) async fn handle_jam3_conn(self: Arc<Self>, conn: Connection) {
+        self.mesh_thawed().await;
         let remote = *conn.remote_id().as_bytes();
         let opened = tokio::time::timeout(HANDSHAKE_TIMEOUT, async {
             let (send, mut recv) = conn.accept_bi().await.map_err(|e| e.to_string())?;
@@ -1358,6 +1425,8 @@ impl Shared {
                         Err(Refusal3::BadToken)
                     } else if v.ended {
                         Err(Refusal3::Ended)
+                    } else if !v.lets_in(&remote, m.invited.contains(&remote)) {
+                        Err(Refusal3::Private)
                     } else if !v.is_present(&remote) && v.present().len() >= MAX_MEMBERS {
                         Err(Refusal3::Full)
                     } else {
@@ -1524,6 +1593,7 @@ impl Shared {
         let mut ended = false;
         let mut full = false;
         let mut bad_token = false;
+        let mut private = false;
         // Phones that answered they are not in the room.
         let mut not_in: HashSet<PublicKey> = HashSet::new();
         while let Some(done) = asks.join_next().await {
@@ -1556,6 +1626,7 @@ impl Shared {
                 Answer3::Refused(Refusal3::Ended) => ended = true,
                 Answer3::Refused(Refusal3::Full) => full = true,
                 Answer3::Refused(Refusal3::BadToken) => bad_token = true,
+                Answer3::Refused(Refusal3::Private) => private = true,
                 Answer3::Failed(e) => tracing::debug!(?peer, "jam: no answer: {e}"),
                 _ => {}
             }
@@ -1580,6 +1651,9 @@ impl Shared {
         }
         if ended {
             return Err("this Jam has ended".into());
+        }
+        if private {
+            return Err(JAM_PRIVATE.into());
         }
         if bad_token {
             return Err("this invite is not valid".into());
@@ -1649,6 +1723,64 @@ impl Shared {
         self.mesh_snapshot().ok_or_else(|| "the Jam closed".into())
     }
 
+    /// Takes the room I am in out of this network without a word (it is
+    /// shutting down to start again): its tasks stop, the links drop, and
+    /// [`Shared::mesh_resume`] carries on with it in the next one.
+    pub(crate) fn mesh_detach(&self) -> Option<JamCarry> {
+        let m = lock(&self.jams.mesh).take()?;
+        if m.left || m.log.view().ended {
+            return None;
+        }
+        let carry = JamCarry {
+            room: m.room,
+            token: m.token,
+            log: m.log.clone(),
+            chat: m.chat.clone(),
+            offset_ms: m.offset_ms,
+            relay_out: m.relay_out.clone(),
+        };
+        m.vanish();
+        Some(carry)
+    }
+
+    /// Carries on in the room of `carry` (taken out of the network before
+    /// this one): the same log, chat and room clock; my `Join` says I am
+    /// still here, and the upkeep links to everyone present again.
+    pub(crate) fn mesh_resume(self: &Arc<Self>, carry: JamCarry) -> Result<JamSnapshot, String> {
+        let me = self.identity()?;
+        let room = carry.room;
+        let cancel = self.cancel.child_token();
+        {
+            let mut slot = lock(&self.jams.mesh);
+            if slot.is_some() || lock(&self.jams.room).is_some() {
+                return Err("already in a Jam".into());
+            }
+            let mut m = Mesh::new(room, carry.token, me, carry.log, cancel.clone());
+            for c in carry.chat {
+                m.push_chat(c);
+            }
+            m.offset_ms = carry.offset_ms;
+            m.relay_out = carry.relay_out;
+            let proof = join_proof(m.log.join_key(), &m.my);
+            m.author(Action::Join { proof })?;
+            m.relay_since = Some(Instant::now() - RELAY_FLUSH);
+            self.mesh_changed(&mut m);
+            *slot = Some(m);
+        }
+        self.rt.spawn(self.clone().mesh_loop(room, cancel));
+        self.mesh_snapshot().ok_or_else(|| "the Jam closed".into())
+    }
+
+    /// #130: lets `who` in while the room is private (see [`Mesh::invited`]).
+    pub(crate) fn mesh_allow(&self, who: &[PublicKey]) {
+        let mut slot = lock(&self.jams.mesh);
+        if let Some(m) = slot.as_mut()
+            && m.log.view().modes.private
+        {
+            m.invited.extend(who.iter().map(|p| p.0));
+        }
+    }
+
     /// The token of the room I am in (to check a 0.8 phone's join).
     pub(crate) fn mesh_has(&self, room: RoomId) -> bool {
         lock(&self.jams.mesh)
@@ -1695,7 +1827,8 @@ impl Shared {
                     let v = m.log.view();
                     if m.token != token {
                         Err(Refusal::BadToken)
-                    } else if v.ended {
+                    } else if v.ended || !v.lets_in(&remote, m.invited.contains(&remote)) {
+                        // #130: a 0.8 phone can't be told "private"; it is turned away.
                         Err(Refusal::NoRoom)
                     } else if v.is_present_native(&remote) {
                         // A 0.9 phone that knocked the old way: it may only speak

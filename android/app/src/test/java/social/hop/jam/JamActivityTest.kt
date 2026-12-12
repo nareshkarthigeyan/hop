@@ -30,18 +30,20 @@ class JamActivityTest {
         assertEquals("Maya skipped to “Song”", act("next", title = "Song").text)
         assertEquals("Maya paused", act("paused").text)
         assertEquals("You removed “Song”", act("removed", me, "Song").text)
-        assertEquals("Alex added 3 songs", act("added", alex, "One", 3).text)
+        assertEquals("Alex added 3 videos", act("added", alex, "One", 3).text)
         assertEquals("Alex added “One” to play next", act("added_next", alex, "One", 1).text)
         assertEquals("Maya shuffled up next", act("shuffled").text)
         assertEquals("Maya cleared the queue", act("cleared").text)
         assertEquals("Maya jumped to 1:05", act("seeked", pos = 65_000).text)
+        assertEquals("Maya made this Jam private", act("private_on").text)
+        assertEquals("You made this Jam public", act("private_off", me).text)
     }
 
     @Test
     fun aPlaylistIsOneLine() {
         val a = act("added", alex, "One", 200)
         val b = act("added", alex, "Two", 37)
-        assertEquals("Alex added 237 songs", JamActivity.merge(a, b)!!.text)
+        assertEquals("Alex added 237 videos", JamActivity.merge(a, b)!!.text)
         assertNull("someone else", JamActivity.merge(a, act("added", maya, "X", 1)))
         assertNull("something else", JamActivity.merge(a, act("paused", alex)))
     }

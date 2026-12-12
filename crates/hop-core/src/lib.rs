@@ -10,11 +10,13 @@ mod archive; // feed
 mod calls;
 mod chat;
 mod chat_apps; // chat lane: app records (nudge kinds, lists, games, doodles)
+mod devices; // multi-device (#126)
 mod files; // money lane (#94): direct file transfer between friends
 mod friends; // 0.6 friends and nudges
 mod group_links; // groups (0.8): invite links
 mod health; // growth
 mod jam; // jam
+mod jam_links; // jam: links to a Jam (#130)
 mod jam_live; // jam: personal Jams (#92)
 mod karma;
 mod link; // reconnect (#124): network changes, link health, in-process restart
@@ -36,8 +38,12 @@ pub use chat::{
     PREVIEW_PHOTO, PREVIEW_POST, PREVIEW_REMOVED, PREVIEW_TEXT, PREVIEW_VOICE, SharedPostView,
 };
 pub use chat_apps::{ChatAppView, WAR_REPLY_GAP_MS, WAR_WINDOW_MS};
+pub use devices::{
+    DeviceView, LinkPreview, LinkRequestView, LinkWatcher, PendingRequestView, SessionView,
+    link_cancel, link_prepare, link_request_code,
+}; // multi-device (#126)
 pub use files::FileTransferView;
-pub use friends::NUDGE_EVERY_MS;
+pub use friends::{NUDGE_EVERY_MS, NudgeView};
 pub use group_links::{
     GroupInviteLinkView, GroupJoinRequestView, GroupJoinState, GroupLinkPreview,
     PendingGroupJoinView,
@@ -45,6 +51,7 @@ pub use group_links::{
 pub use jam::{
     JamChatLine, JamCommand, JamControlMode, JamInviteView, JamTrackInput, JamTrackView, JamView,
 }; // jam
+pub use jam_links::JamLinkPreview; // jam (#130)
 pub use jam_live::FriendJamView; // jam (#92)
 pub use node::{HopNode, InviteInfo, NodeOptions, has_identity, parse_invite};
 pub use profile_lane::{BirthdayView, FriendBirthdayView, ProfileLinkView}; // profile

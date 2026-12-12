@@ -67,7 +67,7 @@ class IconShots : ScreenshotTest() {
                 val legacy = android.graphics.BitmapFactory.decodeFile("src/main/res/mipmap-xxxhdpi/ic_launcher.png").asImageBitmap()
                 Image(legacy, null, Modifier.size(px(192)))
                 Box(Modifier.size(px(96)).background(Color(0xFF1F1F1F), CircleShape), contentAlignment = Alignment.Center) {
-                    Icon(painterResource(R.drawable.ic_stat_hop), null, Modifier.size(24.dp), tint = Color.White)
+                    Icon(painterResource(social.hop.shared.R.drawable.ic_stat_hop), null, Modifier.size(24.dp), tint = Color.White)
                 }
             }
         }

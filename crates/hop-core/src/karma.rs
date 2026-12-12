@@ -170,6 +170,20 @@ impl HopNode {
         Ok(view(&pk, v))
     }
 
+    /// Kotlin: `myPostLimit`. The longest post I may write right now, which
+    /// grows with my karma tier (Bronze keeps the limit every node has always
+    /// taken, Diamond writes the longest). The composer counts against this.
+    pub fn my_post_limit(&self) -> Result<u32, HopError> {
+        Ok(self.post_limit_of(&self.inner.me)? as u32)
+    }
+
+    /// Kotlin: `postLimitFor`. The same for someone else, from the karma this
+    /// phone can see. Used to show a post the way its author wrote it.
+    pub fn post_limit_for(&self, feed: String) -> Result<u32, HopError> {
+        let pk = PublicKey::parse(&feed).map_err(|_| HopError::invalid("bad feed id"))?;
+        Ok(self.post_limit_of(&pk)? as u32)
+    }
+
     /// Kotlin: `karmaMany`. Totals and tiers for lists, in the given order,
     /// cached until new messages arrive. At most 500 feeds; ids that do not
     /// parse are skipped.
@@ -189,5 +203,19 @@ impl HopNode {
                 tier: k::Tier::for_total(total).into(),
             })
             .collect())
+    }
+}
+
+impl HopNode {
+    /// The longest post `feed` may write, from the karma this phone can see.
+    ///
+    /// Karma is a partial view of anyone far away, so this is never used to
+    /// judge a message that arrives: a reader who has less of the author's
+    /// feed would compute a lower tier and reject a post the author was
+    /// entitled to write, breaking their chain. Receiving holds to the one
+    /// global limit; the tier only governs what this phone writes.
+    pub(crate) fn post_limit_of(&self, feed: &PublicKey) -> Result<usize, HopError> {
+        let total = self.store().karma(feed, now_ms())?.total;
+        Ok(k::Tier::for_total(total).post_limit())
     }
 }

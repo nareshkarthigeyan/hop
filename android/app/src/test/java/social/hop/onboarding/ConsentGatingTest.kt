@@ -10,6 +10,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -69,12 +70,22 @@ class ConsentGatingTest {
         assertTrue("an older version", Consent.interstitial(AppSettings(onboardingDone = true, consentVersion = Consent.VERSION - 1)))
     }
 
+    /** Get started (or I have backup words), then straight through the theme as it is. */
+    private fun kotlinx.coroutines.test.TestScope.throughTheTheme(vm: OnboardingViewModel, restore: Boolean = false) {
+        if (restore) vm.openRestore() else vm.getStarted()
+        advanceUntilIdle()
+        assertEquals(OnboardingStep.ThemeTour, vm.state.value.step)
+        vm.advance() // Choose a theme
+        assertEquals(OnboardingStep.ThemePick, vm.state.value.step)
+        vm.advance() // Continue
+        advanceUntilIdle()
+    }
+
     @Test
     fun getStartedAsksFirstThenCreatesTheAccount() = runTest(dispatcher) {
         val vm = OnboardingViewModel(container)
         advanceUntilIdle()
-        vm.getStarted()
-        advanceUntilIdle()
+        throughTheTheme(vm)
         assertEquals(OnboardingStep.Consent, vm.state.value.step)
         assertNull("no account before agreeing", vm.state.value.me)
         assertNull(OnboardingFlow.progress(OnboardingStep.Consent, vm.state.value.ctx))
@@ -83,14 +94,14 @@ class ConsentGatingTest {
         assertEquals(Consent.VERSION, prefs.current().consentVersion)
         assertEquals(now, prefs.current().consentAt)
         assertEquals(OnboardingStep.Profile, vm.state.value.step)
+        assertNotNull("the key is made on the way into Profile", vm.state.value.me)
     }
 
     @Test
     fun restoringAsksFirstToo() = runTest(dispatcher) {
         val vm = OnboardingViewModel(container)
         advanceUntilIdle()
-        vm.openRestore()
-        advanceUntilIdle()
+        throughTheTheme(vm, restore = true)
         assertEquals(OnboardingStep.Consent, vm.state.value.step)
         vm.agree()
         advanceUntilIdle()
@@ -99,16 +110,20 @@ class ConsentGatingTest {
     }
 
     @Test
-    fun backFromConsentReturnsToWelcomeWithoutAgreeing() = runTest(dispatcher) {
+    fun backFromConsentWalksBackToWelcomeWithoutAgreeing() = runTest(dispatcher) {
         val vm = OnboardingViewModel(container)
         advanceUntilIdle()
-        vm.getStarted()
-        advanceUntilIdle()
+        throughTheTheme(vm)
+        assertTrue(vm.back())
+        assertEquals(OnboardingStep.ThemePick, vm.state.value.step)
+        assertTrue(vm.back())
+        assertEquals(OnboardingStep.ThemeTour, vm.state.value.step)
         assertTrue(vm.back())
         assertEquals(OnboardingStep.Welcome, vm.state.value.step)
+        assertFalse(vm.back())
         assertEquals(0, prefs.current().consentVersion)
         assertNull(vm.state.value.me)
-        assertEquals(OnboardingStep.Welcome, OnboardingFlow.back(OnboardingStep.Consent, FlowContext()))
+        assertEquals(OnboardingStep.ThemePick, OnboardingFlow.back(OnboardingStep.Consent, FlowContext(needsConsent = true)))
     }
 
     @Test
@@ -116,8 +131,7 @@ class ConsentGatingTest {
         prefs.setConsent(Consent.VERSION, now - 1000)
         val vm = OnboardingViewModel(container)
         advanceUntilIdle()
-        vm.getStarted()
-        advanceUntilIdle()
+        throughTheTheme(vm)
         assertEquals(OnboardingStep.Profile, vm.state.value.step)
         assertEquals(now - 1000, prefs.current().consentAt)
     }

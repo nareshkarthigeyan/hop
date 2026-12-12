@@ -20,6 +20,7 @@ import social.hop.data.PublicGroup
 import social.hop.data.fake.FakeBackend
 import social.hop.data.model.PostImage
 import social.hop.ui.discover.AroundYou
+import social.hop.ui.discover.Suggestion
 
 /** profile (#97): Discover as "around you": who shows, in what order, and the words that say why. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -112,6 +113,77 @@ class AroundYouTest {
     fun onlineLineCountsFriends() {
         assertEquals("1 friend is connected to you right now.", AroundYou.onlineLine(1))
         assertEquals("4 friends are connected to you right now.", AroundYou.onlineLine(4))
+    }
+
+    // ---- profile (#97): "People you may know" collapses when it is cleared ----
+
+    private fun suggestion(p: social.hop.data.model.Profile) = Suggestion(p, emptyList())
+
+    private val now = 1_765_400_000_000L
+
+    @Test
+    fun clearingEveryCardHidesTheWholeSection() {
+        val all = listOf(maya, theo, fof).map(::suggestion)
+        assertTrue("shows with cards", AroundYou.showPeople(AroundYou.peopleToShow(all, emptySet()), 0, now))
+
+        // Put two away: the third moves up and the section stays.
+        val someAway = setOf(maya.feed, theo.feed)
+        val left = AroundYou.peopleToShow(all, someAway)
+        assertEquals(listOf(fof.feed), left.map { it.person.feed })
+        assertTrue("still one card", AroundYou.showPeople(left, 0, now))
+
+        // Put the last one away: nothing to show, so the section goes, heading and all.
+        val allAway = all.map { it.person.feed }.toSet()
+        val none = AroundYou.peopleToShow(all, allAway)
+        assertTrue("no cards left", none.isEmpty())
+        assertTrue("section hidden", !AroundYou.showPeople(none, 0, now))
+    }
+
+    @Test
+    fun onlyTenCardsShowButPuttingThemAwayLetsTheRestUp() {
+        val many = (1..14).map { suggestion(TestData.person("p$it", "Person $it", hop = 2)) }
+        assertEquals(AroundYou.PEOPLE_CARDS, AroundYou.peopleToShow(many, emptySet()).size)
+        // The ten shown put away: the remaining four come up, so the section does not vanish early.
+        val away = AroundYou.peopleToShow(many, emptySet()).map { it.person.feed }.toSet()
+        assertEquals(4, AroundYou.peopleToShow(many, away).size)
+    }
+
+    @Test
+    fun theXKeepsTheSectionQuietThenANewFaceBringsItBack() {
+        val all = listOf(maya, theo).map(::suggestion)
+        val away = all.map { it.person.feed }.toSet()
+
+        // The X puts away everyone it was showing and records when: nothing to show, so it is hidden.
+        assertTrue("hidden right after", !AroundYou.showPeople(AroundYou.peopleToShow(all, away), now, now))
+
+        // A new face inside the quiet week does not bring it back.
+        val plusNew = all + suggestion(ama)
+        assertTrue("quiet for a week", !AroundYou.showPeople(AroundYou.peopleToShow(plusNew, away), now, now + 1))
+        val almost = now + AroundYou.PEOPLE_QUIET_MS - 1
+        assertTrue("still quiet", !AroundYou.showPeople(AroundYou.peopleToShow(plusNew, away), now, almost))
+
+        // After the week, a face I never put away brings it back.
+        val later = now + AroundYou.PEOPLE_QUIET_MS
+        assertTrue("back with someone new", AroundYou.showPeople(AroundYou.peopleToShow(plusNew, away), now, later))
+        // ...but not if everyone on offer is still someone I put away.
+        assertTrue("nobody new", !AroundYou.showPeople(AroundYou.peopleToShow(all, away), now, later))
+    }
+
+    @Test
+    fun puttingPeopleAwayIsRememberedAcrossRestarts() {
+        val store = social.hop.data.feed.FeedLocalStore()
+        store.putPersonAway(maya.feed)
+        store.hidePeopleSection(listOf(theo.feed), now)
+        val saved = store.state.value
+        assertEquals(setOf(maya.feed, theo.feed), saved.peopleAway)
+        assertEquals(now, saved.peopleHiddenAt)
+
+        // What a restart reads back: the same choice, through the DataStore codec.
+        val prefs = androidx.datastore.preferences.core.mutablePreferencesOf()
+        social.hop.data.feed.FeedLocalCodec.encode(prefs, saved)
+        val back = social.hop.data.feed.FeedLocalCodec.decode(prefs)
+        assertEquals(saved.peopleAway, back.peopleAway)
+        assertEquals(saved.peopleHiddenAt, back.peopleHiddenAt)
     }
 }
 

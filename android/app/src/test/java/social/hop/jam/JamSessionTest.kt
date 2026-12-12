@@ -49,8 +49,8 @@ class JamSessionTest {
         assertFalse(JamSession.hold(background = false, visible = true))
     }
 
-    private fun held(held: Boolean = false, before: Int = 1, after: Int = 2, roomPlaying: Boolean = true, sinceOwnPauseMs: Long = 60_000) =
-        JamSession.heldByPlayer(held, before, after, roomPlaying, sinceOwnPauseMs)
+    private fun held(held: Boolean = false, before: Int = 1, after: Int = 2, roomPlaying: Boolean = true, asked: Boolean = false, sinceMoveMs: Long = 60_000) =
+        JamSession.heldByPlayer(held, before, after, roomPlaying, asked, sinceMoveMs)
 
     @Test
     fun thePlayerPausingItselfWhileTheRoomPlaysHoldsItBack() {
@@ -61,11 +61,20 @@ class JamSessionTest {
 
     @Test
     fun pausesThatArentTheWebViewsDontHold() {
-        assertFalse("this code paused it a moment ago", held(sinceOwnPauseMs = 300))
+        assertFalse("the web view moved between windows a moment ago", held(sinceMoveMs = 300))
         assertFalse("the room paused", held(roomPlaying = false))
         assertFalse("still cued, never played", held(before = 5))
         assertFalse("the track ended", held(after = 0))
         assertFalse("still playing", held(after = 1))
+    }
+
+    @Test
+    fun aPauseHopAskedForNeverHoldsHoweverLateItIsReported() {
+        // A loaded phone reports its own pause seconds later, when the room may be playing again.
+        assertFalse("its own pause, reported late", held(asked = true))
+        assertFalse("from buffering too", held(before = 3, asked = true))
+        // YouTube pauses the old video (2, then -1) as it loads the next one.
+        assertFalse("the old song stopping for the next one", held(before = 1, after = 2, asked = true))
     }
 
     @Test
@@ -132,5 +141,17 @@ class JamSessionTest {
         assertEquals("Reconnecting…", JamSession.line(jam(connected = false)))
         assertEquals("Nothing playing · 2 in", JamSession.line(jam(queue = emptyList())))
         assertEquals("Jam · Friday", JamSession.artist(jam(queue = listOf(song.copy(artist = "")))))
+    }
+
+    @Test
+    fun aVideoThatCantPlayAnywhereIsEndedByAnyoneWhenNothingElseWould() {
+        // The host ends any track its player can't play.
+        assertTrue(JamSession.endsUnplayable(5, amHost = true, lengthKnown = true))
+        // A gone video of unknown length: anyone, or it plays on silently for ever with the host's app hidden.
+        assertTrue(JamSession.endsUnplayable(100, amHost = false, lengthKnown = false))
+        assertTrue(JamSession.endsUnplayable(150, amHost = false, lengthKnown = false))
+        // Of known length it ends on the room's timeline; an error that may be this phone's alone stays with the host.
+        assertFalse(JamSession.endsUnplayable(150, amHost = false, lengthKnown = true))
+        assertFalse(JamSession.endsUnplayable(5, amHost = false, lengthKnown = false))
     }
 }
