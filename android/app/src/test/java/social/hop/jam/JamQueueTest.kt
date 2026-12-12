@@ -179,4 +179,14 @@ class JamClockTest {
         assertEquals(11_600L, JamClock.correction(10_000, 11_600))
         assertEquals(8_400L, JamClock.correction(10_000, 8_400))
     }
+
+    @Test
+    fun aSongOfUnknownLengthIsNeverSentPastTheEndThePlayerFound() {
+        // The room's clock runs on past the end of a song whose length it doesn't know, and
+        // YouTube starts a video over when sent past its end: it would never end.
+        assertEquals("near its end, to play out", 18_000L, JamClock.correction(500, 270_000, endMs = 19_000))
+        assertNull("playing out its last second", JamClock.correction(18_500, 270_000, endMs = 19_000))
+        assertEquals("within it, as before", 9_000L, JamClock.correction(500, 9_000, endMs = 19_000))
+        assertEquals("no end known yet", 270_000L, JamClock.correction(500, 270_000))
+    }
 }

@@ -27,14 +27,14 @@ class JamAutoplay(
 
     fun start() {
         scope.launch {
-            combine(jams.jam, jams.keepGoing, jams.removing) { j, on, gone -> Triple(j, on, gone) }
-                .collect { (j, on, gone) -> if (j != null) consider(j, on, gone) }
+            combine(jams.jam, jams.removing) { j, gone -> j to gone }
+                .collect { (j, gone) -> if (j != null) consider(j, gone) }
         }
     }
 
-    private fun consider(j: Jam, on: Boolean, gone: Set<Int>) {
-        if (!on || !j.amHost) return
-        if (!JamKeepGoing.shouldAdd(j, on, gone, listeningHere())) return
+    private fun consider(j: Jam, gone: Set<Int>) {
+        if (!j.keepGoing || !j.amHost) return
+        if (!JamKeepGoing.shouldAdd(j, gone, listeningHere())) return
         val seed = j.currentTrack ?: return
         val key = j.room to seed.id
         if (asked == key || job?.isActive == true) return
@@ -44,7 +44,7 @@ class JamAutoplay(
             // Still wanted: the room may have moved on, been paused or switched off meanwhile.
             val now = jams.jam.value ?: return@launch
             if (now.room != j.room || now.current != seed.id) return@launch
-            if (!JamKeepGoing.shouldAdd(now, jams.keepGoing.value, jams.removing.value, listeningHere())) return@launch
+            if (!JamKeepGoing.shouldAdd(now, jams.removing.value, listeningHere())) return@launch
             val fresh = found.filter { it.videoId !in JamKeepGoing.known(now) }.take(JamKeepGoing.ADD)
             jams.addSuggested(fresh)
         }

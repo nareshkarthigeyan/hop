@@ -1029,6 +1029,12 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_jam_start(
     ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_jam_join_link(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_jam_link_preview(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_jam_share_link(
+    ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_friends_jams(
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_jam_join_friend(
@@ -1493,6 +1499,12 @@ internal object UniffiLib {
     external fun uniffi_hop_core_fn_method_hopnode_jam_set_control(`ptr`: Long,`mode`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Unit
     external fun uniffi_hop_core_fn_method_hopnode_jam_start(`ptr`: Long,`chat`: RustBuffer.ByValue,`title`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_hop_core_fn_method_hopnode_jam_join_link(`ptr`: Long,`code`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_hop_core_fn_method_hopnode_jam_link_preview(`ptr`: Long,`code`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_hop_core_fn_method_hopnode_jam_share_link(`ptr`: Long,`fresh`: Byte,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_hop_core_fn_method_hopnode_friends_jams(`ptr`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
@@ -2152,7 +2164,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_hop_core_checksum_method_hopnode_jam_grant_control() and 0xFFFF) != 51920) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_hop_core_checksum_method_hopnode_jam_invite() and 0xFFFF) != 1255) {
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_jam_invite() and 0xFFFF) != 28464) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_jam_join() and 0xFFFF) != 49450) {
@@ -2168,6 +2180,15 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_jam_start() and 0xFFFF) != 23128) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_jam_join_link() and 0xFFFF) != 62554) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_jam_link_preview() and 0xFFFF) != 5146) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_jam_share_link() and 0xFFFF) != 44891) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_friends_jams() and 0xFFFF) != 61156) {
@@ -3622,7 +3643,8 @@ public interface HopNodeInterface {
     fun `jamGrantControl`(`member`: kotlin.String, `granted`: kotlin.Boolean)
     
     /**
-     * Posts the invite of the Jam I am in to another chat.
+     * Posts the invite of the Jam I am in to another chat. While the room is
+     * private (#130), this phone lets the chat's people in.
      */
     fun `jamInvite`(`chat`: kotlin.String)
     
@@ -3652,6 +3674,26 @@ public interface HopNodeInterface {
      * Starts a Jam hosted on this phone and invites `chat` (a private chat or a group).
      */
     fun `jamStart`(`chat`: kotlin.String, `title`: kotlin.String): JamView
+    
+    /**
+     * #130: joins through a Jam link. Asks the phone of whoever shared it,
+     * which (if the link still works) follows me, confirms and sends the
+     * room's invite card to our private chat; I follow back (so we are
+     * friends) and join with the card. Blocks up to about a minute.
+     */
+    fun `jamJoinLink`(`code`: kotlin.String): JamView
+    
+    /**
+     * #130: what a Jam link says (checked here; nothing is sent).
+     */
+    fun `jamLinkPreview`(`code`: kotlin.String): JamLinkPreview
+    
+    /**
+     * #130: the link code (`hopj1.…`) to the Jam I am in. The same one each
+     * time, until `fresh` makes a new one and the old one stops working.
+     * The room must be public and I must be allowed to share it.
+     */
+    fun `jamShareLink`(`fresh`: kotlin.Boolean): kotlin.String
     
     /**
      * My friends' personal Jams going on now, and mine (its host is me:
@@ -6161,7 +6203,8 @@ open class HopNode: Disposable, AutoCloseable, HopNodeInterface
 
     
     /**
-     * Posts the invite of the Jam I am in to another chat.
+     * Posts the invite of the Jam I am in to another chat. While the room is
+     * private (#130), this phone lets the chat's people in.
      */
     @Throws(HopException::class)override fun `jamInvite`(`chat`: kotlin.String)
         = 
@@ -6260,6 +6303,65 @@ open class HopNode: Disposable, AutoCloseable, HopNodeInterface
         
         FfiConverterString.lower(`chat`),
         FfiConverterString.lower(`title`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * #130: joins through a Jam link. Asks the phone of whoever shared it,
+     * which (if the link still works) follows me, confirms and sends the
+     * room's invite card to our private chat; I follow back (so we are
+     * friends) and join with the card. Blocks up to about a minute.
+     */
+    @Throws(HopException::class)override fun `jamJoinLink`(`code`: kotlin.String): JamView {
+            return FfiConverterTypeJamView.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_jam_join_link(
+        it,
+        
+        FfiConverterString.lower(`code`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * #130: what a Jam link says (checked here; nothing is sent).
+     */
+    @Throws(HopException::class)override fun `jamLinkPreview`(`code`: kotlin.String): JamLinkPreview {
+            return FfiConverterTypeJamLinkPreview.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_jam_link_preview(
+        it,
+        
+        FfiConverterString.lower(`code`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * #130: the link code (`hopj1.…`) to the Jam I am in. The same one each
+     * time, until `fresh` makes a new one and the old one stops working.
+     * The room must be public and I must be allowed to share it.
+     */
+    @Throws(HopException::class)override fun `jamShareLink`(`fresh`: kotlin.Boolean): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_jam_share_link(
+        it,
+        
+        FfiConverterBoolean.lower(`fresh`),_status)
 }
     }
     )
@@ -10301,7 +10403,9 @@ data class JamAction (
     , 
     /**
      * "added", "added_next", "removed", "moved", "picked", "played",
-     * "paused", "seeked", "next", "prev", "cleared" or "shuffled".
+     * "paused", "seeked", "next", "prev", "cleared", "shuffled",
+     * "shuffle_on", "shuffle_off", "keep_going_on", "keep_going_off",
+     * "private_on" or "private_off".
      */
     var `kind`: kotlin.String
     , 
@@ -10437,6 +10541,11 @@ data class JamInviteView (
      * I am in this room right now.
      */
     var `joined`: kotlin.Boolean
+    , 
+    /**
+     * #130: it was made private and I haven't been in it: no joining from here.
+     */
+    var `isPrivate`: kotlin.Boolean
     
 ){
     
@@ -10458,6 +10567,7 @@ public object FfiConverterTypeJamInviteView: FfiConverterRustBuffer<JamInviteVie
             FfiConverterTypeProfileView.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
         )
     }
 
@@ -10466,7 +10576,8 @@ public object FfiConverterTypeJamInviteView: FfiConverterRustBuffer<JamInviteVie
             FfiConverterString.allocationSize(value.`title`) +
             FfiConverterTypeProfileView.allocationSize(value.`host`) +
             FfiConverterBoolean.allocationSize(value.`ended`) +
-            FfiConverterBoolean.allocationSize(value.`joined`)
+            FfiConverterBoolean.allocationSize(value.`joined`) +
+            FfiConverterBoolean.allocationSize(value.`isPrivate`)
     )
 
     override fun write(value: JamInviteView, buf: ByteBuffer) {
@@ -10474,6 +10585,75 @@ public object FfiConverterTypeJamInviteView: FfiConverterRustBuffer<JamInviteVie
             FfiConverterString.write(value.`title`, buf)
             FfiConverterTypeProfileView.write(value.`host`, buf)
             FfiConverterBoolean.write(value.`ended`, buf)
+            FfiConverterBoolean.write(value.`joined`, buf)
+            FfiConverterBoolean.write(value.`isPrivate`, buf)
+    }
+}
+
+
+
+/**
+ * What a Jam link says, checked on this phone, before joining.
+ */
+data class JamLinkPreview (
+    /**
+     * 32 hex characters.
+     */
+    var `room`: kotlin.String
+    , 
+    var `title`: kotlin.String
+    , 
+    /**
+     * Who shared it (with the name the link gives when this phone has none).
+     */
+    var `from`: ProfileView
+    , 
+    /**
+     * We are friends already: joining doesn't add anyone.
+     */
+    var `friends`: kotlin.Boolean
+    , 
+    /**
+     * I am in this room now.
+     */
+    var `joined`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeJamLinkPreview: FfiConverterRustBuffer<JamLinkPreview> {
+    override fun read(buf: ByteBuffer): JamLinkPreview {
+        return JamLinkPreview(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterTypeProfileView.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: JamLinkPreview) = (
+            FfiConverterString.allocationSize(value.`room`) +
+            FfiConverterString.allocationSize(value.`title`) +
+            FfiConverterTypeProfileView.allocationSize(value.`from`) +
+            FfiConverterBoolean.allocationSize(value.`friends`) +
+            FfiConverterBoolean.allocationSize(value.`joined`)
+    )
+
+    override fun write(value: JamLinkPreview, buf: ByteBuffer) {
+            FfiConverterString.write(value.`room`, buf)
+            FfiConverterString.write(value.`title`, buf)
+            FfiConverterTypeProfileView.write(value.`from`, buf)
+            FfiConverterBoolean.write(value.`friends`, buf)
             FfiConverterBoolean.write(value.`joined`, buf)
     }
 }
@@ -10659,6 +10839,33 @@ data class JamView (
      * I may control the player now.
      */
     var `canControl`: kotlin.Boolean
+    , 
+    /**
+     * Shuffle is on for the room (#129).
+     */
+    var `shuffle`: kotlin.Boolean
+    , 
+    /**
+     * While shuffled: up next (track ids) as it was before, the order to put back.
+     */
+    var `unshuffled`: List<kotlin.UInt>
+    , 
+    /**
+     * Keep it going is on for the room (#125, #129).
+     */
+    var `keepGoing`: kotlin.Boolean
+    , 
+    /**
+     * #130: private: off every list; only people who have been in it, or
+     * were invited while it is private, get in.
+     */
+    var `isPrivate`: kotlin.Boolean
+    , 
+    /**
+     * #130: I may share a link to it: it is public, and I can control the
+     * player or it is a personal Jam that lets friends join.
+     */
+    var `canShare`: kotlin.Boolean
     
 ){
     
@@ -10692,6 +10899,11 @@ public object FfiConverterTypeJamView: FfiConverterRustBuffer<JamView> {
             FfiConverterBoolean.read(buf),
             FfiConverterSequenceString.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterSequenceUInt.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
         )
     }
 
@@ -10712,7 +10924,12 @@ public object FfiConverterTypeJamView: FfiConverterRustBuffer<JamView> {
             FfiConverterTypeJamControlMode.allocationSize(value.`control`) +
             FfiConverterBoolean.allocationSize(value.`personal`) +
             FfiConverterSequenceString.allocationSize(value.`controllers`) +
-            FfiConverterBoolean.allocationSize(value.`canControl`)
+            FfiConverterBoolean.allocationSize(value.`canControl`) +
+            FfiConverterBoolean.allocationSize(value.`shuffle`) +
+            FfiConverterSequenceUInt.allocationSize(value.`unshuffled`) +
+            FfiConverterBoolean.allocationSize(value.`keepGoing`) +
+            FfiConverterBoolean.allocationSize(value.`isPrivate`) +
+            FfiConverterBoolean.allocationSize(value.`canShare`)
     )
 
     override fun write(value: JamView, buf: ByteBuffer) {
@@ -10733,6 +10950,11 @@ public object FfiConverterTypeJamView: FfiConverterRustBuffer<JamView> {
             FfiConverterBoolean.write(value.`personal`, buf)
             FfiConverterSequenceString.write(value.`controllers`, buf)
             FfiConverterBoolean.write(value.`canControl`, buf)
+            FfiConverterBoolean.write(value.`shuffle`, buf)
+            FfiConverterSequenceUInt.write(value.`unshuffled`, buf)
+            FfiConverterBoolean.write(value.`keepGoing`, buf)
+            FfiConverterBoolean.write(value.`isPrivate`, buf)
+            FfiConverterBoolean.write(value.`canShare`, buf)
     }
 }
 
@@ -13169,7 +13391,9 @@ sealed class HopEvent {
     }
     
     /**
-     * jam: I am no longer in the Jam. `reason`: "left", "ended" (for everyone) or "lost".
+     * jam: I am no longer in the Jam. `reason`: "left", "ended" (for everyone), "lost"
+     * (nobody could be reached) or "gone" (the network dropped the room under me and it
+     * could not be carried on).
      */
     data class JamEnded(
         val `room`: kotlin.String, 
@@ -13878,6 +14102,45 @@ sealed class JamCommand {
         companion object
     }
     
+    /**
+     * Turns shuffle on or off for the room, putting what's after the current
+     * track in `order` (a shuffle drawn by the app, or the order to put back).
+     * Needs control.
+     */
+    data class SetShuffle(
+        val `on`: kotlin.Boolean, 
+        val `order`: List<kotlin.UInt>) : JamCommand()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * Turns Keep it going on or off for the room. Needs control.
+     */
+    data class SetKeepGoing(
+        val `on`: kotlin.Boolean) : JamCommand()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * #130: makes the room private, or public again. Needs control.
+     */
+    data class SetPrivate(
+        val `on`: kotlin.Boolean) : JamCommand()
+        
+    {
+        
+
+        companion object
+    }
+    
 
     
 
@@ -13921,6 +14184,16 @@ public object FfiConverterTypeJamCommand : FfiConverterRustBuffer<JamCommand>{
             11 -> JamCommand.Clear
             12 -> JamCommand.Shuffle(
                 FfiConverterSequenceUInt.read(buf),
+                )
+            13 -> JamCommand.SetShuffle(
+                FfiConverterBoolean.read(buf),
+                FfiConverterSequenceUInt.read(buf),
+                )
+            14 -> JamCommand.SetKeepGoing(
+                FfiConverterBoolean.read(buf),
+                )
+            15 -> JamCommand.SetPrivate(
+                FfiConverterBoolean.read(buf),
                 )
             else -> throw RuntimeException("invalid enum value, something is very wrong!!")
         }
@@ -14008,6 +14281,28 @@ public object FfiConverterTypeJamCommand : FfiConverterRustBuffer<JamCommand>{
                 + FfiConverterSequenceUInt.allocationSize(value.`order`)
             )
         }
+        is JamCommand.SetShuffle -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterBoolean.allocationSize(value.`on`)
+                + FfiConverterSequenceUInt.allocationSize(value.`order`)
+            )
+        }
+        is JamCommand.SetKeepGoing -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterBoolean.allocationSize(value.`on`)
+            )
+        }
+        is JamCommand.SetPrivate -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterBoolean.allocationSize(value.`on`)
+            )
+        }
     }
 
     override fun write(value: JamCommand, buf: ByteBuffer) {
@@ -14067,6 +14362,22 @@ public object FfiConverterTypeJamCommand : FfiConverterRustBuffer<JamCommand>{
             is JamCommand.Shuffle -> {
                 buf.putInt(12)
                 FfiConverterSequenceUInt.write(value.`order`, buf)
+                Unit
+            }
+            is JamCommand.SetShuffle -> {
+                buf.putInt(13)
+                FfiConverterBoolean.write(value.`on`, buf)
+                FfiConverterSequenceUInt.write(value.`order`, buf)
+                Unit
+            }
+            is JamCommand.SetKeepGoing -> {
+                buf.putInt(14)
+                FfiConverterBoolean.write(value.`on`, buf)
+                Unit
+            }
+            is JamCommand.SetPrivate -> {
+                buf.putInt(15)
+                FfiConverterBoolean.write(value.`on`, buf)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }

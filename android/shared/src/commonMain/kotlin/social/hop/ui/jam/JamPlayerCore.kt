@@ -30,6 +30,12 @@ class JamPlayerState {
     var framed by mutableStateOf("")
     /** The picture is up for [id]. */
     fun showsPicture(id: String?): Boolean = id != null && id.isNotEmpty() && framed == id && videoId == id
+    /** Which load ([JamPlayerCore]'s count) the latest report is about. */
+    var load = 0
+    /** The video's length in seconds as the latest report says, 0 while the player doesn't know. */
+    var length = 0f
+    /** The page was told to pause or to load another video since the video last played. */
+    var asked = false
     /** (YouTube error code, video id), e.g. 101/150 when the owner doesn't allow embedding. */
     var error by mutableStateOf<Pair<Int, String>?>(null)
     /**
@@ -55,7 +61,10 @@ enum class JamSlot { Mini, Screen, Zen, Full, Pip }
  */
 abstract class JamPlayerCore {
     val state = JamPlayerState()
-    private var loaded: String? = null
+    /** The track (id) the player was last given: the same video twice in a row is two tracks. */
+    private var loaded: Int? = null
+    /** Loads asked of the page so far: its reports say which one they are about. */
+    private var loads = 0
     private var endedFor: Int? = null
     private var failedFor: Int? = null
 
@@ -78,11 +87,14 @@ abstract class JamPlayerCore {
         state.ready = true
     }
 
-    fun reportState(s: Int, pos: Double, dur: Double, id: String) {
+    fun reportState(s: Int, pos: Double, dur: Double, id: String, load: Int, asked: Boolean) {
         val clean = id.takeIf { social.hop.jam.JamLinks.isVideoId(it) }.orEmpty()
         val before = state.state
+        state.load = load
+        state.asked = asked
         state.state = s
         state.position = pos.toFloat()
+        state.length = dur.toFloat()
         if (dur > 0) state.duration = dur.toFloat()
         if (clean.isNotEmpty() && clean != state.videoId) {
             state.videoId = clean
@@ -121,17 +133,17 @@ abstract class JamPlayerCore {
     var heldByPlayer = false
         private set
 
-    /** When this code last paused the player, to tell its own pauses from the player's. */
-    private var ownPauseAt = Long.MIN_VALUE / 2
+    /** When the player last moved (between windows), in monotonic ms. */
+    private var movedAt = Long.MIN_VALUE / 2
 
     /** The player is moving (between windows): the pause that follows is ours. */
     protected fun moving() {
-        ownPauseAt = monotonicMs()
+        movedAt = monotonicMs()
     }
 
+    /** Paused by Hop: the page marks it asked for, so it never counts as the player's own. */
     protected fun pauseOwn() {
-        ownPauseAt = monotonicMs()
-        js("player.pauseVideo()")
+        js("hopPause()")
     }
 
     /** After a report from the page that the state went from [before] to [JamPlayerState.state]. */
@@ -141,7 +153,8 @@ abstract class JamPlayerCore {
             before = before,
             after = state.state,
             roomPlaying = roomPlaying,
-            sinceOwnPauseMs = monotonicMs() - ownPauseAt,
+            asked = state.asked,
+            sinceMoveMs = monotonicMs() - movedAt,
         )
     }
 
@@ -156,32 +169,35 @@ abstract class JamPlayerCore {
     /**
      * Brings the player onto the shared timeline: the right video, playing or paused like the
      * room, and within [social.hop.data.model.JamLimits.DRIFT_MS] of where it should be.
-     * [send] reports the end of a track (and, for the host, a video that can't play here).
+     * [send] reports the end of a track, and of a video that can't play
+     * ([social.hop.jam.JamSession.endsUnplayable]).
      */
     fun sync(j: Jam?, now: Long, send: (JamCommand) -> Unit, onUnplayable: (String) -> Unit) {
         if (!state.ready) return
+        val t = j?.currentTrack
+        val expected = t?.let { JamClock.expected(j.positionMs, j.atMs, j.playing, now, it.durationMs) } ?: 0
         if (suspended || heldByPlayer) {
             if (state.state == 1 || state.state == 3) pauseOwn()
+            // Held back here only: still on the room's song, cued where the room is, so Play
+            // here starts it there.
+            if (t != null && loaded != t.id) load(t, expected, play = false)
             return
         }
-        val t = j?.currentTrack
         if (t == null) {
             if (state.state == 1 || state.state == 3) pauseOwn()
             return
         }
-        val expected = JamClock.expected(j.positionMs, j.atMs, j.playing, now, t.durationMs)
-        if (loaded != t.videoId) {
-            loaded = t.videoId
-            endedFor = null
-            val s = expected / 1000.0
-            js(if (j.playing) "player.loadVideoById({videoId:'${t.videoId}',startSeconds:$s})" else "player.cueVideoById({videoId:'${t.videoId}',startSeconds:$s})")
+        if (loaded != t.id) {
+            load(t, expected, play = j.playing)
             return
         }
+        // The page hasn't reported on the latest load yet: what it says is about the one before.
+        if (state.load != loads) return
         state.error?.let { (code, id) ->
             if (id == t.videoId && failedFor != t.id) {
                 failedFor = t.id
                 onUnplayable(if (code == 101 || code == 150) "“${t.title}” can't be played outside YouTube" else "Couldn't play “${t.title}”")
-                if (j.amHost) send(JamCommand.Ended(t.id))
+                if (social.hop.jam.JamSession.endsUnplayable(code, j.amHost, lengthKnown = t.durationMs > 0)) send(JamCommand.Ended(t.id))
             }
             if (id == t.videoId) return
         }
@@ -189,7 +205,8 @@ abstract class JamPlayerCore {
         // The same track playing again (Play after the end, or picked again): its end counts again.
         if (endedFor == t.id && j.playing && (t.durationMs <= 0 || expected < t.durationMs - 2_000)) endedFor = null
         // A player that stalls at the very end never says so: the host ends the track once the
-        // room's timeline is well past its length.
+        // room's timeline is well past its length. (In a 0.9 room the core does this as well,
+        // on screen or not; this is for a room with 0.8 phones.)
         if (j.amHost && j.playing && t.durationMs > 0 && endedFor != t.id &&
             j.positionMs + (now - j.atMs) > t.durationMs + END_GRACE_MS
         ) {
@@ -209,9 +226,15 @@ abstract class JamPlayerCore {
             !j.playing && (state.state == 1 || state.state == 3) -> pauseOwn()
         }
         if (state.state == 3) return
-        JamClock.correction((state.position * 1000).toLong(), expected)?.let { at ->
+        JamClock.correction((state.position * 1000).toLong(), expected, endMs = (state.length * 1000).toLong())?.let { at ->
             js("player.seekTo(${at / 1000.0},true)")
         }
+    }
+
+    private fun load(t: social.hop.data.model.JamTrack, atMs: Long, play: Boolean) {
+        loaded = t.id
+        endedFor = null
+        js("hopLoad(${++loads},'${t.videoId}',${atMs / 1000.0},$play)")
     }
 
     companion object {
@@ -226,14 +249,17 @@ abstract class JamPlayerCore {
 <style>html,body{margin:0;height:100%;background:#000;overflow:hidden}#p,iframe{border:0;width:100%;height:100%}</style></head>
 <body><div id="p"></div>
 <script>
-var player;
+var player,seq=0,fresh=false,asked=false;
 function vid(){try{return (player.getVideoData&&player.getVideoData().video_id)||''}catch(e){return ''}}
-function report(){try{HopJam.state(player.getPlayerState(),player.getCurrentTime()||0,player.getDuration()||0,vid())}catch(e){}}
+function report(){try{var s=player.getPlayerState();if(fresh){if(s===0)s=-1;else fresh=false}HopJam.state(s,player.getCurrentTime()||0,player.getDuration()||0,vid(),seq,asked)}catch(e){}}
+function hopLoad(n,id,s,play){seq=n;fresh=true;asked=true;var v={videoId:id,startSeconds:s};if(play)player.loadVideoById(v);else player.cueVideoById(v);report()}
+function hopPause(){asked=true;player.pauseVideo()}
+function changed(e){if(e.data===1)asked=false;report()}
 function onYouTubeIframeAPIReady(){
  player=new YT.Player('p',{host:'https://www.youtube-nocookie.com',
   playerVars:{autoplay:0,controls:0,playsinline:1,rel:0,iv_load_policy:3,fs:0,disablekb:1,modestbranding:1},
   events:{onReady:function(){HopJam.ready();setInterval(report,400)},
-          onStateChange:report,
+          onStateChange:changed,
           onError:function(e){HopJam.error(e.data,vid())}}});
 }
 </script>

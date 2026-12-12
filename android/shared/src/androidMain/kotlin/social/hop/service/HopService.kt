@@ -149,7 +149,8 @@ class HopService : LifecycleService() {
         unwatch()
         running = false
         val container = (application as HopApp).container
-        if (container.sync?.appInForeground != true) {
+        // 0.9.2: not while in a Jam (its room lives in the node); the app's own stop comes after it.
+        if (container.sync?.appInForeground != true && container.jam.jam.value == null) {
             container.scope.launch { runCatching { container.backend.stop() } }
         }
         super.onDestroy()

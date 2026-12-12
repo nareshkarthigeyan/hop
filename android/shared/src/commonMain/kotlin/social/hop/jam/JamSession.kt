@@ -37,21 +37,34 @@ object JamSession {
      */
     fun hold(background: Boolean, visible: Boolean): Boolean = !background && !visible
 
-    /** A pause this code asked for shows in the player's report within this long. */
-    const val OWN_PAUSE_GRACE_MS = 2_000L
+    /**
+     * Does this phone end a track its player can't play ([code], YouTube's error)? The host does.
+     * Anyone else only for a video that can't play anywhere (gone or private: 100; not allowed
+     * outside YouTube: 101, 150) whose length is unknown ([lengthKnown]): nothing else would ever
+     * end it while the host's player is held back (its app hidden), and the core lets the host say
+     * it first. A track of known length ends on the room's timeline; an error that may be this
+     * phone's alone (its network, its country) leaves it to the host.
+     */
+    fun endsUnplayable(code: Int, amHost: Boolean, lengthKnown: Boolean): Boolean =
+        amHost || !lengthKnown && code in setOf(100, 101, 150)
+
+    /** The page pauses the video as the web view moves between windows: its report lands within this long. */
+    const val MOVE_GRACE_MS = 2_000L
 
     /**
      * Has the player held itself back? The web view does its own audio focus (Chromium's
      * AudioFocusDelegate): a call or another app taking the sound pauses the video, and it plays
      * again when the focus comes back. A pause from playing ([before] 1 or buffering 3) to paused
-     * (2) that this code didn't ask for, while the room plays, is that: the sync then leaves it
-     * paused instead of forcing it back. It ends when the player plays again by itself ([after] 1),
-     * or with [playHere][JamSession.Effect.PlayHere].
+     * (2) while the room plays is that, unless Hop asked for it: [asked], the page was told to
+     * pause or to load another video (YouTube pauses the old one as it switches) since the video
+     * last played, however late the report lands; or the web view moved between windows
+     * [sinceMoveMs] ago. The sync then leaves it paused instead of forcing it back. It ends when
+     * the player plays again by itself ([after] 1), or with [playHere][JamSession.Effect.PlayHere].
      */
-    fun heldByPlayer(held: Boolean, before: Int, after: Int, roomPlaying: Boolean, sinceOwnPauseMs: Long): Boolean = when {
+    fun heldByPlayer(held: Boolean, before: Int, after: Int, roomPlaying: Boolean, asked: Boolean, sinceMoveMs: Long): Boolean = when {
         after == 1 -> false
         held -> true
-        else -> roomPlaying && (before == 1 || before == 3) && after == 2 && sinceOwnPauseMs > OWN_PAUSE_GRACE_MS
+        else -> roomPlaying && (before == 1 || before == 3) && after == 2 && !asked && sinceMoveMs > MOVE_GRACE_MS
     }
 
     /** [heldHere]: this phone is held back; [buffering]: the player is loading. */

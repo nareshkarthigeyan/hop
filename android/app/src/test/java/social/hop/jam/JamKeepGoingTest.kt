@@ -2,6 +2,9 @@ package social.hop.jam
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -11,8 +14,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import social.hop.data.HopBackend
 import social.hop.data.fake.FakeBackend
+import social.hop.data.model.HopEvent
 import social.hop.data.model.Jam
+import social.hop.data.model.JamAction
 import social.hop.data.model.JamChatLine
 import social.hop.data.model.JamCommand
 import social.hop.data.model.JamControlMode
@@ -35,60 +41,87 @@ class JamKeepGoingTest {
         amHost: Boolean = true,
         members: List<Profile> = listOf(me, maya),
         connected: Boolean = true,
+        keepGoing: Boolean = true,
     ) = Jam(
         room = "room1", chat = "", title = "Jam", host = if (amHost) me else maya, amHost = amHost,
         members = members, queue = (1..tracks).map { track(it) }, current = current, playing = playing,
-        positionMs = 0, atMs = 0, rev = 1, connected = connected,
+        positionMs = 0, atMs = 0, rev = 1, connected = connected, keepGoing = keepGoing,
     )
 
     @Test
     fun onlyTheActingPhoneAddsWhenTheLastSongPlays() {
-        assertTrue(JamKeepGoing.shouldAdd(jam(), on = true, removing = emptySet(), listeningHere = true))
+        assertTrue(JamKeepGoing.shouldAdd(jam(), removing = emptySet(), listeningHere = true))
         // Off, or not the room's acting phone (the host): never.
-        assertFalse(JamKeepGoing.shouldAdd(jam(), on = false, removing = emptySet(), listeningHere = true))
-        assertFalse(JamKeepGoing.shouldAdd(jam(amHost = false), on = true, removing = emptySet(), listeningHere = true))
+        assertFalse(JamKeepGoing.shouldAdd(jam(keepGoing = false), removing = emptySet(), listeningHere = true))
+        assertFalse(JamKeepGoing.shouldAdd(jam(amHost = false), removing = emptySet(), listeningHere = true))
         // More than one song left: not yet.
-        assertFalse(JamKeepGoing.shouldAdd(jam(current = 2), on = true, removing = emptySet(), listeningHere = true))
+        assertFalse(JamKeepGoing.shouldAdd(jam(current = 2), removing = emptySet(), listeningHere = true))
         // ...unless the one after it was swiped away here.
-        assertTrue(JamKeepGoing.shouldAdd(jam(current = 2), on = true, removing = setOf(3), listeningHere = true))
+        assertTrue(JamKeepGoing.shouldAdd(jam(current = 2), removing = setOf(3), listeningHere = true))
     }
 
     @Test
     fun neverWhilePausedStoppedOrUnheard() {
-        assertFalse(JamKeepGoing.shouldAdd(jam(playing = false), on = true, removing = emptySet(), listeningHere = true))
-        assertFalse(JamKeepGoing.shouldAdd(jam(current = null), on = true, removing = emptySet(), listeningHere = true))
-        assertFalse(JamKeepGoing.shouldAdd(jam(tracks = 0, current = null), on = true, removing = emptySet(), listeningHere = true))
-        assertFalse(JamKeepGoing.shouldAdd(jam(connected = false), on = true, removing = emptySet(), listeningHere = true))
+        assertFalse(JamKeepGoing.shouldAdd(jam(playing = false), removing = emptySet(), listeningHere = true))
+        assertFalse(JamKeepGoing.shouldAdd(jam(current = null), removing = emptySet(), listeningHere = true))
+        assertFalse(JamKeepGoing.shouldAdd(jam(tracks = 0, current = null), removing = emptySet(), listeningHere = true))
+        assertFalse(JamKeepGoing.shouldAdd(jam(connected = false), removing = emptySet(), listeningHere = true))
         // Alone in the room with the player held back here: nobody listens.
-        assertFalse(JamKeepGoing.shouldAdd(jam(members = listOf(me)), on = true, removing = emptySet(), listeningHere = false))
-        assertTrue(JamKeepGoing.shouldAdd(jam(members = listOf(me)), on = true, removing = emptySet(), listeningHere = true))
+        assertFalse(JamKeepGoing.shouldAdd(jam(members = listOf(me)), removing = emptySet(), listeningHere = false))
+        assertTrue(JamKeepGoing.shouldAdd(jam(members = listOf(me)), removing = emptySet(), listeningHere = true))
         // Someone else is in: they may be listening.
-        assertTrue(JamKeepGoing.shouldAdd(jam(), on = true, removing = emptySet(), listeningHere = false))
-        // Played to the end: stopped.
+        assertTrue(JamKeepGoing.shouldAdd(jam(), removing = emptySet(), listeningHere = false))
+        // Played to the end (the phone that would have added was gone): it adds, which starts it again.
         val finished = jam(playing = false).copy(positionMs = 200_000)
         assertTrue(finished.finished)
-        assertFalse(JamKeepGoing.shouldAdd(finished, on = true, removing = emptySet(), listeningHere = true))
+        assertTrue(JamKeepGoing.shouldAdd(finished, removing = emptySet(), listeningHere = true))
+        assertFalse(JamKeepGoing.shouldAdd(finished.copy(keepGoing = false), removing = emptySet(), listeningHere = true))
     }
 
     @Test
-    fun theSwitchFollowsTheControlRules() {
-        val line = { by: Profile, on: Boolean, id: Long -> JamChatLine(id, by, by.isMe, JamKeepGoing.line(on), id) }
-        val open = jam(amHost = false)
-        // Everyone may control: Maya's switch counts.
-        assertTrue(JamKeepGoing.state(open, listOf(line(maya, true, 1))))
-        // The latest switch wins.
-        assertFalse(JamKeepGoing.state(open, listOf(line(maya, true, 1), line(maya, false, 2))))
-        // Host only (Maya hosts): my switch doesn't count, hers does.
-        val hostOnly = open.copy(control = JamControlMode.HostOnly, canControl = false)
-        assertFalse(JamKeepGoing.state(hostOnly, listOf(line(me, true, 1))))
-        assertTrue(JamKeepGoing.state(hostOnly, listOf(line(me, false, 1), line(maya, true, 2))))
-        // Chosen: only the chosen.
+    fun aSwitchLineFromA091PhoneIsPutIntoTheRoomByItsActingPhone() {
+        val line = { by: Profile, on: Boolean -> JamChatLine(1, by, by.isMe, JamKeepGoing.line(on), 1) }
+        val hosting = jam(keepGoing = false)
+        // Maya (0.9.1) turned it on: the acting phone puts it into the room.
+        assertTrue(JamKeepGoing.fold(hosting, line(maya, true), on = true))
+        // Only the acting phone, only when it says otherwise than the room, never my own line.
+        assertFalse(JamKeepGoing.fold(hosting.copy(amHost = false), line(maya, true), on = true))
+        assertFalse(JamKeepGoing.fold(hosting, line(maya, false), on = false))
+        assertFalse(JamKeepGoing.fold(hosting, line(me, true), on = true))
+        // Only from someone who may control the player (I host, so only I may here).
+        assertFalse(JamKeepGoing.fold(hosting.copy(control = JamControlMode.HostOnly), line(maya, true), on = true))
         val kenji = TestData.person("kenji", "Kenji", hop = 1)
-        val chosen = open.copy(control = JamControlMode.Chosen, controllers = listOf(kenji.feed), canControl = false)
-        assertFalse(JamKeepGoing.state(chosen, listOf(line(me, true, 1))))
-        assertTrue(JamKeepGoing.state(chosen, listOf(line(kenji, true, 1))))
-        // Anything else said is just chat.
-        assertFalse(JamKeepGoing.state(open, listOf(JamChatLine(1, maya, false, "Turned on Keep it going", 1))))
+        val chosen = hosting.copy(control = JamControlMode.Chosen, controllers = listOf(kenji.feed))
+        assertFalse(JamKeepGoing.fold(chosen, line(maya, true), on = true))
+        assertTrue(JamKeepGoing.fold(chosen, line(kenji, true), on = true))
+    }
+
+    @Test
+    fun aLateEchoOfAQuickOnThenOffDoesntTurnItBackOn() = runTest {
+        val d = StandardTestDispatcher(testScheduler)
+        val fake = FakeBackend({ 1_000_000L }, dispatcher = d, startOnboarded = true, activityDispatcher = d)
+        val late = MutableSharedFlow<HopEvent>(extraBufferCapacity = 8)
+        val b = object : HopBackend by fake {
+            override val events: Flow<HopEvent> = merge(fake.events, late)
+        }
+        val job = Job()
+        val m = JamManager(b, CoroutineScope(d + job), clock = { 1_000_000L })
+        fake.jamStart(fake.feedOf("maya"), "Friday")
+        m.start()
+        advanceTimeBy(500)
+        // Maya (this app) turns it on and straight off again: through the room (I host), each
+        // switch followed by its line for 0.9.1 phones.
+        fun did(kind: String) = HopEvent.JamAction(JamAction(maya, false, kind, null, 0, 0))
+        fake.jamCommand(JamCommand.SetKeepGoing(true))
+        late.emit(did("keep_going_on"))
+        fake.jamCommand(JamCommand.SetKeepGoing(false))
+        late.emit(did("keep_going_off"))
+        advanceTimeBy(500)
+        // Her "on" line reaches me only now, after the room is off again.
+        late.emit(HopEvent.JamChat(JamChatLine(7, maya, false, JamKeepGoing.line(true), 1_000_000L)))
+        advanceTimeBy(500)
+        assertFalse("Maya turned it off", fake.jamCurrent()!!.keepGoing)
+        job.cancel()
     }
 
     @Test
@@ -160,9 +193,10 @@ class JamKeepGoingTest {
         assertEquals("Radio Artist", JamKeepGoing.clean(q[1].artist))
         // Asked once, for the last song.
         assertEquals(listOf("video000001"), s.asked)
-        // The switch shows in the chat as what I did, and stays on.
-        assertTrue(s.m.keepGoing.value)
-        assertTrue(s.m.lines.value.any { it.system && it.text == "You turned on Keep it going" })
+        // The switch is the room's and stays on; its line is said for 0.9.1 phones, not shown here.
+        assertTrue(s.b.jamCurrent()!!.keepGoing)
+        assertTrue(s.b.jamChatLog().any { it.text == JamKeepGoing.line(true) })
+        assertTrue(s.m.lines.value.none { JamKeepGoing.switchOf(it.text) != null })
         s.job.cancel()
     }
 
@@ -212,7 +246,23 @@ class JamKeepGoingTest {
         advanceTimeBy(1_000)
         assertEquals(3, s.b.jamCurrent()!!.queue.size)
         assertTrue(s.asked.isEmpty())
-        assertTrue(s.m.lines.value.any { it.system && it.text == "You turned off Keep it going" })
+        assertFalse(s.b.jamCurrent()!!.keepGoing)
+        s.job.cancel()
+    }
+
+    @Test
+    fun aJamThatPlayedToItsEndStartsAgainWhenKeepItGoingIsOn() = runTest {
+        // The phone that would have added suggestions was gone while the last song played.
+        val s = setup(tracks = 1, radio = radio)
+        s.b.jamCommand(JamCommand.Ended(s.b.jamCurrent()!!.current!!))
+        advanceTimeBy(500)
+        assertTrue(s.b.jamCurrent()!!.finished)
+        s.m.setKeepGoing(true)
+        advanceTimeBy(1_000)
+        val j = s.b.jamCurrent()!!
+        assertEquals(listOf("video000001", "radio000001", "radio000002", "radio000003"), j.queue.map { it.videoId })
+        assertTrue(j.playing)
+        assertEquals("radio000001", j.currentTrack!!.videoId)
         s.job.cancel()
     }
 
@@ -245,7 +295,7 @@ class JamKeepGoingTest {
         advanceTimeBy(10)
         s.m.setKeepGoing(true)
         advanceTimeBy(1_000)
-        assertFalse(s.m.keepGoing.value)
+        assertFalse(s.b.jamCurrent()!!.keepGoing)
         assertTrue(said.toString(), said.any { it.startsWith("Only ") })
         s.job.cancel()
     }

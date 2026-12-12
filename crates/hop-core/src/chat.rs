@@ -636,7 +636,7 @@ impl HopNode {
                 },
                 nudge: item.nudge,
                 jam: match &item.jam {
-                    Some(j) => Some(self.jam_invite_view(ctx, j, item.jam_ended)?),
+                    Some(j) => Some(self.jam_invite_view(ctx, key, j, item)?),
                     None => None,
                 },
                 forwarded: item.forwarded,

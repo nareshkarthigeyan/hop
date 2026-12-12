@@ -664,6 +664,26 @@ interface HopBackend : DeviceBackend { // multi-device (#126): Devices.kt
 
     suspend fun jamChatLog(): List<social.hop.data.model.JamChatLine> = emptyList()
 
+    /**
+     * #130: the link code (`hopj1.…`, wrapped by [JamInviteLinks.link]) to the Jam I'm in. The same
+     * one each time, until [fresh] makes a new one and the old one stops working. Needs the Jam to be
+     * public and me to be allowed to share it ([social.hop.data.model.Jam.canShare]).
+     */
+    suspend fun jamShareLink(fresh: Boolean): String =
+        throw social.hop.data.model.HopException.Invalid("Jam links need a newer version of Hop")
+
+    /** #130: what a Jam link says, checked on this phone (nothing is sent). */
+    suspend fun jamLinkPreview(code: String): social.hop.data.model.JamLinkPreview =
+        throw social.hop.data.model.HopException.Invalid("Jam links need a newer version of Hop")
+
+    /**
+     * #130: joins through a Jam link. Asks the person who shared it (adding them as a friend when we
+     * aren't), waits for their invite and joins with it. Takes a while (up to about a minute); fails
+     * with what to say when the Jam ended, went private, the link was replaced, or they can't be reached.
+     */
+    suspend fun jamJoinLink(code: String): social.hop.data.model.Jam =
+        throw social.hop.data.model.HopException.Invalid("Jam links need a newer version of Hop")
+
     // ---- links ----------------------------------------------------------------
 
     /**

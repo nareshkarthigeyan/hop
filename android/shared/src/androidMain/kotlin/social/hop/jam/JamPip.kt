@@ -9,6 +9,7 @@ import android.util.Rational
 import androidx.annotation.RequiresApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import social.hop.data.model.Jam
+import java.lang.ref.WeakReference
 
 /**
  * Picture-in-picture for a Jam: leaving the app (home, recents, another app) while the Jam is
@@ -34,14 +35,15 @@ object JamPip {
      */
     fun wanted(j: Jam?, mode: JamMode): Boolean = mode == JamMode.Video && j != null && j.playing && j.currentTrack != null
 
-    private var applied: Boolean? = null
+    /** What was last given to which activity: a recreated activity starts with none of it. */
+    private var applied: Pair<WeakReference<Activity>, Boolean>? = null
 
     /** Keeps the activity's picture-in-picture settings in step with the Jam. */
     fun sync(activity: Activity, j: Jam?, mode: JamMode) {
         if (Build.VERSION.SDK_INT < 26 || !supported(activity)) return
         val w = wanted(j, mode)
-        if (w == applied) return
-        applied = w
+        if (applied?.let { (to, was) -> to.get() === activity && was == w } == true) return
+        applied = WeakReference(activity) to w
         runCatching { activity.setPictureInPictureParams(params(w)) }
     }
 

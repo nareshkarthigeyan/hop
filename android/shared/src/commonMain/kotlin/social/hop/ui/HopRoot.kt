@@ -420,6 +420,7 @@ private fun NavGraphBuilder.graph() {
     // profile (#68)
     screen(Routes.GROUP_INVITE, listOf(navArgument("id") { type = NavType.StringType })) { social.hop.ui.groups.GroupInviteScreen(it.arguments.str("id")!!) }
     screen(Routes.JOIN_GROUP, listOf(navArgument("code") { type = NavType.StringType; defaultValue = "" })) { social.hop.ui.groups.JoinGroupScreen(it.arguments.str("code").orEmpty()) }
+    screen(Routes.JOIN_JAM, listOf(navArgument("code") { type = NavType.StringType; defaultValue = "" })) { social.hop.ui.jam.JamLinkScreen(it.arguments.str("code").orEmpty()) } // #130
     // chat
     screen(Routes.CHAT_INFO, listOf(navArgument("feed") { type = NavType.StringType })) { social.hop.ui.messages.info.ChatInfoScreen(it.arguments.str("feed")!!) } // chat
     screen(Routes.SHARE_TO_CHAT, listOf(navArgument("post") { type = NavType.StringType })) { social.hop.ui.messages.ShareToChatScreen(it.arguments.str("post")!!) }

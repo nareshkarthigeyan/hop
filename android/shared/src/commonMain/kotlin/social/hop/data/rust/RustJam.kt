@@ -7,6 +7,7 @@ import social.hop.data.model.JamChatLine
 import social.hop.data.model.JamCommand
 import social.hop.data.model.JamControlMode
 import social.hop.data.model.JamInvite
+import social.hop.data.model.JamLinkPreview
 import social.hop.data.model.JamTrack
 import uniffi.hop.HopNode
 import uniffi.hop.FriendJamView as CoreFriendJam
@@ -40,6 +41,13 @@ internal object RustJam {
     fun friendsJams(n: HopNode): List<FriendJam> = n.friendsJams().map { it.toApp() }
     fun joinFriend(n: HopNode, host: String): Jam = n.jamJoinFriend(host).toApp()
 
+    // #130: links to a Jam.
+    fun shareLink(n: HopNode, fresh: Boolean): String = n.jamShareLink(fresh)
+    fun linkPreview(n: HopNode, code: String): JamLinkPreview = n.jamLinkPreview(code).let {
+        JamLinkPreview(room = it.room, title = it.title, from = it.from.toApp(), friends = it.friends, joined = it.joined)
+    }
+    fun joinLink(n: HopNode, code: String): Jam = n.jamJoinLink(code).toApp()
+
     fun event(e: CoreEvent): HopEvent? = when (e) {
         is CoreEvent.JamChanged -> HopEvent.JamChanged(e.jam.toApp())
         is CoreEvent.JamChat -> HopEvent.JamChat(e.line.toApp())
@@ -52,7 +60,7 @@ internal object RustJam {
         else -> null
     }
 
-    fun invite(v: CoreInvite?, chat: String): JamInvite? = v?.let { JamInvite(chat, it.room, it.title, it.host.toApp(), it.ended, it.joined) }
+    fun invite(v: CoreInvite?, chat: String): JamInvite? = v?.let { JamInvite(chat, it.room, it.title, it.host.toApp(), it.ended, it.joined, isPrivate = it.isPrivate) }
 
     private fun uniffi.hop.JamTrackView.toApp() = JamTrack(id.toInt(), videoId, title, artist, durationMs.toLong(), addedBy.toApp())
 
@@ -91,6 +99,11 @@ internal object RustJam {
         controllers = controllers,
         canControl = canControl,
         personal = personal,
+        shuffle = shuffle,
+        unshuffled = unshuffled.map { it.toInt() },
+        keepGoing = keepGoing,
+        isPrivate = isPrivate,
+        canShare = canShare,
     )
 
     private fun JamControlMode.toCore(): CoreControl = when (this) {
@@ -117,5 +130,8 @@ internal object RustJam {
         is JamCommand.Ended -> CoreCommand.Ended(item.toUInt())
         JamCommand.Clear -> CoreCommand.Clear
         is JamCommand.Shuffle -> CoreCommand.Shuffle(order.map { it.toUInt() })
+        is JamCommand.SetShuffle -> CoreCommand.SetShuffle(on, order.map { it.toUInt() })
+        is JamCommand.SetKeepGoing -> CoreCommand.SetKeepGoing(on)
+        is JamCommand.SetPrivate -> CoreCommand.SetPrivate(on)
     }
 }

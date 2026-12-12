@@ -356,7 +356,10 @@ private fun Header(m: JamManager, j: Jam, bpm: Int, onPeople: () -> Unit, modifi
         JamLogo(30.dp, bobbing = j.playing, bpm = bpm, modifier = Modifier.testTag("jam-logo"))
         Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f)) {
-            Text(j.title, style = HopTheme.type.headline, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(j.title, style = HopTheme.type.headline, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                if (j.isPrivate) JamPrivateLock(Modifier.padding(start = 4.dp)) // #130
+            }
             Text(
                 if (!j.connected) "Finding the new host…" else if (j.amHost) "You're hosting" else "Hosted by ${j.host.name}",
                 style = HopTheme.type.caption,
@@ -565,12 +568,13 @@ private fun TransportRow(m: JamManager, j: Jam, t: Float, onQueue: () -> Unit) {
     val haptics = rememberHaptics()
     val track = j.currentTrack
     val may = j.canControl
-    val shuffled by m.shuffled.collectAsStateWithLifecycle()
+    val shuffled = j.shuffle
     var lastShuffle by remember { mutableLongStateOf(0L) }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        // Shuffle: on while I hold Up next shuffled; tapped again it puts the old order back.
+        // Shuffle: lit for everyone while the room is shuffled; tapped again (with control) it
+        // puts the old order back.
         Box(
-            Modifier.size(44.dp).clip(CircleShape).background(if (shuffled && may) c.accentSoft else Color.Transparent),
+            Modifier.size(44.dp).clip(CircleShape).background(if (shuffled) c.accentSoft else Color.Transparent),
             contentAlignment = Alignment.Center,
         ) {
             HopIconButton(

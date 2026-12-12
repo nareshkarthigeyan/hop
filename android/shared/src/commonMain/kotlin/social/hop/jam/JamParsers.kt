@@ -36,6 +36,14 @@ data class PlaylistPage(val title: String, val tracks: List<FoundTrack>, val con
  */
 object JamParsers {
 
+    /**
+     * A video's length in ms from YouTube's player data (`youtubei/v1/player`); null when it
+     * doesn't say (a removed video, a live stream).
+     */
+    fun youtubePlayerLengthMs(json: String): Long? = runCatching {
+        JSONObject(json).optJSONObject("videoDetails")?.optString("lengthSeconds")?.toLongOrNull()
+    }.getOrNull()?.takeIf { it > 0 }?.times(1000)
+
     /** The first video of a YouTube search results page. */
     fun youtubeSearchFirst(html: String): FoundTrack? = youtubeSearch(html).firstOrNull()
 

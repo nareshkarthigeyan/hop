@@ -34,7 +34,7 @@ use std::time::Duration;
 use bytes::Bytes;
 use hop_proto::jam::{
     ALPN, ALPN_V2, ChatLine, Command, Control, ControlMode, Frame, JamState, MAX_CHAT_CHARS,
-    MAX_CHAT_HISTORY, MAX_FRAME, MAX_MEMBERS, MAX_QUEUE, MAX_QUEUE_V2, Refusal, RoomId,
+    MAX_CHAT_HISTORY, MAX_FRAME, MAX_MEMBERS, MAX_QUEUE, MAX_QUEUE_V2, Modes, Refusal, RoomId,
     SyncAssembler, Token, Welcome, room_title_ok,
 };
 use hop_proto::{PublicKey, now_ms};
@@ -48,6 +48,8 @@ use crate::shared::{Shared, lock};
 
 /// A join that nobody answered (as opposed to one refused because the room ended).
 pub(crate) const JAM_UNREACHABLE: &str = "couldn't reach this Jam. Try again in a moment";
+/// #130: what a join refused by a private room says.
+pub const JAM_PRIVATE: &str = "this Jam is private now";
 /// The join handshake (stream, Join, first answer) is given this long.
 pub(crate) const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 /// Members ping the host this often (clock offset and liveness).
@@ -89,6 +91,8 @@ pub struct JamSnapshot {
     pub control: Control,
     /// A chat's Jam or a personal one (0.8 rooms are always a chat's).
     pub kind: hop_proto::jam_room::RoomKind,
+    /// Shuffle and Keep it going (a 0.8 room has none).
+    pub modes: Modes,
 }
 
 /// Why I am no longer in a room.
@@ -217,6 +221,8 @@ pub(crate) struct Jams {
     pub(crate) identity: std::sync::Mutex<Option<hop_proto::Identity>>,
     /// The last 0.9 room that closed here.
     pub(crate) last_ended: std::sync::Mutex<RoomId>,
+    /// Tests: the 0.9 room is frozen (see [`crate::Net::jam_freeze`]).
+    pub(crate) frozen: std::sync::atomic::AtomicBool,
 }
 
 impl Room {
@@ -233,6 +239,7 @@ impl Room {
             connected: !matches!(self.role, Role::Reconnecting),
             control: self.control.clone(),
             kind: hop_proto::jam_room::RoomKind::Chat,
+            modes: Modes::default(),
         }
     }
 
@@ -1092,7 +1099,7 @@ impl Shared {
                 Ok(Answer3::Refused(r)) => Answer::Refused(match r {
                     Refusal3::BadToken => Refusal::BadToken,
                     Refusal3::Full => Refusal::Full,
-                    Refusal3::NoRoom | Refusal3::Ended => Refusal::NoRoom,
+                    Refusal3::NoRoom | Refusal3::Ended | Refusal3::Private => Refusal::NoRoom,
                 }),
                 Ok(_) => Answer::Failed("unexpected answer".into()),
                 Err(e) => Answer::Failed(e),

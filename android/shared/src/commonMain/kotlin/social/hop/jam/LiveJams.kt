@@ -95,7 +95,8 @@ object LiveJams {
     }
 
     /**
-     * Kept fresh: re-read on Jam, group and presence events, and every [REFRESH_MS] when [tick] is on.
+     * Kept fresh: re-read on Jam, group and private chat events (a private chat's Jam starting or
+     * ending is only a chat event), and every [REFRESH_MS] when [tick] is on.
      * The fake backend turns the timer off: on a test clock a timer that never stops means the
      * clock never goes idle.
      */
@@ -104,8 +105,8 @@ object LiveJams {
         launch {
             b.events.collect { e ->
                 when (e) {
-                    is HopEvent.FriendsJamsChanged, is HopEvent.GroupsChanged, is HopEvent.JamChanged, is HopEvent.JamEnded,
-                    is HopEvent.JamInvited -> poke.trySend(Unit)
+                    is HopEvent.FriendsJamsChanged, is HopEvent.GroupsChanged, is HopEvent.MessagesChanged, is HopEvent.JamChanged,
+                    is HopEvent.JamEnded, is HopEvent.JamInvited -> poke.trySend(Unit)
                     else -> Unit
                 }
             }

@@ -414,7 +414,7 @@ sealed interface HopEvent {
     data class JamChat(val line: JamChatLine) : HopEvent
     /** jam: who did what. */
     data class JamAction(val action: social.hop.data.model.JamAction) : HopEvent
-    /** jam: I am no longer in the Jam. [reason]: "left", "ended" (for everyone) or "lost". */
+    /** jam: I am no longer in the Jam. [reason]: "left", "ended" (for everyone), "lost" (nobody reached) or "gone" (the network dropped the room). */
     data class JamEnded(val room: String, val chat: String, val reason: String) : HopEvent
     /** jam: a friend's personal Jam started, changed or ended (re-read [social.hop.data.HopBackend.friendsJams]). */
     data object FriendsJamsChanged : HopEvent

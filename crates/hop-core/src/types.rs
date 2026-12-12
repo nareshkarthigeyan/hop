@@ -497,7 +497,9 @@ pub enum HopEvent {
     JamAction {
         action: crate::jam::JamAction,
     },
-    /// jam: I am no longer in the Jam. `reason`: "left", "ended" (for everyone) or "lost".
+    /// jam: I am no longer in the Jam. `reason`: "left", "ended" (for everyone), "lost"
+    /// (nobody could be reached) or "gone" (the network dropped the room under me and it
+    /// could not be carried on).
     JamEnded {
         room: String,
         chat: String,

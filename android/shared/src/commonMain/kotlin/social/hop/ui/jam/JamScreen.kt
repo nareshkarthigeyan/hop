@@ -751,6 +751,7 @@ internal fun JamPeoplePane(m: JamManager, j: Jam, onDismiss: () -> Unit) {
             PillButton("Cancel", { makeHost = null }, Modifier.fillMaxWidth(), style = ButtonStyle.Quiet)
             return@Column
         }
+        JamPeopleTop(m, j) // #130: Invite, and who can join
         Text(
             when (j.control) {
                 JamControlMode.Everyone -> "Everyone can play, pause, skip and reorder."

@@ -31,6 +31,7 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) deepLink = routeFrom(intent)
         val container = (application as HopApp).container
         handleCall(intent)
+        debugHooks(intent)
         social.hop.jam.JamNotifications.handle(intent, container) // jam
         social.hop.jam.JamPlayback.handle(intent, container)
         social.hop.data.DeviceLifecycle.observe(this, container) // multi-device (#126): session timers
@@ -99,9 +100,26 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleCall(intent)
+        debugHooks(intent)
         social.hop.jam.JamNotifications.handle(intent, (application as HopApp).container) // jam
         social.hop.jam.JamPlayback.handle(intent, (application as HopApp).container)
         routeFrom(intent)?.let { deepLink = it }
+    }
+
+    /**
+     * Debug builds only, for checks on an emulator:
+     * `adb shell am start -n social.hop/.MainActivity --ez debug_restart_network true`
+     * restarts the network layer in-process, as the watchdog does when the node is stuck.
+     */
+    private fun debugHooks(intent: Intent?) {
+        if (!HopBuild.debug || intent?.getBooleanExtra(DEBUG_RESTART_NETWORK, false) != true) return
+        intent.removeExtra(DEBUG_RESTART_NETWORK)
+        val container = (application as HopApp).container
+        lifecycleScope.launch {
+            runCatching { container.backend.restartNetwork() }
+                .onSuccess { container.toast("Network restarted") }
+                .onFailure { container.toast("Network restart failed: ${it.message}") }
+        }
     }
 
     private fun handleCall(intent: Intent?) {
@@ -131,6 +149,8 @@ class MainActivity : ComponentActivity() {
             social.hop.data.HandleLinks.parse(intent.dataString)?.let { return social.hop.ui.Routes.profile(it.feed) }
             // profile (#68): a group link opens the join screen.
             social.hop.data.GroupLinks.parse(intent.dataString)?.let { return social.hop.ui.Routes.joinGroup(it) }
+            // #130: a Jam link opens the join screen (it adds the sharer as a friend first when we aren't).
+            social.hop.data.JamInviteLinks.parse(intent.dataString)?.let { return social.hop.ui.Routes.joinJam(it) }
         }
         val invite = when {
             intent.action == Intent.ACTION_VIEW && intent.data?.scheme == "hop" -> intent.dataString
@@ -166,6 +186,8 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_ROUTE = "route"
         /** Opened from a call notification: show the call, or answer it. */
         const val EXTRA_CALL = "call"
+        /** Debug builds: restart the network layer (see [debugHooks]). */
+        const val DEBUG_RESTART_NETWORK = "debug_restart_network"
         const val CALL_SHOW = "show"
         const val CALL_ANSWER = "answer"
     }

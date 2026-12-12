@@ -47,6 +47,8 @@ class JamResolver(
     private val post: (url: String, json: String) -> String? = defaultPost(SafeFetcher()),
     /** A single video's title (YouTube oEmbed). */
     private val videoTitle: (id: String) -> Pair<String, String>? = { id -> defaultTitle(id, fetch) },
+    /** A single video's length in ms (YouTube's player data), null when unknown. */
+    private val videoLength: (id: String) -> Long? = { id -> defaultLength(id, post) },
     /** Where the blocking fetches run. */
     private val io: kotlin.coroutines.CoroutineContext = Dispatchers.IO,
 ) {
@@ -66,9 +68,11 @@ class JamResolver(
         progress: (JamProgress) -> Unit = {},
     ): JamResolved = withContext(io) {
         when (source) {
-            is JamSource.YouTubeVideo -> {
+            is JamSource.YouTubeVideo -> coroutineScope {
+                // Its length too, so the room can end it on time whatever the players do (#129).
+                val length = async { runCatching { videoLength(source.id) }.getOrNull() ?: 0L }
                 val (title, artist) = videoTitle(source.id) ?: ("YouTube video" to "")
-                val tracks = listOf(JamTrackInput(source.id, title.take(100), artist.take(60)))
+                val tracks = listOf(JamTrackInput(source.id, title.take(100), artist.take(60), length.await()))
                 onTracks(tracks)
                 JamResolved(title, tracks)
             }
@@ -183,8 +187,9 @@ class JamResolver(
                             if (hit?.videoId != null) matched++
                             progress(JamProgress(done, tracks.size, matched))
                         }
-                        // Keep the song's own name and artist; the video is how it plays.
-                        hit?.videoId?.let { JamTrackInput(it, t.title.take(100), t.artist.take(60), if (t.durationMs > 0) t.durationMs else hit.durationMs) }
+                        // Keep the song's own name and artist; the video is how it plays, so its
+                        // length is the video's (the catalogue's only when YouTube doesn't say).
+                        hit?.videoId?.let { JamTrackInput(it, t.title.take(100), t.artist.take(60), if (hit.durationMs > 0) hit.durationMs else t.durationMs) }
                     }
                 }
             }.awaitAll()
@@ -222,6 +227,8 @@ class JamResolver(
         /** A playlist page holds ~100 videos: enough pages for a full queue, and a stop if YouTube loops. */
         const val MAX_PAGES = JamLimits.QUEUE_MAX / 50
         const val CONTINUATION_URL = "https://www.youtube.com/youtubei/v1/browse?prettyPrint=false"
+        /** What YouTube's own player asks about a video; its answer says the video's length. */
+        const val PLAYER_URL = "https://www.youtube.com/youtubei/v1/player?prettyPrint=false"
         /** Used when the page doesn't name its version (YouTube accepts older ones). */
         const val FALLBACK_CLIENT_VERSION = "2.20251201.00.00"
         val FULL = "The queue is full: it holds ${String.format(java.util.Locale.US, "%,d", JamLimits.QUEUE_MAX)} songs"
@@ -232,6 +239,12 @@ class JamResolver(
         fun continuationBody(clientVersion: String, token: String): String = JSONObject()
             .put("context", JSONObject().put("client", JSONObject().put("clientName", "WEB").put("clientVersion", clientVersion).put("hl", "en")))
             .put("continuation", token)
+            .toString()
+
+        /** Asks for a video's player data, as the watch page does. */
+        fun playerBody(clientVersion: String, videoId: String): String = JSONObject()
+            .put("context", JSONObject().put("client", JSONObject().put("clientName", "WEB").put("clientVersion", clientVersion).put("hl", "en")))
+            .put("videoId", videoId)
             .toString()
 
         /** Asks for a whole playlist ([browseId] `VL<id>`), as its page does. */
@@ -249,6 +262,9 @@ class JamResolver(
             fetcher.post(url, json.toByteArray(Charsets.UTF_8), "application/json", PAGE_MAX_BYTES, "application/json", deadlineMs = SafeFetcher.MAX_DEADLINE_MS)
                 ?.bytes?.toString(Charsets.UTF_8)
         }
+
+        private fun defaultLength(id: String, post: (String, String) -> String?): Long? =
+            post(PLAYER_URL, playerBody(FALLBACK_CLIENT_VERSION, id))?.let(JamParsers::youtubePlayerLengthMs)
 
         private fun defaultTitle(id: String, fetch: (String) -> String?): Pair<String, String>? {
             val json = fetch(YouTube.oembed(id)) ?: return null

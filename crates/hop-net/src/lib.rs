@@ -173,6 +173,17 @@ pub enum NetEvent {
     InviteAccepted { peer: PublicKey },
     /// We accepted `inviter`'s invite and they confirmed.
     InviteConfirmed { inviter: PublicKey },
+    /// #130: `peer` sent an invite nonce that isn't one of my invites: maybe
+    /// one of my Jam links. Answer with [`Net::confirm_invite`] or
+    /// [`Net::decline_invite`], or not at all.
+    InviteKnock { peer: PublicKey, nonce: [u8; 16] },
+    /// #130: `inviter` turned my knock with `nonce` down (`reason`: a
+    /// `hop_proto::jam_link::LinkRefusal` code).
+    InviteDeclined {
+        inviter: PublicKey,
+        nonce: [u8; 16],
+        reason: u8,
+    },
     /// A requested blob is now held locally.
     BlobReady { hash: [u8; 32] },
     /// A call changed state.
@@ -361,6 +372,16 @@ impl Net {
         self.shared.accept_invite(inviter, nonce);
     }
 
+    /// #130: lets `peer` in after its [`NetEvent::InviteKnock`] (I follow it and confirm).
+    pub fn confirm_invite(&self, peer: PublicKey, nonce: [u8; 16]) {
+        self.shared.confirm_invite(peer, nonce);
+    }
+
+    /// #130: turns `peer`'s knock down, saying why (a `LinkRefusal` code).
+    pub fn decline_invite(&self, peer: PublicKey, nonce: [u8; 16], reason: u8) {
+        self.shared.decline_invite(peer, nonce, reason);
+    }
+
     /// Deliver a DM hint directly if connected to `to`.
     pub fn dm_sent(&self, to: PublicKey, raw: Vec<u8>) {
         self.shared.dm_sent(to, raw);
@@ -542,6 +563,29 @@ impl Net {
         }
     }
 
+    /// Tests: the phone goes silent without a word, as an app frozen in the
+    /// background or a network gone without a close does: the room stops
+    /// reading, writing, ticking and answering, but its links stay open.
+    /// `false` thaws it.
+    pub fn jam_freeze(&self, frozen: bool) {
+        self.shared
+            .jams
+            .frozen
+            .store(frozen, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// Before a restart: takes the 0.9 room I am in out of this network,
+    /// without a word, to carry on in the next one ([`Net::jam_resume`]).
+    /// None when I am in no room or in a 0.8 one.
+    pub fn jam_detach(&self) -> Option<jam_mesh::JamCarry> {
+        self.shared.mesh_detach()
+    }
+
+    /// After a restart: carries on in the room [`Net::jam_detach`] took out.
+    pub fn jam_resume(&self, carry: jam_mesh::JamCarry) -> Result<jam::JamSnapshot, String> {
+        self.shared.mesh_resume(carry)
+    }
+
     /// Events of the room I am in, read from a feed (the relay).
     pub fn jam_relay_in(
         &self,
@@ -594,6 +638,12 @@ impl Net {
     /// Hosting: hands the host role to `to` and stays in the room as a member.
     pub fn jam_make_host(&self, to: PublicKey) -> Result<(), String> {
         self.shared.jam_make_host(to)
+    }
+
+    /// #130: while the room I am in is private, this phone lets `who` in
+    /// (people I invited). No effect while it is public.
+    pub fn jam_allow(&self, who: &[PublicKey]) {
+        self.shared.mesh_allow(who)
     }
 
     /// Says "still here" in the 0.9 room I am in (see `jam_mesh`); false

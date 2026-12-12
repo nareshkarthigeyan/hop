@@ -22,7 +22,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import social.hop.data.model.Jam
 import social.hop.data.model.JamTrack
 import social.hop.data.model.JamTrackInput
@@ -45,7 +44,7 @@ private const val UP_NEXT_ROWS = 3
 @Composable
 internal fun SuggestedBlock(m: JamManager, j: Jam, queue: List<JamTrack>) {
     val container = LocalAppContainer.current
-    val on by m.keepGoing.collectAsStateWithLifecycle()
+    val on = j.keepGoing
     val seed = queue.lastOrNull()
     val known = remember(queue) { queue.mapTo(HashSet()) { it.videoId } }
     var found by remember { mutableStateOf<List<JamTrackInput>?>(null) }

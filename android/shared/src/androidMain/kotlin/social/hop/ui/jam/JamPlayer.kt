@@ -357,8 +357,8 @@ actual class JamPlayer(context: Context) : JamPlayerCore() {
             }
 
             @JavascriptInterface
-            fun state(s: Int, pos: Double, dur: Double, id: String) {
-                main.post { player.reportState(s, pos, dur, id) }
+            fun state(s: Int, pos: Double, dur: Double, id: String, load: Int, asked: Boolean) {
+                main.post { player.reportState(s, pos, dur, id, load, asked) }
             }
 
             @JavascriptInterface

@@ -21,6 +21,10 @@ data class JamQueue(
     val atMs: Long = 0,
     val rev: Long = 0,
     val nextId: Int = 0,
+    /** The room's modes, as the core's `Modes`: shuffle, the order before it, Keep it going. */
+    val shuffle: Boolean = false,
+    val unshuffled: List<Int> = emptyList(),
+    val keepGoing: Boolean = false,
 ) {
     data class Track(val id: Int, val videoId: String, val title: String, val artist: String, val durationMs: Long, val addedBy: String)
 
@@ -117,6 +121,18 @@ data class JamQueue(
                 val placed = cmd.order.mapNotNull { id -> rest.indexOfFirst { it.id == id }.takeIf { it >= 0 }?.let { rest.removeAt(it) } }
                 copy(tracks = tracks.take(start) + placed + rest)
             }
+            is JamCommand.SetShuffle -> {
+                // Same as the core's `Modes::take`: turning it on keeps the order Up next was in.
+                val moded = when {
+                    cmd.on && !shuffle -> copy(shuffle = true, unshuffled = tracks.drop(currentIndex + 1).map { it.id })
+                    !cmd.on && shuffle -> copy(shuffle = false, unshuffled = emptyList())
+                    else -> this
+                }
+                moded.apply(JamCommand.Shuffle(cmd.order), by, now, controls)
+            }
+            is JamCommand.SetKeepGoing -> copy(keepGoing = cmd.on)
+            // #130: the room's, not the queue's (FakeBackend keeps it with the room).
+            is JamCommand.SetPrivate -> this
         }
         // Same rule as the core: any change bumps the revision.
         val same = next.copy(rev = rev) == this
@@ -139,7 +155,17 @@ object JamClock {
         return if (durationMs > 0) p.coerceIn(0, durationMs) else p.coerceAtLeast(0)
     }
 
-    /** The position to seek to, or null when [playerMs] is close enough to [expectedMs]. */
-    fun correction(playerMs: Long, expectedMs: Long, thresholdMs: Long = JamLimits.DRIFT_MS): Long? =
-        if (kotlin.math.abs(playerMs - expectedMs) > thresholdMs) expectedMs else null
+    /** How far before the end the player found a seek stops, so the song plays out and ends. */
+    const val END_LEAD_MS = 1_000L
+
+    /**
+     * The position to seek to, or null when [playerMs] is close enough to [expectedMs]. Never past
+     * [endMs] (the video's length as the player found it, 0 when unknown) less [END_LEAD_MS]:
+     * YouTube starts a video over when sent past its end, and the room's clock runs on past the
+     * end of a song whose length it doesn't know.
+     */
+    fun correction(playerMs: Long, expectedMs: Long, thresholdMs: Long = JamLimits.DRIFT_MS, endMs: Long = 0): Long? {
+        val target = if (endMs > END_LEAD_MS) expectedMs.coerceAtMost(endMs - END_LEAD_MS) else expectedMs
+        return if (kotlin.math.abs(playerMs - target) > thresholdMs) target else null
+    }
 }

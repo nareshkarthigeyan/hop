@@ -141,10 +141,9 @@ class JamManager(
 
     /** Screenshots and previews: show [jam] and [lines] as they are, with nothing sent or heard. */
     @androidx.annotation.VisibleForTesting
-    internal fun preview(jam: Jam?, lines: List<JamChatLine> = emptyList(), keepGoing: Boolean = false) {
+    internal fun preview(jam: Jam?, lines: List<JamChatLine> = emptyList()) {
         _jam.value = jam
         _lines.value = lines
-        _keepGoing.value = keepGoing
     }
 
     /** The "Leave Jam?" sheet is up. */
@@ -209,24 +208,18 @@ class JamManager(
     /** The playing song's tempo (beats a minute) while I'm in a Jam, once known; null otherwise. */
     val tempo: StateFlow<Int?> = _tempo.asStateFlow()
 
-    private val _keepGoing = MutableStateFlow(false)
-    /** #125: "Keep it going" is on in this room (its latest switch line in the chat, see [JamKeepGoing]). */
-    val keepGoing: StateFlow<Boolean> = _keepGoing.asStateFlow()
-
-    private val _shuffled = MutableStateFlow(false)
-    /** I shuffled Up next and haven't turned it back: the shuffle button shows on. */
-    val shuffled: StateFlow<Boolean> = _shuffled.asStateFlow()
-    /** Up next's order before my shuffle (ids), to put back ([JamShuffle.restoreOrder]). */
-    private var unshuffled: List<Int> = emptyList()
-
     fun start() {
         scope.launch {
             backend.events.collect { e ->
                 when (e) {
                     is HopEvent.JamChanged -> onChanged(e.jam)
                     is HopEvent.JamChat -> heard(e.line)
-                    is HopEvent.JamAction -> if (_jam.value != null) note(JamActivity.of(e.action))
-                    is HopEvent.JamEnded -> { onEnded(e.chat, e.reason); refreshFriends() }
+                    is HopEvent.JamAction -> _jam.value?.let { j ->
+                        if (e.action.kind.startsWith("keep_going")) viaRoom = j.room to viaRoomIn(j.room) + e.action.by.feed
+                        note(JamActivity.of(e.action))
+                    }
+                    // Only the room shown: the end of one left earlier can arrive after the next began.
+                    is HopEvent.JamEnded -> { if (e.room == _jam.value?.room) onEnded(e.chat, e.reason); refreshFriends() }
                     is HopEvent.FriendsJamsChanged -> refreshFriends()
                     is HopEvent.JamInvited -> ring(JamRinging(e.chat, e.messageId, e.from, e.title))
                     else -> Unit
@@ -254,7 +247,11 @@ class JamManager(
         }
     }
 
-    /** A line said in the room: a "Keep it going" switch turns into its activity line. */
+    /**
+     * A line said in the room. A Keep it going switch line is for 0.9.1 phones (the switch is the
+     * room's, [Jam.keepGoing]) and isn't shown; one from a 0.9.1 phone is put into the room by its
+     * acting phone ([JamKeepGoing.fold]).
+     */
     private fun heard(line: JamChatLine) {
         val on = JamKeepGoing.switchOf(line.text)
         if (on == null) {
@@ -262,27 +259,22 @@ class JamManager(
             return
         }
         val j = _jam.value ?: return
-        if (_lines.value.any { it.id == line.id } || !JamKeepGoing.allowed(j, line)) return
-        _keepGoing.value = on
-        _lines.update { l -> (l + switchLine(line, on)).takeLast(LINES_KEPT) }
+        if (JamKeepGoing.fold(j, line, on, viaRoomIn(j.room))) scope.launch { runCatching { backend.jamCommand(JamCommand.SetKeepGoing(on)) } }
     }
 
-    private fun switchLine(line: JamChatLine, on: Boolean) =
-        line.copy(text = "${if (line.fromMe) "You" else line.author.name} ${JamKeepGoing.activity(on)}", system = true)
+    /** Who switched Keep it going through a room (this app's way), as the core said: the room, their feeds. */
+    private var viaRoom: Pair<String, Set<social.hop.data.model.FeedId>> = "" to emptySet()
+
+    private fun viaRoomIn(room: String): Set<social.hop.data.model.FeedId> = viaRoom.takeIf { it.first == room }?.second.orEmpty()
 
     /** The room's chat as the core keeps it (joining, or back after a restart). */
     private fun setLines(lines: List<JamChatLine>) {
-        val j = _jam.value
-        _keepGoing.value = j != null && JamKeepGoing.state(j, lines)
-        _lines.value = lines.mapNotNull { l ->
-            val on = JamKeepGoing.switchOf(l.text) ?: return@mapNotNull l
-            if (j != null && JamKeepGoing.allowed(j, l)) switchLine(l, on) else null
-        }
+        _lines.value = lines.filter { JamKeepGoing.switchOf(it.text) == null }
     }
 
     /**
-     * #125: turns "Keep it going" on or off for the room (needs control): a switch line in its
-     * chat, which every phone folds in the same way.
+     * #125: turns "Keep it going" on or off for the room (needs control), and says so in its chat
+     * for 0.9.1 phones, which go by that line.
      */
     fun setKeepGoing(on: Boolean) {
         val j = _jam.value ?: return
@@ -290,13 +282,11 @@ class JamManager(
             messages.tryEmit(JamControl.hint(j))
             return
         }
-        if (_keepGoing.value == on) return
-        _keepGoing.value = on
+        if (j.keepGoing == on) return
         scope.launch {
-            runCatching { backend.jamChat(JamKeepGoing.line(on)) }.onFailure {
-                _keepGoing.value = !on
-                messages.tryEmit(it.friendly())
-            }
+            runCatching { backend.jamCommand(JamCommand.SetKeepGoing(on)) }
+                .onSuccess { runCatching { backend.jamChat(JamKeepGoing.line(on)) } }
+                .onFailure { failed(it) }
         }
     }
 
@@ -311,7 +301,7 @@ class JamManager(
         scope.launch {
             runCatching { addTracks(tracks.take(JamLimits.QUEUE_MAX - j.queue.size), playNext) }
                 .onSuccess { if (tracks.size > 1) messages.tryEmit("Added ${songCount(tracks.size)}") }
-                .onFailure { if (it !is kotlinx.coroutines.CancellationException) messages.tryEmit(it.friendly()) }
+                .onFailure { failed(it) }
         }
     }
 
@@ -328,9 +318,6 @@ class JamManager(
         if (was == null || was.room != j.room) {
             startedAt = clock()
             resetPanels()
-            _keepGoing.value = false
-            _shuffled.value = false
-            unshuffled = emptyList()
         }
         _jam.value = j
         if (was != null) JamActivity.diff(was, j).forEach(::note)
@@ -380,9 +367,6 @@ class JamManager(
         removals.clear()
         _removing.value = emptySet()
         _undo.value = null
-        _shuffled.value = false
-        _keepGoing.value = false
-        unshuffled = emptyList()
         resetPanels()
         expanded.value = false
         zen.value = false
@@ -390,6 +374,7 @@ class JamManager(
         when (reason) {
             "ended" -> if (!j.amHost) messages.tryEmit("${j.host.name} ended the Jam")
             "lost" -> messages.tryEmit("Lost the Jam: nobody could be reached")
+            "gone" -> messages.tryEmit("You're not in this Jam any more. Join it again from the chat")
         }
         val said = lines.filter { !it.system }
         if (said.isNotEmpty() && chat.isNotEmpty()) ended.value = JamEndedSession(chat, j.title, startedAt, clock(), said, reason, songs = j.queue.size)
@@ -427,7 +412,7 @@ class JamManager(
         if (tracks.isEmpty()) return
         scope.launch {
             runCatching { addTracks(tracks.take(JamLimits.QUEUE_MAX), next = false) }
-                .onFailure { if (it !is kotlinx.coroutines.CancellationException) messages.tryEmit(it.friendly()) }
+                .onFailure { failed(it) }
         }
     }
 
@@ -512,7 +497,28 @@ class JamManager(
     fun invite(chat: String) = scope.launch {
         runCatching { backend.jamInvite(chat) }
             .onSuccess { messages.tryEmit("Invite sent") }
-            .onFailure { messages.tryEmit(it.friendly()) }
+            .onFailure { failed(it) }
+    }
+
+    /** #130: the Invite sheet's sends, and the Jam's link. */
+    val invites = JamInviter(backend, scope, jam) { messages.tryEmit(it) }
+
+    /**
+     * #130: joins through a Jam link and opens it. The core asks whoever shared it (adding them as
+     * a friend when we aren't), which can take up to about a minute. Throws what went wrong.
+     */
+    suspend fun joinLink(code: String) {
+        if (_busy.value != null) throw social.hop.data.model.HopException.Invalid("joining another Jam. Try again in a moment")
+        _busy.value = LINK
+        try {
+            val j = backend.jamJoinLink(code)
+            onChanged(j)
+            setLines(runCatching { backend.jamChatLog() }.getOrDefault(emptyList()))
+            expanded.value = true
+            refreshFriends()
+        } finally {
+            _busy.value = null
+        }
     }
 
     fun command(c: JamCommand) {
@@ -522,15 +528,46 @@ class JamManager(
             messages.tryEmit(JamControl.hint(now))
             return
         }
-        // Optimistic for the person pressing: the host's state replaces it a moment later.
-        if (c == JamCommand.Pause || c == JamCommand.Play) {
+        // Optimistic for the person pressing: the host's state replaces it a moment later. If the
+        // command fails, the room didn't change: what it showed comes back (unless newer came).
+        val guess = if (c == JamCommand.Pause || c == JamCommand.Play) {
             _jam.value?.let { j ->
                 val now = clock()
                 val pos = JamClock.expected(j.positionMs, j.atMs, j.playing, now, j.currentTrack?.durationMs ?: 0)
-                _jam.value = j.copy(playing = c == JamCommand.Play && j.current != null, positionMs = pos, atMs = now)
+                j to j.copy(playing = c == JamCommand.Play && j.current != null, positionMs = pos, atMs = now).also { _jam.value = it }
+            }
+        } else {
+            null
+        }
+        scope.launch {
+            runCatching { backend.jamCommand(c) }.onFailure {
+                guess?.let { (was, shown) -> _jam.compareAndSet(shown, was) }
+                failed(it)
             }
         }
-        scope.launch { runCatching { backend.jamCommand(c) }.onFailure { messages.tryEmit(it.friendly()) } }
+    }
+
+    /**
+     * Where every room action that failed ends: if the room is gone the player closes and says
+     * so ([closeIfGone]); otherwise [say] (the snackbar) tells why. Nothing for a cancelled one.
+     */
+    private suspend fun failed(e: Throwable, say: (String) -> Unit = { messages.tryEmit(it) }) {
+        if (e is kotlinx.coroutines.CancellationException) return
+        if (!closeIfGone()) say(e.friendly())
+    }
+
+    /**
+     * After something failed: if the core isn't in the room this screen shows (the network
+     * dropped it under us), close the player and say so, rather than keep a Jam that can't be
+     * played. True if it did.
+     */
+    private suspend fun closeIfGone(): Boolean {
+        val j = _jam.value ?: return false
+        val current = runCatching { backend.jamCurrent() }.getOrElse { return false }
+        if (current?.room == j.room) return false
+        if (_jam.value?.room == j.room) onEnded(j.chat, "gone")
+        refreshFriends()
+        return true
     }
 
     /**
@@ -580,7 +617,7 @@ class JamManager(
             } catch (e: JamResolveException) {
                 _import.update { it?.copy(error = e.message, finished = true) }
             } catch (e: Exception) {
-                _import.update { it?.copy(error = e.friendly(), finished = true) }
+                failed(e) { error -> _import.update { it?.copy(error = error, finished = true) } }
             }
         }
         return true
@@ -635,7 +672,7 @@ class JamManager(
                     backend.jamCommand(JamCommand.Add(listOf(JamTrackInput(t.videoId, t.title, t.artist, t.durationMs))))
                     messages.tryEmit("Added back to the queue")
                 }
-            }.onFailure { messages.tryEmit(it.friendly()) }
+            }.onFailure { failed(it) }
         }
     }
 
@@ -650,7 +687,7 @@ class JamManager(
             return
         }
         val cmds = JamQueueHistory.playNow(j, t.id)
-        scope.launch { runCatching { cmds.forEach { backend.jamCommand(it) } }.onFailure { messages.tryEmit(it.friendly()) } }
+        scope.launch { runCatching { cmds.forEach { backend.jamCommand(it) } }.onFailure { failed(it) } }
     }
 
     /**
@@ -670,7 +707,7 @@ class JamManager(
             delay(UNDO_MS)
             removals.remove(t.id)
             if (_undo.value?.track?.id == t.id) _undo.value = null
-            runCatching { backend.jamCommand(JamCommand.Remove(t.id)) }.onFailure { messages.tryEmit(it.friendly()) }
+            runCatching { backend.jamCommand(JamCommand.Remove(t.id)) }.onFailure { failed(it) }
             // Keep it hidden until the host's state no longer has it.
             delay(REMOVED_GRACE_MS)
             _removing.update { it - t.id }
@@ -728,16 +765,17 @@ class JamManager(
                 } else {
                     for (id in ids) if (id in left) backend.jamCommand(JamCommand.Remove(id))
                 }
-            }.onFailure { messages.tryEmit(it.friendly()) }
+            }.onFailure { failed(it) }
             delay(REMOVED_GRACE_MS)
             _removing.update { it - ids }
         }
     }
 
     /**
-     * The shuffle button. On: Up next is shuffled once, for everyone (the current song plays on;
-     * the next one stays if it is about to start). Off: the songs still queued go back to the
-     * order they were in before, anything added since after them ([JamShuffle]).
+     * The shuffle button, for the room (#129): every phone shows it the same and anyone with
+     * control turns it off. On: Up next is shuffled (the current song plays on; the next one
+     * stays if it is about to start). Off: the songs still queued go back to the order the room
+     * had before, anything added since after them ([JamShuffle]).
      */
     fun toggleShuffle(random: kotlin.random.Random = kotlin.random.Random.Default) {
         val j = _jam.value ?: return
@@ -752,30 +790,25 @@ class JamManager(
         val keep = JamShuffle.pinned(pos, j.currentTrack?.durationMs ?: 0, j.playing).coerceAtMost(all.size)
         val head = all.take(keep)
         val order = all.drop(keep)
-        if (_shuffled.value) {
-            _shuffled.value = false
-            val restored = head + JamShuffle.restoreOrder(order, unshuffled)
-            unshuffled = emptyList()
-            if (restored != all) command(JamCommand.Shuffle(restored))
+        if (j.shuffle) {
+            command(JamCommand.SetShuffle(false, head + JamShuffle.restoreOrder(order, j.unshuffled)))
             return
         }
         if (order.size < 2) {
             messages.tryEmit("Nothing to shuffle")
             return
         }
-        unshuffled = all
-        _shuffled.value = true
-        command(JamCommand.Shuffle(head + JamShuffle.shuffled(order, random)))
+        command(JamCommand.SetShuffle(true, head + JamShuffle.shuffled(order, random)))
     }
 
-    /** Shuffles Up next once, for everyone (the shuffle button while it is off). */
+    /** Shuffles Up next, for everyone (the shuffle button while it is off). */
     fun shuffle(random: kotlin.random.Random = kotlin.random.Random.Default) {
-        if (!_shuffled.value) toggleShuffle(random)
+        if (_jam.value?.shuffle != true) toggleShuffle(random)
     }
 
     /** Hosting: who may control the player. */
     fun setControl(mode: JamControlMode) = scope.launch {
-        runCatching { backend.jamSetControl(mode) }.onFailure { messages.tryEmit(it.friendly()) }
+        runCatching { backend.jamSetControl(mode) }.onFailure { failed(it) }
     }
 
     /** Hosting: gives [member] control, or takes it back (switches to chosen people). */
@@ -783,18 +816,18 @@ class JamManager(
         runCatching {
             if (_jam.value?.control != JamControlMode.Chosen) backend.jamSetControl(JamControlMode.Chosen)
             backend.jamGrantControl(member.feed, granted)
-        }.onFailure { messages.tryEmit(it.friendly()) }
+        }.onFailure { failed(it) }
     }
 
     /** Hosting: hands the host role to [member]; I stay in the Jam. */
     fun makeHost(member: Profile) = scope.launch {
         runCatching { backend.jamMakeHost(member.feed) }
             .onSuccess { messages.tryEmit("${member.name} is hosting now") }
-            .onFailure { messages.tryEmit(it.friendly()) }
+            .onFailure { failed(it) }
     }
 
     fun say(text: String) = scope.launch {
-        runCatching { backend.jamChat(text) }.onFailure { messages.tryEmit(it.friendly()) }
+        runCatching { backend.jamChat(text) }.onFailure { failed(it) }
     }
 
     /** Leaves the Jam; a host hands it over unless [endForEveryone]. */
@@ -836,6 +869,8 @@ class JamManager(
         const val PERSONAL = "jam:personal"
         /** [busy] while joining [host]'s personal Jam. */
         fun friendKey(host: String) = "jam:friend:$host"
+        /** [busy] while joining through a Jam link (#130). */
+        const val LINK = "jam:link"
         const val RING_MS = 30_000L
         /** Adds by one person this close together are one line ("added 37 songs"). */
         const val COALESCE_MS = 5_000L

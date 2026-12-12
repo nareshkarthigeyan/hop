@@ -76,12 +76,15 @@ actual class JamPlayer : JamPlayerCore() {
         attach()
     }
 
-    /** A report from the page: "r", "s|state|pos|dur|id" or "e|code|id". */
+    /** A report from the page: "r", "s|state|pos|dur|id|load|asked" or "e|code|id". */
     private fun handle(msg: String) {
         val p = msg.split('|')
         when (p[0]) {
             "r" -> reportReady()
-            "s" -> if (p.size >= 5) reportState(p[1].toIntOrNull() ?: -1, p[2].toDoubleOrNull() ?: 0.0, p[3].toDoubleOrNull() ?: 0.0, p[4])
+            "s" -> if (p.size >= 7) reportState(
+                p[1].toIntOrNull() ?: -1, p[2].toDoubleOrNull() ?: 0.0, p[3].toDoubleOrNull() ?: 0.0, p[4],
+                p[5].toIntOrNull() ?: 0, p[6] == "true",
+            )
             "e" -> if (p.size >= 3) reportError(p[1].toIntOrNull() ?: 0, p[2])
         }
     }
@@ -152,7 +155,7 @@ actual class JamPlayer : JamPlayerCore() {
         /** The page reports through `HopJam`, as on Android; here that's Chromium's message router. */
         const val SHIM = "<script>window.HopJam={" +
             "ready:function(){hopQuery({request:'r'})}," +
-            "state:function(s,p,d,i){hopQuery({request:'s|'+s+'|'+p+'|'+d+'|'+i})}," +
+            "state:function(s,p,d,i,l,a){hopQuery({request:'s|'+s+'|'+p+'|'+d+'|'+i+'|'+l+'|'+a})}," +
             "error:function(c,i){hopQuery({request:'e|'+c+'|'+i})}};</script>"
     }
 }

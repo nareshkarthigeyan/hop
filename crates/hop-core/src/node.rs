@@ -746,8 +746,12 @@ impl HopNode {
                             && i.kind == ContentKind::JamRelay
                             && !self.jam_relay_ingested(&i.id)
                         {
-                            // Not my room: maybe a friend's personal Jam (#92).
+                            // Not my room: maybe a friend's personal Jam (#92),
+                            // or a chat Jam whose card should look again (#130).
                             push(&mut out, HopEvent::FriendsJamsChanged);
+                            for e in self.jam_relay_elsewhere(&i.id) {
+                                push(&mut out, e);
+                            }
                         }
                         if i.new && i.kind == ContentKind::JamLive {
                             push(&mut out, HopEvent::FriendsJamsChanged);
@@ -861,6 +865,9 @@ impl HopNode {
                     push(&mut out, HopEvent::TimelineChanged);
                 }
                 NetEvent::InviteConfirmed { .. } => push(&mut out, HopEvent::TimelineChanged),
+                // #130: someone opened one of my Jam links; or my knock was turned down.
+                NetEvent::InviteKnock { peer, nonce } => self.jam_link_knock(peer, nonce),
+                NetEvent::InviteDeclined { .. } => {}
                 NetEvent::BlobReady { hash } => {
                     // My own image fetched back (after a restore): pin it.
                     let mine = self
@@ -1085,21 +1092,11 @@ impl HopNode {
         for t in lock(&self.inner.devices.tasks).drain(..) {
             t.abort();
         }
-        if let Some(p) = lock(&self.inner.pump).take() {
-            p.abort();
+        // The room went with the network: the app hears so and closes its player.
+        // stop_net() aborts the pump and the pub task itself.
+        if let Some(cur) = self.stop_net() {
+            self.jam_gone(cur);
         }
-        if let Some(p) = lock(&self.inner.pub_task).take() {
-            p.abort();
-        }
-        self.inner.files.halt();
-        let net = lock(&self.inner.net).take();
-        if let Some(net) = net {
-            self.block_on(net.shutdown());
-        }
-        // The room went with the network: no invite card should still say I'm in it.
-        lock(&self.inner.jam).current = None;
-        let _ = self.store().checkpoint();
-        self.emit(vec![HopEvent::StatusChanged]);
     }
 
     pub fn set_listener(&self, listener: Box<dyn HopListener>) {
@@ -1726,6 +1723,33 @@ pub(crate) fn lag_events() -> Vec<HopEvent> {
             group_id: String::new(),
         },
     ]
+}
+
+impl HopNode {
+    /// Stops networking; the Jam room I was in, which went with it.
+    pub(crate) fn stop_net(&self) -> Option<crate::jam::Current> {
+        if let Some(p) = lock(&self.inner.pump).take() {
+            p.abort();
+        }
+        if let Some(p) = lock(&self.inner.pub_task).take() {
+            p.abort();
+        }
+        self.inner.files.halt();
+        // My last Jam events go to my feed (the pump that posts them is gone):
+        // whoever reads the room later sees what I did, and that I was in it.
+        if let Some(carry) = self.with_net(|n| n.jam_detach()).flatten() {
+            self.post_relay(carry.room, carry.pending());
+        }
+        let net = lock(&self.inner.net).take();
+        if let Some(net) = net {
+            self.block_on(net.shutdown());
+        }
+        // The room went with the network: no invite card should still say I'm in it.
+        let cur = lock(&self.inner.jam).current.take();
+        let _ = self.store().checkpoint();
+        self.emit(vec![HopEvent::StatusChanged]);
+        cur
+    }
 }
 
 #[cfg(test)]
