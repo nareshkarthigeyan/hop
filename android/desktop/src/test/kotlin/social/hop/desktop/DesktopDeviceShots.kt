@@ -60,6 +60,9 @@ class DesktopDeviceShots {
         const val H = 820
         const val SCALE = 2f
         const val DAY = 24L * 3600 * 1000
+
+        /** A request code of the shape a new device shows, to paste into "Scan a code". */
+        const val REQUEST = "hopr1.k3m7q2x5vb4n6c7ztra5ws2dfg7hj4klk3m7q2x5vb4n6c7ztra5ws2dfg7hj4klk3m7q2x5vb4n6c7"
     }
 
     private val now = System.currentTimeMillis()
@@ -166,14 +169,27 @@ class DesktopDeviceShots {
         }
     }
 
-    /** The main device's list; "Link a device" shows the code; the laptop asks, with its digits. */
+    /** The main device's list; "Link a device" offers both directions; then the code it shows. */
     @Test fun mainDevice() = flow(route = SettingsRoutes.DEVICES) {
         settle(1200)
         snap("devices-main")
         click("link-device")
+        snap("devices-link-choose")
+        click("link-show-code")
         snap("devices-link-code")
         settle(FakeDevices.DEMO_ASK_AFTER_MS + 800) // the demo laptop asks
         snap("devices-link-approve")
+    }
+
+    /** The direction a computer needs: the code the new device shows, read in and approved. */
+    @Test fun scanADevice() = flow(route = SettingsRoutes.DEVICES) {
+        settle(1200)
+        click("link-device")
+        click("link-scan")
+        snap("devices-link-scan")
+        type("link-scan-input", REQUEST)
+        click("link-scan-go")
+        snap("devices-link-scan-approve")
     }
 
     /** This computer as a linked device: its session, what waits for the main device, sign out. */
@@ -194,7 +210,10 @@ class DesktopDeviceShots {
         snap("settings-account-main")
     }
 
-    /** Onboarding: "I already use Hop on another device", the code, then the digits to compare. */
+    /**
+     * Onboarding: "I already use Hop on another device" shows this computer's own code for a
+     * phone to scan, the digits when it is dialed, and the pasted-code path behind one click.
+     */
     @Test fun linkThisComputer() = flow(onboarded = false, route = null) {
         // Past the splash. (In this test harness the root's first navigation can run before the
         // graph exists, leaving the splash up; open onboarding as the root would.)
@@ -207,6 +226,10 @@ class DesktopDeviceShots {
         snap("link-consent") // a new device agrees too, before linking
         social.hop.ui.onboarding.Consent.POINTS.forEach { click(it.tag) }
         click("consent-agree")
+        snap("link-show-this-code")
+        settle(FakeDevices.DEMO_ASK_AFTER_MS + 800) // the demo scans it and dials
+        snap("link-scanned-digits")
+        click("link-paste-instead")
         snap("link-enter-code")
         type("link-code-input", "hopd1.q7x2m9c4k8v3n5b6")
         click("link-this-go")
