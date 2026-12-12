@@ -7,7 +7,7 @@ mod common;
 
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use common::*;
 use hop_core::{
@@ -119,13 +119,13 @@ fn link(
 /// scans it, which is the only direction that needs no typing when the new device is a
 /// computer with no camera. Everything from the approval on is the forward flow's code.
 fn link_by_scan(
-    net: &mut Net,
+    net: &Net,
+    dir: String,
     main: &HopNode,
     events: &mpsc::Receiver<HopEvent>,
     history: u8,
     session: SessionView,
 ) -> Arc<HopNode> {
-    let dir = net.dir();
     let opts = net.opts(false);
     let lookup = net.lookup.clone();
     let shown = hop_core::link_request_code(dir.clone()).unwrap();
@@ -140,6 +140,17 @@ fn link_by_scan(
         shown,
         "the same code comes back while it lives, so a recomposing screen doesn't change it"
     );
+
+    let listening = hop_proto::device_link::LinkRequest::parse(&shown.code)
+        .unwrap()
+        .device;
+    let listening = hop_core::hop_net::iroh::PublicKey::from_bytes(listening.as_bytes()).unwrap();
+    let addrs = move || {
+        lookup
+            .get_endpoint_info(listening)
+            .map_or(0, |i| i.data.addrs().count())
+    };
+    let known = addrs();
 
     let (tx, dialed) = mpsc::channel();
     let d2 = dir.clone();
@@ -157,13 +168,11 @@ fn link_by_scan(
     });
     // The main device scans it. Nothing can be dialed until the new device is listening and
     // its address is in the shared book, which on a real pair of devices is the time it takes
-    // to pick the phone up; dialing before that burns the whole 30-second dial timeout.
-    let listening = hop_proto::device_link::LinkRequest::parse(&shown.code)
-        .unwrap()
-        .device;
-    let listening = hop_core::hop_net::iroh::PublicKey::from_bytes(listening.as_bytes()).unwrap();
+    // to pick the phone up; dialing before that burns the whole 30-second dial timeout. A
+    // directory that has waited before leaves the address it had then on file, so what says
+    // this wait is listening is one more.
     assert!(
-        wait_until(T, || lookup.get_endpoint_info(listening).is_some()).is_some(),
+        wait_until(T, || addrs() > known).is_some(),
         "the new device is listening and reachable"
     );
     main.link_scan(code).unwrap();
@@ -334,7 +343,8 @@ fn the_main_device_links_a_device_that_shows_a_code() {
         .is_some()
     );
 
-    let b = link_by_scan(&mut net, &a, &rx, 1, FOREVER);
+    let dir = net.dir();
+    let b = link_by_scan(&net, dir, &a, &rx, 1, FOREVER);
     assert!(b.is_linked_device());
     assert!(!a.is_linked_device());
     assert_eq!(b.feed_id(), a.feed_id(), "same account");
@@ -366,6 +376,70 @@ fn the_main_device_links_a_device_that_shows_a_code() {
     let forward = link(&mut net, &a, &rx, 0, FOREVER);
     assert_eq!(a.devices().unwrap().len(), 3);
     assert!(forward.is_linked_device());
+}
+
+/// A wait to be scanned can be stopped. The screen that shows a request code waits for the
+/// code's whole life in one call, because the endpoint it binds lives as long as the call and
+/// rebinding it would cost a dialer on its way its connection. That call holds the lock that
+/// opens a node, so "Paste a code instead", Back and making a new account all wait behind it:
+/// `link_cancel` is what gets them their app back, and the directory has to be able to wait
+/// again afterwards.
+#[test]
+fn a_wait_to_be_scanned_stops_when_it_is_cancelled() {
+    let mut net = Net::new();
+    let a = net.node();
+    let rx = listen(&a);
+    let dir = net.dir();
+    let shown = hop_core::link_request_code(dir.clone()).unwrap();
+    let listening = hop_proto::device_link::LinkRequest::parse(&shown.code)
+        .unwrap()
+        .device;
+    let listening = hop_core::hop_net::iroh::PublicKey::from_bytes(listening.as_bytes()).unwrap();
+
+    // The wait the app asks for: the code's whole life, ten minutes of it.
+    let life = shown.expires_ms - hop_proto::now_ms();
+    assert!(
+        life > 8 * 60 * 1000,
+        "a fresh code lives ten minutes: {life}"
+    );
+    let (tx, _dialed) = mpsc::channel();
+    let (d2, opts) = (dir.clone(), net.opts(false));
+    let t = std::thread::spawn(move || {
+        HopNode::link_awaiting_with(
+            &d2,
+            "Desktop",
+            2,
+            life,
+            NodeConfig::default(),
+            opts,
+            Box::new(Dialed(Mutex::new(tx))),
+        )
+    });
+    // Stop a wait that has really started: it is listening, and reachable to a dialer.
+    let lookup = net.lookup.clone();
+    assert!(
+        wait_until(T, || lookup.get_endpoint_info(listening).is_some()).is_some(),
+        "the new device is listening"
+    );
+    let asked = Instant::now();
+    hop_core::link_cancel(dir.clone());
+    let e = match t.join().unwrap() {
+        Err(e) => e,
+        Ok(_) => panic!("a stopped wait links nothing"),
+    };
+    let took = asked.elapsed();
+    assert!(
+        took < Duration::from_secs(15),
+        "the wait came back when it was asked to, not ten minutes later at its deadline: \
+         {took:?} ({e})"
+    );
+
+    // Nothing is left behind in that directory: it binds again, and the code it has been
+    // showing all along is scanned and links it for real.
+    let b = link_by_scan(&net, dir, &a, &rx, 1, FOREVER);
+    assert!(b.is_linked_device());
+    assert_eq!(b.feed_id(), a.feed_id(), "same account");
+    assert_eq!(a.devices().unwrap().len(), 2);
 }
 
 #[test]
