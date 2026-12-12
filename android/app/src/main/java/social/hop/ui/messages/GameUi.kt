@@ -44,6 +44,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
@@ -789,7 +790,13 @@ internal fun GameScreen(chat: String, item: ChatItem, items: List<ChatItem>, me:
                         }
                     }
                 }
-                MoveStatusLine(delivery, onRetry = { mid -> haptics.send(); container.gameOutbox.retry(mid) }, modifier = Modifier.align(Alignment.CenterHorizontally))
+                // The move's ticks keep a line of their own from the start, so the first move doesn't push the board down.
+                SteadySlot(
+                    active = if (delivery == null) -1 else 0,
+                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                    { MoveStatusLine(delivery, onRetry = { mid -> haptics.send(); container.gameOutbox.retry(mid) }) },
+                    { MoveStatusLine(social.hop.data.MoveState.Seen, onRetry = {}) },
+                )
                 if (g is GameView.Words) {
                     // Full screen: the grid centred, the keyboard pinned to the bottom.
                     WordsBoard(chat, item, g, me, names, Modifier.weight(1f))
@@ -830,11 +837,18 @@ internal fun GameScreen(chat: String, item: ChatItem, items: List<ChatItem>, me:
                                         },
                                         pending = pending,
                                     )
-                                    if (s.over) {
-                                        PlayfulButton("Rematch", rematch, Modifier.padding(top = Space.xl).testTag("game-rematch"), leading = "🔁")
-                                    } else if (!mine && pending < 0) {
-                                        WaitingFor(chat, item.id, g.card.type, waitingOn = s.player(s.turn), me = me, names = names)
-                                    }
+                                    // Under the board: nothing on my turn, "Waiting on…" on theirs, Rematch at the end.
+                                    // One slot as tall as the tallest, so the centred board stays put as they swap.
+                                    SteadySlot(
+                                        active = when {
+                                            s.over -> 1
+                                            !mine && pending < 0 -> 0
+                                            else -> -1
+                                        },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        { WaitingFor(chat, item.id, g.card.type, waitingOn = s.player(s.turn), me = me, names = names) },
+                                        { PlayfulButton("Rematch", rematch, Modifier.padding(top = Space.xl).testTag("game-rematch"), leading = "🔁") },
+                                    )
                                 }
                                 is GameView.Quiz -> QuizBoard(chat, item, g, me, names)
                                 is GameView.Chess -> ChessPlay(chat, item, g, me, names, onRematch = rematch, onResign = { confirmLeave = true }, boardMax = (fit - 330.dp).coerceIn(240.dp, width), delivery = delivery)
@@ -988,19 +1002,20 @@ internal fun WaitingFor(chat: String, cardId: String, type: GameType, waitingOn:
     val name = who?.let { names[it] } ?: if (group) null else "them"
     var sent by remember(chat, type) { mutableStateOf(false) }
     val reduced = HopTheme.reducedMotion
-    val pulse = if (reduced) {
-        1f
+    // Read in the draw phase only, so the pulse never recomposes the screen.
+    val pulse: androidx.compose.runtime.State<Float> = if (reduced) {
+        remember { mutableStateOf(1f) }
     } else {
         val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "wait")
         t.animateFloat(
             1f, 1.05f,
             androidx.compose.animation.core.infiniteRepeatable(tween(900), androidx.compose.animation.core.RepeatMode.Reverse),
             label = "pulse",
-        ).value
+        )
     }
     Column(modifier.fillMaxWidth().padding(top = if (compact) Space.s else Space.xl).testTag("game-waiting"), horizontalAlignment = Alignment.CenterHorizontally) {
         // TODO(mascot): swap in ui/mascot's waiting pose once lane/mascot lands.
-        social.hop.ui.components.CheeringFriends(cheering = false, size = if (compact) 48.dp else 72.dp, modifier = Modifier.graphicsLayer { scaleX = pulse; scaleY = pulse })
+        social.hop.ui.components.CheeringFriends(cheering = false, size = if (compact) 48.dp else 72.dp, modifier = Modifier.graphicsLayer { scaleX = pulse.value; scaleY = pulse.value })
         Spacer(Modifier.height(Space.s))
         Text(
             if (name == null) "Anyone here can take the other side" else "Waiting on ${name.replaceFirstChar { it.uppercase() }}…",
@@ -1129,6 +1144,31 @@ internal fun MoveStatusLine(state: social.hop.data.MoveState?, onRetry: (String)
                 Spacer(Modifier.width(6.dp))
                 Text(text, style = HopTheme.type.caption, color = c.secondary)
             }
+        }
+    }
+}
+
+/**
+ * Shows [states]`[active]` (or nothing, when [active] is out of range) in a box as big as the
+ * largest of them, so swapping one for another, say "Waiting on Sam" for nothing once it's my turn,
+ * never moves what's around it. The ones not showing are measured but not placed, drawn or heard.
+ */
+@Composable
+internal fun SteadySlot(active: Int, modifier: Modifier = Modifier, vararg states: @Composable () -> Unit) {
+    androidx.compose.ui.layout.Layout(
+        content = {
+            states.forEachIndexed { i, state ->
+                Box(if (i == active) Modifier else Modifier.clearAndSetSemantics {}) { state() }
+            }
+        },
+        modifier = modifier,
+    ) { measurables, constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val placeables = measurables.map { it.measure(loose) }
+        val w = (placeables.maxOfOrNull { it.width } ?: 0).coerceIn(constraints.minWidth, constraints.maxWidth)
+        val h = (placeables.maxOfOrNull { it.height } ?: 0).coerceIn(constraints.minHeight, constraints.maxHeight)
+        layout(w, h) {
+            placeables.getOrNull(active)?.let { it.place((w - it.width) / 2, (h - it.height) / 2) }
         }
     }
 }
