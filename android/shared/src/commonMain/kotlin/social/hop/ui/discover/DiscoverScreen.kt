@@ -91,8 +91,10 @@ data class DiscoverState(
     /** Jams I can join: in my groups, and friends' personal Jams. */
     val jams: List<social.hop.data.model.LiveJam> = emptyList(),
     val friends: Int = 0,
-    /** People put away from "People you may know" this session. */
+    /** People put away from "People you may know"; kept on this device across restarts. */
     val dismissed: Set<String> = emptySet(),
+    /** When "People you may know" was put away as a whole (epoch ms); 0 if never. */
+    val peopleHiddenAt: Long = 0,
     val online: List<Profile> = emptyList(),
     val popular: List<PopularPost> = emptyList(),
     val photos: List<Post> = emptyList(),
@@ -145,6 +147,12 @@ class DiscoverViewModel(
         }
         viewModelScope.launch {
             queries.debounce(220).distinctUntilChanged().collect { q -> search(q) }
+        }
+        // profile (#97): who I've put away lives in the local store, so it survives a restart.
+        viewModelScope.launch {
+            container.feedLocal.state.collect { s ->
+                _state.update { it.copy(dismissed = s.peopleAway, peopleHiddenAt = s.peopleHiddenAt) }
+            }
         }
         viewModelScope.launch {
             backend.events.filter { it is HopEvent.TimelineChanged || it is HopEvent.ProfilesChanged || it is HopEvent.GroupsChanged || it is HopEvent.StatusChanged }
@@ -227,8 +235,20 @@ class DiscoverViewModel(
         if (m.jam.value?.room == j.id) m.expanded.value = true else m.join(j.chatId, j.inviteId)
     }
 
-    /** profile (#97): puts a suggestion away for this session. */
-    fun dismiss(p: Profile) = _state.update { it.copy(dismissed = it.dismissed + p.feed) }
+    /** profile (#97): puts a suggestion away, remembered on this device. */
+    fun dismiss(p: Profile) = container.feedLocal.putPersonAway(p.feed)
+
+    /**
+     * profile (#97): puts "People you may know" away as a whole, with everyone it is showing, so the
+     * section goes quiet for a week and comes back only on a face I have never put away.
+     */
+    fun hidePeople() {
+        val s = _state.value
+        container.feedLocal.hidePeopleSection(
+            AroundYou.peopleToShow(s.suggestions, s.dismissed).map { it.person.feed },
+            container.clock(),
+        )
+    }
 
     fun follow(p: Profile) = viewModelScope.toggleFollow(container, p) { f ->
         _state.update { s ->
@@ -304,6 +324,7 @@ fun DiscoverScreen(initialQuery: String? = null, showBack: Boolean = false) {
                     onJoinGroup = vm::joinGroup,
                     onFollow = vm::follow,
                     onDismiss = vm::dismiss,
+                    onHidePeople = vm::hidePeople,
                     onPhoto = { feedAt = it.rowKey },
                 )
             }
@@ -322,10 +343,13 @@ private fun AroundYouList(
     onJoinGroup: (social.hop.data.PublicGroup) -> Unit,
     onFollow: (Profile) -> Unit,
     onDismiss: (Profile) -> Unit,
+    onHidePeople: () -> Unit,
     onPhoto: (Post) -> Unit,
 ) {
     val nav = LocalNavigator.current
-    val people = state.suggestions.filter { it.person.feed !in state.dismissed }.take(10)
+    val people = AroundYou.peopleToShow(state.suggestions, state.dismissed)
+    // profile (#97): the section goes when its last card does, and an X on the header puts it away.
+    val showPeople = AroundYou.showPeople(people, state.peopleHiddenAt, state.now)
     val list = androidx.compose.foundation.lazy.rememberLazyListState()
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val live = LiveNow.items(state.live, state.jams, state.me?.feed)
@@ -335,7 +359,7 @@ private fun AroundYouList(
     if (jamSheet) StartJamSheet(onDismiss = { jamSheet = false }, onChat = { jamSheet = false; jamChat = it })
     jamChat?.let { chat -> social.hop.ui.jam.JamStartSheet(chat) { jamChat = null } }
     val sections = listOf(
-        live.isNotEmpty() || alsoOnline.isNotEmpty(), state.popular.isNotEmpty(), people.isNotEmpty(),
+        live.isNotEmpty() || alsoOnline.isNotEmpty(), state.popular.isNotEmpty(), showPeople,
         state.photos.isNotEmpty(), state.groups.isNotEmpty(), state.links.isNotEmpty(),
     ).count { it }
     var step = 0
@@ -401,12 +425,25 @@ private fun AroundYouList(
                 }
             }
         }
-        if (people.isNotEmpty()) {
-            val n = step++
-            item("people-header") { AroundTitle("People you may know", "Friends of your friends. Swipe a card up to put it away.", Modifier.entrance(n)) }
+        // profile (#97): header and cards are one item, so they come and go together. The item stays
+        // in the list while it collapses, which is what makes the last card take the heading with it.
+        run {
+            val n = if (showPeople) step++ else step
             item("people") {
-                Box(Modifier.entrance(n)) {
-                    PeopleCarousel(people, onPerson = { nav.profile(it.feed) }, onAdd = onFollow, onDismiss = onDismiss)
+                val body = @Composable {
+                    PeopleSection(
+                        people = people,
+                        index = n,
+                        onPerson = { nav.profile(it.feed) },
+                        onAdd = onFollow,
+                        onDismiss = onDismiss,
+                        onHide = onHidePeople,
+                    )
+                }
+                if (HopTheme.reducedMotion) {
+                    if (showPeople) body()
+                } else {
+                    androidx.compose.animation.AnimatedVisibility(visible = showPeople) { body() }
                 }
             }
         }
@@ -455,6 +492,27 @@ private fun AroundYouList(
             item("graph") { DriftingGraph(Modifier.entrance(n).fillMaxWidth().height(460.dp).testTag("discover-graph")) }
         }
         item("end") { Spacer(Modifier.height(96.dp)) }
+    }
+}
+
+/**
+ * profile (#97): "People you may know", heading and cards together. The X puts the whole section
+ * away; swiping the last card away empties [people] and collapses this block the same way.
+ */
+@Composable
+private fun PeopleSection(
+    people: List<Suggestion>,
+    index: Int,
+    onPerson: (Profile) -> Unit,
+    onAdd: (Profile) -> Unit,
+    onDismiss: (Profile) -> Unit,
+    onHide: () -> Unit,
+) {
+    Column(Modifier.entrance(index).testTag("people-section")) {
+        AroundTitle("People you may know", "Friends of your friends. Swipe a card up to put it away.") {
+            HopIconButton(HopIcons.Close, "Hide People you may know", onHide, modifier = Modifier.testTag("people-hide"))
+        }
+        PeopleCarousel(people, onPerson = onPerson, onAdd = onAdd, onDismiss = onDismiss)
     }
 }
 

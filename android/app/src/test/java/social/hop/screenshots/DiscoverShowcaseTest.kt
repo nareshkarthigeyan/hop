@@ -119,7 +119,7 @@ class DiscoverShowcaseTest : ScreenshotTest() {
         rule.mainClock.advanceTimeBy(1_500)
         save("$name-top")
         if (!sections) return
-        runCatching { list().performScrollToKey("people-header") }.onSuccess {
+        runCatching { list().performScrollToKey("people") }.onSuccess {
             // The mosaic's photos decode off the main thread: wait for them, not a fixed time.
             runCatching {
                 rule.waitUntil(20_000) {
@@ -154,6 +154,33 @@ class DiscoverShowcaseTest : ScreenshotTest() {
     @Test
     @Config(qualifiers = "w360dp-h640dp-port-420dpi")
     fun discoverSmallPhone() = discover("97-discover-small", dark = false, sections = true)
+
+    /**
+     * profile (#97): "People you may know" with the X on its heading, and the page once the X has
+     * put it away: heading and cards go together, leaving no gap behind.
+     */
+    private fun peopleSection(dark: Boolean) {
+        val (container, _) = container()
+        val suffix = if (dark) "dark" else "light"
+        rule.setContent {
+            App(container, dark) {
+                hopViewModel(key = "discover-") { DiscoverViewModel(it, null, flowOf(emptyList()), flowOf(emptyList())) }
+                DiscoverScreen()
+            }
+        }
+        waitTag("discover-list")
+        list().performScrollToKey("people")
+        waitTag("people-hide")
+        rule.mainClock.advanceTimeBy(1_500)
+        save("97-people-section-$suffix")
+        rule.onNode(hasTestTag("people-hide")).performClick()
+        rule.mainClock.advanceTimeBy(2_000)
+        save("97-people-hidden-$suffix")
+    }
+
+    @Test fun peopleSectionLight() = peopleSection(dark = false)
+
+    @Test fun peopleSectionDark() = peopleSection(dark = true)
 
     @Test fun quietLight() = discover("97-live-empty-light", dark = false, sections = false, quiet = true)
 

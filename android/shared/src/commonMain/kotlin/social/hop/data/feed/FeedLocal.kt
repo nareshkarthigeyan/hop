@@ -69,6 +69,10 @@ data class FeedLocalState(
     val blocked: Set<FeedId> = emptySet(),
     /** Off: deleted posts are left out of every list, with no "deleted" placeholder. */
     val showDeleted: Boolean = false,
+    /** profile (#97): people put away from "People you may know", one swipe at a time. */
+    val peopleAway: Set<FeedId> = emptySet(),
+    /** profile (#97): when "People you may know" was put away as a whole (epoch ms); 0 if never. */
+    val peopleHiddenAt: Long = 0,
 )
 
 /**
@@ -132,6 +136,16 @@ class FeedLocalStore(
     fun isBlocked(feed: FeedId) = feed in _state.value.blocked
     fun setShowDeleted(on: Boolean) = update { it.copy(showDeleted = on) }
 
+    /** profile (#97): puts one suggestion away, for good and on this device only. */
+    fun putPersonAway(feed: FeedId) = update { it.copy(peopleAway = it.peopleAway + feed) }
+
+    /**
+     * profile (#97): puts "People you may know" away as a whole, with everyone it is showing, so the
+     * section stays quiet until a face it has never offered turns up.
+     */
+    fun hidePeopleSection(feeds: Collection<FeedId>, now: Long) =
+        update { it.copy(peopleAway = it.peopleAway + feeds, peopleHiddenAt = now) }
+
     companion object {
         const val MAX_DRAFTS = 50
         const val MAX_MUTED_LENGTH = 80
@@ -165,6 +179,8 @@ internal object FeedLocalCodec {
     private val muted = stringPreferencesKey("muted_words")
     private val blocked = stringSetPreferencesKey("blocked")
     private val showDeleted = androidx.datastore.preferences.core.booleanPreferencesKey("show_deleted")
+    private val peopleAway = stringSetPreferencesKey("people_away")
+    private val peopleHiddenAt = androidx.datastore.preferences.core.longPreferencesKey("people_hidden_at")
 
     fun decode(p: Preferences) = FeedLocalState(
         themeMode = p[themeMode]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.System,
@@ -174,6 +190,8 @@ internal object FeedLocalCodec {
         mutedWords = p[muted]?.let { decodeStrings(it) } ?: emptyList(),
         blocked = p[blocked] ?: emptySet(),
         showDeleted = p[showDeleted] ?: false,
+        peopleAway = p[peopleAway] ?: emptySet(),
+        peopleHiddenAt = p[peopleHiddenAt] ?: 0,
     )
 
     fun encode(p: MutablePreferences, s: FeedLocalState) {
@@ -184,6 +202,8 @@ internal object FeedLocalCodec {
         p[muted] = JSONArray(s.mutedWords).toString()
         p[blocked] = s.blocked
         p[showDeleted] = s.showDeleted
+        p[peopleAway] = s.peopleAway
+        p[peopleHiddenAt] = s.peopleHiddenAt
     }
 
     private fun decodeStrings(json: String): List<String> = runCatching {
