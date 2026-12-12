@@ -2276,7 +2276,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_hop_core_checksum_method_hopnode_my_post_limit() and 0xFFFF) != 54854) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_hop_core_checksum_method_hopnode_post_limit_for() and 0xFFFF) != 49689) {
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_post_limit_for() and 0xFFFF) != 38301) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_link_health() and 0xFFFF) != 18989) {
@@ -3831,7 +3831,7 @@ public interface HopNodeInterface {
     fun `myPostLimit`(): kotlin.UInt
     
     /**
-     * Kotlin: `postLimitOf`. The same for someone else, from the karma this
+     * Kotlin: `postLimitFor`. The same for someone else, from the karma this
      * phone can see. Used to show a post the way its author wrote it.
      */
     fun `postLimitFor`(`feed`: kotlin.String): kotlin.UInt
@@ -6643,7 +6643,7 @@ open class HopNode: Disposable, AutoCloseable, HopNodeInterface
 
     
     /**
-     * Kotlin: `postLimitOf`. The same for someone else, from the karma this
+     * Kotlin: `postLimitFor`. The same for someone else, from the karma this
      * phone can see. Used to show a post the way its author wrote it.
      */
     @Throws(HopException::class)override fun `postLimitFor`(`feed`: kotlin.String): kotlin.UInt {
