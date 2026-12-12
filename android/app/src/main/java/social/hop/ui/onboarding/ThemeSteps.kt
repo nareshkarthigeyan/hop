@@ -1,5 +1,50 @@
 package social.hop.ui.onboarding
 
+import android.view.accessibility.AccessibilityManager
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.EaseInOutCubic
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
+import kotlinx.coroutines.flow.first
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
@@ -73,12 +118,306 @@ import social.hop.ui.theme.ThemeMode
 import social.hop.util.rememberHaptics
 
 /**
- * Every theme, one per page, before choosing: a little Hop (a post, a chat, the Jam bar and
- * the mascot) drawn in that theme, its name and what it looks like. The whole screen wears
- * the theme on show ([OnboardingViewModel.onTourPage]); nothing is saved until the pick.
+ * Every theme before choosing. It plays by itself: each theme wipes in over the last, left to
+ * right, one after another ([TourPlay]), about ten seconds in all, then the pick slides up.
+ * Under reduced motion or with a screen reader on it is the manual pager ([ManualTour]).
+ * The app's chrome wears the theme on show ([OnboardingViewModel.onTourPage]); nothing is
+ * saved until the pick.
  */
 @Composable
 internal fun ThemeTourStep(state: OnboardingState, vm: OnboardingViewModel) {
+    val screenReader = rememberScreenReader()
+    val start = vm.tourForTest ?: TourPlay.start(HopPalette.entries.size, HopTheme.reducedMotion, screenReader)
+    if (start.auto) AutoTour(state, vm, start) else ManualTour(state, vm)
+}
+
+@Composable
+private fun AutoTour(state: OnboardingState, vm: OnboardingViewModel, start: TourPlay) {
+    val play = remember { mutableStateOf(start) }
+    val frozen = vm.tourForTest != null
+    val resumed = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.RESUMED)
+    LaunchedEffect(resumed) { play.value = play.value.away(!resumed) }
+    // Still composed while the pick slides over it: it stops there.
+    val onTour = state.step == OnboardingStep.ThemeTour
+    val playing by remember { derivedStateOf { play.value.playing } }
+    LaunchedEffect(playing && onTour && !frozen) {
+        if (!playing || !onTour || frozen) return@LaunchedEffect
+        // Whole milliseconds only; the rest carries to the next frame, so the cadence never drifts.
+        var last = withFrameNanos { it }
+        while (true) {
+            val now = withFrameNanos { it }
+            val ms = (now - last) / 1_000_000
+            if (ms > 0) {
+                play.value = play.value.tick(ms)
+                last += ms * 1_000_000
+            }
+        }
+    }
+    // The chrome changes when a wipe completes, never ahead of it.
+    LaunchedEffect(play) { snapshotFlow { play.value.shown }.collect(vm::onTourPage) }
+    LaunchedEffect(play) {
+        snapshotFlow { play.value.ended }.first { it }
+        vm.leaveTour()
+    }
+    WipeTour(
+        play,
+        tourMode = state.tourMode,
+        onPause = { play.value = play.value.togglePause() },
+        onNext = { play.value = play.value.next() },
+        onPrevious = { play.value = play.value.previous() },
+        onMode = vm::onTourMode,
+        onChoose = vm::leaveTour,
+    )
+}
+
+/**
+ * The tour on screen: the theme on show, the next one wiping in over it, and over both the
+ * Light/Dark toggle and Choose a theme. Only the wipe's edge moves each frame, and it moves in
+ * the draw phase: the screens are composed once each.
+ */
+@Composable
+private fun WipeTour(
+    play: State<TourPlay>,
+    tourMode: ThemeMode,
+    onPause: () -> Unit,
+    onNext: () -> Unit,
+    onPrevious: () -> Unit,
+    onMode: (ThemeMode) -> Unit,
+    onChoose: () -> Unit,
+) {
+    val palettes = HopPalette.entries
+    val shown by remember(play) { derivedStateOf { play.value.shown } }
+    val paused by remember(play) { derivedStateOf { play.value.paused } }
+    val systemDark = isSystemInDarkTheme()
+    val density = LocalDensity.current
+    var bottomRoom by remember { mutableStateOf(BUTTON_ROOM) }
+    val current = palettes[shown]
+    Box(Modifier.fillMaxSize().testTag("theme-tour")) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = if (paused) "Play" else "Pause", onClick = onPause)
+                .semantics {
+                    contentDescription = "Theme ${shown + 1} of ${palettes.size}: ${current.title}. ${current.feel}"
+                    stateDescription = if (paused) "Paused" else "Playing"
+                    customActions = listOf(
+                        CustomAccessibilityAction("Next theme") { onNext(); true },
+                        CustomAccessibilityAction("Previous theme") { onPrevious(); true },
+                    )
+                }
+                .testTag("theme-tour-stage"),
+        ) {
+            // The one shown, the one wiping in, and the one after (laid out but not drawn, ready
+            // for its turn). Keyed, so a screen keeps its composition as it moves down the stack.
+            for (i in shown..minOf(shown + 2, palettes.lastIndex)) key(i) {
+                val layer = when (i - shown) {
+                    0 -> Modifier
+                    1 -> Modifier.wipe { EaseInOutCubic.transform(play.value.wipe) }
+                    else -> Modifier.drawWithContent { }
+                }
+                TourScreen(palettes[i], tourColors(palettes[i], tourMode, systemDark), bottomRoom, Modifier.fillMaxSize().then(layer))
+            }
+        }
+        ModeToggle(tourMode.isDark(systemDark), onMode, Modifier.align(Alignment.TopEnd).padding(end = Space.page - Space.xs, top = Space.xs))
+        AnimatedVisibility(paused, Modifier.align(Alignment.Center), enter = fadeIn() + scaleIn(initialScale = 0.8f), exit = fadeOut() + scaleOut(targetScale = 0.8f)) {
+            PauseGlyph()
+        }
+        Box(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .onSizeChanged { bottomRoom = with(density) { it.height.toDp() } }
+                .padding(horizontal = Space.page, vertical = Space.l),
+        ) {
+            PillButton(
+                "Choose a theme", onChoose, style = ButtonStyle.Accent,
+                modifier = Modifier.heightIn(min = 48.dp).fillMaxWidth().testTag("theme-tour-choose"),
+            )
+        }
+    }
+}
+
+/** Draws only the left [progress] of the content, with a soft shadow cast on what it covers. */
+private fun Modifier.wipe(progress: () -> Float): Modifier = this
+    // Its own layer: each frame re-records only this clip, not the screen under it.
+    .graphicsLayer()
+    .drawWithContent {
+        val x = size.width * progress().coerceIn(0f, 1f)
+        if (x <= 0f) return@drawWithContent
+        clipRect(right = x) { this@drawWithContent.drawContent() }
+        if (x < size.width) {
+            val shade = WIPE_SHADE.toPx()
+            drawRect(
+                Brush.horizontalGradient(listOf(Color.Black.copy(alpha = 0.16f), Color.Transparent), startX = x, endX = x + shade),
+                topLeft = Offset(x, 0f),
+                size = Size(shade, size.height),
+            )
+        }
+    }
+    // The screen itself, recorded once and redrawn as is.
+    .graphicsLayer()
+
+private val WIPE_SHADE = 16.dp
+
+/** Room under the toggle at the top of each screen. */
+private val TOGGLE_ROOM = 56.dp
+
+/** Room above Choose a theme, until it is measured. */
+private val BUTTON_ROOM = 80.dp
+
+/**
+ * One theme, full screen in its own colours: Hop in miniature, then its name, "Dark only" or
+ * "Light only" when it has one mode, and what it looks like.
+ */
+@Composable
+private fun TourScreen(palette: HopPalette, colors: HopColors, bottomRoom: Dp, modifier: Modifier = Modifier) {
+    CompositionLocalProvider(LocalHopColors provides colors, LocalContentColor provides colors.text) {
+        Column(
+            modifier
+                .background(colors.background)
+                // The stage describes the theme on show; these would repeat it.
+                .clearAndSetSemantics { }
+                .padding(start = Space.page, end = Space.page, top = TOGGLE_ROOM, bottom = bottomRoom)
+                .testTag("theme-tour-${palette.name}"),
+        ) {
+            FitMiniHop(Modifier.weight(1f).fillMaxWidth())
+            Spacer(Modifier.height(Space.l))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    palette.title,
+                    style = HopTheme.type.title,
+                    color = colors.text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (palette.fixedDark != null) {
+                    Spacer(Modifier.width(Space.s))
+                    Text(
+                        palette.modes,
+                        style = HopTheme.type.caption,
+                        color = colors.secondary,
+                        maxLines = 1,
+                        modifier = Modifier.border(1.dp, colors.hairline, CircleShape).padding(horizontal = 8.dp, vertical = 2.dp),
+                    )
+                }
+            }
+            Spacer(Modifier.height(Space.xxs))
+            Text(palette.feel, style = HopTheme.type.body, color = colors.secondary)
+        }
+    }
+}
+
+/**
+ * [MiniHop] drawn at a fixed width and scaled to fit: a picture of the app, the same on every
+ * phone and at every font size. Its height follows the room there is (the chat takes it up),
+ * within limits; past them it scales down instead.
+ */
+@Composable
+private fun FitMiniHop(modifier: Modifier = Modifier) {
+    val density = LocalDensity.current
+    Box(modifier, contentAlignment = Alignment.Center) {
+        CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 1f)) {
+            MiniHop(
+                animate = false,
+                modifier = Modifier.layout { measurable, constraints ->
+                    val w = MINI_WIDTH.toPx()
+                    var scale = minOf(constraints.maxWidth / w, MINI_MAX_SCALE)
+                    val h = (constraints.maxHeight / scale).coerceIn(MINI_MIN_HEIGHT.toPx(), MINI_MAX_HEIGHT.toPx())
+                    scale = minOf(scale, constraints.maxHeight / h)
+                    val placeable = measurable.measure(Constraints.fixed(w.toInt(), h.toInt()))
+                    layout((w * scale).toInt(), (h * scale).toInt()) {
+                        placeable.placeWithLayer(0, 0) {
+                            scaleX = scale
+                            scaleY = scale
+                            transformOrigin = TransformOrigin(0f, 0f)
+                        }
+                    }
+                },
+            )
+        }
+    }
+}
+
+private val MINI_WIDTH = 360.dp
+private val MINI_MIN_HEIGHT = 470.dp
+private val MINI_MAX_HEIGHT = 580.dp
+private const val MINI_MAX_SCALE = 1.1f
+
+/**
+ * Light and Dark, top right: the mode for every theme in the tour that has both. Each half is
+ * a full 48 dp tall to tap; drawn in the chrome's colours, text on its own surface.
+ */
+@Composable
+private fun ModeToggle(dark: Boolean, onMode: (ThemeMode) -> Unit, modifier: Modifier = Modifier) {
+    val c = HopTheme.colors
+    Row(
+        modifier
+            .height(48.dp)
+            .selectableGroup()
+            .drawBehind {
+                val inset = 6.dp.toPx()
+                val track = Size(size.width, size.height - 2 * inset)
+                val radius = CornerRadius(track.height / 2)
+                drawRoundRect(c.surface, Offset(0f, inset), track, radius)
+                drawRoundRect(c.hairline, Offset(0f, inset), track, radius, style = Stroke(1.dp.toPx()))
+            }
+            .padding(horizontal = 4.dp)
+            .testTag("theme-tour-mode"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ToggleHalf("Light", on = !dark, tag = "theme-tour-light") { onMode(ThemeMode.Light) }
+        ToggleHalf("Dark", on = dark, tag = "theme-tour-dark") { onMode(ThemeMode.Dark) }
+    }
+}
+
+@Composable
+private fun ToggleHalf(label: String, on: Boolean, tag: String, onClick: () -> Unit) {
+    val c = HopTheme.colors
+    val fill by animateColorAsState(if (on) c.text else c.text.copy(alpha = 0f), label = "toggle-fill")
+    val ink by animateColorAsState(if (on) c.background else c.text, label = "toggle-ink")
+    Box(
+        Modifier
+            .fillMaxHeight()
+            .selectable(on, remember { MutableInteractionSource() }, indication = null, role = Role.RadioButton, onClick = onClick)
+            .padding(vertical = 10.dp)
+            .clip(CircleShape)
+            .background(fill)
+            .padding(horizontal = 14.dp)
+            .testTag(tag),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, style = HopTheme.type.label.copy(fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium), color = ink, maxLines = 1)
+    }
+}
+
+/** Shown while the tour is paused. */
+@Composable
+private fun PauseGlyph() {
+    val c = HopTheme.colors
+    Box(
+        Modifier.size(56.dp).background(c.text.copy(alpha = 0.78f), CircleShape).testTag("theme-tour-paused"),
+        contentAlignment = Alignment.Center,
+    ) { Icon(HopIcons.Pause, null, Modifier.size(24.dp), tint = c.background) }
+}
+
+/** TalkBack (or another touch-exploring reader) is on; it may change while the tour is up. */
+@Composable
+private fun rememberScreenReader(): Boolean {
+    val context = LocalContext.current
+    val am = remember(context) { context.getSystemService(AccessibilityManager::class.java) }
+    var on by remember(am) { mutableStateOf(am?.isTouchExplorationEnabled == true) }
+    DisposableEffect(am) {
+        val listener = AccessibilityManager.TouchExplorationStateChangeListener { on = it }
+        am?.addTouchExplorationStateChangeListener(listener)
+        onDispose { am?.removeTouchExplorationStateChangeListener(listener) }
+    }
+    return on
+}
+
+/** The tour by hand, one theme per page with arrows and dots: under reduced motion or a screen reader. */
+@Composable
+private fun ManualTour(state: OnboardingState, vm: OnboardingViewModel) {
     val palettes = HopPalette.entries
     val pager = rememberPagerState(initialPage = state.tourPage) { palettes.size }
     val scope = rememberCoroutineScope()
@@ -113,8 +452,8 @@ internal fun ThemeTourStep(state: OnboardingState, vm: OnboardingViewModel) {
                 modifier = Modifier.testTag("theme-tour-next"),
             )
         }
-        Column(Modifier.fillMaxWidth().padding(horizontal = Space.xl, vertical = Space.l)) {
-            PillButton("Choose a theme", vm::advance, style = ButtonStyle.Accent, modifier = Modifier.fillMaxWidth().testTag("theme-tour-choose"))
+        Column(Modifier.fillMaxWidth().padding(horizontal = Space.page, vertical = Space.l)) {
+            PillButton("Choose a theme", vm::leaveTour, style = ButtonStyle.Accent, modifier = Modifier.heightIn(min = 48.dp).fillMaxWidth().testTag("theme-tour-choose"))
         }
     }
 }
@@ -220,7 +559,7 @@ private fun PageDots(count: Int, current: Int, modifier: Modifier = Modifier) {
  * bar, and the mascot peeking over the top. Made-up people, drawn rather than live.
  */
 @Composable
-private fun MiniHop(modifier: Modifier = Modifier) {
+private fun MiniHop(modifier: Modifier = Modifier, animate: Boolean = true) {
     val c = HopTheme.colors
     val shape = RoundedCornerShape(24.dp)
     Box(modifier.clearAndSetSemantics { contentDescription = "A preview of Hop in this theme" }) {
@@ -272,7 +611,7 @@ private fun MiniHop(modifier: Modifier = Modifier) {
             }
         }
         // The mascot leans over the top edge, waving.
-        Mascot(MascotPose.Waving, width = 112.dp, height = 64.dp, modifier = Modifier.align(Alignment.TopEnd).offset(x = (-18).dp, y = 3.dp))
+        Mascot(MascotPose.Waving, width = 112.dp, height = 64.dp, animate = animate, modifier = Modifier.align(Alignment.TopEnd).offset(x = (-18).dp, y = 3.dp))
     }
 }
 
@@ -337,7 +676,7 @@ internal fun ThemePickStep(vm: OnboardingViewModel) {
     val haptics = rememberHaptics()
     val wantDark = saved.themeMode.isDark(isSystemInDarkTheme())
     val pick: (HopPalette) -> Unit = { haptics.select(); vm.pickPalette(it) }
-    Column(Modifier.fillMaxSize().testTag("theme-pick")) {
+    Column(Modifier.fillMaxSize().background(HopTheme.colors.background).testTag("theme-pick")) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             Spacer(Modifier.height(Space.s))
             StepTitle("Pick your theme", "Change it any time in Settings → Appearance.", Modifier.padding(horizontal = Space.page))
