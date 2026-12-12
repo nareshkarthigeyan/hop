@@ -519,16 +519,20 @@ class JamManager(
             messages.tryEmit(JamControl.hint(now))
             return
         }
-        // Optimistic for the person pressing: the host's state replaces it a moment later.
-        if (c == JamCommand.Pause || c == JamCommand.Play) {
+        // Optimistic for the person pressing: the host's state replaces it a moment later. If the
+        // command fails, the room didn't change: what it showed comes back (unless newer came).
+        val guess = if (c == JamCommand.Pause || c == JamCommand.Play) {
             _jam.value?.let { j ->
                 val now = clock()
                 val pos = JamClock.expected(j.positionMs, j.atMs, j.playing, now, j.currentTrack?.durationMs ?: 0)
-                _jam.value = j.copy(playing = c == JamCommand.Play && j.current != null, positionMs = pos, atMs = now)
+                j to j.copy(playing = c == JamCommand.Play && j.current != null, positionMs = pos, atMs = now).also { _jam.value = it }
             }
+        } else {
+            null
         }
         scope.launch {
             runCatching { backend.jamCommand(c) }.onFailure {
+                guess?.let { (was, shown) -> _jam.compareAndSet(shown, was) }
                 if (!closeIfGone()) messages.tryEmit(it.friendly())
             }
         }
