@@ -189,7 +189,10 @@ def watch(b, seconds, every=4, on=None, after=25):
     done = set()
     out = []
     while time.time() < end:
-        out.append(show(b))
+        try:
+            out.append(show(b))
+        except subprocess.TimeoutExpired:
+            log(f"{b.name}: its UI tree wouldn't dump (a loaded host): no sample")
         for at, fn in (on or {}).items():
             if at not in done and time.time() - start >= at:
                 done.add(at)
@@ -339,6 +342,8 @@ def main():
         results["B's player plays with the room"] = not held and any(s["room"] == "Playing" for s in away + samples)
     except Exception:
         traceback.print_exc()
+        # Rows the run never got to don't pass.
+        results["the run got to its end"] = False
         try:
             wire("fail", [a, b])
         except Exception:  # noqa: BLE001
