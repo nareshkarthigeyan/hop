@@ -163,6 +163,22 @@ class JamResolverTest {
     }
 
     @Test
+    fun aMatchedSongLastsAsLongAsTheVideoThatPlaysIt() = runBlocking {
+        // DtMF is 3:57 on Spotify; the video found for it runs 4:30 (a music video with an intro).
+        val video = """{"videoRenderer":{"videoId":"CCHdMIEGaaM","title":{"runs":[{"text":"DtMF (Official Video)"}]},"ownerText":{"runs":[{"text":"Bad Bunny"}]},"lengthText":{"simpleText":"4:30"}}}"""
+        val r = JamResolver(fetch = { url ->
+            when {
+                url.startsWith("https://open.spotify.com/embed/track/") -> page("spotify_track.html")
+                url.startsWith("https://www.youtube.com/results?") -> "<script>var ytInitialData = {\"contents\":[$video]};</script>"
+                else -> null
+            }
+        })
+        val out = r.resolve(JamSource.Spotify("track", "0d0YoHqUwQ5ZEuEAzt0AWm")).tracks.single()
+        assertEquals("DtMF", out.title)
+        assertEquals(270_000L, out.durationMs)
+    }
+
+    @Test
     fun aRemovedVideoStaysOfUnknownLength() = runBlocking {
         val r = JamResolver(fetch = { null }, post = { _, _ -> page("yt_player_removed.json") }, videoTitle = { null })
         assertEquals(0L, r.resolve(JamSource.YouTubeVideo("a1Y73sPHKxw")).tracks.single().durationMs)
