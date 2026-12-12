@@ -1307,7 +1307,8 @@ ChatBody = … | 30..=49 App { target: MsgId, data: bytes ≤ 4096 }   // the va
   drops them.
 - **Games** (card 32, moves 43): the card is `{"g": "ttt"|"c4"|"words"|"trivia"|"chess", ...}`
   (`day` for Hop Words, `seed` for trivia, `cw` creator-plays-white and `tc` ms per move, 0 or
-  one day, for chess). Grid moves are `{"at": cell or column}`, Hop Words `{"w": guess}`,
+  one day, for chess). Hop Words and trivia also have the content-2 ids `words2` and `trivia2`:
+  see Content version below. Grid moves are `{"at": cell or column}`, Hop Words `{"w": guess}`,
   trivia `{"q": i, "a": j}` (first answer counts), chess `{"m": "e2e4", "ply": n}` plus
   `{"draw": "offer"|"accept"|"decline"}`, `{"resign": true}` and `{"claim": "time"}`. The
   starter takes the first side; the first other mover takes the second. Moves may carry
@@ -1334,6 +1335,33 @@ ChatBody = … | 30..=49 App { target: MsgId, data: bytes ≤ 4096 }   // the va
   played in it. Duplicates show as a note opening the earlier game; Hop Words duplicates' guesses
   count in the earlier card. Stale: nothing played for 3 days (chess 7; Hop Words never).
   Abandoning a stale game is the usual `leave` (or `resign`) record. Nothing on the wire changes.
+  **Content version (0.10).** A game card's `"g"` carries the version of the bundled content it
+  was made from. Content 1 is `ttt`, `c4`, `words`, `trivia` and `chess`, all unchanged. Content
+  2 is `words2` and `trivia2`: only Hop Words and trivia have content, so the other three games
+  are always content 1 and their cards are byte-identical to before. A content-2 card also
+  carries `"v": 2`, the same `"v"` convention the playlist card and the file offer already use.
+  `"v"` is not authoritative: apps take the content version from the wire id, and a card whose
+  `"v"` disagrees with its id is unreadable. The version is in the id because apps before this
+  release read card fields with `optLong` and `optString` and silently ignore an unknown `"v"`.
+  A version field on its own would leave them computing the five questions from their old
+  40-question bank and the day's word from their old 652-word list: different questions and a
+  different word in the same game. An unknown `"g"` is the only thing an old app rejects, and
+  when it does it shows the card's fallback text, "Update Hop to play", by the card-kind rule
+  above. Move, ping and leave records are unchanged and keep the base id (`"g":"words"`,
+  `"g":"trivia"`), because content never affects a move. An older app can therefore still raise a
+  "your move" notification for a content-2 card it cannot open, and shows the card's text when
+  the user taps it. Content sets are frozen: a change to a bundled content file means a new
+  content version and a new wire id, never an edit in place, and a test pins each file's SHA-256
+  (the convention docs/AVATAR_SPEC.md already uses). Hop Words' `EPOCH` and puzzle number are
+  shared, so "Hop Words #N" means the same day for everyone, but the word for that day comes from
+  the card's content version. There is no date cutover: a new app makes content-2 cards from the
+  moment it ships, an older app cannot compute the content-2 word at all, and a date gate would
+  not make a mixed chat agree, only add a rule. In a mixed chat the older app shows "Update Hop
+  to play" and can still start a content-1 card, which new apps go on playing exactly as before.
+  Content-1 and content-2 cards for the same day are deliberately never the same game, because
+  their answers differ. Hop Words content 2 also checks guesses against the 11,423-word valid
+  list, so a guess that is not a word is refused by the keyboard and never sent. Content 1 keeps
+  accepting any five a-z letters, so an existing game replays identically on old and new apps.
 - **Live canvas** (card 33, strokes 44): strokes stream as `{"id", "i" piece index, "c" ARGB,
   "w" width in 1/10000 of the canvas, "p": [x, y, ...] in 0..10000, "e" eraser}`; pieces of one
   stroke repeat their joining point. `{"undo": id}` takes back the author's stroke; `{"clear":
