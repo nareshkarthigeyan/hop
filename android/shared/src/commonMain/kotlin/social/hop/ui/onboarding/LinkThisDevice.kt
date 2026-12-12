@@ -91,8 +91,10 @@ class LinkThisViewModel(private val container: AppContainer) : ViewModel() {
     /**
      * Shows the code for the other device to scan, and waits to be dialed.
      *
-     * The wait is taken in turns, because the core cannot be told to stop once it is waiting: a
-     * turn is how long [pasteInstead]'s own attempt can be left queued behind this one. Each
+     * The wait is taken in turns, because the core cannot be told to stop once it is waiting
+     * and a link attempt holds the lock that opens the node: a turn is how long anything that
+     * comes after it, [pasteInstead] or a new account, can be left queued. A turn is also long
+     * enough that the endpoint this binds is rarely rebound while someone is scanning. Each
      * turn asks for the code again, which is the same code until it expires and a fresh one
      * after that, so the picture on screen is always one that can still be scanned.
      */
