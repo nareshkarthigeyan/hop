@@ -519,27 +519,40 @@ mod tests {
         assert_ne!(r.confirm(&a), replaced.confirm(&a));
     }
 
-    /// What the reversed code costs. Measured with a realistic relay URL: a request is 152
-    /// characters (91 bytes) against a link code's 165 (99), the 8 bytes of `code_id` a
-    /// request does not need. So the size is not the point and nobody should claim it is:
-    /// 152 characters are no more typable than 165. The point is the direction. The code is
-    /// shown by the device with the screen and read by the device with the camera, so it is
-    /// scanned rather than carried, and `qr_payload` keeps it in a QR encoder's alphanumeric
-    /// mode (5.5 bits a character) instead of its byte mode (8).
+    /// What the reversed code costs, in the shape that ships. A request code is minted before
+    /// any endpoint exists, so its `relay_url` is always `None`: 94 characters. A link code is
+    /// minted by a running main device, which always has a relay URL to put in it: 165. That
+    /// is the comparison the app makes, and the one to quote.
+    ///
+    /// Give a request a relay URL too and it is 152 characters (91 bytes) against 165 (99),
+    /// the 8 bytes of `code_id` a request does not need. Pinned here so the claim stays about
+    /// the shipping shape: on equal terms the size is not the point, since 152 characters are
+    /// no more typable than 165. The point is the direction. The code is shown by the device
+    /// with the screen and read by the device with the camera, so it is scanned rather than
+    /// carried, and `qr_payload` keeps it in a QR encoder's alphanumeric mode (5.5 bits a
+    /// character) instead of its byte mode (8).
     #[test]
     fn a_request_code_is_smaller_than_a_link_code() {
         let key = Identity::generate().public();
         let relay = Some("https://euw1-1.relay.iroh.network./".to_string());
-        let request = LinkRequest::generate(key, relay.clone(), 1_765_000_000_000)
+        let shipped = LinkRequest::generate(key, None, 1_765_000_000_000)
             .encode()
             .unwrap();
-        let code = LinkCode::generate(key, relay, 1_765_000_000_000)
+        let code = LinkCode::generate(key, relay.clone(), 1_765_000_000_000)
             .encode()
             .unwrap();
         assert_eq!(
-            (request.len(), code.len()),
-            (152, 165),
-            "measured code lengths changed: {request} vs {code}"
+            (shipped.len(), code.len()),
+            (94, 165),
+            "measured code lengths changed: {shipped} vs {code}"
+        );
+        let request = LinkRequest::generate(key, relay, 1_765_000_000_000)
+            .encode()
+            .unwrap();
+        assert_eq!(
+            request.len(),
+            152,
+            "measured length of a request with a relay URL changed: {request}"
         );
         assert_eq!(
             (
@@ -551,7 +564,7 @@ mod tests {
             (91, 99),
             "measured payload sizes changed"
         );
-        assert!(request.len() < code.len());
+        assert!(shipped.len() < request.len() && request.len() < code.len());
         let qr = LinkRequest::generate(key, None, 0).qr_payload().unwrap();
         assert!(
             qr.chars()
