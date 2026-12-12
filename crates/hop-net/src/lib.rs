@@ -280,23 +280,6 @@ impl Net {
         rx
     }
 
-    /// multi-device (#126): dials `peer` on `alpn` from this node's endpoint.
-    pub async fn connect_alpn(
-        &self,
-        peer: PublicKey,
-        alpn: &[u8],
-        timeout: Duration,
-    ) -> Option<iroh::endpoint::Connection> {
-        let id = iroh::PublicKey::from_bytes(peer.as_bytes()).ok()?;
-        tokio::time::timeout(
-            timeout,
-            self.shared.endpoint.connect(EndpointAddr::new(id), alpn),
-        )
-        .await
-        .ok()?
-        .ok()
-    }
-
     pub fn subscribe(&self) -> broadcast::Receiver<NetEvent> {
         self.shared.events.subscribe()
     }
@@ -739,21 +722,26 @@ fn call_id(s: &str) -> Result<hop_proto::call::CallId, String> {
 pub struct NetHandle(Arc<Shared>);
 
 impl NetHandle {
-    /// multi-device (#126): dials `peer` on `alpn` from this node's endpoint.
+    /// multi-device (#126): dials `peer` on `alpn` from this node's endpoint. `addr` is a
+    /// dialing hint (a scanned link request code's relay URL), used when discovery has not
+    /// published the peer yet; nothing is remembered about `peer` afterwards, so a device
+    /// that is never approved leaves nothing behind.
     pub async fn connect_alpn(
         &self,
         peer: PublicKey,
         alpn: &[u8],
+        addr: Option<&InviteAddr>,
         timeout: Duration,
     ) -> Option<iroh::endpoint::Connection> {
         let id = iroh::PublicKey::from_bytes(peer.as_bytes()).ok()?;
-        tokio::time::timeout(
-            timeout,
-            self.0.endpoint.connect(EndpointAddr::new(id), alpn),
-        )
-        .await
-        .ok()?
-        .ok()
+        let target = match addr {
+            Some(a) => to_endpoint_addr(&peer, a)?,
+            None => EndpointAddr::new(id),
+        };
+        tokio::time::timeout(timeout, self.0.endpoint.connect(target, alpn))
+            .await
+            .ok()?
+            .ok()
     }
 
     /// Dials `peer` once on the sync ALPN and reports the handshake time,
@@ -854,6 +842,49 @@ pub async fn link_dial(
     .map_err(|_| NetError::Bind("timed out reaching your other device".into()))?
     .map_err(|e| NetError::Bind(e.to_string()))?;
     Ok((endpoint, conn))
+}
+
+/// multi-device (#126): the new device's one-off endpoint, waiting for the main device to
+/// dial it on `hop/link/1` (the reversed link flow, where the new device shows the code).
+/// Mirrors [`link_dial`]. Read the address to put in the request code off the returned
+/// endpoint with [`to_invite_addr`]; close the endpoint when the link is done.
+pub async fn link_listen(identity: &Identity, cfg: &NetConfig) -> Result<Endpoint, NetError> {
+    let lookup = cfg.shared_lookup.clone().unwrap_or_default();
+    let endpoint = bind_endpoint(
+        identity,
+        cfg,
+        &lookup,
+        vec![hop_proto::device_link::ALPN.to_vec()],
+    )
+    .await?;
+    // With a shared address book (tests, the simulator) there is no discovery to publish to,
+    // so register ourselves the way `Shared::publish_own_addr` does or nobody can find us.
+    if cfg.shared_lookup.is_some() {
+        let addr = endpoint.addr();
+        if !addr.is_empty() {
+            lookup.add_endpoint_info(addr);
+        }
+    }
+    Ok(endpoint)
+}
+
+/// multi-device (#126): the next connection to a [`link_listen`] endpoint.
+pub async fn link_accept(
+    endpoint: &Endpoint,
+    timeout: Duration,
+) -> Result<iroh::endpoint::Connection, NetError> {
+    let waiting = |e: &str| NetError::Bind(e.to_string());
+    let incoming = tokio::time::timeout(timeout, endpoint.accept())
+        .await
+        .map_err(|_| waiting("nobody scanned this code"))?
+        .ok_or_else(|| waiting("this device stopped waiting"))?;
+    let accepting = incoming
+        .accept()
+        .map_err(|e| NetError::Bind(e.to_string()))?;
+    tokio::time::timeout(timeout, accepting)
+        .await
+        .map_err(|_| waiting("your other device stopped answering"))?
+        .map_err(|e| NetError::Bind(e.to_string()))
 }
 
 pub fn to_invite_addr(addr: &EndpointAddr) -> InviteAddr {

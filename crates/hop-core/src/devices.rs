@@ -1719,7 +1719,7 @@ async fn handover_main(weak: std::sync::Weak<Inner>, target: PublicKey) -> Resul
                 msg: "go online first".into(),
             })?;
         drop(n);
-        net.connect_alpn(target, device_link::ALPN, Duration::from_secs(20))
+        net.connect_alpn(target, device_link::ALPN, None, Duration::from_secs(20))
             .await
             .ok_or_else(|| HopError::Network {
                 msg: "can't reach your other device".into(),
