@@ -411,6 +411,51 @@ fn a_declined_device_gets_nothing() {
     assert_eq!(a.devices().unwrap().len(), 1);
 }
 
+/// The choice the approval sheet starts on, which is every zero: the laptop is a device of
+/// the account and stays signed in until somebody signs it out. Then the 30-day option on the
+/// same device, so this pins the choices working and not only that zero means zero.
+#[test]
+fn the_sheets_own_choice_links_a_device_that_never_expires() {
+    const DAY: i64 = 24 * 3600 * 1000;
+    let mut net = Net::new();
+    let a = net.node();
+    let rx = listen(&a);
+    let b = link(&mut net, &a, &rx, 0, FOREVER);
+
+    // Nothing ends this session: no end time on the main device, no limit on the laptop, and
+    // closing Hop there leaves it linked.
+    assert_eq!(a.devices().unwrap()[1].ends_ms, None, "no end time");
+    assert_eq!(b.session_left_ms(), None, "no age or idle limit");
+    assert!(!b.app_closing(), "stays signed in when Hop closes");
+    assert!(b.is_linked_device());
+    assert_eq!(a.devices().unwrap().len(), 2, "still linked");
+
+    // The 30-day option, set from the main device: now it ends, a month after it was linked.
+    let dev = a.devices().unwrap()[1].device.clone();
+    a.device_session(
+        dev,
+        SessionView {
+            max_age_days: 30,
+            idle_days: 30,
+            sign_out_on_close: false,
+        },
+    )
+    .unwrap();
+    let d = a.devices().unwrap().remove(1);
+    assert_eq!(
+        d.ends_ms,
+        Some(d.added_ms + 30 * DAY),
+        "a month from linking"
+    );
+    assert!(
+        wait_until(T, || b
+            .session_left_ms()
+            .is_some_and(|l| l > 0 && l <= 30 * DAY))
+        .is_some(),
+        "the laptop hears its new timer"
+    );
+}
+
 #[test]
 fn a_session_signs_the_device_out() {
     let mut net = Net::new();
