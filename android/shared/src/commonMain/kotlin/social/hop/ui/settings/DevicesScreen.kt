@@ -341,7 +341,8 @@ private fun ShowCodePanel(s: DevicesState, vm: DevicesViewModel) {
     SettingsHeader("Show a code", first = true)
     SettingsFootnote("On the new device, open Hop, choose \"I already use Hop\", then \"Paste a code instead\", and scan this code or type it in. It works for 10 minutes.")
     if (s.code == null) {
-        Box(Modifier.fillMaxWidth().padding(Space.l), contentAlignment = Alignment.Center) { HopLoader(width = 36.dp) }
+        // No code and nothing in flight means minting it failed: the card above says why.
+        if (s.busy) Box(Modifier.fillMaxWidth().padding(Space.l), contentAlignment = Alignment.Center) { HopLoader(width = 36.dp) }
     } else {
         Box(Modifier.fillMaxWidth().padding(Space.l), contentAlignment = Alignment.Center) {
             QrCode(s.code, "This account's link code, as a QR code", Modifier.size(220.dp).testTag("link-qr"))
