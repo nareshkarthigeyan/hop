@@ -54,6 +54,15 @@ data class DeviceAccount(
             }
         }
 
+        /**
+         * Where the Jam's video player (Chromium, about 100 MB) is kept. [sharedCacheDir] by
+         * default, so every account on this computer downloads it once. HOP_JAM_ENGINE_DIR moves
+         * it, which is the only way to try a first-time setup again without throwing away the
+         * copy the computer already has: HOP_DESKTOP_DATA deliberately does not reach it.
+         */
+        fun engineCacheDir(env: (String) -> String? = System::getenv, os: String = System.getProperty("os.name"), home: String = System.getProperty("user.home")): File =
+            env("HOP_JAM_ENGINE_DIR")?.takeIf { it.isNotBlank() }?.let { File(it) } ?: sharedCacheDir(env, os, home)
+
         /** This computer's account in [dir]; [DesktopApp.refreshRole] sets the role from the core. */
         fun main(dir: File = defaultDataDir()) = DeviceAccount(Role.Main, dir)
     }
