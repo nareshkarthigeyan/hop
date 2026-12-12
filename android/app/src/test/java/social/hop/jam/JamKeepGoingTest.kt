@@ -2,6 +2,9 @@ package social.hop.jam
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -11,8 +14,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import social.hop.data.HopBackend
 import social.hop.data.fake.FakeBackend
+import social.hop.data.model.HopEvent
 import social.hop.data.model.Jam
+import social.hop.data.model.JamAction
 import social.hop.data.model.JamChatLine
 import social.hop.data.model.JamCommand
 import social.hop.data.model.JamControlMode
@@ -88,6 +94,34 @@ class JamKeepGoingTest {
         val chosen = hosting.copy(control = JamControlMode.Chosen, controllers = listOf(kenji.feed))
         assertFalse(JamKeepGoing.fold(chosen, line(maya, true), on = true))
         assertTrue(JamKeepGoing.fold(chosen, line(kenji, true), on = true))
+    }
+
+    @Test
+    fun aLateEchoOfAQuickOnThenOffDoesntTurnItBackOn() = runTest {
+        val d = StandardTestDispatcher(testScheduler)
+        val fake = FakeBackend({ 1_000_000L }, dispatcher = d, startOnboarded = true, activityDispatcher = d)
+        val late = MutableSharedFlow<HopEvent>(extraBufferCapacity = 8)
+        val b = object : HopBackend by fake {
+            override val events: Flow<HopEvent> = merge(fake.events, late)
+        }
+        val job = Job()
+        val m = JamManager(b, CoroutineScope(d + job), clock = { 1_000_000L })
+        fake.jamStart(fake.feedOf("maya"), "Friday")
+        m.start()
+        advanceTimeBy(500)
+        // Maya (this app) turns it on and straight off again: through the room (I host), each
+        // switch followed by its line for 0.9.1 phones.
+        fun did(kind: String) = HopEvent.JamAction(JamAction(maya, false, kind, null, 0, 0))
+        fake.jamCommand(JamCommand.SetKeepGoing(true))
+        late.emit(did("keep_going_on"))
+        fake.jamCommand(JamCommand.SetKeepGoing(false))
+        late.emit(did("keep_going_off"))
+        advanceTimeBy(500)
+        // Her "on" line reaches me only now, after the room is off again.
+        late.emit(HopEvent.JamChat(JamChatLine(7, maya, false, JamKeepGoing.line(true), 1_000_000L)))
+        advanceTimeBy(500)
+        assertFalse("Maya turned it off", fake.jamCurrent()!!.keepGoing)
+        job.cancel()
     }
 
     @Test
