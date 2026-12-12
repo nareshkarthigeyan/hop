@@ -36,6 +36,9 @@ use crate::types::{HopError, HopEvent};
 pub(crate) const ACCOUNT_FILE: &str = "account.pub";
 pub(crate) const SYNC_KEY_FILE: &str = "sync.key";
 pub(crate) const PENDING_DEVICE_FILE: &str = "device-pending.key";
+/// A new device's outstanding link request: `secret ‖ expires_ms` (big-endian), zero-padded
+/// to the 32 bytes `read_key_file`/`write_key_file` handle.
+pub(crate) const REQUEST_FILE: &str = "link-request.key";
 
 /// A message linked within this long before a message's time may have been missed by its
 /// sender (who had not seen the new device yet): the main device forwards it.
@@ -308,36 +311,58 @@ impl HopNode {
         let name = name.trim().to_string();
         let got = rt.block_on(link_client(&device, &cfg, &code, &name, kind))?;
         drop(rt);
-
-        // Store what we got, then become the device.
-        {
-            let mut store = Store::open_linked(
-                &dir.join(crate::node::DB_FILE),
-                code.account,
-                device.clone(),
-            )?;
-            store.adopt_device_list(&got.devices)?;
-            let now = now_ms();
-            store.put_session(&device.public(), &got.policy, now)?;
-            store.meta_set(META_LINKED_AT, &now.to_be_bytes())?;
-            store.meta_set(META_LAST_USED, &now.to_be_bytes())?;
-            store.set_device_name(&DeviceName {
-                key: device.public(),
-                name: name.clone(),
-                kind,
-            })?;
-            for p in &got.pubs {
-                add_pub(&mut store, p)?;
-            }
-            for item in &got.history {
-                store.put_opened(item)?;
-            }
-        }
-        write_key_file(&dir.join(ACCOUNT_FILE), &code.account.0)?;
-        write_key_file(&dir.join(crate::node::IDENTITY_FILE), &device.seed())?;
-        let _ = std::fs::remove_file(dir.join(PENDING_DEVICE_FILE));
-        HopNode::open_with(data_dir, config, opts)
+        become_device(
+            data_dir,
+            code.account,
+            &device,
+            &name,
+            kind,
+            got,
+            config,
+            opts,
+        )
     }
+}
+
+/// Stores what the main device sent and becomes that account's linked device, then opens the
+/// node (not started). Shared by both link directions: what arrives is the same either way.
+#[allow(clippy::too_many_arguments)]
+fn become_device(
+    data_dir: &str,
+    account: PublicKey,
+    device: &Identity,
+    name: &str,
+    kind: u8,
+    got: Linked,
+    config: crate::types::NodeConfig,
+    opts: crate::node::NodeOptions,
+) -> Result<Arc<HopNode>, HopError> {
+    let dir = PathBuf::from(data_dir);
+    {
+        let mut store =
+            Store::open_linked(&dir.join(crate::node::DB_FILE), account, device.clone())?;
+        store.adopt_device_list(&got.devices)?;
+        let now = now_ms();
+        store.put_session(&device.public(), &got.policy, now)?;
+        store.meta_set(META_LINKED_AT, &now.to_be_bytes())?;
+        store.meta_set(META_LAST_USED, &now.to_be_bytes())?;
+        store.set_device_name(&DeviceName {
+            key: device.public(),
+            name: name.to_string(),
+            kind,
+        })?;
+        for p in &got.pubs {
+            add_pub(&mut store, p)?;
+        }
+        for item in &got.history {
+            store.put_opened(item)?;
+        }
+    }
+    write_key_file(&dir.join(ACCOUNT_FILE), &account.0)?;
+    write_key_file(&dir.join(crate::node::IDENTITY_FILE), &device.seed())?;
+    let _ = std::fs::remove_file(dir.join(PENDING_DEVICE_FILE));
+    let _ = std::fs::remove_file(dir.join(REQUEST_FILE));
+    HopNode::open_with(data_dir, config, opts)
 }
 
 fn add_pub(store: &mut Store, p: &PubEntry) -> Result<(), HopError> {
@@ -401,11 +426,23 @@ async fn link_client_on(
         },
     )
     .await?;
+    read_welcome_and_history(&mut send, &mut recv, &code.account, &device.public()).await
+}
+
+/// The new device's half of everything after the approval: the main device's answer, then the
+/// history it streams. Shared by both link directions, since `Welcome`, `History` and
+/// `HistoryDone` are main → new whoever dialed.
+async fn read_welcome_and_history(
+    send: &mut SendStream,
+    recv: &mut RecvStream,
+    account: &PublicKey,
+    device: &PublicKey,
+) -> Result<Linked, HopError> {
     // The approval may take a while: wait as long as the code lives.
     let wait = Duration::from_millis(device_link::CODE_TTL_MS as u64 + 60_000);
     let welcome = tokio::time::timeout(wait, async {
         loop {
-            match read_frame(&mut recv).await {
+            match read_frame(recv).await {
                 Ok(LinkFrame::Waiting) => continue,
                 other => return other,
             }
@@ -438,8 +475,7 @@ async fn link_client_on(
     // The list must name this device.
     let msg = Message::decode(&devices)?;
     match &msg.content {
-        Content::Devices { list }
-            if msg.author == code.account && list.is_linked(&device.public()) => {}
+        Content::Devices { list } if msg.author == *account && list.is_linked(device) => {}
         _ => {
             return Err(HopError::invalid(
                 "your other device sent a bad device list",
@@ -448,11 +484,11 @@ async fn link_client_on(
     }
     let mut history = Vec::new();
     loop {
-        match read_frame(&mut recv).await? {
+        match read_frame(recv).await? {
             LinkFrame::History(items) => {
                 history.extend(items);
                 write_frame(
-                    &mut send,
+                    send,
                     &LinkFrame::Ack {
                         upto: history.len() as u64,
                     },
@@ -680,7 +716,7 @@ async fn link_server(weak: std::sync::Weak<Inner>, conn: &Connection) -> Result<
         }
         _ => return Err(HopError::invalid("unexpected first frame")),
     };
-    let (rx, confirm) = {
+    let rx = {
         let n = node().ok_or_else(gone)?;
         if let Some(reason) = n.deny_reason(&code_id, &device, &proof) {
             write_frame(&mut send, &LinkFrame::Denied { reason }).await?;
@@ -691,57 +727,91 @@ async fn link_server(weak: std::sync::Weak<Inner>, conn: &Connection) -> Result<
             .get(&code_id)
             .map(|c| c.confirm(&device))
             .unwrap_or_default();
-        let (tx, rx) = tokio::sync::oneshot::channel();
-        lock(&n.inner.devices.approvals).insert(device, tx);
-        n.emit(vec![HopEvent::DeviceLinkRequest {
-            device: device.to_feed_id(),
-            name: name.clone(),
-            kind,
-            confirm_code: confirm_text(confirm),
-        }]);
-        (rx, confirm)
+        n.ask_approval(device, &name, kind, confirm)
     };
-    let _ = confirm;
     write_frame(&mut send, &LinkFrame::Waiting).await?;
-    let decision =
-        tokio::time::timeout(Duration::from_millis(device_link::CODE_TTL_MS as u64), rx).await;
-    if let Some(n) = node() {
-        lock(&n.inner.devices.approvals).remove(&device);
-    }
-    let (hist, policy) = match decision {
-        Ok(Ok(Approval::Approve { history, policy })) => (history, policy),
-        Ok(Ok(Approval::Deny)) | Ok(Err(_)) => {
-            write_frame(
-                &mut send,
-                &LinkFrame::Denied {
-                    reason: denied::DECLINED,
-                },
-            )
-            .await?;
-            let _ = send.finish();
-            return Ok(());
-        }
-        Err(_) => {
-            write_frame(
-                &mut send,
-                &LinkFrame::Denied {
-                    reason: denied::EXPIRED,
-                },
-            )
-            .await?;
+    let (hist, policy) = match wait_approval(&weak, device, rx).await {
+        Ok(decided) => decided,
+        Err(reason) => {
+            write_frame(&mut send, &LinkFrame::Denied { reason }).await?;
             let _ = send.finish();
             return Ok(());
         }
     };
     // Approved: the code is used up.
+    if let Some(n) = node() {
+        lock(&n.inner.devices.codes).remove(&code_id);
+    }
+    serve_approval(
+        &weak, device, &name, kind, hist, policy, &mut send, &mut recv,
+    )
+    .await
+}
+
+impl HopNode {
+    /// main: registers `device` as waiting for the user's decision and raises the approval
+    /// sheet. Both link directions use it, so both show the same sheet.
+    fn ask_approval(
+        &self,
+        device: PublicKey,
+        name: &str,
+        kind: u8,
+        confirm: u32,
+    ) -> tokio::sync::oneshot::Receiver<Approval> {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        lock(&self.inner.devices.approvals).insert(device, tx);
+        self.emit(vec![HopEvent::DeviceLinkRequest {
+            device: device.to_feed_id(),
+            name: name.to_string(),
+            kind,
+            confirm_code: confirm_text(confirm),
+        }]);
+        rx
+    }
+}
+
+/// main: waits for the user's decision on `device` (10 minutes, as long as a code lives).
+/// `Err` is the [`denied`] reason to answer with.
+async fn wait_approval(
+    weak: &std::sync::Weak<Inner>,
+    device: PublicKey,
+    rx: tokio::sync::oneshot::Receiver<Approval>,
+) -> Result<(u8, SessionPolicy), u8> {
+    let decision =
+        tokio::time::timeout(Duration::from_millis(device_link::CODE_TTL_MS as u64), rx).await;
+    if let Some(inner) = weak.upgrade() {
+        lock(&inner.devices.approvals).remove(&device);
+    }
+    match decision {
+        Ok(Ok(Approval::Approve { history, policy })) => Ok((history, policy)),
+        Ok(Ok(Approval::Deny)) | Ok(Err(_)) => Err(denied::DECLINED),
+        Err(_) => Err(denied::EXPIRED),
+    }
+}
+
+/// main: adds the approved device to the account, welcomes it and streams the history the
+/// user chose. Everything from the approval on is main → new whoever dialed, so both link
+/// directions share this.
+#[allow(clippy::too_many_arguments)]
+async fn serve_approval(
+    weak: &std::sync::Weak<Inner>,
+    device: PublicKey,
+    name: &str,
+    kind: u8,
+    hist: u8,
+    policy: SessionPolicy,
+    send: &mut SendStream,
+    recv: &mut RecvStream,
+) -> Result<(), HopError> {
+    let node = || weak.upgrade().map(|inner| HopNode { inner });
+    let gone = || HopError::invalid("node stopped");
     let (welcome, items) = {
         let n = node().ok_or_else(gone)?;
-        lock(&n.inner.devices.codes).remove(&code_id);
         let h = n.inner.handle.clone();
         let n2 = HopNode {
             inner: n.inner.clone(),
         };
-        let name2 = name.clone();
+        let name2 = name.to_string();
         let msg = h
             .spawn_blocking(move || n2.add_device(device, &name2, kind, policy))
             .await
@@ -768,7 +838,7 @@ async fn link_server(weak: std::sync::Weak<Inner>, conn: &Connection) -> Result<
             items,
         )
     };
-    write_frame(&mut send, &welcome).await?;
+    write_frame(send, &welcome).await?;
     let mut sent = 0u64;
     for batch in items.chunks(device_link::MAX_HISTORY_BATCH) {
         // Keep each frame under the size limit.
@@ -776,20 +846,20 @@ async fn link_server(weak: std::sync::Weak<Inner>, conn: &Connection) -> Result<
         let mut size = 0usize;
         for it in batch {
             if size + it.plain.len() + 128 > device_link::MAX_FRAME / 2 && !part.is_empty() {
-                write_frame(&mut send, &LinkFrame::History(std::mem::take(&mut part))).await?;
+                write_frame(send, &LinkFrame::History(std::mem::take(&mut part))).await?;
                 size = 0;
-                let _ = read_frame(&mut recv).await?;
+                let _ = read_frame(recv).await?;
             }
             size += it.plain.len() + 128;
             part.push(it.clone());
         }
         if !part.is_empty() {
-            write_frame(&mut send, &LinkFrame::History(part)).await?;
-            let _ = read_frame(&mut recv).await?;
+            write_frame(send, &LinkFrame::History(part)).await?;
+            let _ = read_frame(recv).await?;
         }
         sent += batch.len() as u64;
     }
-    write_frame(&mut send, &LinkFrame::HistoryDone { items: sent }).await?;
+    write_frame(send, &LinkFrame::HistoryDone { items: sent }).await?;
     let _ = send.finish();
     let _ = tokio::time::timeout(Duration::from_secs(5), send.stopped()).await;
     Ok(())
