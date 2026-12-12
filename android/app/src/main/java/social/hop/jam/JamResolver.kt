@@ -187,8 +187,9 @@ class JamResolver(
                             if (hit?.videoId != null) matched++
                             progress(JamProgress(done, tracks.size, matched))
                         }
-                        // Keep the song's own name and artist; the video is how it plays.
-                        hit?.videoId?.let { JamTrackInput(it, t.title.take(100), t.artist.take(60), if (t.durationMs > 0) t.durationMs else hit.durationMs) }
+                        // Keep the song's own name and artist; the video is how it plays, so its
+                        // length is the video's (the catalogue's only when YouTube doesn't say).
+                        hit?.videoId?.let { JamTrackInput(it, t.title.take(100), t.artist.take(60), if (hit.durationMs > 0) hit.durationMs else t.durationMs) }
                     }
                 }
             }.awaitAll()

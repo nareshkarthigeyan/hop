@@ -32,7 +32,8 @@ class JamResolverTest {
         assertEquals("DtMF", out.tracks[0].title)
         assertEquals("Bad Bunny", out.tracks[0].artist)
         assertEquals("CCHdMIEGaaM", out.tracks[0].videoId)
-        assertEquals(237_117L, out.tracks[0].durationMs)
+        // As long as the video (4:08), not the song on Spotify (3:57).
+        assertEquals(248_000L, out.tracks[0].durationMs)
         assertEquals(JamProgress(5, 5, 4), seen.last())
         assertEquals(5, asked.size)
     }
