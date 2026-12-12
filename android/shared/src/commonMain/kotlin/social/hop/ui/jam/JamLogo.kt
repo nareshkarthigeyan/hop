@@ -129,7 +129,7 @@ fun JamCrowd(people: List<social.hop.data.model.Profile>, modifier: Modifier = M
     val plusStyle = HopTheme.type.title
     val minHead = with(androidx.compose.ui.platform.LocalDensity.current) { MIN_HEAD.toPx() }
     val maxHead = with(androidx.compose.ui.platform.LocalDensity.current) { MAX_HEAD.toPx() }
-    Canvas(modifier.semantics { contentDescription = "${people.size} listening" }) {
+    Canvas(modifier.semantics { contentDescription = "${people.size} here" }) {
         drawCrowd(
             phase?.value ?: 0f, moving, heads, extra, minHead, maxHead,
             outline = c.background, dot = c.accent, cord = c.text, raised = c.raised,

@@ -24,7 +24,7 @@ object WhatsNew {
         "0.6" to """
             ## Jam
             - Listen and watch together. Start a Jam from any chat or group and everyone gets an invite.
-            - Paste YouTube, YouTube Music, Spotify or Apple Music links. Hop finds every song on YouTube.
+            - Paste YouTube, YouTube Music, Spotify or Apple Music links. Hop finds each one on YouTube.
             - Play, pause, skip, reorder and remove together, with a live chat beside the player.
             - Nothing is saved unless you choose to keep the chat when you leave.
             ## Friends

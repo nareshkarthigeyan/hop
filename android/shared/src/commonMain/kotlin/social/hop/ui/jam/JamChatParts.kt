@@ -221,7 +221,7 @@ fun JamChatBar(chat: String, items: List<ChatItem>) {
                     Text(
                         if (live != null) {
                             val n = live.members.size
-                            "${live.currentTrack?.title ?: "Nothing playing yet"} · $n listening"
+                            "${live.currentTrack?.title ?: "Nothing playing yet"} · $n here"
                         } else {
                             "Live · ${if (item.fromMe) "started by you" else "${invite.host.name} is hosting"}"
                         },
@@ -318,7 +318,7 @@ fun JamInviteCard(item: ChatItem, invite: JamInvite, interactive: Boolean = true
 }
 
 /**
- * Jams that are over in this chat, as one small centred line: "Jam ended · 11:32 PM · 4 songs"
+ * Jams that are over in this chat, as one small centred line: "Jam ended · 11:32 PM · 4 played"
  * (or "3 Jams ended · last 11:32 PM"). When a chat was saved from them, tapping opens it.
  */
 @Composable
@@ -329,7 +329,7 @@ fun JamsEndedRow(count: Int, ts: Long, logs: List<JamLog>) {
     val songs = logs.sumOf { it.songs }
     val text = buildString {
         append(if (count <= 1) "Jam ended · $time" else "$count Jams ended · last $time")
-        if (songs > 0) append(" · $songs ${if (songs == 1) "song" else "songs"}")
+        if (songs > 0) append(" · $songs played")
     }
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(

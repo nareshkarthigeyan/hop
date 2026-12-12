@@ -86,7 +86,7 @@ internal fun SuggestedBlockContent(
             Column(Modifier.weight(1f)) {
                 Text("Keep it going", style = HopTheme.type.callout, color = if (canControl) c.text else c.tertiary)
                 Text(
-                    if (canControl) "Adds ${JamKeepGoing.ADD} songs like these when one is left" else "Someone with control can turn it on",
+                    if (canControl) "Adds ${JamKeepGoing.ADD} more like these when one is left" else "Someone with control can turn it on",
                     style = HopTheme.type.caption,
                     color = c.secondary,
                 )

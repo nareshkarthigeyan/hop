@@ -122,7 +122,7 @@ class JamResolverTest {
         assertEquals(100, batches.sum())
         assertEquals(JamProgress(100, 100, 100), seen.last())
         assertEquals(1, opened)
-        assertEquals("Added the first 100 songs. Spotify only shares 100 without signing in.", out.note)
+        assertEquals("Added the first 100. Spotify only shares 100 without signing in.", out.note)
     }
 
     @Test

@@ -385,7 +385,7 @@ internal fun ImportFromLinkContent(
     val c = HopTheme.colors
     Column(modifier.fillMaxWidth().testTag("jam-import-link")) {
         Text("Import from link", style = HopTheme.type.headline, color = c.text)
-        Text("A YouTube or YouTube Music playlist. Every song in it is added.", style = HopTheme.type.caption, color = c.secondary)
+        Text("A YouTube or YouTube Music playlist. Everything in it is added.", style = HopTheme.type.caption, color = c.secondary)
         Spacer(Modifier.height(8.dp))
         Row(
             Modifier.fillMaxWidth().background(c.raised, RoundedCornerShape(14.dp)).padding(start = 14.dp, end = 4.dp),
@@ -463,7 +463,7 @@ internal fun StartWithPlaylist(playlists: List<Playlist>, picked: String?, onPic
     }
 }
 
-/** "24 songs" for a button (the same as [songCount]; kept apart so a button can shorten it). */
+/** "24 videos" for a button (the same as [songCount]; kept apart so a button can shorten it). */
 internal fun songCountShort(n: Int): String = songCount(n)
 
 /** "3:45" or "1:02:03". */

@@ -68,16 +68,16 @@ fun PlaylistCardFor(chat: String, item: ChatItem, card: PlaylistCard) {
                 saving = true
                 scope.launch {
                     runCatching { container.music.import(JamSource.YouTubePlaylist(source), JamResolver()) }
-                        .onSuccess { p -> container.music.rename(p.id, card.name); container.toast("Saved “${card.name}” to your music") }
+                        .onSuccess { p -> container.music.rename(p.id, card.name); container.toast("Saved “${card.name}” to your library") }
                         .onFailure {
                             container.music.createPlaylist(card.name, card.songs, source)
-                            container.toast("Saved the first ${card.songs.size} songs: ${it.friendly()}")
+                            container.toast("Saved the first ${card.songs.size}: ${it.friendly()}")
                         }
                     saving = false
                 }
             } else {
                 val p = container.music.createPlaylist(card.name, card.songs, source)
-                container.toast(if (p == null) "You have too many playlists. Remove one first." else "Saved “${p.name}” to your music")
+                container.toast(if (p == null) "You have too many playlists. Remove one first." else "Saved “${p.name}” to your library")
             }
         },
         onPlay = {

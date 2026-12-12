@@ -58,7 +58,7 @@ class MusicLibraryTest {
         assertEquals(5_000L, lib.current.playlist(p.id)!!.updatedAt)
         lib.rename(p.id, "   ")
         assertEquals("Drive", lib.current.playlist(p.id)!!.name)
-        assertEquals("Drive · 3 songs", lib.current.playlist(p.id)!!.summary)
+        assertEquals("Drive · 3 videos", lib.current.playlist(p.id)!!.summary)
         lib.deletePlaylist(p.id)
         assertNull(lib.current.playlist(p.id))
         assertEquals(1, lib.current.playlists.size)
@@ -147,10 +147,10 @@ class MusicLibraryTest {
         assertEquals(200, back.count)
         assertFalse(back.complete)
         assertEquals(many.take(back.songs.size), back.songs)
-        assertEquals("Road trip · 200 songs", back.summary)
+        assertEquals("Road trip · 200 videos", back.summary)
         // Older apps: the name and count, and a link that plays the first songs.
         val text = PlaylistCards.fallback("Maya", p)
-        assertEquals("Maya shared a playlist: Road trip · 200 songs", text.lines()[0])
+        assertEquals("Maya shared a playlist: Road trip · 200 videos", text.lines()[0])
         assertTrue(text.lines()[1].startsWith("https://www.youtube.com/watch_videos?video_ids=v0000000001,"))
         assertEquals(PlaylistCards.LINK_SONGS, text.lines()[1].substringAfter("=").split(',').size)
         // An imported one links to its YouTube playlist instead.
@@ -160,7 +160,7 @@ class MusicLibraryTest {
         )
         val small = PlaylistCards.read(PlaylistCards.card(p.copy(songs = many.take(3))))!!
         assertTrue(small.complete)
-        assertEquals("Road trip · 3 songs", small.summary)
+        assertEquals("Road trip · 3 videos", small.summary)
     }
 
     @Test

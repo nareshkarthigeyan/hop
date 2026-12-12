@@ -91,7 +91,7 @@ object ContinueCopy {
     }
 
     const val SHORT_MAX = 28
-    const val START_WITH_SONG = "Start a Jam with this song"
+    const val START_WITH_SONG = "Start a Jam with this"
     const val START_EMPTY = "Start an empty Jam"
     const val JOIN_ADD = "Join and add to queue"
     const val JOIN_PLAY = "Join and play now"
@@ -161,7 +161,7 @@ class ContinueJam(
         val video = match(now) ?: return log("no confident match for ${now.key}")
         // Still the same song once matched?
         val still = withContext(io) { source.current() }
-        if (still?.key != now.key || !still.playing) return log("the song moved on while matching")
+        if (still?.key != now.key || !still.playing) return log("what's playing changed while matching")
         if (!session.mayOffer(now.key)) return
         val live = if (jam.jam.value == null) runCatching { liveJams() }.getOrDefault(emptyList()) else emptyList()
         val me = runCatching { backend.me().feed }.getOrNull()
@@ -189,7 +189,7 @@ class ContinueJam(
         session.dismissed()
     }
 
-    /** "Start a Jam with this song": a personal Jam playing it from where the other app is. */
+    /** "Start a Jam with this": a personal Jam playing it from where the other app is. */
     fun startWithSong() = act { o ->
         jam.startPersonal("Jam", friendsCanJoin = true)
         val j = awaitJam { it != null } ?: return@act fail()
@@ -238,12 +238,12 @@ class ContinueJam(
         val o = _offer.value ?: return
         _offer.value = null
         scope.launch {
-            runCatching { block(o) }.onFailure { jam.messages.tryEmit("Couldn't bring that song in") }
+            runCatching { block(o) }.onFailure { jam.messages.tryEmit("Couldn't bring that video in") }
         }
     }
 
     private fun fail() {
-        jam.messages.tryEmit("Couldn't bring that song in")
+        jam.messages.tryEmit("Couldn't bring that video in")
     }
 
     private suspend fun joinTarget(o: ContinueOffer): Jam? {

@@ -43,11 +43,11 @@ data class Playlist(
     val updatedAt: Long,
     val source: String? = null,
 ) {
-    /** "Road trip · 24 songs". */
+    /** "Road trip · 24 videos". */
     val summary: String get() = "$name · ${songCount(songs.size)}"
 }
 
-fun songCount(n: Int): String = if (n == 1) "1 song" else "${String.format(java.util.Locale.US, "%,d", n)} songs"
+fun songCount(n: Int): String = if (n == 1) "1 video" else "${String.format(java.util.Locale.US, "%,d", n)} videos"
 
 data class MusicLibraryState(
     val saved: List<Song> = emptyList(),

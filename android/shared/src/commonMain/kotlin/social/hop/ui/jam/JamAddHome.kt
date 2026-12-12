@@ -66,7 +66,7 @@ internal class AddHomeActions(
 private const val SECTION_ROWS = 4
 
 /**
- * The add sheet with an empty field: "Because <song>" (YouTube's radio for it), my playlists,
+ * The add sheet with an empty field: "Because <title>" (YouTube's radio for it), my playlists,
  * Saved songs, Recently played and songs friends played in Jams I was in; each opens to all of
  * it, and Library has the rest (Import from link). Long-press a song to save it, put it in a
  * playlist, or pick several and add them together.
@@ -135,7 +135,7 @@ internal fun ColumnScope.JamAddHome(
         when (page) {
             is AddPage.OpenPlaylist -> lib.playlist(page.id)?.let { Back(it.name) }
             AddPage.Library -> Back("Library")
-            AddPage.Saved -> Back("Saved songs")
+            AddPage.Saved -> Back("Saved")
             AddPage.Recent -> Back("Recently played")
             AddPage.Friends -> Back("From your Jams with friends")
             AddPage.Home -> Unit
@@ -152,7 +152,7 @@ internal fun ColumnScope.JamAddHome(
                     }
                     item("playlists") { SongsHeader("Your playlists", action = "Library") { onPage(AddPage.Library) } }
                     if (lib.playlists.isEmpty()) {
-                        item("playlists-empty") { SongsEmpty("Make one from any song's menu, or import one in Library.") }
+                        item("playlists-empty") { SongsEmpty("Make one from any video's menu, or import one in Library.") }
                     } else {
                         item("playlist-row") {
                             LazyRow(Modifier.fillMaxWidth().testTag("jam-home-playlists"), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -161,7 +161,7 @@ internal fun ColumnScope.JamAddHome(
                         }
                     }
                     if (lib.saved.isNotEmpty()) {
-                        item("saved") { SongsHeader("Saved songs", action = if (lib.saved.size > SECTION_ROWS) "See all" else null) { onPage(AddPage.Saved) } }
+                        item("saved") { SongsHeader("Saved", action = if (lib.saved.size > SECTION_ROWS) "See all" else null) { onPage(AddPage.Saved) } }
                         songs(lib.saved.take(SECTION_ROWS), "saved")
                     }
                     if (lib.recent.isNotEmpty()) {
@@ -192,7 +192,7 @@ internal fun ColumnScope.JamAddHome(
                         songs(p.songs, "pl")
                     }
                 }
-                AddPage.Saved -> if (lib.saved.isEmpty()) item("empty") { SongsEmpty("Nothing saved yet. Long-press a song to save it.") } else songs(lib.saved, "saved")
+                AddPage.Saved -> if (lib.saved.isEmpty()) item("empty") { SongsEmpty("Nothing saved yet. Long-press a video to save it.") } else songs(lib.saved, "saved")
                 AddPage.Recent -> played(lib.recent, "recent", friends = false)
                 AddPage.Friends -> played(lib.fromFriends, "friends", friends = true)
                 AddPage.Library -> {
@@ -200,8 +200,8 @@ internal fun ColumnScope.JamAddHome(
                     item("pl-head") { SongsHeader("Playlists") }
                     if (lib.playlists.isEmpty()) item("pl-empty") { SongsEmpty("No playlists yet.") }
                     items(lib.playlists, key = { "lib-${it.id}" }) { p -> PlaylistRow(p, { onPage(AddPage.OpenPlaylist(p.id)) }) }
-                    item("saved-head") { SongsHeader("Saved songs", action = if (lib.saved.isNotEmpty()) "See all" else null) { onPage(AddPage.Saved) } }
-                    if (lib.saved.isEmpty()) item("saved-empty") { SongsEmpty("Nothing saved yet. Long-press a song to save it.") }
+                    item("saved-head") { SongsHeader("Saved", action = if (lib.saved.isNotEmpty()) "See all" else null) { onPage(AddPage.Saved) } }
+                    if (lib.saved.isEmpty()) item("saved-empty") { SongsEmpty("Nothing saved yet. Long-press a video to save it.") }
                     songs(lib.saved.take(SECTION_ROWS), "lib-saved")
                     if (lib.recent.isNotEmpty()) {
                         item("recent-head") { SongsHeader("Recently played", action = "See all") { onPage(AddPage.Recent) } }

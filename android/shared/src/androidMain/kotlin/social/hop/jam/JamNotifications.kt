@@ -49,7 +49,7 @@ object JamNotifications {
             .setSmallIcon(R.drawable.ic_stat_hop)
             .setColor(social.hop.ui.theme.Fixed.NOTIFICATION_ACCENT)
             .setContentTitle(title)
-            .setContentText("${e.title} · Join to listen together")
+            .setContentText("${e.title} · Join to watch together")
             .setAutoCancel(true)
             .setTimeoutAfter(JamManager.RING_MS * 10)
             .setContentIntent(open)

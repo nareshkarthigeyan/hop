@@ -162,7 +162,7 @@ class JamImportTest {
         s.m.clearQueue()
         advanceTimeBy(1_000)
         assertTrue(s.m.undo.value!!.cleared)
-        assertEquals("Cleared 3 songs", s.m.undo.value!!.text)
+        assertEquals("Cleared 3 from the queue", s.m.undo.value!!.text)
         s.m.undoRemove()
         assertTrue(s.m.removing.value.isEmpty())
         advanceTimeBy(JamManager.UNDO_MS * 2)

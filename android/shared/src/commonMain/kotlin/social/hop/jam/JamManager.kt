@@ -77,7 +77,7 @@ data class JamUndo(val tracks: List<JamTrack>, val cleared: Boolean = false) {
 
     /** What the undo bar says. */
     val text: String
-        get() = if (cleared) "Cleared ${tracks.size} ${if (tracks.size == 1) "song" else "songs"}" else "Removed “${track.title}”"
+        get() = if (cleared) "Cleared ${tracks.size} from the queue" else "Removed “${track.title}”"
 }
 
 /** A Jam that just ended for me, whose chat I may save into its conversation. */
@@ -872,7 +872,7 @@ class JamManager(
         /** [busy] while joining through a Jam link (#130). */
         const val LINK = "jam:link"
         const val RING_MS = 30_000L
-        /** Adds by one person this close together are one line ("added 37 songs"). */
+        /** Adds by one person this close together are one line ("added 37 videos"). */
         const val COALESCE_MS = 5_000L
         /** A toast waits this long for more of the same burst. */
         const val TOAST_SETTLE_MS = 1_200L
