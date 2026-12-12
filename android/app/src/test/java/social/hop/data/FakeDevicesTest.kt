@@ -14,6 +14,7 @@ import social.hop.data.fake.FakeDevices
 import social.hop.data.model.HopEvent
 import social.hop.data.model.HopException
 import social.hop.data.model.NodeConfig
+import social.hop.ui.settings.DevicesState
 
 /** multi-device (#126): the demo network's Devices flow. */
 class FakeDevicesTest {
@@ -132,6 +133,32 @@ class FakeDevicesTest {
         } catch (e: HopException.Invalid) {
             assertTrue(e.message!!.contains("in time"))
         }
+    }
+
+    /**
+     * Approving with the sheet untouched links a device that never expires: a linked device is
+     * a device of the account, so it stays signed in until somebody signs it out. The 30-day
+     * option after it pins the choices working, so this is not just zero being zero.
+     */
+    @Test
+    fun theSheetsOwnChoiceLinksADeviceThatNeverExpires() = runBlocking {
+        val (d, events) = devices()
+        // What the approval sheet sends when nobody touches "stay signed in".
+        val untouched = DevicesState().session
+        assertEquals("the sheet opens on the top choice", SessionChoice.OPTIONS.first(), untouched)
+        assertEquals("Until I sign out", untouched.label)
+
+        d.linkCode()
+        d.linkApprove(waitFor(events).device, LinkHistory.DAYS_90, untouched)
+        val linked = d.devices().single { !it.isMain }
+        assertEquals("no end time", null, linked.endsMs)
+        assertEquals("no age limit", 0, linked.session!!.maxAgeDays)
+        assertEquals("no idle limit", 0, linked.session!!.idleDays)
+        assertFalse("stays signed in when Hop closes", linked.session!!.signOutOnClose)
+
+        // The 30-day option still bites.
+        d.deviceSession(linked.id, SessionChoice.days(30))
+        assertEquals(linked.addedMs + 30 * FakeDevices.DAY_MS, d.devices().single { !it.isMain }.endsMs)
     }
 
     @Test
