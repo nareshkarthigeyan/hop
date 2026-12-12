@@ -325,18 +325,26 @@ internal fun ChessPlay(chat: String, item: ChatItem, g: GameView.Chess, me: Feed
             modifier = Modifier.fillMaxWidth(),
         )
         Captured(game, -top, nameOf(-top), shown.side == -top && !game.over)
-        if (game.perMove > 0 && !game.over && game.ucis.isNotEmpty()) {
+        // The clock line and "Waiting on…" keep their room whether they show or not, so the board
+        // stays put as the turn passes back and forth.
+        if (game.perMove > 0 && !game.over) {
             val left = game.perMove - (now - game.lastAt)
-            Text(
-                if (left > 0) "${hoursLeft(left)} left for this move" else "Out of time",
-                style = HopTheme.type.caption,
-                color = if (left in 1..3_600_000) c.danger else c.secondary,
-            )
+            SteadySlot(if (game.ucis.isNotEmpty()) 0 else -1, Modifier, {
+                Text(
+                    if (left > 0) "${hoursLeft(left)} left for this move" else "Out of time",
+                    style = HopTheme.type.caption,
+                    color = if (left in 1..3_600_000) c.danger else c.secondary,
+                )
+            })
         }
         Spacer(Modifier.height(Space.m))
         val mine = myColor != 0 && game.colorOf(me) != 0
-        if (!game.over && pending == null && (me == null || !game.canMove(me))) {
-            WaitingFor(chat, item.id, social.hop.data.GameType.CHESS, game.playerOf(game.position.side), me, names, Modifier.padding(bottom = Space.m), compact = true)
+        if (!game.over) {
+            SteadySlot(
+                if (pending == null && (me == null || !game.canMove(me))) 0 else -1,
+                Modifier.fillMaxWidth(),
+                { WaitingFor(chat, item.id, social.hop.data.GameType.CHESS, game.playerOf(game.position.side), me, names, Modifier.padding(bottom = Space.m), compact = true) },
+            )
         }
         when {
             game.over -> PlayfulButton("Rematch", onRematch, Modifier.testTag("game-rematch"), leading = "🔁")
