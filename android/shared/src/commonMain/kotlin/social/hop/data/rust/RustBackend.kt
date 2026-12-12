@@ -386,6 +386,7 @@ class RustBackend(
     }
 
     override suspend fun karma(feed: FeedId): social.hop.data.model.Karma = call { RustKarma.karma(this, feed) }
+    override suspend fun myPostLimit(): Int = call { myPostLimit().toInt() }
     override suspend fun karmaMany(feeds: List<FeedId>): List<social.hop.data.model.KarmaBrief> =
         if (feeds.isEmpty()) emptyList() else call { RustKarma.karmaMany(this, feeds) }
 

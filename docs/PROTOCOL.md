@@ -34,9 +34,10 @@ version, `seq == 0`, `prev` present iff `seq > 1` violated, any limit below,
 **non-canonical encodings** (the decoder re-encodes and requires identical
 bytes, so ids are unique), bad or malleable signatures, weak keys.
 
-Limits: post text ≤ 500 chars, non-empty unless quoting, no control
-characters except `\n`/`\t`; `root` requires `reply_to`; display name ≤ 50
-chars single line; bio ≤ 300 chars; DM envelope ≤ 12 KiB (plaintext ≤ 2000 chars).
+Limits: post text in **this wire variant** ≤ 500 chars (frozen: see "Long
+posts" below), non-empty unless quoting, no control characters except
+`\n`/`\t`; `root` requires `reply_to`; display name ≤ 50 chars single line;
+bio ≤ 300 chars; DM envelope ≤ 12 KiB (plaintext ≤ 2000 chars).
 
 ## Ingest (store)
 
@@ -231,6 +232,38 @@ envelope would itself parse as an extension, so content always round-trips.
 `crates/hop-proto/tests/compat_v01.rs` embeds the frozen 0.1 decoder verbatim
 and checks this both ways (plus fuzzing with mutated and arbitrary payloads).
 Unknown future `Ext` variants likewise stay opaque on 0.2.
+
+### Long posts (karma tiers)
+
+The 0.1 `Post` variant's 500-char limit is **frozen**: raising it would make
+new posts invalid for every node already out there, and a rejected message
+breaks the author's chain for that reader. So a post longer than 500
+characters goes out as `Ext::Post` instead, exactly as a post with images
+already does, and `to_wire` picks the carrier:
+
+| Post | Wire | What an older node does |
+|---|---|---|
+| ≤ 500 chars, no images | `Post` (variant 0) | reads it as a post, as always |
+| > 500 chars, or any image | `Dm{0x02 ‖ Ext::Post}` | keeps it as an opaque `Dm` |
+
+An older node (0.1 through 0.9) **accepts, stores and relays** a long post:
+`Message::decode` checks only the frozen wire rules, which for a `Dm` are the
+envelope's size. It then tries `from_ext`, decodes the `Ext::Post`, applies
+its own 500-char limit, and gets nothing back — `from_ext` returns an
+`Option`, not an error — so the message stays the opaque `Dm` it already
+accepted. **No rejection, no crash, no broken chain**: the only loss is that
+such a node does not render it as a post.
+
+How long a post may be is a **karma tier** rule, not a wire rule
+(`hop_store::karma::Tier::post_limit`): Bronze 500, Silver 750, Gold 1,000,
+Platinum 1,500, Diamond 2,000. A node enforces the tier **only on what it
+publishes itself**. On the receiving side it enforces one global limit,
+`MAX_POST_CHARS_EXT` = 2,000 chars, and nothing about the author's tier:
+karma is computed from the messages a phone happens to hold, so it is a
+partial view of anyone far away, and a reader who had less of the author's
+feed would compute a lower tier, reject a post the author was entitled to
+write, and stall that feed. The global limit keeps the whole message within
+the 16 KiB cap and the envelope within 12 KiB.
 
 Content kinds in the store: rich posts are indexed as posts (kind 0),
 profiles as profiles (9), group messages as `GroupMsg` (12). A one-time

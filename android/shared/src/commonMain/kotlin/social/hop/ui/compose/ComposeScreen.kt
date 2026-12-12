@@ -145,6 +145,10 @@ data class ComposeState(
     val privateProfile: Boolean = false,
     /** #124: the doodle canvas is open. */
     val doodling: Boolean = false,
+    /** karma: the longest post I may write, which grows with my tier. */
+    val postLimit: Int = Limits.POST_MAX_CHARS,
+    /** karma: my tier, for what to say when I run out of room. */
+    val tier: social.hop.data.model.KarmaTier = social.hop.data.model.KarmaTier.Bronze,
 ) {
     /** #124: the doodle attached to the post, if any (one at a time). */
     val doodle: Attachment? get() = images.firstOrNull { it.doodle }
@@ -161,7 +165,16 @@ data class ComposeState(
 
     val length: Int get() = text.trim().hopLength()
     val encoding: Boolean get() = images.any { it.input == null }
-    val limit: Int get() = if (poll != null && !isMedia) PollLimits.QUESTION_MAX else Limits.POST_MAX_CHARS
+    val limit: Int get() = if (poll != null && !isMedia) PollLimits.QUESTION_MAX else postLimit
+
+    /**
+     * karma: what to say when the room runs out, if more can be earned. Only
+     * once they are at the limit, and never for a poll question, whose limit
+     * is the poll's own.
+     */
+    val roomHint: String?
+        get() = if (poll != null && !isMedia || length < limit) null
+        else social.hop.data.model.KarmaMath.roomHint(tier)
     val pollReady: Boolean
         get() = poll != null && poll.options.size in PollLimits.MIN_OPTIONS..PollLimits.MAX_OPTIONS &&
             poll.options.all { it.isNotBlank() && it.trim().hopLength() <= PollLimits.OPTION_MAX }
@@ -233,6 +246,11 @@ class ComposeViewModel(
             val reply = replyToId?.let { id -> runCatching { container.backend.thread(id).post }.getOrNull() }
             val quote = quoteId?.let { id -> runCatching { container.backend.thread(id).post }.getOrNull() }
             _state.update { it.copy(me = me, replyTo = reply, quote = quote) }
+            // karma: how much room my tier gives me to write.
+            val limit = runCatching { container.backend.myPostLimit() }.getOrDefault(Limits.POST_MAX_CHARS)
+            val tier = if (me == null) social.hop.data.model.KarmaTier.Bronze
+            else runCatching { container.backend.karma(me.feed).tier }.getOrDefault(social.hop.data.model.KarmaTier.Bronze)
+            _state.update { it.copy(postLimit = limit, tier = tier) }
             // Tagging works on whoever is a follow or follower; the reply's author is always on offer.
             val people = if (me == null) emptyList() else runCatching {
                 container.backend.following(me.feed) + container.backend.followers(me.feed)
@@ -786,6 +804,16 @@ fun ComposeScreen(replyTo: String?, quote: String?, draft: String? = null, start
         if (suggestions.isNotEmpty()) {
             MentionSuggestions(suggestions, vm::tag)
             Hairline()
+        }
+        // karma: at the limit, a line of its own says what would earn more room.
+        // It gets the full width: the toolbar row would cut the number off.
+        state.roomHint?.let { hint ->
+            Text(
+                hint,
+                style = HopTheme.type.caption,
+                color = c.text,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = Space.page).padding(top = Space.s).testTag("compose-room-hint"),
+            )
         }
         Row(
             Modifier.fillMaxWidth().padding(horizontal = Space.page, vertical = 8.dp).navigationBarsPadding(),

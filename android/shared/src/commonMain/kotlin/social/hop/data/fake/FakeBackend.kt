@@ -428,8 +428,10 @@ class FakeBackend(
         val created = io {
             val author = requireMe()
             if (trimmed.isEmpty()) throw HopException.Invalid("Write something first")
-            if (trimmed.hopLength() > Limits.POST_MAX_CHARS) {
-                throw HopException.Invalid("Posts are limited to ${Limits.POST_MAX_CHARS} characters")
+            // karma: my tier decides how long my posts may be.
+            val limit = karmaLocked(author).tier.postLimit
+            if (trimmed.hopLength() > limit) {
+                throw HopException.Invalid("Posts are limited to $limit characters")
             }
             replyTo?.let { if (it !in postsById) throw HopException.NotFound("The post you're replying to isn't here") }
             quote?.let { if (it !in postsById) throw HopException.NotFound("The quoted post isn't here") }
@@ -1040,7 +1042,8 @@ class FakeBackend(
         val trimmed = text.trim()
         val created = io {
             val author = requireMe()
-            if (trimmed.hopLength() > Limits.POST_MAX_CHARS) throw HopException.Invalid("Posts are limited to ${Limits.POST_MAX_CHARS} characters")
+            val limit = karmaLocked(author).tier.postLimit // karma: my tier decides the length
+            if (trimmed.hopLength() > limit) throw HopException.Invalid("Posts are limited to $limit characters")
             if (images.size > Limits.IMAGES_PER_POST) throw HopException.Invalid("Up to ${Limits.IMAGES_PER_POST} images per post")
             for (img in images) {
                 if (img.data.size > Limits.IMAGE_MAX_BYTES) throw HopException.Invalid("Each image must be under 200 KB")
@@ -2995,6 +2998,7 @@ class FakeBackend(
     }
 
     override suspend fun karma(feed: FeedId): social.hop.data.model.Karma = io { karmaLocked(feed) }
+    override suspend fun myPostLimit(): Int = io { karmaLocked(requireMe()).tier.postLimit }
 
     override suspend fun karmaMany(feeds: List<FeedId>): List<social.hop.data.model.KarmaBrief> = io {
         feeds.take(500).map { social.hop.data.model.KarmaBrief(it, karmaLocked(it).total) }

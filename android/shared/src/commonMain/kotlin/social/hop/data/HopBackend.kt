@@ -611,6 +611,12 @@ interface HopBackend : DeviceBackend { // multi-device (#126): Devices.kt
     /** [feed]'s karma as computed on this phone (exact for me, partial for far feeds). */
     suspend fun karma(feed: FeedId): social.hop.data.model.Karma = social.hop.data.model.Karma.empty(feed)
 
+    /**
+     * karma: the longest post I may write right now. Grows with my karma tier, from
+     * [Limits.POST_MAX_CHARS] at Bronze to [Limits.POST_MAX_CHARS_TOP] at the top.
+     */
+    suspend fun myPostLimit(): Int = social.hop.data.model.Limits.POST_MAX_CHARS
+
     /** Totals and tiers for lists, in order; cheap (cached by the core). At most 500 feeds. */
     suspend fun karmaMany(feeds: List<FeedId>): List<social.hop.data.model.KarmaBrief> = emptyList()
 

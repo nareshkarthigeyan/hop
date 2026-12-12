@@ -1133,7 +1133,15 @@ impl HopNode {
             ),
             None => None,
         };
-        let msg = self.publish(Content::post(text.trim(), reply_to, root, quote))?;
+        let text = text.trim();
+        // Karma tiers decide how long my own posts may be (hop_store::karma).
+        let limit = self.post_limit_of(&self.inner.me)?;
+        if text.chars().count() > limit {
+            return Err(HopError::invalid(format!(
+                "post is longer than {limit} characters"
+            )));
+        }
+        let msg = self.publish(Content::post(text, reply_to, root, quote))?;
         let store = self.store();
         let row = crate::devices::post_row(&store, &msg)?; // multi-device: may be pending
         let blobs = self.blobs();

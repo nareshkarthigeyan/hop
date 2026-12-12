@@ -629,7 +629,11 @@ in-app browser (http upgraded to https).
 fn karma(feed: String) -> KarmaView { feed, total: u64, tier: KarmaTier, breakdown: Vec<KarmaLine { kind: KarmaKind, count: u32, points: u64 }>,
                                       received_total: u64, today_points: u64, next_tier: Option<KarmaTier>, points_to_next: u64 }
 fn karma_many(feeds: Vec<String>) -> Vec<KarmaBrief { feed, total, tier }>   // lists; ≤ 500, in order, bad ids skipped; cached until the store changes
+fn my_post_limit() -> u32                 // longest post I may write, from my tier (the composer counts against it)
+fn post_limit_for(feed: String) -> u32    // the same for someone else, from the karma this phone can see
 KarmaTier = Bronze (0) | Silver (100) | Gold (500) | Platinum (2 000) | Diamond (10 000)
+Post length by tier: Bronze 500 | Silver 750 | Gold 1 000 | Platinum 1 500 | Diamond 2 000. Enforced on publish only;
+a receiver takes any post up to the one global limit (PROTOCOL.md, "Long posts").
 KarmaKind = TextPost | MediaPost | Reply | Like | Share | ActiveDay | Friend | ProfilePhoto | Name
           | LikeReceived | ReplyReceived | ShareReceived | InvitedFriend
 HopEvent gains KarmaChanged { total, previous, tier, previous_tier }   // my total moved (my action, or someone acted on my posts)

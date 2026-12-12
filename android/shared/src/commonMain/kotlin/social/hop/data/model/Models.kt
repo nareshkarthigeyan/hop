@@ -458,7 +458,10 @@ sealed class HopException(message: String) : Exception(message) {
 }
 
 object Limits {
+    /** What every tier may write, and what every version of Hop has always taken. */
     const val POST_MAX_CHARS = 500
+    /** karma: the longest post of all, at the top tier (hop_proto MAX_POST_CHARS_EXT). */
+    const val POST_MAX_CHARS_TOP = 2000
     const val DM_MAX_CHARS = 2000
     const val DISPLAY_NAME_MAX = 50
     const val BIO_MAX = 160

@@ -2124,3 +2124,40 @@ fn popular_widens_to_friends_of_friends_when_friends_are_quiet() {
 /// limit, never to the author's tier: karma is a partial view of anyone far
 /// away, so judging an arriving post by a tier this phone computed would
 /// reject posts the author was entitled to write and stall their feed.
+#[test]
+fn a_long_post_arrives_whole_and_the_chain_carries_on() {
+    use hop_proto::message::{MAX_POST_CHARS, MAX_POST_CHARS_EXT};
+    let (_me, mut s) = store();
+    let mut b = Author::new();
+
+    let long = "e".repeat(MAX_POST_CHARS_EXT);
+    let m = b.next(post(&long));
+    s.ingest(&m.raw).unwrap();
+    // Stored as written: not cut short, not turned into anything else.
+    let stored = s.post(&m.id).unwrap().expect("the long post is stored");
+    assert_eq!(stored.text.as_deref(), Some(long.as_str()));
+    assert_eq!(stored.text.unwrap().chars().count(), MAX_POST_CHARS_EXT);
+
+    // And the feed carries on through it: the next message still lands.
+    let after = b.next(post("after the long one"));
+    s.ingest(&after.raw).unwrap();
+    assert_eq!(s.head(&b.pk()).unwrap().unwrap().0, 2);
+
+    // One over the global limit is not a message at all, so nothing to ingest.
+    assert!(Message::create(&b.id, 1, None, 1, post(&"f".repeat(MAX_POST_CHARS_EXT + 1))).is_err());
+
+    // A post at the old limit still goes out as plain 0.1 content.
+    let mut c = Author::new();
+    let plain = c.next(post(&"g".repeat(MAX_POST_CHARS)));
+    s.ingest(&plain.raw).unwrap();
+    assert_eq!(
+        s.post(&plain.id)
+            .unwrap()
+            .unwrap()
+            .text
+            .unwrap()
+            .chars()
+            .count(),
+        MAX_POST_CHARS
+    );
+}
