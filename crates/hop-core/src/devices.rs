@@ -15,8 +15,8 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicI64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
 use hop_net::iroh::endpoint::{Connection, RecvStream, SendStream};
@@ -54,6 +54,9 @@ const ITEMS_PER_RECORD: usize = 16;
 const LINK_IO_TIMEOUT: Duration = Duration::from_secs(60);
 /// How long the main device tries to reach a device whose request code it scanned.
 const LINK_DIAL_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// One look for a dialer while waiting to be scanned. A `link_cancel` lands within one.
+const ACCEPT_POLL: Duration = Duration::from_secs(1);
 /// Meta keys.
 const META_LINKED_AT: &str = "device_linked_at";
 const META_LAST_USED: &str = "device_last_used";
@@ -309,6 +312,71 @@ pub fn link_request_code(data_dir: String) -> Result<LinkRequestView, HopError> 
     })
 }
 
+/// The waits to be scanned that are in flight, by data directory, so [`link_cancel`] can stop
+/// one.
+///
+/// Keyed by directory rather than one flag for the process: Rust tests run in parallel in one
+/// process, where a single flag would let one test stop another test's wait. A data directory
+/// holds one app's keys and one outstanding request code, so it names the wait exactly.
+/// Registered waits only, so a cancel with nothing to cancel is forgotten instead of waiting
+/// to stop whatever waits next.
+static LINK_WAITS: LazyLock<Mutex<HashMap<PathBuf, Arc<AtomicBool>>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+/// The key a wait on `dir` is registered under: canonical, so a directory names the same wait
+/// however the caller that cancels spells it.
+fn wait_key(dir: &Path) -> PathBuf {
+    std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf())
+}
+
+/// A wait to be scanned, in the registry for as long as it runs. Taken out again however the
+/// wait ends, including by an early `?`, because that is this guard's `Drop`.
+struct Waiting {
+    key: PathBuf,
+    stop: Arc<AtomicBool>,
+}
+
+impl Waiting {
+    /// Registers the one wait a data directory may have at a time, or `None` if it already has
+    /// one: two endpoints listening on one device key would publish two addresses and a dialer
+    /// would reach whichever discovery handed it.
+    fn register(dir: &Path) -> Option<Waiting> {
+        let key = wait_key(dir);
+        let stop = Arc::new(AtomicBool::new(false));
+        let mut waits = lock(&LINK_WAITS);
+        if waits.contains_key(&key) {
+            return None;
+        }
+        waits.insert(key.clone(), stop.clone());
+        Some(Waiting { key, stop })
+    }
+
+    fn stopped(&self) -> bool {
+        self.stop.load(Ordering::Relaxed)
+    }
+}
+
+impl Drop for Waiting {
+    fn drop(&mut self) {
+        lock(&LINK_WAITS).remove(&self.key);
+    }
+}
+
+/// Stops the [`HopNode::link_awaiting`] on this data directory, if one is waiting, and does
+/// nothing if none is. The wait comes back within a second or so.
+///
+/// The screen showing a request code calls this when it goes away or switches to a pasted
+/// code, because the wait holds the lock that opens a node until it returns. A free function,
+/// and one that takes no lock the wait itself holds, for that reason: anything it could block
+/// on, the waiting call is already holding.
+#[uniffi::export]
+pub fn link_cancel(data_dir: String) {
+    let key = wait_key(Path::new(&data_dir));
+    if let Some(stop) = lock(&LINK_WAITS).get(&key) {
+        stop.store(true, Ordering::Relaxed);
+    }
+}
+
 /// This device's outstanding link request: the one on file while it lives, else a fresh one.
 /// Only the secret and the expiry are persisted, because only they have to agree between the
 /// code on screen and the proof a dialer sends; the device key comes from the pending key file.
@@ -529,7 +597,10 @@ async fn link_client_on(
 impl HopNode {
     /// Waits to be dialed by a main device that scanned this device's request code, then
     /// links to that account: the reversed flow of [`HopNode::link_with`], for a new device
-    /// with no camera. Blocks; gives up after `wait_ms`.
+    /// with no camera. Blocks; gives up after `wait_ms`, and comes back sooner than that if
+    /// [`link_cancel`] is called on this data directory. One call waits for the whole life of
+    /// the code: the endpoint it binds lives as long as the call, so waiting in several calls
+    /// would rebind it under a dialer on its way.
     // One argument more than `link_with`, which it mirrors: the watcher. Grouping them would
     // only move the list somewhere else.
     #[allow(clippy::too_many_arguments)]
@@ -584,18 +655,42 @@ async fn link_waiting(
     watcher: Box<dyn LinkWatcher>,
 ) -> Result<(PublicKey, Linked), HopError> {
     let net = |e: hop_net::NetError| HopError::Network { msg: e.to_string() };
+    let waiting = Waiting::register(dir)
+        .ok_or_else(|| HopError::invalid("this device is already waiting to be scanned"))?;
     let endpoint = hop_net::link_listen(device, cfg).await.map_err(net)?;
     let request = load_or_mint_request(dir, now_ms())?;
     let deadline = tokio::time::Instant::now() + wait;
     let mut turned_away = 0u8;
     let r = loop {
+        if waiting.stopped() {
+            break Err(HopError::invalid(
+                "this device stopped waiting to be scanned",
+            ));
+        }
+        if turned_away >= device_link::MAX_ATTEMPTS {
+            break Err(HopError::invalid(
+                "too many devices tried this code; make a new one",
+            ));
+        }
         let left = deadline.saturating_duration_since(tokio::time::Instant::now());
         if left.is_zero() {
             break Err(HopError::invalid("nobody scanned this code in time"));
         }
-        let conn = match hop_net::link_accept(&endpoint, left).await {
-            Ok(c) => c,
-            Err(e) => break Err(net(e)),
+        // One endpoint stays bound for the whole wait and is looked at in turns, instead of
+        // the wait itself being taken in turns: rebinding would cost a dialer on its way its
+        // connection, and nothing shorter than a look is what the caller has to wait for its
+        // `link_cancel` to land.
+        let conn = match hop_net::link_accept(&endpoint, left.min(ACCEPT_POLL)).await {
+            Ok(Some(c)) => c,
+            Ok(None) => continue,
+            // One dialer that never finished connecting is not the end of the wait: whoever
+            // holds the code may still be on their way. Counted with the ones turned away, so
+            // a stream of them cannot keep this going.
+            Err(e) => {
+                tracing::info!("device link: a dialer never connected: {e}");
+                turned_away = turned_away.saturating_add(1);
+                continue;
+            }
         };
         let account = PublicKey(*conn.remote_id().as_bytes());
         let offered = link_offered_on(&conn, &request, name, kind, watcher.as_ref()).await;
@@ -605,14 +700,7 @@ async fn link_waiting(
             Err(e) => break Err(e),
             // Someone who does not hold our code, perhaps racing the real device: keep
             // waiting for the one that does, but not forever.
-            Ok(None) => {
-                turned_away += 1;
-                if turned_away >= device_link::MAX_ATTEMPTS {
-                    break Err(HopError::invalid(
-                        "too many devices tried this code; make a new one",
-                    ));
-                }
-            }
+            Ok(None) => turned_away = turned_away.saturating_add(1),
         }
     };
     endpoint.close().await;
@@ -2201,7 +2289,9 @@ impl HopNode {
 
     /// Links this empty app to an account by being scanned instead of scanning: shows a
     /// request code (see [`link_request_code`]), waits to be dialed by a main device that
-    /// scans it, then returns the node (not started). Blocks until linked or `wait_ms` is up.
+    /// scans it, then returns the node (not started). Blocks until linked, until `wait_ms` is
+    /// up, or until [`link_cancel`] stops it, which is how a screen with a ten-minute code on
+    /// it gets its caller's thread back.
     #[uniffi::constructor]
     pub fn link_awaiting(
         data_dir: String,

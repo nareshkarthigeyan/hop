@@ -868,23 +868,35 @@ pub async fn link_listen(identity: &Identity, cfg: &NetConfig) -> Result<Endpoin
     Ok(endpoint)
 }
 
-/// multi-device (#126): the next connection to a [`link_listen`] endpoint.
+/// How long a dialer gets to finish its handshake once it has arrived. Its own bound, not the
+/// caller's `timeout`: that one is a polling interval, and a QUIC handshake through a relay
+/// takes longer than a poll.
+const LINK_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// multi-device (#126): the next connection to a [`link_listen`] endpoint, or `Ok(None)` when
+/// `timeout` passes with nobody dialing.
+///
+/// Nobody dialing is an ordinary outcome, not an error, because the endpoint stays bound
+/// either way: a caller can poll with a short `timeout` and keep waiting on the same endpoint,
+/// instead of rebinding, which costs a dialer in flight its connection and makes the device
+/// unreachable until discovery has republished it.
 pub async fn link_accept(
     endpoint: &Endpoint,
     timeout: Duration,
-) -> Result<iroh::endpoint::Connection, NetError> {
+) -> Result<Option<iroh::endpoint::Connection>, NetError> {
     let waiting = |e: &str| NetError::Bind(e.to_string());
-    let incoming = tokio::time::timeout(timeout, endpoint.accept())
-        .await
-        .map_err(|_| waiting("nobody scanned this code"))?
-        .ok_or_else(|| waiting("this device stopped waiting"))?;
+    let Ok(incoming) = tokio::time::timeout(timeout, endpoint.accept()).await else {
+        return Ok(None);
+    };
+    let incoming = incoming.ok_or_else(|| waiting("this device stopped waiting"))?;
     let accepting = incoming
         .accept()
         .map_err(|e| NetError::Bind(e.to_string()))?;
-    tokio::time::timeout(timeout, accepting)
+    let conn = tokio::time::timeout(LINK_HANDSHAKE_TIMEOUT, accepting)
         .await
         .map_err(|_| waiting("your other device stopped answering"))?
-        .map_err(|e| NetError::Bind(e.to_string()))
+        .map_err(|e| NetError::Bind(e.to_string()))?;
+    Ok(Some(conn))
 }
 
 pub fn to_invite_addr(addr: &EndpointAddr) -> InviteAddr {

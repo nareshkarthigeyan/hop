@@ -39,7 +39,7 @@ pub use chat::{
 pub use chat_apps::{ChatAppView, WAR_REPLY_GAP_MS, WAR_WINDOW_MS};
 pub use devices::{
     DeviceView, LinkPreview, LinkRequestView, LinkWatcher, PendingRequestView, SessionView,
-    link_prepare, link_request_code,
+    link_cancel, link_prepare, link_request_code,
 }; // multi-device (#126)
 pub use files::FileTransferView;
 pub use friends::NUDGE_EVERY_MS;
