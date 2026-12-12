@@ -1,5 +1,6 @@
 package social.hop.ui
 
+import social.hop.ui.components.hopArrowCursor
 import social.hop.platform.DeviceWords
 import social.hop.ui.messages.nudgeShake
 import androidx.compose.animation.AnimatedContentTransitionScope
@@ -192,7 +193,10 @@ fun HopRoot(
                 }
             }
             CompositionLocalProvider(LocalNavigator provides navigator, LocalNow provides now, LocalRootFrame provides frame) {
-                RootContent(container, navigator, deepLink, onDeepLinkHandled)
+                // Hop's arrow over the whole window (the desktop; the phone has no pointer).
+                Box(if (frame == RootFrame.Desktop) Modifier.fillMaxSize().then(Modifier.hopArrowCursor()) else Modifier.fillMaxSize()) {
+                    RootContent(container, navigator, deepLink, onDeepLinkHandled)
+                }
             }
         }
     }

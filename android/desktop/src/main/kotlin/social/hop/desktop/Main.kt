@@ -176,7 +176,10 @@ class DesktopApp(account: DeviceAccount, val context: DesktopContext, val contai
             // multi-device (#126): signed out from the main device, or made the main device.
             social.hop.data.DeviceEvents.start(container)
             // The Jam's video player (Chromium) is shared by every account on this computer.
-            social.hop.jam.DesktopJamEngine.baseDir = DeviceAccount.sharedCacheDir()
+            social.hop.jam.DesktopJamEngine.baseDir = DeviceAccount.engineCacheDir()
+            // Chromium can only start in a process that did not just unpack it, so the first
+            // Jam finishes setting it up by starting Hop again instead of asking the user to.
+            social.hop.jam.DesktopJamEngine.relaunch = { relaunch() }
             social.hop.jam.JamPlayback.start(container)
             return DesktopApp(account, context, container).also { app -> container.scope.launch { app.refreshRole() } }
         }

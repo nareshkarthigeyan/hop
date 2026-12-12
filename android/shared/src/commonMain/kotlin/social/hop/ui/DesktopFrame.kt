@@ -3,6 +3,7 @@ package social.hop.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,12 +21,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import social.hop.ui.components.hopLinkCursor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -105,16 +112,32 @@ object DesktopLayout {
     fun showsRail(route: String?): Boolean = route != null && route != Routes.SPLASH && route != Routes.ONBOARDING
 }
 
-/** The tabs as a rail: the Hop mark, the five tabs with their badges, then Settings. New post stays the screens' own button, as on the phone. */
+/**
+ * The tabs as a rail: the Hop mark, the five tabs with their badges, then Jam and Settings. New
+ * post stays the screens' own button, as on the phone.
+ *
+ * The rail carries the brand: Home has no top bar on the computer (the rail already shows the
+ * mark), so the bar's colour role moves here. [social.hop.ui.theme.HopColors.onBarColors] gives
+ * the rail's text and icons the same contrast the bar guarantees, in every palette, light, dark
+ * and fixed-mode alike, so nothing here needs a per-theme colour of its own.
+ */
 @Composable
 internal fun NavRail(route: String?, state: RootState, nav: Navigator) {
-    val c = HopTheme.colors
+    val base = HopTheme.colors
+    val c = base.onBarColors()
+    // Read off the palette itself: inside the rail HopTheme.colors is already the bar's own
+    // version, where `bar` and `background` have become the same colour.
+    val selectedFill = base.railSelected()
     val haptics = rememberHaptics()
     val swipe = LocalAppContainer.current.tabSwipe
     fun open(r: String) {
         swipe.reset(r)
         nav.tab(r)
     }
+    androidx.compose.runtime.CompositionLocalProvider(
+        social.hop.ui.theme.LocalHopColors provides c,
+        androidx.compose.material3.LocalContentColor provides c.text,
+    ) {
     Column(
         Modifier.width(DesktopLayout.RailWidth).fillMaxHeight().background(c.background).padding(vertical = 18.dp).testTag("nav-rail"),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -126,7 +149,7 @@ internal fun NavRail(route: String?, state: RootState, nav: Navigator) {
         @Composable
         fun item(r: String, icon: ImageVector, selectedIcon: ImageVector, label: String, badge: Boolean = false, count: Int = 0) {
             val selected = route == r || (r == Routes.MESSAGES && DesktopLayout.isChat(route))
-            RailItem(label, selected, tag = "tab-$r", onClick = { if (!selected) haptics.select(); open(r) }) {
+            RailItem(label, selected, selectedFill, tag = "tab-$r", onClick = { if (!selected) haptics.select(); open(r) }) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(if (selected) selectedIcon else icon, null, Modifier.size(25.dp), tint = if (selected) c.text else c.secondary)
                     if (badge) UnreadDot(Modifier.offset(x = 12.dp, y = (-10).dp), size = 7.dp)
@@ -138,7 +161,7 @@ internal fun NavRail(route: String?, state: RootState, nav: Navigator) {
         item(Routes.DISCOVER, HopIcons.Discover, HopIcons.DiscoverFilled, "Discover")
         item(Routes.NOTIFICATIONS, HopIcons.Bell, HopIcons.BellFilled, "Notifications", badge = state.unreadNotifications > 0)
         item(Routes.MESSAGES, HopIcons.Messages, HopIcons.MessagesFilled, "Messages", count = state.unreadMessages)
-        RailItem("You", route == Routes.ME, tag = "tab-me", onClick = { haptics.select(); open(Routes.ME) }) {
+        RailItem("You", route == Routes.ME, selectedFill, tag = "tab-me", onClick = { haptics.select(); open(Routes.ME) }) {
             val me = state.me
             if (me != null) {
                 Box(
@@ -158,21 +181,40 @@ internal fun NavRail(route: String?, state: RootState, nav: Navigator) {
             }
         }
         Spacer(Modifier.weight(1f))
-        RailItem("Settings", route == Routes.SETTINGS, tag = "rail-settings", onClick = { nav.go(Routes.SETTINGS) }) {
+        // jam (#92): a Jam of my own, for friends to drop into. On the phone this lives on Home's
+        // top bar; the computer has no such bar, so it sits with the rail's other actions.
+        var personal by remember { mutableStateOf(false) }
+        RailItem("Jam", selected = false, selectedFill, tag = "rail-jam", onClick = { haptics.tick(); personal = true }) {
+            Icon(HopIcons.Jam, null, Modifier.size(24.dp), tint = c.secondary)
+        }
+        if (personal) social.hop.ui.jam.JamPersonalSheet(onDismiss = { personal = false })
+        RailItem("Settings", route == Routes.SETTINGS, selectedFill, tag = "rail-settings", onClick = { nav.go(Routes.SETTINGS) }) {
             Icon(HopIcons.Settings, null, Modifier.size(24.dp), tint = if (route == Routes.SETTINGS) c.text else c.secondary)
         }
+    }
     }
 }
 
 @Composable
-private fun RailItem(label: String, selected: Boolean, tag: String, onClick: () -> Unit, icon: @Composable () -> Unit) {
+private fun RailItem(label: String, selected: Boolean, selectedFill: androidx.compose.ui.graphics.Color, tag: String, onClick: () -> Unit, icon: @Composable () -> Unit) {
     val c = HopTheme.colors
+    // A mouse needs to see what it is about to hit: the hand cursor and a soft fill on hover.
+    // Both are inert on the phone (nothing emits hover there, and the icon is a no-op).
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
     Column(
         Modifier
             .width(84.dp)
             .clip(RoundedCornerShape(14.dp))
-            .background(if (selected) c.raised else androidx.compose.ui.graphics.Color.Transparent)
-            .clickable(remember { MutableInteractionSource() }, null, role = Role.Tab, onClick = onClick)
+            .background(
+                when {
+                    selected -> selectedFill
+                    hovered -> selectedFill.copy(alpha = 0.5f)
+                    else -> androidx.compose.ui.graphics.Color.Transparent
+                },
+            )
+            .clickable(interaction, null, role = Role.Tab, onClick = onClick)
+            .hopLinkCursor()
             .padding(vertical = 8.dp)
             .semantics { contentDescription = label }
             .testTag(tag),

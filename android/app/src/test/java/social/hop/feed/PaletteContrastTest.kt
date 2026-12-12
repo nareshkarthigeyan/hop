@@ -135,6 +135,10 @@ class PaletteContrastTest {
             val bar = c.onBarColors()
             check("$name bar text", bar.text, bar.background, 4.5)
             check("$name bar secondary", bar.secondary, bar.background, 4.5)
+            // The desktop's nav rail is painted with the bar (docs/DESKTOP.md), so the tab it
+            // marks as selected raises its fill and still has to carry the label and the icon.
+            check("$name rail selected label", bar.text, c.railSelected(), 4.5)
+            check("$name rail selected secondary", bar.secondary, c.railSelected(), 4.5)
         }
     }
 

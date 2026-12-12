@@ -68,6 +68,8 @@ class DesktopShots {
     private fun themed(p: social.hop.ui.theme.HopPalette, route: String?, screen: String) = screen("theme-${p.name.lowercase()}-$screen", route, then = { c, _ -> c.feedLocal.setPalette(p) })
 
     @Test fun themeBlazeHome() = themed(social.hop.ui.theme.HopPalette.Blaze, null, "home")
+    // A light-only palette whose bar is a strong colour: the rail has to carry it (docs/DESKTOP.md).
+    @Test fun themeGameBoyHome() = themed(social.hop.ui.theme.HopPalette.GameBoy, null, "home")
     @Test fun themeDesktopMessages() = themed(social.hop.ui.theme.HopPalette.Desktop, Routes.MESSAGES, "messages")
     @Test fun themeTerminalHome() = themed(social.hop.ui.theme.HopPalette.Terminal, null, "home")
     @Test fun themeNewsprintSettings() = themed(social.hop.ui.theme.HopPalette.Newsprint, Routes.SETTINGS, "settings")

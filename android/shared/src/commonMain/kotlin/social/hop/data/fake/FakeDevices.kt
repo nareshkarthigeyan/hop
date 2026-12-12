@@ -94,7 +94,7 @@ open class FakeDevices(private val clock: () -> Long) : DeviceBackend {
     }
 
     override suspend fun linkPrepare(code: String): LinkPreview =
-        throw HopException.Invalid("Leave the demo network to link this phone to your account.")
+        throw HopException.Invalid("Leave the demo network to link ${social.hop.platform.DeviceWords.thisDevice} to your account.")
 
     companion object {
         const val DAY_MS = 24L * 3600 * 1000

@@ -107,6 +107,7 @@ fun PlayfulButton(
     val shape = RoundedCornerShape(if (small) 14.dp else 16.dp)
     Box(
         modifier
+            .hopLinkCursor()
             .heightIn(min = (if (small) 36.dp else 50.dp) + edgeDp)
             .semantics {
                 role = Role.Button
