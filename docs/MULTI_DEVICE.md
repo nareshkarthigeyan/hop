@@ -342,6 +342,9 @@ LinkFrame =
   10 Have                                                // target → old main: seed stored, inactive
   11 Go                                                  // old main → target: seed deleted here; write
   12 Abort { reason: u8 }                                // either way, before Go only
+  // the reversed flow (4.7), where the new device shows the code and the main device dials
+  13 Offer { version: u16 (=1), proof: [u8; 32] }         // main → new, its first frame
+  14 Me    { name: String, kind: u8 }                     // new → main, for the approval sheet
 
 proof   = keyed_blake3(key = derive_key("hop/link/1/proof", secret), account ‖ device ‖ code_id)
 confirm = u32_le(derive_key("hop/link/1/confirm", secret ‖ account ‖ device)[..4]) % 1_000_000
@@ -363,6 +366,66 @@ Hello.flags & 16 = HELLO_FLAG_DEVICES   // "I understand device lists, device fe
 - Set by 0.10+. Never changes what 0.9.x receives: no new frames are sent to peers without it.
 - Peers with the flag resolve a connection from `Dᵢ` to its account `A` (by `A`'s latest
   `Devices`), for presence, receipts (`Seen`, `SeenGroup`), typing, and (phase 6) chat.
+
+### 4.7 Link request codes (the new device shows the code)
+
+A code is 160-odd characters, so whichever device shows it needs the other one's camera. When
+the new device is a computer, it has no camera, and 4.5's direction leaves the user typing the
+code by hand. So the roles swap: the **new** device shows a request code and the **main**
+device, the phone with the camera, scans it and dials.
+
+```
+request     = "hopr1." ‖ base32(postcard(LinkRequest))     // shown as text and as a QR code
+LinkRequest = { device: [u8; 32], secret: [u8; 16], relay_url: Option<String>, expires_ms: i64 }
+```
+
+The key in a request is the new device's node id, not an account; it is a separate type from
+`LinkCode` so that neither can be dialed where the other is meant. There is no `code_id`: a
+device has one outstanding request and its own node id names it, so a replaced code is a
+replaced secret and an old code's proof simply fails. `relay_url` is a dialing hint and is
+empty in practice: a request is minted to be shown, before the device has bound the endpoint
+that would know an address, and that endpoint is listening by the time anyone can scan the
+code, so discovery resolves it. The dialing side honours a hint if a code carries one.
+
+The QR payload is the same code uppercased, which is what keeps a QR encoder in alphanumeric
+mode (5.5 bits a character) instead of byte mode (8). Both cases parse.
+
+```
+offer    = keyed_blake3(key = derive_key("hop/link/1/offer", secret), device ‖ account)
+rconfirm = u32_le(derive_key("hop/link/1/rconfirm", secret ‖ device ‖ account)[..4]) % 1_000_000
+```
+
+Both derive from their own contexts, so a secret can never be replayed from one direction as
+the other's. `Offer` carries no account: QUIC authenticates the dialer and the main device's
+node key *is* the account, so the new device takes it from the connection and checks `offer`
+against it. A name is not in the request code either: it would bloat the QR and leak the
+device's name to anyone who photographs it, so it comes in `Me` over the authenticated
+channel.
+
+```
+new device                                    main device
+  shows hopr1.… and listens on hop/link/1
+                                              scans it, dials the node id in it
+                             ◄── Offer{proof} ──
+  checks offer against conn.remote_id()
+  shows the digits
+                             ── Me{name,kind} ►
+                                              raises the approval sheet with the same digits
+                             ◄── Waiting ──────
+                             ◄── Welcome ──────  on Link: publishes Devices, then history
+                             ◄── History ──────
+```
+
+What is unchanged from 4.5, because everything from the approval on is the same code: a code
+is single use and expires after 10 minutes, the 16-byte secret never crosses the network, the
+6-digit number appears on both screens, there is at most one pending approval, and
+`link_approve`/`link_deny` finish either direction.
+
+A dialer that fails the `offer` check is answered `Denied{BAD_PROOF}` and the new device keeps
+waiting for the one that can prove it, so somebody racing the real main device cannot end the
+wait; `MAX_ATTEMPTS` (3) of those and the code is spent. (4.5 claims the same cap for the
+forward direction, where nothing counts attempts: a wrong proof there is simply refused as
+often as it is tried, within the code's 10 minutes.)
 
 ## 5. Finding an account's devices; presence
 
@@ -467,7 +530,24 @@ own DataStore, so both Android and desktop share one implementation.
 
 ### 8.1 UX
 
-On the main device (phone or computer): **Settings → Devices → Link a device**.
+Whichever device shows the code, the other one's camera reads it, so which device shows it
+follows from which has a camera. **Settings → Devices → Link a device** on the main device
+therefore offers both: **Scan a code** and *Show a code*.
+
+**Scanning (the primary path for a computer).** A desktop has no camera, so it shows the code
+and the phone reads it. Nothing is typed.
+
+1. On the new device, onboarding's "I already use Hop on another device" shows a QR and the
+   same code as selectable text with a copy button, and says "Open Hop on your phone →
+   Settings → Devices → Link a device → Scan a code". Valid 10 minutes. It generates its
+   device key and waits to be dialed. Pasting a code instead stays one tap away, which is the
+   path below.
+2. The main device scans it and dials, and both screens show the same six digits.
+3. From there it is step 3 onwards of the path below: the same approval sheet, the same
+   `Welcome`, the same history.
+
+**Showing (phone to phone, or a new device that can paste).** When the new device has a camera
+too, either order works, and this is the one that shipped first.
 
 1. The main device shows a QR code and the same code as text, with "Open Hop on the other
    device and choose *I already use Hop*". Valid 10 minutes.
@@ -884,6 +964,21 @@ event Wiped                                                         // linked: s
 
 ## 15. As built (0.9.2): where the code differs from the plan
 
+- **Either device may show the code** (4.7, 8.1). The plan had the main device show it and the
+  new device dial. That leaves a computer, which has no camera, being typed 160-odd characters
+  by hand, so the roles also swap: `link_request_code` mints the code a new device shows,
+  `HopNode::link_awaiting` waits to be dialed, and `HopNode::link_scan` dials a scanned code
+  from the main device. Only the first handshake is mirrored (`Offer`, `Me`); the approval,
+  `Welcome` and history are one shared path both directions call, and `link_approve` /
+  `link_deny` finish either.
+- **A request code carries no address.** `LinkRequest.relay_url` exists and a dialer honours
+  it, but nothing fills it in: the code is minted to be shown, before the new device has bound
+  the endpoint that would know an address, and that endpoint is listening before anyone can
+  scan the code, so discovery resolves it. (A `LinkCode` differs because the main device mints
+  it from a network that is already running.)
+- **`link_scan` returns as soon as the device answers `Me`**, with the approval sheet already
+  raised; the approval and the history run on a task from there, because the user needs the
+  sheet while it waits.
 - **Handover leaves the old main device signed out.** After `Go`, the old main device deletes
   its account key and erases itself instead of carrying on as a linked device; it can be linked
   again from the new main device. This keeps the handover a single, simple state machine (old

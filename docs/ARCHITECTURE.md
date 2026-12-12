@@ -706,6 +706,59 @@ reported as `PostView.sort_ts` — `min(ts, received_at)` for posts, the repost'
 for reposts, the like's time for `likes_by`. Pass the smallest `sort_ts` of a page
 as the next `before_ts` (`ts` alone is wrong for reposts and future-dated posts).
 
+### Multi-device accounts (#126)
+
+Design, records and the `hop/link/1` wire format: `MULTI_DEVICE.md`. One device holds the
+account key and writes the account feed (the *main* device); linked devices have their own
+keys and ask the main device to publish for them. The linking API, which a code or a QR
+carries between the two devices:
+
+```
+// top-level (a new device has no node yet)
+fn link_prepare(data_dir: String, code: String) -> LinkPreview { account, confirm_code }
+    // new device: the main device showed a "hopd1." code; makes the device key, returns the digits
+fn link_request_code(data_dir: String) -> LinkRequestView { code /* "hopr1.…" */, qr, expires_ms }
+    // new device: the code this device shows for the main device to scan. Idempotent for 10 minutes
+
+// HopNode
+static HopNode.link(data_dir, code, name, kind: u8, config) -> HopNode
+    // new device: dials the main device and blocks until it approves. kind: 0 phone 1 tablet 2 desktop 3 web
+static HopNode.link_awaiting(data_dir, name, kind: u8, wait_ms: i64, config,
+                             watcher: Box<dyn LinkWatcher>) -> HopNode
+    // new device: waits to be dialed by a main device that scanned link_request_code's code
+fn link_code() -> String                      // main: a "hopd1." code to show; needs the network running
+fn link_scan(code: String)                    // main: dials the device whose "hopr1." code was scanned
+fn link_approve(device: String, history: u8 /* 0 none, 1 last 3 months, 2 all */, session: SessionView)
+fn link_deny(device: String)
+fn is_linked_device() -> bool
+fn devices() -> Vec<DeviceView>               // main device first
+fn device_revoke(device: String)  fn device_rename(device: String, name: String)
+fn device_session(device: String, session: SessionView)
+fn session_left_ms() -> Option<i64>           // linked: until this device signs itself out
+fn app_used()  fn app_closing() -> bool  fn sign_out_device()
+fn pending_requests() -> Vec<PendingRequestView>  fn retry_request(id)  fn discard_request(id)
+fn handover_start(device: String)             // main: move the main role to a linked device
+fn handover_cancel()  fn handover_target() -> Option<String>
+fn handover_pending() -> bool  fn handover_force_activate()
+```
+
+Both link directions raise the same `HopEvent::DeviceLinkRequest { device, name, kind,
+confirm_code }`, so one approval sheet and `link_approve`/`link_deny` finish either.
+`link_scan` returns as soon as the scanned device answers and that event is out; the approval
+and the history stream run on from there. Records:
+
+```
+LinkRequestView { code: String /* "hopr1." + base32, lowercase */, qr: String /* uppercase, for a
+                  QR encoder's alphanumeric mode */, expires_ms: i64 }
+LinkPreview { account: String, confirm_code: String /* six digits, also on the main device's sheet */ }
+DeviceView { device, name, kind: u8, is_main, this_device, added_ms,
+             last_active_ms: Option<i64>, session: Option<SessionView>, ends_ms: Option<i64> }
+SessionView { max_age_days: u32, idle_days: u32, sign_out_on_close: bool }   // 0 days = no limit
+PendingRequestView { id, created_ms, failed: bool, reason: Option<String>, summary }
+callback LinkWatcher { fn on_dialed(account: String, confirm_code: String) }
+    // new device: a main device scanned this device's code; show the digits to compare
+```
+
 Logging: on Android the core sends `tracing` output to logcat under the tag `hop`
 (`adb logcat -s hop`); elsewhere the host program installs its own subscriber.
 
