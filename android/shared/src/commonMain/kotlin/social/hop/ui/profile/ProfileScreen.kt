@@ -106,8 +106,6 @@ data class ProfileState(
     val error: String? = null,
     /** 0.6: their friends (mutual follows); null when this phone can't know. */
     val friendsCount: Int? = null,
-    /** 0.6: when I last nudged them. */
-    val lastNudge: Long? = null,
     /** 0.6: I declined their friend request (kept on this phone). */
     val declined: Boolean = false,
     /** profile: their links (#106). */
@@ -199,7 +197,6 @@ class ProfileViewModel(container: AppContainer, private val feedArg: String?) : 
                     networkSize = network,
                     loading = false,
                     friendsCount = runCatching { backend.friendsCount(f) }.getOrNull(),
-                    lastNudge = if (p.isMe) null else runCatching { backend.lastNudgeSent(f) }.getOrNull(),
                     declined = f in container.friendPrefs.declined.value,
                     // A failed read keeps the links already shown.
                     links = runCatching { backend.profileLinks(f) }.getOrNull() ?: _state.value.links.takeIf { _state.value.profile?.feed == f }.orEmpty(),
@@ -347,17 +344,10 @@ class ProfileViewModel(container: AppContainer, private val feedArg: String?) : 
         container.toast("Request from ${p.name} declined. They aren't told.")
     }
 
-    /** 0.6: nudges a friend (once an hour). */
+    /** 0.6: nudges a friend with a poke, like any other nudge (#99: the war count, the pop-up). */
     fun nudge() {
         val p = _state.value.profile ?: return
-        viewModelScope.launch {
-            runCatching { backend.nudge(p.feed) }
-                .onSuccess { ts ->
-                    _state.update { it.copy(lastNudge = ts) }
-                    container.toast("You nudged ${p.name}")
-                }
-                .onFailure { e -> container.toast(e.friendly()) }
-        }
+        container.nudges.nudge(p.feed, p.name, social.hop.data.NudgeKind.POKE)
     }
 
     // feed: blocking is local (no public Block message): unfollow, then hide them
@@ -562,7 +552,7 @@ fun ProfileScreen(feed: String?, sharedKey: String?, isTab: Boolean = false) {
                                 onMessage = { nav.chat(p.feed) },
                                 onCall = { startCall(p, false) },
                                 onEdit = { nav.go(Routes.EDIT_PROFILE) },
-                                friends = FriendsInfo(state.friendsCount, state.lastNudge, state.declined),
+                                friends = FriendsInfo(state.friendsCount, state.declined),
                                 onFriends = { nav.go(Routes.friends(p.feed)) },
                                 onDecline = { haptics.select(); vm.declineRequest() },
                                 onNudge = vm::nudge,
@@ -803,7 +793,7 @@ private fun ProfileHeader(
         }
         Spacer(Modifier.height(Space.m))
         val canNudge = friendState == social.hop.data.FriendState.Friends && !p.blocked
-        val nudgeWait = if (canNudge) rememberNudgeWait(friends.lastNudge) else 0L
+        val nudgeWait = if (canNudge) rememberNudgeWait(p.feed) else 0L
         Row(horizontalArrangement = Arrangement.spacedBy(Space.l), verticalAlignment = Alignment.CenterVertically) {
             // 0.6: friends (mutual follows) replace following and followers.
             friends.count?.let { n -> Count(n, if (n == 1) "friend" else "friends", onFriends) }
@@ -832,7 +822,7 @@ private fun ProfileHeader(
 }
 
 /** 0.6: the friends line of a profile header. */
-data class FriendsInfo(val count: Int?, val lastNudge: Long?, val declined: Boolean)
+data class FriendsInfo(val count: Int?, val declined: Boolean)
 
 @Composable
 private fun Count(n: Int, label: String, onClick: () -> Unit) {

@@ -433,6 +433,7 @@ fn friends_timeline(limit, before_ts) -> Vec<Post>   // Home "Friends": me, frie
 fn nudge(feed) -> i64                        // friends only, once an hour (or a nudge-war reply); returns ts
 fn nudge_with(feed, kind: u8 /* 40-49 */, data) -> i64   // chat lane: a nudge plus a record with its kind
 fn last_nudge_sent(feed) -> Option<i64>      fn nudge_interval_ms() -> i64
+fn nudges_with(feed, limit) -> Vec<NudgeView>   // #99: our newest nudges, oldest first; marks nothing read
 
 HopEvent::Nudged { from_feed, ts }           // a new nudge from a friend
 NotificationKind::FriendAccepted             // a Follow from someone I had already followed

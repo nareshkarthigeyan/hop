@@ -352,6 +352,9 @@ class RustBackend(
     override suspend fun lastNudgeSent(feed: FeedId): Long? =
         if (RustFriends.AVAILABLE) call { RustFriends.lastNudgeSent(this, feed) } else super.lastNudgeSent(feed)
 
+    override suspend fun nudgesWith(feed: FeedId, limit: Int): List<social.hop.data.NudgeMark> =
+        if (RustFriends.AVAILABLE) call { RustFriends.nudgesWith(this, feed, limit) } else super.nudgesWith(feed, limit)
+
     // jam
     override suspend fun jamStart(chat: String, title: String) = call { RustJam.start(this, chat, title) }
     override suspend fun jamJoin(chat: String, messageId: String) = call { RustJam.join(this, chat, messageId) }

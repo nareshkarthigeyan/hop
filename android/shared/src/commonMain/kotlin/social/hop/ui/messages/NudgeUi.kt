@@ -37,13 +37,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -52,17 +55,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.toSize
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import social.hop.data.NudgeKind
 import social.hop.data.NudgeMark
+import social.hop.data.NudgeRules
 import social.hop.data.NudgeWar
-import social.hop.data.model.ChatAppKind
+import social.hop.data.nudgeKind
 import social.hop.data.model.ChatItem
 import social.hop.ui.avatar.Avatar
 import social.hop.ui.common.LocalAppContainer
-import social.hop.ui.common.friendly
 import social.hop.ui.components.HopSheet
 import social.hop.ui.theme.HopTheme
 import social.hop.ui.theme.Motion
@@ -70,14 +73,6 @@ import social.hop.ui.theme.Space
 import social.hop.util.Format
 import social.hop.ui.components.LocalNow
 import social.hop.util.rememberHaptics
-
-/** chat lane (#99): the kind a nudge row carries (its record from its own author), or a poke. */
-internal fun ChatItem.nudgeKind(): NudgeKind =
-    NudgeKind.decode(apps.firstOrNull { it.kind == ChatAppKind.NUDGE_KIND && it.author == author.feed }?.data)
-
-/** The nudges of a private chat, for war counts and high-five combos. */
-internal fun nudgeMarks(items: List<ChatItem>): List<NudgeMark> =
-    items.filter { it.nudge && !it.removed }.sortedBy { it.ts }.map { NudgeMark(it.fromMe, it.ts, it.nudgeKind()) }
 
 /** Per nudge row id: (war count at it, high-five combo). */
 internal fun nudgeStates(items: List<ChatItem>): Map<String, Pair<Int, Boolean>> {
@@ -130,10 +125,11 @@ private fun KindEmoji(kind: NudgeKind, run: Int, size: Int, modifier: Modifier =
 
 /**
  * A nudge in the chat: an animated sticker ("Aria waved at you · 9:41") that plays once when it
- * arrives and again on tap; the war count and a high-five combo under it.
+ * arrives and again on tap; the war count and a high-five combo under it. A long press opens the
+ * message overlay (reply, react); [lifted] hides it while the overlay shows its copy.
  */
 @Composable
-internal fun NudgeSticker(item: ChatItem, peerName: String?, war: Int, combo: Boolean) {
+internal fun NudgeSticker(item: ChatItem, peerName: String?, war: Int, combo: Boolean, lifted: Boolean, onLongPress: (Rect) -> Unit) {
     val c = HopTheme.colors
     val haptics = rememberHaptics()
     val now = LocalNow.current
@@ -142,8 +138,16 @@ internal fun NudgeSticker(item: ChatItem, peerName: String?, war: Int, combo: Bo
     // Fresh ones play as they arrive; older ones wait for a tap.
     var run by remember(item.id) { mutableStateOf(if (now - item.ts < 15_000L) 1 else 0) }
     val line = if (item.fromMe) kind.myLine(name) else kind.theirLine(name)
+    var bounds by remember { mutableStateOf(Rect.Zero) }
+    val longPress by rememberUpdatedState(onLongPress)
     Column(
-        Modifier.fillMaxWidth().padding(vertical = 8.dp).testTag("nudge-sticker"),
+        Modifier
+            .fillMaxWidth()
+            .onGloballyPositioned { bounds = Rect(it.positionOnScreen(), it.size.toSize()) }
+            .graphicsLayer { alpha = if (lifted) 0f else 1f }
+            .bubbleGestures(item.id, onLongPress = { longPress(bounds) }, onDoubleTap = null)
+            .padding(vertical = 8.dp)
+            .testTag("nudge-sticker"),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
@@ -167,6 +171,14 @@ internal fun NudgeSticker(item: ChatItem, peerName: String?, war: Int, combo: Bo
             Text("High five 🙌", style = HopTheme.type.caption.copy(fontWeight = FontWeight.SemiBold), color = c.accentText, modifier = Modifier.padding(top = 2.dp).testTag("nudge-combo"))
         }
         if (war >= 2) WarChip(war, Modifier.padding(top = 4.dp))
+        if (item.reactions.isNotEmpty()) {
+            Text(
+                item.reactions.groupingBy { it.emoji }.eachCount().entries.joinToString("  ") { (e, n) -> if (n > 1) "$e $n" else e },
+                style = HopTheme.type.caption,
+                color = c.secondary,
+                modifier = Modifier.padding(top = 2.dp).testTag("nudge-reactions"),
+            )
+        }
     }
 }
 
@@ -184,17 +196,25 @@ private fun WarChip(war: Int, modifier: Modifier = Modifier) {
     )
 }
 
-/** Pick a kind: a poke is the plain one. "Wake up" goes once a day. */
+/**
+ * Pick a kind: a poke is the plain one. "Wake up" goes once a day. While I have to [wait] (ms),
+ * it says how long and nothing can be picked.
+ */
 @Composable
-internal fun NudgeKindSheet(name: String, wakeUsed: Boolean, onPick: (NudgeKind) -> Unit, onDismiss: () -> Unit) {
+internal fun NudgeKindSheet(name: String, wakeUsed: Boolean, wait: Long, onPick: (NudgeKind) -> Unit, onDismiss: () -> Unit) {
     val c = HopTheme.colors
     HopSheet(onDismiss = onDismiss, tag = "nudge-kinds") {
         Text("Nudge $name", style = HopTheme.type.headline, color = c.text)
-        Text("They'll feel it, wherever they are in Hop.", style = HopTheme.type.caption, color = c.secondary, modifier = Modifier.padding(top = 2.dp, bottom = Space.m))
+        Text(
+            NudgeRules.waitText(wait) ?: "They'll feel it, wherever they are in Hop.",
+            style = HopTheme.type.caption,
+            color = c.secondary,
+            modifier = Modifier.padding(top = 2.dp, bottom = Space.m).testTag("nudge-kinds-note"),
+        )
         NudgeKind.entries.chunked(3).forEach { row ->
             Row(Modifier.fillMaxWidth().padding(bottom = Space.s), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
                 row.forEach { k ->
-                    val off = k == NudgeKind.WAKE && wakeUsed
+                    val off = wait > 0 || (k == NudgeKind.WAKE && wakeUsed)
                     var run by remember { mutableStateOf(0) }
                     Column(
                         Modifier
@@ -204,14 +224,14 @@ internal fun NudgeKindSheet(name: String, wakeUsed: Boolean, onPick: (NudgeKind)
                             .clickable(enabled = !off) { run++; onPick(k) }
                             .padding(vertical = 14.dp)
                             .graphicsLayer { alpha = if (off) 0.4f else 1f }
-                            .semantics { contentDescription = if (off) "${k.label}, again tomorrow" else k.label }
+                            .semantics { contentDescription = if (wait > 0) "${k.label}, not yet" else if (off) "${k.label}, again tomorrow" else k.label }
                             .testTag("nudge-kind-${k.id}"),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         KindEmoji(k, run, 28)
                         Spacer(Modifier.height(4.dp))
                         Text(k.label, style = HopTheme.type.label, color = c.text)
-                        if (off) Text("Tomorrow", style = HopTheme.type.caption, color = c.tertiary)
+                        if (wait <= 0 && off) Text("Tomorrow", style = HopTheme.type.caption, color = c.tertiary)
                     }
                 }
             }
@@ -220,20 +240,15 @@ internal fun NudgeKindSheet(name: String, wakeUsed: Boolean, onPick: (NudgeKind)
     }
 }
 
-/** Sends a nudge of [kind] with the usual feedback. */
+/** Sends a nudge of [kind] with the usual feedback; it finishes even if the caller leaves ([social.hop.service.NudgeCenter.nudge]). */
 @Composable
 internal fun rememberNudgeSender(): (feed: String, name: String, kind: NudgeKind) -> Unit {
     val container = LocalAppContainer.current
-    val scope = rememberCoroutineScope()
     val haptics = rememberHaptics()
     return remember(container) {
         { feed, name, kind ->
             haptics.send()
-            scope.launch {
-                runCatching { container.nudges.send(feed, kind) }
-                    .onSuccess { war -> container.toast(if (war >= 2) NudgeWar.label(war) else kind.myLine(name)) }
-                    .onFailure { e -> container.toast(e.friendly()) }
-            }
+            container.nudges.nudge(feed, name, kind)
         }
     }
 }

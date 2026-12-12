@@ -99,6 +99,10 @@ object NudgeRules {
     fun waitMs(now: Long, mine: Long?, theirs: Long?): Long =
         if (isReply(now, mine, theirs)) (if (mine == null) 0 else (mine + WAR_REPLY_GAP_MS - now).coerceAtLeast(0)) else waitMs(mine, now)
 
+    /** chat lane (#99): the same, from our nudges, oldest first ([nudgeMarks]). */
+    fun waitMs(now: Long, marks: List<NudgeMark>): Long =
+        waitMs(now, marks.lastOrNull { it.fromMe }?.ts, marks.lastOrNull { !it.fromMe }?.ts)
+
     /** Whole minutes, rounded up: "try again in 42 min". */
     fun waitMinutes(waitMs: Long): Long = (waitMs + 59_999) / 60_000
 
