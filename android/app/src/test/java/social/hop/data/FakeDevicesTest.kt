@@ -1,23 +1,43 @@
 package social.hop.data
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
+import org.junit.Before
 import org.junit.Test
+import social.hop.data.fake.FakeBackend
 import social.hop.data.fake.FakeDevices
 import social.hop.data.model.HopEvent
 import social.hop.data.model.HopException
 import social.hop.data.model.NodeConfig
 import social.hop.ui.settings.DevicesState
+import social.hop.ui.settings.DevicesViewModel
 
 /** multi-device (#126): the demo network's Devices flow. */
+@OptIn(ExperimentalCoroutinesApi::class)
 class FakeDevicesTest {
+    /** For the tests that drive [DevicesViewModel]; `runTest` shares this one's scheduler. */
+    private val dispatcher = StandardTestDispatcher()
+
+    @Before fun setUp() = Dispatchers.setMain(dispatcher)
+
+    @After fun tearDown() = Dispatchers.resetMain()
+
     private var now = 1_000_000L
     private fun devices(): Pair<FakeDevices, MutableList<HopEvent>> {
         val events = mutableListOf<HopEvent>()
@@ -159,6 +179,62 @@ class FakeDevicesTest {
         // The 30-day option still bites.
         d.deviceSession(linked.id, SessionChoice.days(30))
         assertEquals(linked.addedMs + 30 * FakeDevices.DAY_MS, d.devices().single { !it.isMain }.endsMs)
+    }
+
+    /** Raises the approval sheet the way the scan path does, and answers with the device on it. */
+    private fun TestScope.scanALaptop(vm: DevicesViewModel, code: String): String {
+        vm.startLink()
+        vm.startScan()
+        vm.onScanned(code)
+        vm.linkScanned()
+        advanceUntilIdle()
+        val ask = vm.state.value.ask
+        assertNotNull("the approval sheet is up", ask)
+        return ask!!.device
+    }
+
+    private fun assertSheetIsOnItsDefaults(vm: DevicesViewModel) {
+        val s = vm.state.value
+        assertEquals("the sheet is on \"Until I sign out\"", SessionChoice.FOREVER, s.session)
+        assertEquals("Until I sign out", s.session.label)
+        assertEquals("and on the last 3 months", LinkHistory.DAYS_90, s.history)
+    }
+
+    /**
+     * Every link starts the sheet on its defaults. A 30-day timer the user picked for a shared
+     * computer must not reach the next device they link, which never asked for one. Both
+     * directions pass through `startLink`, so asserting it there and on the scan path covers
+     * showing a code as well.
+     */
+    @Test
+    fun everyLinkStartsTheApprovalSheetOnItsDefaults() = runTest {
+        val vm = DevicesViewModel(FakeBackend({ now }, dispatcher = dispatcher, startOnboarded = true))
+
+        // A shared computer, signed out after 30 days.
+        val shared = scanALaptop(vm, "hopr1.${"q".repeat(88)}")
+        vm.setSession(SessionChoice.days(30))
+        vm.setHistory(LinkHistory.NONE)
+        vm.approve()
+        advanceUntilIdle()
+        assertEquals(
+            "the 30-day choice took",
+            now + 30 * FakeDevices.DAY_MS,
+            vm.state.value.devices.single { it.id == shared }.endsMs,
+        )
+
+        // The next link opens blank.
+        vm.startLink()
+        assertSheetIsOnItsDefaults(vm)
+        vm.startScan()
+        assertSheetIsOnItsDefaults(vm)
+
+        // And that is what the next device is linked with, untouched.
+        scanALaptop(vm, "hopr1.${"r".repeat(88)}")
+        vm.approve()
+        advanceUntilIdle()
+        val next = vm.state.value.devices.single { !it.isMain && it.id != shared }
+        assertEquals("no end time", null, next.endsMs)
+        assertEquals(SessionChoice.FOREVER, next.session)
     }
 
     @Test

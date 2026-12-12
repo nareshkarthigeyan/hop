@@ -122,9 +122,21 @@ class DevicesViewModel(private val backend: HopBackend, private val toast: (Stri
         }
     }
 
-    /** Offers both directions: scan the new device's code, or show one for it to read. */
+    /**
+     * Offers both directions: scan the new device's code, or show one for it to read. Every
+     * path to an approval sheet starts here, so a link starts from a blank sheet and keeps
+     * only what we know about the account. The choices come back to the defaults [DevicesState]
+     * declares, because a timer the user picked for a shared computer is not a timer they
+     * picked for the next device they link.
+     */
     fun startLink() = _state.update {
-        it.copy(step = LinkStep.CHOOSE, code = null, scanned = "", cameraDenied = false, ask = null, error = null)
+        DevicesState(
+            linked = it.linked,
+            devices = it.devices,
+            pending = it.pending,
+            sessionLeftMs = it.sessionLeftMs,
+            step = LinkStep.CHOOSE,
+        )
     }
 
     /** Shows a code for a new device to scan or type. */
