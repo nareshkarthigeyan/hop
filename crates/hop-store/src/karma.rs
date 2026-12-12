@@ -181,6 +181,21 @@ impl Tier {
         }
     }
 
+    /// The longest post this tier may write. Bronze keeps the limit every
+    /// node has always taken; the rest earn more room, up to
+    /// [`hop_proto::message::MAX_POST_CHARS_EXT`] at the top. Anything over
+    /// [`hop_proto::message::MAX_POST_CHARS`] rides the extension envelope,
+    /// so older nodes keep the message rather than break the chain.
+    pub fn post_limit(self) -> usize {
+        match self {
+            Tier::Bronze => hop_proto::message::MAX_POST_CHARS,
+            Tier::Silver => 750,
+            Tier::Gold => 1_000,
+            Tier::Platinum => 1_500,
+            Tier::Diamond => hop_proto::message::MAX_POST_CHARS_EXT,
+        }
+    }
+
     pub fn for_total(total: u64) -> Tier {
         Tier::ALL
             .into_iter()

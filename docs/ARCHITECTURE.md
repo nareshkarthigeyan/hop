@@ -624,7 +624,12 @@ fn cancel_group_join(group_id) / pending_group_joins()
 fn group_join_requests(group_id) / approve_group_join(group_id, feed) / decline_group_join(group_id, feed)
 fn set_group_public(group_id, public) / group_public(group_id) -> bool   // admins; lists the open link (makes one, with approval, if none)
 fn public_groups(limit) -> Vec<PublicGroupView>          // listed by friends and friends of friends, newest first
-fn popular_with_friends(limit) -> Vec<PopularPostView>   // posts friends liked or reposted this week, most friends first
+fn popular_with_friends(limit, refresh: bool) -> Vec<PopularPostView>   // posts friends liked or reposted lately, best first:
+                                                         // engagement weight halves each day, posts already shown step aside
+                                                         // for a day, close scores rotate every 15 min, and when friends are
+                                                         // quiet it widens to friends of friends at half weight.
+                                                         // refresh = a deliberate pull-to-refresh: steps past what is on
+                                                         // screen. A quiet reload returns the same list.
 fn friends_online() -> Vec<ProfileView>                  // friends connected to this phone now
 ```
 
@@ -646,7 +651,11 @@ in-app browser (http upgraded to https).
 fn karma(feed: String) -> KarmaView { feed, total: u64, tier: KarmaTier, breakdown: Vec<KarmaLine { kind: KarmaKind, count: u32, points: u64 }>,
                                       received_total: u64, today_points: u64, next_tier: Option<KarmaTier>, points_to_next: u64 }
 fn karma_many(feeds: Vec<String>) -> Vec<KarmaBrief { feed, total, tier }>   // lists; ≤ 500, in order, bad ids skipped; cached until the store changes
+fn my_post_limit() -> u32                 // longest post I may write, from my tier (the composer counts against it)
+fn post_limit_for(feed: String) -> u32    // the same for someone else, from the karma this phone can see
 KarmaTier = Bronze (0) | Silver (100) | Gold (500) | Platinum (2 000) | Diamond (10 000)
+Post length by tier: Bronze 500 | Silver 750 | Gold 1 000 | Platinum 1 500 | Diamond 2 000. Enforced on publish only;
+a receiver takes any post up to the one global limit (PROTOCOL.md, "Long posts").
 KarmaKind = TextPost | MediaPost | Reply | Like | Share | ActiveDay | Friend | ProfilePhoto | Name
           | LikeReceived | ReplyReceived | ShareReceived | InvitedFriend
 HopEvent gains KarmaChanged { total, previous, tier, previous_tier }   // my total moved (my action, or someone acted on my posts)

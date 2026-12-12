@@ -817,3 +817,39 @@ fn pruned_feeds_drop_their_firsts() {
     s.prune_feed(&b.pk()).unwrap();
     assert_eq!(line(&k(&s, &a), KarmaKind::Friend), (0, 0));
 }
+
+/// karma: how long a post each tier may write. Bronze keeps the limit every
+/// node has always taken, so nothing an existing account writes changes.
+#[test]
+fn each_tier_earns_more_room_to_write() {
+    use crate::karma::Tier;
+    use hop_proto::message::{MAX_POST_CHARS, MAX_POST_CHARS_EXT};
+
+    assert_eq!(Tier::Bronze.post_limit(), MAX_POST_CHARS);
+    assert_eq!(Tier::Silver.post_limit(), 750);
+    assert_eq!(Tier::Gold.post_limit(), 1_000);
+    assert_eq!(Tier::Platinum.post_limit(), 1_500);
+    assert_eq!(Tier::Diamond.post_limit(), MAX_POST_CHARS_EXT);
+
+    // It only ever grows, and never past the one limit every node enforces.
+    for pair in Tier::ALL.windows(2) {
+        assert!(
+            pair[0].post_limit() < pair[1].post_limit(),
+            "{:?} should give less room than {:?}",
+            pair[0],
+            pair[1]
+        );
+    }
+    assert!(
+        Tier::ALL
+            .iter()
+            .all(|t| t.post_limit() <= MAX_POST_CHARS_EXT)
+    );
+
+    // The tier a total lands in decides the room: 500 karma is Gold's 1,000.
+    assert_eq!(Tier::for_total(0).post_limit(), MAX_POST_CHARS);
+    assert_eq!(Tier::for_total(99).post_limit(), MAX_POST_CHARS);
+    assert_eq!(Tier::for_total(100).post_limit(), 750);
+    assert_eq!(Tier::for_total(500).post_limit(), 1_000);
+    assert_eq!(Tier::for_total(10_000).post_limit(), MAX_POST_CHARS_EXT);
+}

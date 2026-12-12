@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -194,7 +195,7 @@ fun PostRow(
                     )
                 }
                 Spacer(Modifier.height(3.dp))
-                if (post.text != "" || post.images.isEmpty()) PostBody(post.poll?.question ?: post.text, actions.mention, linkCard = post.wantsLinkCard) // feed: a poll shows its question
+                if (post.text != "" || post.images.isEmpty()) PostBody(post.poll?.question ?: post.text, actions.mention, linkCard = post.wantsLinkCard, fold = true) // feed: a poll shows its question
                 post.poll?.let { social.hop.ui.feed.PollCard(post, it) } // feed
                 if (post.images.isNotEmpty() && post.text != null) {
                     Spacer(Modifier.height(Space.s))
@@ -377,7 +378,7 @@ private fun PostHeader(author: Profile, ts: Long, post: Post, actions: PostActio
  * left out of it (links: the card stands for it).
  */
 @Composable
-fun PostBody(text: String?, onMention: (String) -> Unit, large: Boolean = false, linkCard: Boolean = false) {
+fun PostBody(text: String?, onMention: (String) -> Unit, large: Boolean = false, linkCard: Boolean = false, fold: Boolean = false) {
     val c = HopTheme.colors
     if (text == null) {
         Box(
@@ -396,17 +397,35 @@ fun PostBody(text: String?, onMention: (String) -> Unit, large: Boolean = false,
     val names = rememberMentionNames(text)
     val annotated = remember(shown, c, names) { linkify(shown, c.text, onMention, names) { nav.browser(it) } }
     if (shown.isNotEmpty() || cardUrl == null) {
+        // karma: a long post folds in a list, so one post can't take the page.
+        // Opening it is this row's own business, and it stays open while scrolled past.
+        var open by rememberSaveable(shown) { mutableStateOf(false) }
+        var longer by remember(shown) { mutableStateOf(false) }
         Text(
             annotated,
             style = if (large) HopTheme.type.bodyLarge else HopTheme.type.body,
             color = c.text,
+            maxLines = if (fold && !open) FOLD_LINES else Int.MAX_VALUE,
+            overflow = TextOverflow.Ellipsis,
+            onTextLayout = { if (it.hasVisualOverflow) longer = true },
         )
+        if (fold && !open && longer) {
+            Text(
+                "Show more",
+                style = HopTheme.type.callout,
+                color = c.secondary,
+                modifier = Modifier.padding(top = 2.dp).clickable { open = true }.testTag("post-show-more"),
+            )
+        }
     }
     if (cardUrl != null) {
         if (shown.isNotEmpty()) Spacer(Modifier.height(Space.s))
         LinkCard(cardUrl)
     }
 }
+
+/** karma: lines a long post shows in a list before "Show more". */
+private const val FOLD_LINES = 8
 
 /** links: one card per post, and only when nothing else (pictures, a poll, a quote) fills that space. */
 val Post.wantsLinkCard: Boolean get() = images.isEmpty() && poll == null && quote == null

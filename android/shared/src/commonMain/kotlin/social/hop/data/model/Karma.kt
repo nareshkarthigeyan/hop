@@ -18,8 +18,25 @@ enum class KarmaTier(val threshold: Long, val title: String) {
 
     val next: KarmaTier? get() = entries.getOrNull(ordinal + 1)
 
+    /**
+     * karma: the longest post this tier may write. Mirrors
+     * `hop_store::karma::Tier::post_limit`; Bronze keeps the limit every
+     * version of Hop has always taken.
+     */
+    val postLimit: Int get() = when (this) {
+        Bronze -> Limits.POST_MAX_CHARS
+        Silver -> 750
+        Gold -> 1_000
+        Platinum -> 1_500
+        Diamond -> Limits.POST_MAX_CHARS_TOP
+    }
+
     companion object {
         fun forTotal(total: Long): KarmaTier = entries.last { total >= it.threshold }
+
+        /** The next tier up with more room to write than [tier]; null at the top. */
+        fun moreRoomAfter(tier: KarmaTier): KarmaTier? =
+            entries.firstOrNull { it.ordinal > tier.ordinal && it.postLimit > tier.postLimit }
     }
 }
 
@@ -139,6 +156,16 @@ object KarmaMath {
         return "${exact(toNext(total), locale)} to ${next.title}"
     }
 
+    /**
+     * karma: what the composer says when someone runs out of room:
+     * "Reach Gold to write up to 1,000 characters". Null at the top tier,
+     * where there is no more room to earn.
+     */
+    fun roomHint(tier: KarmaTier, locale: Locale = Locale.getDefault()): String? {
+        val next = KarmaTier.moreRoomAfter(tier) ?: return null
+        return "Reach ${next.title} to write up to ${exact(next.postLimit.toLong(), locale)} characters"
+    }
+
     /** "+3" for a gain; "" for none; "−2" for a loss. */
     fun delta(d: Long): String = when {
         d > 0 -> "+${compact(d)}"
@@ -170,5 +197,6 @@ object KarmaRules {
         "Nothing counts for actions on your own posts. Unliking or deleting takes the points back.",
         "Days are UTC. Only public, signed actions count, so every phone adds up the same numbers from what it holds.",
         "Tiers: Bronze 0, Silver 100, Gold 500, Platinum 2,000, Diamond 10,000.",
+        "Higher tiers write longer posts: 500 characters at Bronze, 750 at Silver, 1,000 at Gold, 1,500 at Platinum and 2,000 at Diamond.",
     )
 }

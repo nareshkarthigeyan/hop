@@ -435,8 +435,13 @@ interface HopBackend : DeviceBackend { // multi-device (#126): Devices.kt
     /** Public groups listed by friends and friends of friends, newest first. */
     suspend fun publicGroups(limit: Int): List<PublicGroup> = emptyList()
 
-    /** profile (#97): posts friends liked or reposted this week, the most friends first. */
-    suspend fun popularWithFriends(limit: Int): List<social.hop.ui.discover.PopularPost> = emptyList()
+    /**
+     * profile (#97): posts friends liked or reposted lately, best first. Newer engagement weighs
+     * more, posts already put in front of me step aside, and close scores take turns. [refresh]
+     * marks a deliberate pull-to-refresh, which moves the list on instead of repeating it; a quiet
+     * reload leaves the page as it is.
+     */
+    suspend fun popularWithFriends(limit: Int, refresh: Boolean = false): List<social.hop.ui.discover.PopularPost> = emptyList()
 
     /** profile (#97): friends whose phones are connected to mine right now. */
     suspend fun friendsOnline(): List<social.hop.data.model.Profile> = emptyList()
@@ -611,6 +616,12 @@ interface HopBackend : DeviceBackend { // multi-device (#126): Devices.kt
 
     /** [feed]'s karma as computed on this phone (exact for me, partial for far feeds). */
     suspend fun karma(feed: FeedId): social.hop.data.model.Karma = social.hop.data.model.Karma.empty(feed)
+
+    /**
+     * karma: the longest post I may write right now. Grows with my karma tier, from
+     * [Limits.POST_MAX_CHARS] at Bronze to [Limits.POST_MAX_CHARS_TOP] at the top.
+     */
+    suspend fun myPostLimit(): Int = social.hop.data.model.Limits.POST_MAX_CHARS
 
     /** Totals and tiers for lists, in order; cheap (cached by the core). At most 500 feeds. */
     suspend fun karmaMany(feeds: List<FeedId>): List<social.hop.data.model.KarmaBrief> = emptyList()

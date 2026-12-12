@@ -36,6 +36,14 @@ impl Author {
         self.prev = Some(m.id);
         m
     }
+
+    /// The same, at a timestamp the test chooses (for anything time weighs).
+    fn next_at(&mut self, c: Content, ts: i64) -> Message {
+        self.seq += 1;
+        let m = Message::create(&self.id, self.seq, self.prev, ts, c).unwrap();
+        self.prev = Some(m.id);
+        m
+    }
 }
 
 /// Migration numbers are not contiguous on every branch; the newest wins.
@@ -1931,5 +1939,225 @@ fn leaving_keeps_the_chat_and_deleting_it_sticks() {
             .unwrap()
             .iter()
             .any(|i| i.text.as_deref() == Some("hello"))
+    );
+}
+
+// ---- profile (#97): "Popular with your friends" ------------------------------
+
+/// A fixed clock the tests read from, far enough in for a week to fit behind it.
+const NOW: i64 = 1_765_400_000_000;
+const HOUR: i64 = 60 * 60 * 1000;
+const DAY: i64 = 24 * HOUR;
+
+/// An author, a post of theirs, and friends who like it at a given time.
+struct Pop {
+    s: Store,
+    authors: Vec<Author>,
+}
+
+impl Pop {
+    fn new() -> Pop {
+        let (_me, s) = store();
+        Pop {
+            s,
+            authors: (0..8).map(|_| Author::new()).collect(),
+        }
+    }
+
+    /// The post `who` wrote, published `ago` before [`NOW`].
+    fn post_by(&mut self, who: usize, text: &str, ago: i64) -> Hash {
+        let m = self.authors[who].next_at(post(text), NOW - ago);
+        self.s.ingest(&m.raw).unwrap();
+        m.id
+    }
+
+    fn like(&mut self, who: usize, target: Hash, ago: i64) {
+        let m = self.authors[who].next_at(Content::Like { target }, NOW - ago);
+        self.s.ingest(&m.raw).unwrap();
+    }
+
+    fn pk(&self, who: usize) -> PublicKey {
+        self.authors[who].pk()
+    }
+
+    /// The running order, as texts, at `now`.
+    fn popular(&self, friends: &[usize], now: i64, limit: usize, refresh: bool) -> Vec<String> {
+        self.popular_wider(friends, &[], now, limit, refresh)
+    }
+
+    fn popular_wider(
+        &self,
+        friends: &[usize],
+        wider: &[usize],
+        now: i64,
+        limit: usize,
+        refresh: bool,
+    ) -> Vec<String> {
+        let f: Vec<_> = friends.iter().map(|i| self.pk(*i)).collect();
+        let w: Vec<_> = wider.iter().map(|i| self.pk(*i)).collect();
+        self.s
+            .popular_with(&self.s.me(), &f, &w, now, limit, refresh)
+            .unwrap()
+            .into_iter()
+            .map(|r| r.post.text.unwrap_or_default())
+            .collect()
+    }
+}
+
+#[test]
+fn popular_puts_fresh_engagement_above_an_older_pile() {
+    let mut p = Pop::new();
+    // Three friends liked "old" five days ago; two liked "new" an hour ago.
+    let old = p.post_by(0, "old", 6 * DAY);
+    let new = p.post_by(0, "new", 2 * HOUR);
+    for f in 1..=3 {
+        p.like(f, old, 5 * DAY);
+    }
+    for f in 4..=5 {
+        p.like(f, new, HOUR);
+    }
+    // Counting friends alone would put "old" first; the decay puts "new" there.
+    assert_eq!(p.popular(&[1, 2, 3, 4, 5], NOW, 10, false), ["new", "old"]);
+}
+
+#[test]
+fn popular_is_the_same_answer_for_the_same_clock_and_store() {
+    let mut p = Pop::new();
+    for i in 0..5 {
+        let id = p.post_by(0, &format!("p{i}"), HOUR);
+        p.like(1, id, HOUR);
+    }
+    let first = p.popular(&[1], NOW, 5, false);
+    // A quiet reload, over and over, leaves the page exactly as it was.
+    for _ in 0..4 {
+        assert_eq!(p.popular(&[1], NOW, 5, false), first);
+    }
+    assert_eq!(first.len(), 5);
+}
+
+#[test]
+fn popular_moves_on_when_the_reader_pulls_to_refresh() {
+    let mut p = Pop::new();
+    for i in 0..6 {
+        let id = p.post_by(0, &format!("p{i}"), HOUR);
+        p.like(1, id, HOUR);
+    }
+    let first = p.popular(&[1], NOW, 2, false);
+    // Pulling down steps past what is on screen.
+    let second = p.popular(&[1], NOW, 2, true);
+    assert_ne!(first, second, "a refresh deals a new hand");
+    assert!(
+        second.iter().all(|t| !first.contains(t)),
+        "{second:?} should not repeat {first:?}"
+    );
+    // Everything is shown once before anything comes round again.
+    let third = p.popular(&[1], NOW, 2, true);
+    assert!(
+        third
+            .iter()
+            .all(|t| !first.contains(t) && !second.contains(t))
+    );
+}
+
+#[test]
+fn popular_changes_as_time_passes() {
+    let mut p = Pop::new();
+    for i in 0..4 {
+        let id = p.post_by(0, &format!("p{i}"), HOUR);
+        p.like(1, id, HOUR);
+    }
+    let now = p.popular(&[1], NOW, 2, false);
+    // An hour on, what was on screen steps aside for what was behind it.
+    let later = p.popular(&[1], NOW + HOUR, 2, false);
+    assert!(
+        later.iter().all(|t| !now.contains(t)),
+        "{later:?} should not repeat {now:?}"
+    );
+    // A day later every showing is forgotten, so the best posts come back.
+    let much_later = p.popular(&[1], NOW + 3 * DAY, 2, false);
+    assert_eq!(much_later.len(), 2);
+}
+
+#[test]
+fn popular_leaves_out_what_i_liked_or_wrote_myself() {
+    let mut p = Pop::new();
+    let seen = p.post_by(0, "already liked", HOUR);
+    let fresh = p.post_by(0, "not yet", HOUR);
+    p.like(1, seen, HOUR);
+    p.like(1, fresh, HOUR);
+    // My own like on the first takes it out: I have read that one.
+    p.s.publish(Content::Like { target: seen }).unwrap();
+    assert_eq!(p.popular(&[1], NOW, 10, false), ["not yet"]);
+
+    // My own posts never show, however popular they are.
+    let mine = p.s.publish(post("mine")).unwrap();
+    p.like(1, mine.id, HOUR);
+    assert!(
+        !p.popular(&[1], NOW, 10, false)
+            .contains(&"mine".to_string())
+    );
+}
+
+#[test]
+fn popular_widens_to_friends_of_friends_when_friends_are_quiet() {
+    let mut p = Pop::new();
+    let quiet = p.post_by(0, "a friend liked", HOUR);
+    let wider = p.post_by(0, "a friend of a friend liked", HOUR);
+    p.like(1, quiet, HOUR);
+    p.like(5, wider, HOUR);
+
+    // Friend 1 alone fills one slot of three, so friends of friends join in,
+    // and a friend's like leads one of theirs, which counts for half.
+    assert_eq!(
+        p.popular_wider(&[1], &[5], NOW, 3, false),
+        ["a friend liked", "a friend of a friend liked"]
+    );
+
+    // Asked for only what the friend fills, there is nothing to widen for.
+    assert_eq!(
+        p.popular_wider(&[1], &[5], NOW + 3 * DAY, 1, false),
+        ["a friend liked"]
+    );
+}
+
+/// karma: a long post from someone else. A receiver holds to the one global
+/// limit, never to the author's tier: karma is a partial view of anyone far
+/// away, so judging an arriving post by a tier this phone computed would
+/// reject posts the author was entitled to write and stall their feed.
+#[test]
+fn a_long_post_arrives_whole_and_the_chain_carries_on() {
+    use hop_proto::message::{MAX_POST_CHARS, MAX_POST_CHARS_EXT};
+    let (_me, mut s) = store();
+    let mut b = Author::new();
+
+    let long = "e".repeat(MAX_POST_CHARS_EXT);
+    let m = b.next(post(&long));
+    s.ingest(&m.raw).unwrap();
+    // Stored as written: not cut short, not turned into anything else.
+    let stored = s.post(&m.id).unwrap().expect("the long post is stored");
+    assert_eq!(stored.text.as_deref(), Some(long.as_str()));
+    assert_eq!(stored.text.unwrap().chars().count(), MAX_POST_CHARS_EXT);
+
+    // And the feed carries on through it: the next message still lands.
+    let after = b.next(post("after the long one"));
+    s.ingest(&after.raw).unwrap();
+    assert_eq!(s.head(&b.pk()).unwrap().unwrap().0, 2);
+
+    // One over the global limit is not a message at all, so nothing to ingest.
+    assert!(Message::create(&b.id, 1, None, 1, post(&"f".repeat(MAX_POST_CHARS_EXT + 1))).is_err());
+
+    // A post at the old limit still goes out as plain 0.1 content.
+    let mut c = Author::new();
+    let plain = c.next(post(&"g".repeat(MAX_POST_CHARS)));
+    s.ingest(&plain.raw).unwrap();
+    assert_eq!(
+        s.post(&plain.id)
+            .unwrap()
+            .unwrap()
+            .text
+            .unwrap()
+            .chars()
+            .count(),
+        MAX_POST_CHARS
     );
 }

@@ -127,6 +127,28 @@ object AroundYou {
     /** Too little around to fill the page: show the mascot and what to do. */
     fun isSparse(friends: Int, sections: Int): Boolean = friends < 2 && sections < 2
 
+    /** How many person cards "People you may know" shows at once. */
+    const val PEOPLE_CARDS = 10
+
+    /** How long an X on "People you may know" keeps it quiet, even once new people turn up. */
+    const val PEOPLE_QUIET_MS = 7L * 24 * 60 * 60 * 1000
+
+    /**
+     * The person cards to show: everyone suggested that I haven't put away. Putting a card away is
+     * remembered, so the ones behind it move up rather than the same faces coming back.
+     */
+    fun peopleToShow(suggestions: List<Suggestion>, away: Set<String>, max: Int = PEOPLE_CARDS): List<Suggestion> =
+        suggestions.filter { it.person.feed !in away }.take(max)
+
+    /**
+     * Does "People you may know" show at all? Only with a card left to show, and not while an X on
+     * the whole section is still fresh: a week of quiet, after which it takes a face I have never
+     * put away to bring it back. [toShow] comes from [peopleToShow], so clearing every card hides
+     * the section, header and all.
+     */
+    fun showPeople(toShow: List<Suggestion>, hiddenAt: Long, now: Long): Boolean =
+        toShow.isNotEmpty() && (hiddenAt <= 0L || now - hiddenAt >= PEOPLE_QUIET_MS)
+
     /** Under "Online now". */
     fun onlineLine(n: Int): String = if (n == 1) "1 friend is connected to you right now." else "$n friends are connected to you right now."
 

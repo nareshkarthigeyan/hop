@@ -12,7 +12,15 @@ use crate::keys::{Hash, Identity, MsgId, PublicKey, Signature};
 
 pub const MESSAGE_VERSION: u8 = 1;
 pub const MAX_MESSAGE_SIZE: usize = 16 * 1024;
+/// The longest post a 0.1 node accepts as plain wire content. Frozen: raising
+/// it would make new posts invalid for every node already out there, and a
+/// rejected message breaks the author's chain for that reader.
 pub const MAX_POST_CHARS: usize = 500;
+/// The longest post of all, carried in an extension envelope (karma tiers let
+/// an author write up to their own limit, at most this). A node that does not
+/// know this limit leaves the message an opaque `Dm`: it keeps and relays it,
+/// so the chain holds and only the rendering is lost.
+pub const MAX_POST_CHARS_EXT: usize = 2000;
 pub const MAX_DM_CHARS: usize = 2000;
 pub const MAX_DISPLAY_NAME_CHARS: usize = 50;
 pub const MAX_BIO_CHARS: usize = 300;
@@ -702,7 +710,9 @@ impl Content {
                 quote,
                 images,
             } => {
-                if chars(text) > MAX_POST_CHARS {
+                // The content limit is the long one: anything over the 0.1
+                // limit rides the extension envelope (see `to_wire`).
+                if chars(text) > MAX_POST_CHARS_EXT {
                     return Err(ProtoError::Invalid("post too long".into()));
                 }
                 if text.trim().is_empty() && quote.is_none() && images.is_empty() {
@@ -800,7 +810,10 @@ impl Content {
                 quote,
                 images,
             } => {
-                if images.is_empty() {
+                // A plain, short post stays plain wire content, which every
+                // node back to 0.1 reads. Images, or a post longer than 0.1
+                // accepts, ride the extension envelope instead.
+                if images.is_empty() && chars(&text) <= MAX_POST_CHARS {
                     WireContent::Post {
                         text,
                         reply_to,
@@ -1416,7 +1429,13 @@ mod tests {
     #[test]
     fn limits() {
         let id = Identity::generate();
-        assert!(Message::create(&id, 1, None, 1, post(&"a".repeat(501))).is_err());
+        // karma: past 500 a post rides the extension envelope, so it is made, not refused;
+        // MAX_POST_CHARS_EXT is where every node stops, whatever the author's tier.
+        assert!(Message::create(&id, 1, None, 1, post(&"a".repeat(501))).is_ok());
+        assert!(Message::create(&id, 1, None, 1, post(&"é".repeat(MAX_POST_CHARS_EXT))).is_ok());
+        assert!(
+            Message::create(&id, 1, None, 1, post(&"a".repeat(MAX_POST_CHARS_EXT + 1))).is_err()
+        );
         assert!(Message::create(&id, 1, None, 1, post(&"é".repeat(500))).is_ok());
         assert!(Message::create(&id, 1, None, 1, post("   ")).is_err());
         assert!(Message::create(&id, 1, None, 1, post("a\0b")).is_err());

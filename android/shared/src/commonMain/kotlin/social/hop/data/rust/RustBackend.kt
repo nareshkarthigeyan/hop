@@ -393,6 +393,7 @@ class RustBackend(
     }
 
     override suspend fun karma(feed: FeedId): social.hop.data.model.Karma = call { RustKarma.karma(this, feed) }
+    override suspend fun myPostLimit(): Int = call { myPostLimit().toInt() }
     override suspend fun karmaMany(feeds: List<FeedId>): List<social.hop.data.model.KarmaBrief> =
         if (feeds.isEmpty()) emptyList() else call { RustKarma.karmaMany(this, feeds) }
 
@@ -458,8 +459,8 @@ class RustBackend(
     override suspend fun declineGroupJoin(groupId: String, feed: FeedId) = call { declineGroupJoin(groupId, feed) }
     override suspend fun groupPublic(groupId: String) = call { groupPublic(groupId) }
     override suspend fun setGroupPublic(groupId: String, public: Boolean) = call { setGroupPublic(groupId, public) }
-    override suspend fun popularWithFriends(limit: Int) = call {
-        popularWithFriends(limit.coerceAtLeast(0).toUInt()).map { p ->
+    override suspend fun popularWithFriends(limit: Int, refresh: Boolean) = call {
+        popularWithFriends(limit.coerceAtLeast(0).toUInt(), refresh).map { p ->
             social.hop.ui.discover.PopularPost(p.post.toApp(), p.likedBy.map { it.toApp() }, p.repostedBy.map { it.toApp() })
         }
     }

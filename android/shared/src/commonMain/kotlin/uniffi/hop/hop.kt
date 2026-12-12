@@ -1075,6 +1075,10 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_karma_many(
     ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_my_post_limit(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_post_limit_for(
+    ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_link_health(
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_network_changed(
@@ -1557,6 +1561,10 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_hop_core_fn_method_hopnode_karma_many(`ptr`: Long,`feeds`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_hop_core_fn_method_hopnode_my_post_limit(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): Int
+    external fun uniffi_hop_core_fn_method_hopnode_post_limit_for(`ptr`: Long,`feed`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Int
     external fun uniffi_hop_core_fn_method_hopnode_link_health(`ptr`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_hop_core_fn_method_hopnode_network_changed(`ptr`: Long,uniffi_out_err: Pointer, 
@@ -1657,7 +1665,7 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_hop_core_fn_method_hopnode_group_public(`ptr`: Long,`groupId`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Byte
-    external fun uniffi_hop_core_fn_method_hopnode_popular_with_friends(`ptr`: Long,`limit`: Int,uniffi_out_err: Pointer, 
+    external fun uniffi_hop_core_fn_method_hopnode_popular_with_friends(`ptr`: Long,`limit`: Int,`refresh`: Byte,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_hop_core_fn_method_hopnode_public_groups(`ptr`: Long,`limit`: Int,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
@@ -2265,6 +2273,12 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_hop_core_checksum_method_hopnode_karma_many() and 0xFFFF) != 25254) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_my_post_limit() and 0xFFFF) != 54854) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_post_limit_for() and 0xFFFF) != 49689) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_link_health() and 0xFFFF) != 18989) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -2415,7 +2429,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_hop_core_checksum_method_hopnode_group_public() and 0xFFFF) != 50640) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_hop_core_checksum_method_hopnode_popular_with_friends() and 0xFFFF) != 26617) {
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_popular_with_friends() and 0xFFFF) != 15597) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_public_groups() and 0xFFFF) != 13682) {
@@ -3810,6 +3824,19 @@ public interface HopNodeInterface {
     fun `karmaMany`(`feeds`: List<kotlin.String>): List<KarmaBrief>
     
     /**
+     * Kotlin: `myPostLimit`. The longest post I may write right now, which
+     * grows with my karma tier (Bronze keeps the limit every node has always
+     * taken, Diamond writes the longest). The composer counts against this.
+     */
+    fun `myPostLimit`(): kotlin.UInt
+    
+    /**
+     * Kotlin: `postLimitOf`. The same for someone else, from the karma this
+     * phone can see. Used to show a post the way its author wrote it.
+     */
+    fun `postLimitFor`(`feed`: kotlin.String): kotlin.UInt
+    
+    /**
      * Relay and peer connections right now; None when networking is stopped.
      */
     fun `linkHealth`(): LinkHealth?
@@ -4008,11 +4035,17 @@ public interface HopNodeInterface {
     fun `groupPublic`(`groupId`: kotlin.String): kotlin.Boolean
     
     /**
-     * profile (#97): posts my friends liked or reposted this week, the most
-     * friends first. Not my own posts, not replies; blocked people are left
+     * profile (#97): posts my friends liked or reposted lately, best first.
+     * Newer engagement weighs more, what I have already been shown weighs
+     * less, and posts that score about the same take turns. With my friends
+     * quiet, friends of friends join in at a lower weight. Not my own posts,
+     * not replies, nothing I liked or reposted myself; blocked people are left
      * out, as likers and as authors.
+     *
+     * `refresh` says this is a deliberate pull-to-refresh rather than a quiet
+     * reload: it moves the list on instead of repeating it.
      */
-    fun `popularWithFriends`(`limit`: kotlin.UInt): List<PopularPostView>
+    fun `popularWithFriends`(`limit`: kotlin.UInt, `refresh`: kotlin.Boolean): List<PopularPostView>
     
     /**
      * profile (#97): public groups listed by people around me (friends and
@@ -6591,6 +6624,44 @@ open class HopNode: Disposable, AutoCloseable, HopNodeInterface
 
     
     /**
+     * Kotlin: `myPostLimit`. The longest post I may write right now, which
+     * grows with my karma tier (Bronze keeps the limit every node has always
+     * taken, Diamond writes the longest). The composer counts against this.
+     */
+    @Throws(HopException::class)override fun `myPostLimit`(): kotlin.UInt {
+            return FfiConverterUInt.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_my_post_limit(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Kotlin: `postLimitOf`. The same for someone else, from the karma this
+     * phone can see. Used to show a post the way its author wrote it.
+     */
+    @Throws(HopException::class)override fun `postLimitFor`(`feed`: kotlin.String): kotlin.UInt {
+            return FfiConverterUInt.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_post_limit_for(
+        it,
+        
+        FfiConverterString.lower(`feed`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * Relay and peer connections right now; None when networking is stopped.
      */override fun `linkHealth`(): LinkHealth? {
             return FfiConverterOptionalTypeLinkHealth.lift(
@@ -7418,18 +7489,25 @@ open class HopNode: Disposable, AutoCloseable, HopNodeInterface
 
     
     /**
-     * profile (#97): posts my friends liked or reposted this week, the most
-     * friends first. Not my own posts, not replies; blocked people are left
+     * profile (#97): posts my friends liked or reposted lately, best first.
+     * Newer engagement weighs more, what I have already been shown weighs
+     * less, and posts that score about the same take turns. With my friends
+     * quiet, friends of friends join in at a lower weight. Not my own posts,
+     * not replies, nothing I liked or reposted myself; blocked people are left
      * out, as likers and as authors.
+     *
+     * `refresh` says this is a deliberate pull-to-refresh rather than a quiet
+     * reload: it moves the list on instead of repeating it.
      */
-    @Throws(HopException::class)override fun `popularWithFriends`(`limit`: kotlin.UInt): List<PopularPostView> {
+    @Throws(HopException::class)override fun `popularWithFriends`(`limit`: kotlin.UInt, `refresh`: kotlin.Boolean): List<PopularPostView> {
             return FfiConverterSequenceTypePopularPostView.lift(
     callWithHandle {
     uniffiRustCallWithError(HopException) { _status ->
     UniffiLib.uniffi_hop_core_fn_method_hopnode_popular_with_friends(
         it,
         
-        FfiConverterUInt.lower(`limit`),_status)
+        FfiConverterUInt.lower(`limit`),
+        FfiConverterBoolean.lower(`refresh`),_status)
 }
     }
     )

@@ -197,9 +197,9 @@ internal fun MediaComposer(
                 )
             }
             val len = field.text.trim().hopLength()
-            if (len > Limits.POST_MAX_CHARS * 0.8) {
+            if (len > state.limit * 0.8) {
                 Box(Modifier.fillMaxWidth().padding(end = Space.page, bottom = Space.s), contentAlignment = Alignment.CenterEnd) {
-                    CharacterRing(len, Limits.POST_MAX_CHARS)
+                    CharacterRing(len, state.limit)
                 }
             }
             Hairline()

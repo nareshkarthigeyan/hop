@@ -40,13 +40,13 @@ class DesktopShots {
         return container to backend
     }
 
-    private fun screen(name: String, route: String? = null, width: Int = W, onboarded: Boolean = true, consented: Boolean = onboarded, then: ((AppContainer, FakeBackend) -> Unit)? = null, pick: ((FakeBackend) -> String)? = null) {
+    private fun screen(name: String, route: String? = null, width: Int = W, height: Int = H, onboarded: Boolean = true, consented: Boolean = onboarded, then: ((AppContainer, FakeBackend) -> Unit)? = null, pick: ((FakeBackend) -> String)? = null) {
         for (dark in listOf(false, true)) {
             val (container, backend) = app(dark, onboarded, consented)
             val link = pick?.invoke(backend) ?: route
             // Deep links to Invite open only with an invite pending (an empty one: no code typed).
             if (link == Routes.INVITE) container.pendingInvite.value = ""
-            Headless.shot("desktop-$name-${if (dark) "dark" else "light"}", width, H, then = then?.let { t -> { t(container, backend) } }) {
+            Headless.shot("desktop-$name-${if (dark) "dark" else "light"}", width, height, then = then?.let { t -> { t(container, backend) } }) {
                 CompositionLocalProvider(LocalPlatformContext provides container.context!!) {
                     HopRoot(container, deepLink = link, reducedMotion = true, frame = RootFrame.Desktop)
                 }
@@ -56,6 +56,16 @@ class DesktopShots {
 
     @Test fun home() = screen("home")
     @Test fun discover() = screen("discover", Routes.DISCOVER)
+    /**
+     * profile (#97): "People you may know" on the desktop, where it sits below the fold, so the
+     * window is tall enough to hold it. The second shot is after the X: the section goes, heading
+     * and all, and what follows moves up.
+     */
+    @Test fun discoverPeople() = screen("discover-people", Routes.DISCOVER, height = 2200)
+
+    @Test fun discoverPeopleHidden() =
+        screen("discover-people-hidden", Routes.DISCOVER, height = 2200, then = { c, _ -> c.feedLocal.hidePeopleSection(emptyList(), now) })
+
     @Test fun notifications() = screen("notifications", Routes.NOTIFICATIONS)
     @Test fun messages() = screen("messages", Routes.MESSAGES)
     @Test fun me() = screen("me", Routes.ME)

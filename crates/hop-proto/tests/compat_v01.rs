@@ -835,3 +835,73 @@ fn every_v04_chat_message_is_accepted_by_v01_as_opaque_content() {
         }
     }
 }
+
+/// karma: posts longer than the 0.1 limit.
+///
+/// The 0.1 `Post` limit is frozen, so a long post goes out in an extension
+/// envelope instead, the way a post with images already does. Every node out
+/// there keeps it as an opaque `Dm`, relays it and links the chain through it;
+/// only the rendering is lost, and only on nodes that do not know the limit.
+#[test]
+fn a_long_post_stays_opaque_on_old_nodes_and_keeps_the_chain() {
+    use hop_proto::message::{MAX_POST_CHARS, MAX_POST_CHARS_EXT};
+    let id = Identity::generate();
+
+    // A post at the old limit is still plain 0.1 content: nothing changes.
+    let short = "c".repeat(MAX_POST_CHARS);
+    let m = Message::create(&id, 1, None, 1, Content::post(&short, None, None, None)).unwrap();
+    assert!(matches!(
+        v01::decode(&m.raw).unwrap().content,
+        v01::Content::Post { .. }
+    ));
+
+    let mut prev = Some(m.id);
+    for (i, text) in [
+        "a".repeat(MAX_POST_CHARS + 1),
+        "é".repeat(MAX_POST_CHARS_EXT),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let seq = i as u64 + 2;
+        let c = Content::post(&text, None, None, None);
+        let m = Message::create(&id, seq, prev, 10 + i as i64, c.clone()).unwrap();
+        assert!(m.raw.len() <= v01::MAX_MESSAGE_SIZE);
+
+        // 0.1 takes it as an opaque Dm: same id, same seq, chain link intact.
+        let old = v01::decode(&m.raw).expect("0.1 accepts a long post");
+        assert_eq!(old.id, m.id);
+        assert_eq!(old.seq, seq);
+        let envelope = match old.content {
+            v01::Content::Dm { envelope } => envelope,
+            other => panic!("expected an opaque Dm on 0.1, got {other:?}"),
+        };
+        assert!(envelope.len() <= MAX_ENVELOPE_BYTES);
+
+        // A 0.2-to-0.9 node reads the envelope as an `Ext::Post`, then applies
+        // its own limit. The text is over it, so its `Content::validate` says
+        // no, `from_ext` returns nothing, and the message stays the opaque
+        // `Dm` it already accepted. Nothing is rejected: `from_ext` returns an
+        // Option, not an error, so decoding never fails over this.
+        match v03::read_ext(&envelope) {
+            Some(v03::Ext::Post {
+                text: t, images, ..
+            }) => {
+                assert!(images.is_empty());
+                assert!(
+                    t.chars().count() > MAX_POST_CHARS,
+                    "an old node judges it too long and keeps it opaque"
+                );
+            }
+            other => panic!("expected an Ext::Post body, got {other:?}"),
+        }
+
+        // This version reads it back as the post the author wrote.
+        assert_eq!(Message::decode(&m.raw).unwrap().content, c);
+        prev = Some(m.id);
+    }
+
+    // Past the global limit nothing is published at all.
+    let too_long = "d".repeat(MAX_POST_CHARS_EXT + 1);
+    assert!(Message::create(&id, 1, None, 1, Content::post(&too_long, None, None, None)).is_err());
+}
