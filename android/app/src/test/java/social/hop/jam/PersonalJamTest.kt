@@ -183,6 +183,20 @@ class PersonalJamTest {
     }
 
     @Test
+    fun myJamFriendsCantJoinOffersRejoinOnHomeAsOnDiscover() = runTest {
+        val b = backend(testScheduler)
+        val me = b.me().feed
+        val maya = b.feedOf("maya")
+        // My Jam, friends can't join it, Maya still in it (I left): I can go back in.
+        b.simulateFriendJam(me, "Mine", JamTrackInput("CCHdMIEGaaM", "Get Lucky", "Daft Punk"), others = listOf(maya), canJoin = false)
+        val home = b.friendsJams().single()
+        val discover = LiveJams.read(b, 1_000_000L).single()
+        assertEquals("Rejoin", social.hop.ui.discover.LiveNowCopy.action(discover))
+        assertEquals("Rejoin", FriendJamCopy.action(home))
+        assertEquals(home.room, b.jamJoinFriend(me).room)
+    }
+
+    @Test
     fun liveJamsListMyOwnGroupAndChatJams() = runTest {
         val b = backend(testScheduler)
         val maya = b.feedOf("maya")
