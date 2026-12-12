@@ -215,7 +215,8 @@ class JamManager(
                     is HopEvent.JamChanged -> onChanged(e.jam)
                     is HopEvent.JamChat -> heard(e.line)
                     is HopEvent.JamAction -> if (_jam.value != null) note(JamActivity.of(e.action))
-                    is HopEvent.JamEnded -> { onEnded(e.chat, e.reason); refreshFriends() }
+                    // Only the room shown: the end of one left earlier can arrive after the next began.
+                    is HopEvent.JamEnded -> { if (e.room == _jam.value?.room) onEnded(e.chat, e.reason); refreshFriends() }
                     is HopEvent.FriendsJamsChanged -> refreshFriends()
                     is HopEvent.JamInvited -> ring(JamRinging(e.chat, e.messageId, e.from, e.title))
                     else -> Unit
