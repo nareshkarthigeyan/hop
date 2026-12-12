@@ -239,7 +239,7 @@ fun GroupInviteScreen(id: String) {
                 } else {
                     val url = GroupLinks.link(link.code)
                     Column(Modifier.fillMaxWidth().padding(top = Space.xl, bottom = Space.l), horizontalAlignment = Alignment.CenterHorizontally) {
-                        QrCode(url, Modifier.size(208.dp).testTag("invite-qr"))
+                        QrCode(url, "Group invite QR code", Modifier.size(208.dp).testTag("invite-qr"))
                         Spacer(Modifier.height(Space.m))
                         // The whole address, cut to one line on screen.
                         Text(

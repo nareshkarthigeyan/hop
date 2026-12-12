@@ -174,7 +174,7 @@ fun InviteScreen() {
             ) {
                 val code = state.code
                 when {
-                    code != null -> QrCode(InviteQr.content(code), Modifier.fillMaxSize().testTag("invite-qr")) // growth: the link, so camera apps open Hop
+                    code != null -> QrCode(InviteQr.content(code), "Invite QR code", Modifier.fillMaxSize().testTag("invite-qr")) // growth: the link, so camera apps open Hop
                     state.error != null -> Text(state.error!!, style = HopTheme.type.callout, color = c.secondary, textAlign = TextAlign.Center)
                     else -> HopLoader()
                 }
@@ -230,6 +230,7 @@ fun AcceptInviteForm(
     // growth: camera permission is asked for here, so a refusal gets an explanation and a way out.
     var cameraDenied by remember { mutableStateOf(false) }
     val scan = rememberInviteScanner(
+        prompt = "Point at a friend's Hop invite code",
         onScanned = { scanned ->
             // Not a Hop code: still try it, so the core explains what's wrong with it.
             val code = InviteCodes.find(scanned)
@@ -277,22 +278,26 @@ fun AcceptInviteForm(
 }
 
 /**
- * The invite QR scanner with its camera permission: returns what to call to scan.
- * [onScanned] gets the raw text; [onCameraDenied] reports whether the camera was refused.
+ * The QR scanner with its camera permission: returns what to call to scan.
+ * [prompt] is what the camera overlay tells the person to point at; [onScanned] gets the raw
+ * text; [onCameraDenied] reports whether the camera was refused.
  */
 @Composable
-expect fun rememberInviteScanner(onScanned: (String) -> Unit, onCameraDenied: (Boolean) -> Unit = {}) : () -> Unit
+expect fun rememberInviteScanner(prompt: String, onScanned: (String) -> Unit, onCameraDenied: (Boolean) -> Unit = {}) : () -> Unit
 
 
-/** A QR code drawn with soft modules and rounded finder patterns, the Hop mark in the centre. */
+/**
+ * A QR code drawn with soft modules and rounded finder patterns, the Hop mark in the centre.
+ * [label] is what a screen reader says it is, so each code says what it holds.
+ */
 @Composable
-fun QrCode(text: String, modifier: Modifier = Modifier) {
+fun QrCode(text: String, label: String, modifier: Modifier = Modifier) {
     val c = HopTheme.colors
     val matrix = remember(text) { InviteQr.encode(text) }
     // QR codes must stay dark-on-light to scan reliably, so the plate is always paper.
     val ink = social.hop.ui.theme.Fixed.QrInk
     val paper = social.hop.ui.theme.Fixed.QrPaper
-    Box(modifier.semantics { contentDescription = "Invite QR code" }, contentAlignment = Alignment.Center) {
+    Box(modifier.semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
         Canvas(
             Modifier
                 .fillMaxSize()
@@ -350,7 +355,7 @@ internal fun CameraDeniedNote(onOpenSettings: () -> Unit) {
     val c = HopTheme.colors
     Column(Modifier.fillMaxWidth().padding(top = Space.s).testTag("invite-camera-denied")) {
         Text(
-            "Hop needs the camera to scan a code. You can paste the invite instead, or allow the camera in Settings.",
+            "Hop needs the camera to scan a code. You can paste the code instead, or allow the camera in Settings.",
             style = HopTheme.type.caption,
             color = c.secondary,
         )

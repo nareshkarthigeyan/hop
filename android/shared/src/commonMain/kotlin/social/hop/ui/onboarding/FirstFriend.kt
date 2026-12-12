@@ -86,6 +86,7 @@ internal fun FirstFriendStep(state: OnboardingState, vm: OnboardingViewModel) {
     val reduced = HopTheme.reducedMotion
     var cameraDenied by remember { mutableStateOf(false) }
     val scan = rememberInviteScanner(
+        prompt = "Point at a friend's Hop invite code",
         onScanned = { text ->
             val code = InviteCodes.find(text)
             if (code == null) haptics.reject() else haptics.tick()
@@ -237,7 +238,7 @@ private fun MyCode(state: OnboardingState, onShare: (String) -> Unit, onOther: (
         ) {
             val code = state.myCode
             when {
-                code != null -> QrCode(InviteQr.content(code), Modifier.fillMaxSize().testTag("invite-qr"))
+                code != null -> QrCode(InviteQr.content(code), "Invite QR code", Modifier.fillMaxSize().testTag("invite-qr"))
                 state.myCodeError != null -> Text(state.myCodeError, style = HopTheme.type.callout, color = c.secondary, textAlign = TextAlign.Center)
                 else -> HopLoader()
             }

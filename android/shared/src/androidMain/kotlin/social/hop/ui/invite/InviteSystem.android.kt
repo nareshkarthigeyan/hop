@@ -18,12 +18,14 @@ import com.journeyapps.barcodescanner.ScanOptions
 
 
 /**
- * The invite QR scanner with its camera permission: returns what to call to scan.
- * [onScanned] gets the raw text; [onCameraDenied] reports whether the camera was refused.
+ * The QR scanner with its camera permission: returns what to call to scan.
+ * [prompt] is what the camera overlay tells the person to point at; [onScanned] gets the raw
+ * text; [onCameraDenied] reports whether the camera was refused.
  */
 @Composable
-actual fun rememberInviteScanner(onScanned: (String) -> Unit, onCameraDenied: (Boolean) -> Unit): () -> Unit {
+actual fun rememberInviteScanner(prompt: String, onScanned: (String) -> Unit, onCameraDenied: (Boolean) -> Unit): () -> Unit {
     val context = LocalContext.current
+    val words by androidx.compose.runtime.rememberUpdatedState(prompt)
     val scanned by androidx.compose.runtime.rememberUpdatedState(onScanned)
     val denied by androidx.compose.runtime.rememberUpdatedState(onCameraDenied)
     val scan = rememberLauncherForActivityResult(ScanContract()) { result ->
@@ -35,7 +37,7 @@ actual fun rememberInviteScanner(onScanned: (String) -> Unit, onCameraDenied: (B
     fun launchScan() = scan.launch(
         ScanOptions()
             .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-            .setPrompt("Point at a friend's Hop invite code")
+            .setPrompt(words)
             .setBeepEnabled(false)
             .setOrientationLocked(true),
     )
