@@ -817,6 +817,8 @@ internal object IntegrityCheckingUniffiLib {
     }
 
     internal fun ensureInitialized() = Unit
+    external fun uniffi_hop_core_checksum_func_link_cancel(
+    ): Int
     external fun uniffi_hop_core_checksum_func_link_prepare(
     ): Int
     external fun uniffi_hop_core_checksum_func_link_request_code(
@@ -1727,6 +1729,8 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_hop_core_fn_init_callback_vtable_hoplistener(`vtable`: UniffiVTableCallbackInterfaceHopListener,
     ): Unit
+    external fun uniffi_hop_core_fn_func_link_cancel(`dataDir`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
     external fun uniffi_hop_core_fn_func_link_prepare(`dataDir`: RustBuffer.ByValue,`code`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_hop_core_fn_func_link_request_code(`dataDir`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -1858,6 +1862,9 @@ private fun uniffiCheckContractApiVersion(lib: IntegrityCheckingUniffiLib) {
 }
 @Suppress("UNUSED_PARAMETER")
 private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
+    if ((lib.uniffi_hop_core_checksum_func_link_cancel() and 0xFFFF) != 57730) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_hop_core_checksum_func_link_prepare() and 0xFFFF) != 11408) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -2506,7 +2513,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_hop_core_checksum_constructor_hopnode_link() and 0xFFFF) != 17697) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_hop_core_checksum_constructor_hopnode_link_awaiting() and 0xFFFF) != 57874) {
+    if ((lib.uniffi_hop_core_checksum_constructor_hopnode_link_awaiting() and 0xFFFF) != 10579) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_constructor_hopnode_open() and 0xFFFF) != 63211) {
@@ -8038,7 +8045,9 @@ open class HopNode: Disposable, AutoCloseable, HopNodeInterface
     /**
      * Links this empty app to an account by being scanned instead of scanning: shows a
      * request code (see [`link_request_code`]), waits to be dialed by a main device that
-     * scans it, then returns the node (not started). Blocks until linked or `wait_ms` is up.
+     * scans it, then returns the node (not started). Blocks until linked, until `wait_ms` is
+     * up, or until [`link_cancel`] stops it, which is how a screen with a ten-minute code on
+     * it gets its caller's thread back.
      */
     @Throws(HopException::class) fun `linkAwaiting`(`dataDir`: kotlin.String, `name`: kotlin.String, `kind`: kotlin.UByte, `waitMs`: kotlin.Long, `config`: NodeConfig, `watcher`: LinkWatcher): HopNode {
             return FfiConverterTypeHopNode.lift(
@@ -16658,6 +16667,25 @@ public object FfiConverterSequenceTypePublicGroupView: FfiConverterRustBuffer<Li
         }
     }
 }
+        /**
+         * Stops the [`HopNode::link_awaiting`] on this data directory, if one is waiting, and does
+         * nothing if none is. The wait comes back within a second or so.
+         *
+         * The screen showing a request code calls this when it goes away or switches to a pasted
+         * code, because the wait holds the lock that opens a node until it returns. A free function,
+         * and one that takes no lock the wait itself holds, for that reason: anything it could block
+         * on, the waiting call is already holding.
+         */ fun `linkCancel`(`dataDir`: kotlin.String)
+        = 
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_hop_core_fn_func_link_cancel(
+    
+        
+        FfiConverterString.lower(`dataDir`),_status)
+}
+    
+    
+
         /**
          * Prepares this data directory to link to the account in `code`: creates the device key
          * (kept until linking succeeds) and returns the confirmation digits to compare with the
