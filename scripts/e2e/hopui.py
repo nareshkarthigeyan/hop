@@ -138,10 +138,22 @@ class Device:
     CONSENT_TAGS = ["consent-responsible", "consent-decent", "consent-deleting", "consent-words", "consent-warranty"]
 
     def pass_theme(self, timeout=30, palette=None, mode=None):
-        """The theme step after "Get started": skip the tour, then keep the theme as it is
-        (or tap palette-<palette> and theme-<mode> first) and continue."""
-        self.tap(tag="theme-tour-choose", timeout=timeout)
-        self.wait(tag="theme-pick", timeout=timeout)
+        """The theme step after "Get started": skip the tour (it plays by itself for about ten
+        seconds, so it may have reached the pick already), then keep the theme as it is (or tap
+        palette-<palette> and theme-<mode> first) and continue."""
+        end = time.time() + timeout
+        while True:
+            root = self.dump()
+            if self.find_all(root, tag="theme-pick"):
+                break
+            choose = self.find_all(root, tag="theme-tour-choose")
+            if choose:
+                self.tap_xy(*self.center(choose[0]))
+                self.wait(tag="theme-pick", timeout=timeout)
+                break
+            if time.time() > end:
+                raise TimeoutError(f"{self.name}: no theme tour or pick in {timeout}s")
+            time.sleep(1)
         if palette:
             self.tap(tag=f"palette-{palette}")
         if mode:

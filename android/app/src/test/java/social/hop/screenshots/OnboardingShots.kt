@@ -28,6 +28,9 @@ import social.hop.ui.onboarding.OnboardingState
 import social.hop.ui.onboarding.OnboardingStep
 import social.hop.ui.onboarding.OnboardingViewModel
 import social.hop.ui.onboarding.PermissionProbe
+import social.hop.ui.onboarding.TourPlay
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import social.hop.ui.theme.HopPalette
 import social.hop.ui.theme.ThemeLook
 import social.hop.ui.theme.ThemeMode
@@ -72,20 +75,46 @@ class OnboardingShots : ScreenshotTest() {
     @Test fun welcome() = step("1-welcome", OnboardingState(OnboardingStep.Welcome, ctx = everyStep))
 
     /**
-     * Four tour pages (two themes with both modes, one dark only, one light only), each in
-     * light and dark as the tour's Light and Dark show them. The app wears the page's theme,
-     * as HopRoot does with [social.hop.AppContainer.themePreview].
+     * The tour mid-wipe: the next theme halfway across the one on show, which the chrome still
+     * wears. Light and dark; Terminal into Game Boy (dark only into light only); and a small
+     * phone at 1.3x text.
      */
     @Test
     fun themeTour() {
-        for (p in listOf(HopPalette.Hop, HopPalette.Ocean, HopPalette.Blaze, HopPalette.GameBoy)) for (dark in listOf(false, true)) {
-            val mode = if (dark) ThemeMode.Dark else ThemeMode.Light
-            val state = OnboardingState(OnboardingStep.ThemeTour, ctx = everyStep, tourPage = p.ordinal, tourMode = mode)
-            shot("onboarding-2-tour-${p.name.lowercase()}-${if (dark) "dark" else "light"}", dark = dark, palette = p) {
-                WithApp { container ->
-                    val vm = remember { OnboardingViewModel(container).also { it.showForTest(state) } }
-                    OnboardingContent(vm)
+        val count = HopPalette.entries.size
+        val half = TourPlay.STEP_MS / 2
+        data class Case(val name: String, val shown: HopPalette, val mode: ThemeMode, val small: Boolean = false, val paused: Boolean = false)
+        for (f in listOf(
+            Case("wipe-light", HopPalette.Hop, ThemeMode.Light),
+            Case("wipe-dark", HopPalette.Hop, ThemeMode.Dark),
+            Case("wipe-terminal-gameboy", HopPalette.Terminal, ThemeMode.Light),
+            Case("wipe-vapor-lemon", HopPalette.Vapor, ThemeMode.Light, paused = true),
+            Case("wipe-small-large-text", HopPalette.Forest, ThemeMode.Dark, small = true),
+        )) {
+            val dark = f.shown.isDark(f.mode == ThemeMode.Dark)
+            val state = OnboardingState(OnboardingStep.ThemeTour, ctx = everyStep, tourPage = f.shown.ordinal, tourMode = f.mode)
+            val tour = TourPlay(count, shown = f.shown.ordinal, elapsed = half, paused = f.paused)
+            val frame = if (f.small) Frame.Screen(360, 640) else Frame.Phone
+            shot("onboarding-2-tour-${f.name}", dark = dark, palette = f.shown, frame = frame) {
+                val d = LocalDensity.current
+                CompositionLocalProvider(LocalDensity provides Density(d.density, if (f.small) 1.3f else 1f)) {
+                    WithApp { container ->
+                        val vm = remember { OnboardingViewModel(container).also { it.showForTest(state, tour) } }
+                        OnboardingContent(vm)
+                    }
                 }
+            }
+        }
+    }
+
+    /** Reduced motion or a screen reader: the manual pager, on a theme with both modes. */
+    @Test
+    fun themeTourManual() {
+        val state = OnboardingState(OnboardingStep.ThemeTour, ctx = everyStep, tourPage = HopPalette.Ocean.ordinal, tourMode = ThemeMode.Dark)
+        shot("onboarding-2-tour-manual-ocean-dark", dark = true, palette = HopPalette.Ocean) {
+            WithApp { container ->
+                val vm = remember { OnboardingViewModel(container).also { it.showForTest(state) } }
+                OnboardingContent(vm)
             }
         }
     }
