@@ -214,7 +214,10 @@ class JamManager(
                 when (e) {
                     is HopEvent.JamChanged -> onChanged(e.jam)
                     is HopEvent.JamChat -> heard(e.line)
-                    is HopEvent.JamAction -> if (_jam.value != null) note(JamActivity.of(e.action))
+                    is HopEvent.JamAction -> _jam.value?.let { j ->
+                        if (e.action.kind.startsWith("keep_going")) viaRoom = j.room to viaRoomIn(j.room) + e.action.by.feed
+                        note(JamActivity.of(e.action))
+                    }
                     // Only the room shown: the end of one left earlier can arrive after the next began.
                     is HopEvent.JamEnded -> { if (e.room == _jam.value?.room) onEnded(e.chat, e.reason); refreshFriends() }
                     is HopEvent.FriendsJamsChanged -> refreshFriends()
@@ -256,8 +259,13 @@ class JamManager(
             return
         }
         val j = _jam.value ?: return
-        if (JamKeepGoing.fold(j, line, on)) scope.launch { runCatching { backend.jamCommand(JamCommand.SetKeepGoing(on)) } }
+        if (JamKeepGoing.fold(j, line, on, viaRoomIn(j.room))) scope.launch { runCatching { backend.jamCommand(JamCommand.SetKeepGoing(on)) } }
     }
+
+    /** Who switched Keep it going through a room (this app's way), as the core said: the room, their feeds. */
+    private var viaRoom: Pair<String, Set<social.hop.data.model.FeedId>> = "" to emptySet()
+
+    private fun viaRoomIn(room: String): Set<social.hop.data.model.FeedId> = viaRoom.takeIf { it.first == room }?.second.orEmpty()
 
     /** The room's chat as the core keeps it (joining, or back after a restart). */
     private fun setLines(lines: List<JamChatLine>) {

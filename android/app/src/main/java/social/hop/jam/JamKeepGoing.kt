@@ -1,5 +1,6 @@
 package social.hop.jam
 
+import social.hop.data.model.FeedId
 import social.hop.data.model.Jam
 import social.hop.data.model.JamChatLine
 import social.hop.data.model.JamControl
@@ -43,10 +44,12 @@ object JamKeepGoing {
     /**
      * Should this phone put a switch line ([on]) into [j]? Only the room's acting phone does, for
      * a line from someone else who may control the player that says otherwise than the room: a
-     * 0.9.1 phone's switch. This app's own line comes after its switch, so it never differs.
+     * 0.9.1 phone's switch. This app's line follows its switch through the room, but may arrive
+     * after a newer one (on, then straight off): so never one from someone seen switching it
+     * through the room ([viaRoom]), which a 0.9.1 phone can't.
      */
-    fun fold(j: Jam, line: JamChatLine, on: Boolean): Boolean =
-        j.amHost && !line.author.isMe && on != j.keepGoing &&
+    fun fold(j: Jam, line: JamChatLine, on: Boolean, viaRoom: Set<FeedId> = emptySet()): Boolean =
+        j.amHost && !line.author.isMe && on != j.keepGoing && line.author.feed !in viaRoom &&
             JamControl.canControl(j.control, j.controllers, line.author.feed, j.host.feed)
 
     /** [t] marked as a suggestion (its artist ends with [MARK]). */
