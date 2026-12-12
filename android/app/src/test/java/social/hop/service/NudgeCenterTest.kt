@@ -25,10 +25,8 @@ import social.hop.data.model.HopEvent
 class NudgeCenterTest {
     private var now = 1_765_400_000_000L
 
-    private fun container(): Pair<AppContainer, FakeBackend> {
-        val b = FakeBackend({ now }, startOnboarded = true)
-        return AppContainer(null, b, MemoryPrefs(AppSettings(onboardingDone = true)), isDemo = true, clock = { now }) to b
-    }
+    private fun container(b: FakeBackend = FakeBackend({ now }, startOnboarded = true)): Pair<AppContainer, FakeBackend> =
+        AppContainer(null, b, MemoryPrefs(AppSettings(onboardingDone = true)), isDemo = true, clock = { now }) to b
 
     /** Collects like the notifier: one event at a time, waiting for the kind inside the loop. */
     private fun receiveFirst(kind: NudgeKind?): NudgeKind = runBlocking(Dispatchers.Default) {
@@ -55,5 +53,28 @@ class NudgeCenterTest {
     @Test
     fun anOldAppsNudgeIsAPoke() {
         assertEquals(NudgeKind.POKE, receiveFirst(null))
+    }
+
+    /**
+     * The pop-up and the notification counted a nudge war from a log kept in memory: once Android
+     * killed Hop (or it was swiped away), they started again from nothing while the chat said
+     * "Nudge war: 5 🔥". They count the nudges the chat counts.
+     */
+    @Test
+    fun aNudgeWarKeepsCountingAfterHopIsKilled() = runBlocking(Dispatchers.Default) {
+        val (before, b) = container()
+        val maya = b.feedOf("maya")
+        before.nudges.send(maya, NudgeKind.POKE)
+        now += 20_000
+        b.simulateNudgeFrom(maya)
+        now += 20_000
+        assertEquals(3, before.nudges.send(maya, NudgeKind.WAVE))
+        // Hop is killed; the core keeps the chat.
+        val (after, _) = container(b)
+        now += 20_000
+        b.simulateNudgeFrom(maya)
+        assertEquals(4, after.nudges.received(maya, now, "Maya").war)
+        now += 20_000
+        assertEquals(5, after.nudges.send(maya, NudgeKind.HUG))
     }
 }
