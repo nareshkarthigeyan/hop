@@ -278,7 +278,7 @@ class JamManager(
         scope.launch {
             runCatching { backend.jamCommand(JamCommand.SetKeepGoing(on)) }
                 .onSuccess { runCatching { backend.jamChat(JamKeepGoing.line(on)) } }
-                .onFailure { if (!closeIfGone()) messages.tryEmit(it.friendly()) }
+                .onFailure { failed(it) }
         }
     }
 
@@ -293,7 +293,7 @@ class JamManager(
         scope.launch {
             runCatching { addTracks(tracks.take(JamLimits.QUEUE_MAX - j.queue.size), playNext) }
                 .onSuccess { if (tracks.size > 1) messages.tryEmit("Added ${songCount(tracks.size)}") }
-                .onFailure { if (it !is kotlinx.coroutines.CancellationException) messages.tryEmit(it.friendly()) }
+                .onFailure { failed(it) }
         }
     }
 
@@ -404,7 +404,7 @@ class JamManager(
         if (tracks.isEmpty()) return
         scope.launch {
             runCatching { addTracks(tracks.take(JamLimits.QUEUE_MAX), next = false) }
-                .onFailure { if (it !is kotlinx.coroutines.CancellationException) messages.tryEmit(it.friendly()) }
+                .onFailure { failed(it) }
         }
     }
 
@@ -489,7 +489,7 @@ class JamManager(
     fun invite(chat: String) = scope.launch {
         runCatching { backend.jamInvite(chat) }
             .onSuccess { messages.tryEmit("Invite sent") }
-            .onFailure { messages.tryEmit(it.friendly()) }
+            .onFailure { failed(it) }
     }
 
     /** #130: the Invite sheet's sends, and the Jam's link. */
@@ -534,9 +534,18 @@ class JamManager(
         scope.launch {
             runCatching { backend.jamCommand(c) }.onFailure {
                 guess?.let { (was, shown) -> _jam.compareAndSet(shown, was) }
-                if (!closeIfGone()) messages.tryEmit(it.friendly())
+                failed(it)
             }
         }
+    }
+
+    /**
+     * Where every room action that failed ends: if the room is gone the player closes and says
+     * so ([closeIfGone]); otherwise [say] (the snackbar) tells why. Nothing for a cancelled one.
+     */
+    private suspend fun failed(e: Throwable, say: (String) -> Unit = { messages.tryEmit(it) }) {
+        if (e is kotlinx.coroutines.CancellationException) return
+        if (!closeIfGone()) say(e.friendly())
     }
 
     /**
@@ -600,7 +609,7 @@ class JamManager(
             } catch (e: JamResolveException) {
                 _import.update { it?.copy(error = e.message, finished = true) }
             } catch (e: Exception) {
-                _import.update { it?.copy(error = e.friendly(), finished = true) }
+                failed(e) { error -> _import.update { it?.copy(error = error, finished = true) } }
             }
         }
         return true
@@ -655,7 +664,7 @@ class JamManager(
                     backend.jamCommand(JamCommand.Add(listOf(JamTrackInput(t.videoId, t.title, t.artist, t.durationMs))))
                     messages.tryEmit("Added back to the queue")
                 }
-            }.onFailure { messages.tryEmit(it.friendly()) }
+            }.onFailure { failed(it) }
         }
     }
 
@@ -670,7 +679,7 @@ class JamManager(
             return
         }
         val cmds = JamQueueHistory.playNow(j, t.id)
-        scope.launch { runCatching { cmds.forEach { backend.jamCommand(it) } }.onFailure { messages.tryEmit(it.friendly()) } }
+        scope.launch { runCatching { cmds.forEach { backend.jamCommand(it) } }.onFailure { failed(it) } }
     }
 
     /**
@@ -690,7 +699,7 @@ class JamManager(
             delay(UNDO_MS)
             removals.remove(t.id)
             if (_undo.value?.track?.id == t.id) _undo.value = null
-            runCatching { backend.jamCommand(JamCommand.Remove(t.id)) }.onFailure { messages.tryEmit(it.friendly()) }
+            runCatching { backend.jamCommand(JamCommand.Remove(t.id)) }.onFailure { failed(it) }
             // Keep it hidden until the host's state no longer has it.
             delay(REMOVED_GRACE_MS)
             _removing.update { it - t.id }
@@ -748,7 +757,7 @@ class JamManager(
                 } else {
                     for (id in ids) if (id in left) backend.jamCommand(JamCommand.Remove(id))
                 }
-            }.onFailure { messages.tryEmit(it.friendly()) }
+            }.onFailure { failed(it) }
             delay(REMOVED_GRACE_MS)
             _removing.update { it - ids }
         }
@@ -791,7 +800,7 @@ class JamManager(
 
     /** Hosting: who may control the player. */
     fun setControl(mode: JamControlMode) = scope.launch {
-        runCatching { backend.jamSetControl(mode) }.onFailure { messages.tryEmit(it.friendly()) }
+        runCatching { backend.jamSetControl(mode) }.onFailure { failed(it) }
     }
 
     /** Hosting: gives [member] control, or takes it back (switches to chosen people). */
@@ -799,18 +808,18 @@ class JamManager(
         runCatching {
             if (_jam.value?.control != JamControlMode.Chosen) backend.jamSetControl(JamControlMode.Chosen)
             backend.jamGrantControl(member.feed, granted)
-        }.onFailure { messages.tryEmit(it.friendly()) }
+        }.onFailure { failed(it) }
     }
 
     /** Hosting: hands the host role to [member]; I stay in the Jam. */
     fun makeHost(member: Profile) = scope.launch {
         runCatching { backend.jamMakeHost(member.feed) }
             .onSuccess { messages.tryEmit("${member.name} is hosting now") }
-            .onFailure { messages.tryEmit(it.friendly()) }
+            .onFailure { failed(it) }
     }
 
     fun say(text: String) = scope.launch {
-        runCatching { backend.jamChat(text) }.onFailure { if (!closeIfGone()) messages.tryEmit(it.friendly()) }
+        runCatching { backend.jamChat(text) }.onFailure { failed(it) }
     }
 
     /** Leaves the Jam; a host hands it over unless [endForEveryone]. */
