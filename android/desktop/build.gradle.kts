@@ -14,6 +14,11 @@ dependencies {
     testImplementation(libs.kotlinx.coroutines.swing)
     implementation(compose.desktop.currentOs)
     testImplementation(libs.junit)
+    // The player engine's live check drives Chromium directly.
+    testImplementation(libs.kcef.get().toString()) {
+        exclude(group = "org.jogamp.jogl")
+        exclude(group = "org.jogamp.gluegen")
+    }
     // Headless UI tests (clicks and typing on an offscreen scene) for the device-link shots.
     testImplementation(compose.desktop.uiTestJUnit4)
 }
@@ -74,7 +79,16 @@ tasks.withType<JavaExec>().configureEach {
 
 tasks.test {
     // Headless: screenshots render offscreen (ImageComposeScene), no window ever opens.
-    systemProperty("java.awt.headless", "true")
+    // The engine's live check needs a real (non-headless) AWT, as Chromium does in the app.
+    val engineLive = providers.gradleProperty("hop.engineLive").orElse("").get()
+    systemProperty("java.awt.headless", if (engineLive.isEmpty()) "true" else "false")
+    systemProperty("hop.engineLive", engineLive)
+    jvmArgs(
+        "--add-opens", "java.desktop/sun.awt=ALL-UNNAMED",
+        "--add-opens", "java.desktop/java.awt.peer=ALL-UNNAMED",
+        "--add-opens", "java.desktop/sun.lwawt=ALL-UNNAMED",
+        "--add-opens", "java.desktop/sun.lwawt.macosx=ALL-UNNAMED",
+    )
     systemProperty("hop.shots", providers.gradleProperty("hop.shots").orElse(layout.buildDirectory.dir("shots").get().asFile.path).get())
     systemProperty("jna.library.path", coreLibDir.get())
     systemProperty("hop.shots.run", providers.gradleProperty("hop.shotsRun").orElse("false").get())

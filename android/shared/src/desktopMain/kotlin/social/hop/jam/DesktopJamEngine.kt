@@ -62,6 +62,31 @@ object DesktopJamEngine {
     fun installed(): Boolean = baseDir?.let { installed(it) } == true
 
     /**
+     * Where Chromium is inside the download, on a Mac. The bundle is laid out for JetBrains' own
+     * Java, so left alone JCEF looks for Chromium next to whatever Java runs Hop (Homebrew's, the
+     * packaged app's), finds nothing and crashes in native code. Null elsewhere, or before the
+     * download (then KCEF's defaults stand, and the next run gets here).
+     */
+    internal class MacPaths(val args: Array<String>, val helper: String)
+
+    internal fun macPaths(bundle: File): MacPaths? {
+        if (!System.getProperty("os.name").orEmpty().lowercase().contains("mac")) return null
+        val app = File(bundle, "Frameworks/cef_server.app")
+        val frameworks = File(app, "Contents/Frameworks")
+        val framework = File(frameworks, "Chromium Embedded Framework.framework")
+        val helper = File(frameworks, "jcef Helper.app/Contents/MacOS/jcef Helper")
+        if (!framework.isDirectory || !helper.isFile) return null
+        return MacPaths(
+            arrayOf(
+                "--framework-dir-path=${framework.absolutePath}",
+                "--main-bundle-path=${app.absolutePath}",
+                "--browser-subprocess-path=${helper.absolutePath}",
+            ),
+            helper.absolutePath,
+        )
+    }
+
+    /**
      * Once per install: the marker says this install already restarted Hop, so a second failure
      * reports itself instead of restarting again (a relaunch loop would be worse than no video).
      */
@@ -87,6 +112,13 @@ object DesktopJamEngine {
                 KCEF.init(
                     builder = {
                         installDir(engineDir(base))
+                        macPaths(engineDir(base))?.let { m ->
+                            addArgs(*m.args)
+                            // The loader reads the startup args; Chromium itself reads its command
+                            // line, which JCEF builds from the app handler's args.
+                            appHandler(KCEF.AppHandler(m.args))
+                            settings { browserSubProcessPath = m.helper }
+                        }
                         progress {
                             onLocating { _status.value = Status.Locating }
                             onDownloading { p -> _status.value = Status.Downloading(p.toInt().coerceIn(0, 100)) }
