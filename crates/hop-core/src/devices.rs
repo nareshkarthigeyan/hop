@@ -21,13 +21,15 @@ use std::time::Duration;
 
 use hop_net::iroh::endpoint::{Connection, RecvStream, SendStream};
 use hop_proto::chat::ChatBody;
-use hop_proto::device_link::{self, LinkCode, LinkFrame, denied, history};
+use hop_proto::device_link::{self, LinkCode, LinkFrame, LinkRequest, denied, history};
 use hop_proto::devices::{
     CAP_DEVICE_SLOTS, Convo, DEVICES_VERSION, DeviceEntry, DeviceList, DeviceName, GroupOp,
     MAX_LINKED_DEVICES, MAX_REVOKED, MAX_SYNC_ITEMS, Op, OpenedItem, Outcome, PubEntry, Revoked,
     SessionPolicy, SyncItem, SyncPlain, placeholder, resolve_op, seal_sync,
 };
-use hop_proto::{Content, ContentKind, Identity, Invite, Message, MsgId, PublicKey, now_ms};
+use hop_proto::{
+    Content, ContentKind, Identity, Invite, InviteAddr, Message, MsgId, PublicKey, now_ms,
+};
 use hop_store::{ChatKey, Store};
 
 use crate::node::{HopNode, Inner, lock};
@@ -50,6 +52,8 @@ const SESSION_CHECK: Duration = Duration::from_secs(60);
 /// Items per sync record (well inside `MAX_SYNC_ITEMS`, so records stay small).
 const ITEMS_PER_RECORD: usize = 16;
 const LINK_IO_TIMEOUT: Duration = Duration::from_secs(60);
+/// How long the main device tries to reach a device whose request code it scanned.
+const LINK_DIAL_TIMEOUT: Duration = Duration::from_secs(30);
 /// Meta keys.
 const META_LINKED_AT: &str = "device_linked_at";
 const META_LAST_USED: &str = "device_last_used";
@@ -135,6 +139,24 @@ pub struct LinkPreview {
     pub account: String,
     /// Six digits, also shown on the main device's approval sheet.
     pub confirm_code: String,
+}
+
+/// What a new device shows to be scanned (the reversed link flow).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct LinkRequestView {
+    /// `hopr1.…`: show it as selectable text, to copy or type if the camera is no use.
+    pub code: String,
+    /// The same code uppercase, for the QR encoder (alphanumeric mode, not byte mode).
+    pub qr: String,
+    pub expires_ms: i64,
+}
+
+/// Watches a new device's wait to be dialed (the reversed link flow).
+#[uniffi::export(callback_interface)]
+pub trait LinkWatcher: Send + Sync {
+    /// A main device scanned this device's code: the account, and the digits to compare with
+    /// the ones on its approval sheet.
+    fn on_dialed(&self, account: String, confirm_code: String);
 }
 
 /// A request this linked device made that the main device has not done yet (or that failed).
@@ -260,6 +282,60 @@ pub fn link_prepare(data_dir: String, code: String) -> Result<LinkPreview, HopEr
     })
 }
 
+/// Prepares this data directory to be linked by scanning: creates the device key and the
+/// request code to show, as text and as a QR payload. Idempotent while the code lives, so a
+/// screen that recomposes shows the same code; once it expires a fresh one is minted.
+#[uniffi::export]
+pub fn link_request_code(data_dir: String) -> Result<LinkRequestView, HopError> {
+    crate::logging::init();
+    let dir = PathBuf::from(data_dir);
+    std::fs::create_dir_all(&dir)?;
+    if HopNode::has_identity_at(&dir) {
+        return Err(HopError::invalid("this app already has an account"));
+    }
+    let request = load_or_mint_request(&dir, now_ms())?;
+    Ok(LinkRequestView {
+        code: request.encode()?,
+        qr: request.qr_payload()?,
+        expires_ms: request.expires_ms,
+    })
+}
+
+/// This device's outstanding link request: the one on file while it lives, else a fresh one.
+/// Only the secret and the expiry are persisted, because only they have to agree between the
+/// code on screen and the proof a dialer sends; the device key comes from the pending key file.
+///
+/// A request carries no `relay_url`, unlike a [`LinkCode`]. There is nothing to put in it: a
+/// request code is minted to be shown, before [`HopNode::link_awaiting_with`] has bound the
+/// endpoint that would have one, and that endpoint is listening by the time anyone can scan
+/// the code, so discovery resolves it. The field stays on the wire and the dialing side
+/// honours it, for a device that does know its address.
+fn load_or_mint_request(dir: &Path, now: i64) -> Result<LinkRequest, HopError> {
+    let device = pending_device(dir)?.public();
+    let path = dir.join(REQUEST_FILE);
+    if let Some(bytes) = read_key_file(&path)? {
+        let mut secret = [0u8; 16];
+        secret.copy_from_slice(&bytes[..16]);
+        let expires = <[u8; 8]>::try_from(&bytes[16..24])
+            .map_err(|_| HopError::invalid("link-request.key is damaged"))?;
+        let kept = LinkRequest {
+            device,
+            secret,
+            relay_url: None,
+            expires_ms: i64::from_be_bytes(expires),
+        };
+        if !kept.expired(now) {
+            return Ok(kept);
+        }
+    }
+    let fresh = LinkRequest::generate(device, None, now);
+    let mut packed = [0u8; 32];
+    packed[..16].copy_from_slice(&fresh.secret);
+    packed[16..24].copy_from_slice(&fresh.expires_ms.to_be_bytes());
+    write_key_file(&path, &packed)?;
+    Ok(fresh)
+}
+
 fn pending_device(dir: &Path) -> Result<Identity, HopError> {
     let path = dir.join(PENDING_DEVICE_FILE);
     if let Some(seed) = read_key_file(&path)? {
@@ -268,6 +344,17 @@ fn pending_device(dir: &Path) -> Result<Identity, HopError> {
     let id = Identity::generate();
     write_key_file(&path, &id.seed())?;
     Ok(id)
+}
+
+/// Why the other end said no, in words for whoever asked.
+fn denied_error(reason: u8) -> HopError {
+    HopError::invalid(match reason {
+        denied::EXPIRED => "this code has expired; make a new one",
+        denied::TOO_MANY_DEVICES => "this account already has 4 linked devices",
+        denied::BUSY => "your other device is busy; try again",
+        denied::BAD_PROOF => "that code doesn't match; scan it again",
+        _ => "your other device declined",
+    })
 }
 
 /// What a new device got from the main device.
@@ -429,6 +516,155 @@ async fn link_client_on(
     read_welcome_and_history(&mut send, &mut recv, &code.account, &device.public()).await
 }
 
+impl HopNode {
+    /// Waits to be dialed by a main device that scanned this device's request code, then
+    /// links to that account: the reversed flow of [`HopNode::link_with`], for a new device
+    /// with no camera. Blocks; gives up after `wait_ms`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn link_awaiting_with(
+        data_dir: &str,
+        name: &str,
+        kind: u8,
+        wait_ms: i64,
+        config: crate::types::NodeConfig,
+        opts: crate::node::NodeOptions,
+        watcher: Box<dyn LinkWatcher>,
+    ) -> Result<Arc<HopNode>, HopError> {
+        crate::logging::init();
+        let dir = PathBuf::from(data_dir);
+        std::fs::create_dir_all(&dir)?;
+        if HopNode::has_identity_at(&dir) {
+            return Err(HopError::invalid("this app already has an account"));
+        }
+        let device = pending_device(&dir)?;
+        let mut cfg = opts.net.clone().unwrap_or_default();
+        if opts.net.is_none() && !config.relay_mode {
+            cfg.max_outbound = 4;
+        }
+        // Waiting past the code's own life would be waiting for something nobody can use.
+        let wait = Duration::from_millis(wait_ms.clamp(0, device_link::CODE_TTL_MS) as u64);
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()?;
+        let name = name.trim().to_string();
+        let got = rt.block_on(link_waiting(
+            &dir, &device, &cfg, &name, kind, wait, watcher,
+        ));
+        drop(rt);
+        let (account, got) = got?;
+        become_device(data_dir, account, &device, &name, kind, got, config, opts)
+    }
+}
+
+/// The new device's side of the reversed flow: wait to be dialed, check the dialer scanned
+/// our code, say who we are, then take the welcome and history the same way the forward flow
+/// does. Returns the account that linked us.
+#[allow(clippy::too_many_arguments)]
+async fn link_waiting(
+    dir: &Path,
+    device: &Identity,
+    cfg: &hop_net::NetConfig,
+    name: &str,
+    kind: u8,
+    wait: Duration,
+    watcher: Box<dyn LinkWatcher>,
+) -> Result<(PublicKey, Linked), HopError> {
+    let net = |e: hop_net::NetError| HopError::Network { msg: e.to_string() };
+    let endpoint = hop_net::link_listen(device, cfg).await.map_err(net)?;
+    let request = load_or_mint_request(dir, now_ms())?;
+    let deadline = tokio::time::Instant::now() + wait;
+    let mut turned_away = 0u8;
+    let r = loop {
+        let left = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if left.is_zero() {
+            break Err(HopError::invalid("nobody scanned this code in time"));
+        }
+        let conn = match hop_net::link_accept(&endpoint, left).await {
+            Ok(c) => c,
+            Err(e) => break Err(net(e)),
+        };
+        let account = PublicKey(*conn.remote_id().as_bytes());
+        let offered = link_offered_on(&conn, &request, name, kind, watcher.as_ref()).await;
+        conn.close(0u32.into(), b"done");
+        match offered {
+            Ok(Some(got)) => break Ok((account, got)),
+            Err(e) => break Err(e),
+            // Someone who does not hold our code, perhaps racing the real device: keep
+            // waiting for the one that does, but not forever.
+            Ok(None) => {
+                turned_away += 1;
+                if turned_away >= device_link::MAX_ATTEMPTS {
+                    break Err(HopError::invalid(
+                        "too many devices tried this code; make a new one",
+                    ));
+                }
+            }
+        }
+    };
+    endpoint.close().await;
+    r
+}
+
+/// One connection to a waiting new device. `Ok(None)`: the dialer could not prove it scanned
+/// our code, so it was turned away and the wait goes on. An `Err` is final: it comes from a
+/// main device that did prove it.
+async fn link_offered_on(
+    conn: &Connection,
+    request: &LinkRequest,
+    name: &str,
+    kind: u8,
+    watcher: &dyn LinkWatcher,
+) -> Result<Option<Linked>, HopError> {
+    // The main device's node key is the account: `Offer` carries no account of its own, and
+    // QUIC has already authenticated this one.
+    let account = PublicKey(*conn.remote_id().as_bytes());
+    let opened = async {
+        let (mut send, mut recv) = tokio::time::timeout(LINK_IO_TIMEOUT, conn.accept_bi())
+            .await
+            .map_err(|_| HopError::invalid("no stream"))?
+            .map_err(|e| HopError::Network { msg: e.to_string() })?;
+        let proof = match read_frame(&mut recv).await? {
+            LinkFrame::Offer { proof, .. } => proof,
+            _ => return Err(HopError::invalid("unexpected first frame")),
+        };
+        if !request.check_offer(&account, &proof) {
+            write_frame(
+                &mut send,
+                &LinkFrame::Denied {
+                    reason: denied::BAD_PROOF,
+                },
+            )
+            .await?;
+            let _ = send.finish();
+            return Err(HopError::invalid("that dialer does not hold this code"));
+        }
+        Ok((send, recv))
+    }
+    .await;
+    let (mut send, mut recv) = match opened {
+        Ok(streams) => streams,
+        Err(e) => {
+            tracing::info!("device link: turned a dialer away: {e}");
+            return Ok(None);
+        }
+    };
+    watcher.on_dialed(
+        account.to_feed_id(),
+        confirm_text(request.confirm(&account)),
+    );
+    write_frame(
+        &mut send,
+        &LinkFrame::Me {
+            name: name.to_string(),
+            kind,
+        },
+    )
+    .await?;
+    let got = read_welcome_and_history(&mut send, &mut recv, &account, &request.device).await?;
+    Ok(Some(got))
+}
+
 /// The new device's half of everything after the approval: the main device's answer, then the
 /// history it streams. Shared by both link directions, since `Welcome`, `History` and
 /// `HistoryDone` are main → new whoever dialed.
@@ -457,15 +693,7 @@ async fn read_welcome_and_history(
             policy,
             ..
         } => (devices, pubs, policy),
-        LinkFrame::Denied { reason } => {
-            return Err(HopError::invalid(match reason {
-                denied::EXPIRED => "this code has expired; make a new one",
-                denied::TOO_MANY_DEVICES => "this account already has 4 linked devices",
-                denied::BUSY => "your other device is busy; try again",
-                denied::BAD_PROOF => "that code doesn't match; scan it again",
-                _ => "your other device declined",
-            }));
-        }
+        LinkFrame::Denied { reason } => return Err(denied_error(reason)),
         _ => {
             return Err(HopError::invalid(
                 "unexpected answer from your other device",
@@ -1963,6 +2191,138 @@ impl HopNode {
         codes.retain(|_, c| !c.expired(now));
         codes.insert(code.code_id, code);
         Ok(text)
+    }
+
+    /// Links this empty app to an account by being scanned instead of scanning: shows a
+    /// request code (see [`link_request_code`]), waits to be dialed by a main device that
+    /// scans it, then returns the node (not started). Blocks until linked or `wait_ms` is up.
+    #[uniffi::constructor]
+    pub fn link_awaiting(
+        data_dir: String,
+        name: String,
+        kind: u8,
+        wait_ms: i64,
+        config: crate::types::NodeConfig,
+        watcher: Box<dyn LinkWatcher>,
+    ) -> Result<Arc<HopNode>, HopError> {
+        HopNode::link_awaiting_with(
+            &data_dir,
+            &name,
+            kind,
+            wait_ms,
+            config,
+            Default::default(),
+            watcher,
+        )
+    }
+
+    /// main: links the device whose request code was scanned (`hopr1.…`), the direction a
+    /// computer needs. Dials it and raises the same approval sheet as the forward flow, so
+    /// `link_approve`/`link_deny` finish it either way. Returns as soon as that device has
+    /// answered and the sheet is up; the approval and the history run on from there.
+    pub fn link_scan(&self, code: String) -> Result<(), HopError> {
+        self.require_main()?;
+        if self.inner.opts.is_pub {
+            return Err(HopError::invalid("a pub can't link devices"));
+        }
+        if self
+            .current_list()?
+            .is_some_and(|l| l.devices.len() >= MAX_LINKED_DEVICES)
+        {
+            return Err(HopError::invalid("you can link up to 4 devices"));
+        }
+        // One pending approval at a time, as the forward flow's `BUSY` enforces.
+        if lock(&self.inner.devices.approvals).len() >= 2 {
+            return Err(HopError::invalid("finish linking your other device first"));
+        }
+        let request = LinkRequest::parse(&code)?;
+        if request.expired(now_ms()) {
+            return Err(HopError::invalid("this code has expired; make a new one"));
+        }
+        if request.device == self.inner.me {
+            return Err(HopError::invalid("that is this device's own code"));
+        }
+        let net = lock(&self.inner.net)
+            .as_ref()
+            .map(|n| n.handle())
+            .ok_or_else(|| HopError::Network {
+                msg: "go online first".into(),
+            })?;
+        let account = self.inner.me;
+        let device = request.device;
+        let proof = request.offer_proof(&account);
+        let confirm = request.confirm(&account);
+        // Only a code that carries an address gives a hint; without one the device is
+        // resolved through discovery, which is live because it is listening.
+        let hint = request.relay_url.map(|relay_url| InviteAddr {
+            relay_url: Some(relay_url),
+            direct: Vec::new(),
+        });
+        let (conn, mut send, mut recv, name, kind) = self.block_on(async move {
+            let conn = net
+                .connect_alpn(device, device_link::ALPN, hint.as_ref(), LINK_DIAL_TIMEOUT)
+                .await
+                .ok_or_else(|| HopError::Network {
+                    msg: "can't reach that device; is it still showing the code?".into(),
+                })?;
+            let answer = async {
+                let (mut send, mut recv) = conn
+                    .open_bi()
+                    .await
+                    .map_err(|e| HopError::Network { msg: e.to_string() })?;
+                write_frame(
+                    &mut send,
+                    &LinkFrame::Offer {
+                        version: device_link::LINK_VERSION,
+                        proof,
+                    },
+                )
+                .await?;
+                match read_frame(&mut recv).await? {
+                    LinkFrame::Me { name, kind } => Ok((send, recv, name, kind)),
+                    LinkFrame::Denied { reason } => Err(denied_error(reason)),
+                    _ => Err(HopError::invalid("unexpected answer from that device")),
+                }
+            }
+            .await;
+            match answer {
+                Ok((send, recv, name, kind)) => Ok((conn, send, recv, name, kind)),
+                Err(e) => {
+                    conn.close(0u32.into(), b"done");
+                    Err(e)
+                }
+            }
+        })?;
+        // The sheet is up before this returns, so the UI has it to show.
+        let rx = self.ask_approval(device, &name, kind, confirm);
+        let weak = Arc::downgrade(&self.inner);
+        let task = self.inner.handle.spawn(async move {
+            let r = async {
+                write_frame(&mut send, &LinkFrame::Waiting).await?;
+                match wait_approval(&weak, device, rx).await {
+                    Ok((hist, policy)) => {
+                        serve_approval(
+                            &weak, device, &name, kind, hist, policy, &mut send, &mut recv,
+                        )
+                        .await
+                    }
+                    Err(reason) => {
+                        write_frame(&mut send, &LinkFrame::Denied { reason }).await?;
+                        let _ = send.finish();
+                        Ok(())
+                    }
+                }
+            }
+            .await;
+            if let Err(e) = r {
+                tracing::info!("device link: {e}");
+            }
+            conn.close(0u32.into(), b"done");
+        });
+        let mut tasks = lock(&self.inner.devices.tasks);
+        tasks.retain(|t| !t.is_finished());
+        tasks.push(task);
+        Ok(())
     }
 
     /// main: lets a device that asked to link in (after the user compared the digits).

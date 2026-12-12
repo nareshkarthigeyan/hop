@@ -1,6 +1,7 @@
 //! Multi-device accounts (#126) end to end over real iroh endpoints on localhost: linking
-//! with approval and history, reading on a linked device (v4 slots and forwarded messages),
-//! writing through the main device, read marks, sessions and revocation.
+//! with approval and history in both directions (the new device dials, or shows a code the
+//! main device scans), reading on a linked device (v4 slots and forwarded messages), writing
+//! through the main device, read marks, sessions and revocation.
 
 mod common;
 
@@ -9,13 +10,24 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use common::*;
-use hop_core::{ChatSendInput, HopEvent, HopListener, HopNode, NodeConfig, SessionView};
+use hop_core::{
+    ChatSendInput, HopEvent, HopListener, HopNode, LinkWatcher, NodeConfig, SessionView,
+};
 
 struct Events(Mutex<mpsc::Sender<HopEvent>>);
 
 impl HopListener for Events {
     fn on_event(&self, e: HopEvent) {
         let _ = self.0.lock().unwrap().send(e);
+    }
+}
+
+/// The new device's side of a reversed link: who dialed it, and the digits it shows.
+struct Dialed(Mutex<mpsc::Sender<(String, String)>>);
+
+impl LinkWatcher for Dialed {
+    fn on_dialed(&self, account: String, confirm_code: String) {
+        let _ = self.0.lock().unwrap().send((account, confirm_code));
     }
 }
 
@@ -97,6 +109,82 @@ fn link(
         }
     };
     assert_eq!(digits, preview.confirm_code);
+    main.link_approve(device, history, session).unwrap();
+    let linked = t.join().unwrap().expect("linked");
+    linked.start().unwrap();
+    linked
+}
+
+/// Links a new device the other way round: the new device shows a request code and `main`
+/// scans it, which is the only direction that needs no typing when the new device is a
+/// computer with no camera. Everything from the approval on is the forward flow's code.
+fn link_by_scan(
+    net: &mut Net,
+    main: &HopNode,
+    events: &mpsc::Receiver<HopEvent>,
+    history: u8,
+    session: SessionView,
+) -> Arc<HopNode> {
+    let dir = net.dir();
+    let opts = net.opts(false);
+    let lookup = net.lookup.clone();
+    let shown = hop_core::link_request_code(dir.clone()).unwrap();
+    assert!(shown.code.starts_with("hopr1."));
+    assert_eq!(
+        shown.qr,
+        shown.code.to_uppercase(),
+        "the QR payload is uppercase"
+    );
+    assert_eq!(
+        hop_core::link_request_code(dir.clone()).unwrap(),
+        shown,
+        "the same code comes back while it lives, so a recomposing screen doesn't change it"
+    );
+
+    let (tx, dialed) = mpsc::channel();
+    let d2 = dir.clone();
+    let code = shown.code.clone();
+    let t = std::thread::spawn(move || {
+        HopNode::link_awaiting_with(
+            &d2,
+            "Desktop",
+            2,
+            60_000,
+            NodeConfig::default(),
+            opts,
+            Box::new(Dialed(Mutex::new(tx))),
+        )
+    });
+    // The main device scans it. Nothing can be dialed until the new device is listening and
+    // its address is in the shared book, which on a real pair of devices is the time it takes
+    // to pick the phone up; dialing before that burns the whole 30-second dial timeout.
+    let listening = hop_proto::device_link::LinkRequest::parse(&shown.code)
+        .unwrap()
+        .device;
+    let listening = hop_core::hop_net::iroh::PublicKey::from_bytes(listening.as_bytes()).unwrap();
+    assert!(
+        wait_until(T, || lookup.get_endpoint_info(listening).is_some()).is_some(),
+        "the new device is listening and reachable"
+    );
+    main.link_scan(code).unwrap();
+    let (account, digits) = dialed.recv_timeout(T).expect("the main device dialed");
+    assert_eq!(account, main.feed_id());
+    // The main device is asked, with the same digits on both screens.
+    let (device, sheet_digits) = loop {
+        match events.recv_timeout(T).expect("a link request") {
+            HopEvent::DeviceLinkRequest {
+                device,
+                confirm_code,
+                name,
+                kind,
+            } => {
+                assert_eq!((name.as_str(), kind), ("Desktop", 2));
+                break (device, confirm_code);
+            }
+            _ => continue,
+        }
+    };
+    assert_eq!(digits, sheet_digits);
     main.link_approve(device, history, session).unwrap();
     let linked = t.join().unwrap().expect("linked");
     linked.start().unwrap();
@@ -228,6 +316,76 @@ fn link_read_write_and_revoke() {
     });
     assert!(wiped.is_some(), "the laptop wiped itself");
     assert_eq!(a.devices().unwrap().len(), 1);
+}
+
+/// The reversed direction: the main device dials the new device. Linking a computer must
+/// need no typing, so the new device shows the QR and the phone with the camera scans it.
+#[test]
+fn the_main_device_links_a_device_that_shows_a_code() {
+    let mut net = Net::new();
+    let (a, rx, c) = setup(&mut net);
+    let (to_a, to_c) = (a.feed_id(), c.feed_id());
+
+    // A message from before the link, so the history path is exercised too.
+    c.chat_send(to_a.clone(), text("before the scan")).unwrap();
+    assert!(
+        wait_until(T, || texts(&a, &to_c)
+            .contains(&"before the scan".to_string()))
+        .is_some()
+    );
+
+    let b = link_by_scan(&mut net, &a, &rx, 1, FOREVER);
+    assert!(b.is_linked_device());
+    assert!(!a.is_linked_device());
+    assert_eq!(b.feed_id(), a.feed_id(), "same account");
+    let devs = a.devices().unwrap();
+    assert_eq!(devs.len(), 2);
+    assert!(devs[0].is_main && devs[0].this_device);
+    assert_eq!((devs[1].name.as_str(), devs[1].kind), ("Desktop", 2));
+    assert!(
+        wait_until(T, || texts(&b, &to_c)
+            .contains(&"before the scan".to_string()))
+        .is_some(),
+        "history arrives on the scanned device"
+    );
+    assert!(
+        wait_until(T, || has_post(&b, &to_a, "hello from a")).is_some(),
+        "the account feed replicates to it"
+    );
+
+    // It is a linked device like any other: it writes through the main device.
+    b.chat_send(to_c.clone(), text("from the desktop")).unwrap();
+    assert!(
+        wait_until(T, || texts(&c, &to_a)
+            .contains(&"from the desktop".to_string()))
+        .is_some(),
+        "the main device published the desktop's message"
+    );
+
+    // The forward direction still works on the same account: a code pasted into a phone.
+    let forward = link(&mut net, &a, &rx, 0, FOREVER);
+    assert_eq!(a.devices().unwrap().len(), 3);
+    assert!(forward.is_linked_device());
+}
+
+#[test]
+fn a_scanned_code_is_refused_once_it_is_not_worth_dialing() {
+    let mut net = Net::new();
+    let a = net.node();
+    assert!(a.link_scan("hopd1.aaaa".into()).is_err(), "a link code");
+    assert!(a.link_scan("nonsense".into()).is_err());
+    // An expired code is not dialed at all.
+    let dir = net.dir();
+    let shown = hop_core::link_request_code(dir).unwrap();
+    let request = hop_proto::device_link::LinkRequest::parse(&shown.code).unwrap();
+    let stale = hop_proto::device_link::LinkRequest {
+        expires_ms: 0,
+        ..request
+    }
+    .encode()
+    .unwrap();
+    let e = a.link_scan(stale).expect_err("expired");
+    assert!(format!("{e}").contains("expired"), "{e}");
 }
 
 #[test]
