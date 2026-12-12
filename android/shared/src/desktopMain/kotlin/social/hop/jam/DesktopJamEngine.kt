@@ -179,12 +179,26 @@ object DesktopJamEngine {
                             }
                         }
                         setPaths()
+                        // Downloaded just now: Chromium's command line was fixed before its paths
+                        // existed, and starting it here dies in native code (no ICU data). A new
+                        // process starts it with every path in place, so restart once instead.
+                        val fresh = !pathsSet && macPaths(engineDir(base)) == null &&
+                            System.getProperty("os.name").orEmpty().lowercase().contains("mac")
                         progress {
                             onLocating { _status.value = Status.Locating }
                             onDownloading { p -> _status.value = Status.Downloading(p.toInt().coerceIn(0, 100)) }
                             onExtracting { _status.value = Status.Preparing }
                             onInstall { setPaths(); _status.value = Status.Preparing }
-                            onInitializing { setPaths(); _status.value = Status.Preparing }
+                            onInitializing {
+                                _status.value = Status.Preparing
+                                if (fresh && relaunch != null && !restartMarker(base).isFile) {
+                                    log("the video player was just downloaded: restarting Hop to start it")
+                                    runCatching { restartMarker(base).apply { parentFile?.mkdirs() }.writeText("") }
+                                    relaunch?.invoke()
+                                } else {
+                                    setPaths()
+                                }
+                            }
                             onInitialized {
                                 clearRestartMarker(base)
                                 _status.value = Status.Ready
