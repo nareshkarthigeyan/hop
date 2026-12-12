@@ -52,6 +52,9 @@ class AppContainer(
     val feedLocal: social.hop.data.feed.FeedLocalStore =
         context?.let { social.hop.data.feed.FeedLocalStore.persistent(it, scope) } ?: social.hop.data.feed.FeedLocalStore()
 
+    /** A theme the app wears instead of the saved one, never saved: the onboarding theme tour. */
+    val themePreview = MutableStateFlow<social.hop.ui.theme.ThemeLook?>(null)
+
     /** #124: doodles of saved post drafts (nothing kept without a context: tests, previews). */
     val doodleDrafts: social.hop.data.feed.DoodleDrafts by lazy {
         social.hop.data.feed.DoodleDrafts(context?.filesDir?.let { java.io.File(it, "draft-doodles") })

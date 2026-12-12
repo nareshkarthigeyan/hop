@@ -17,6 +17,11 @@ actual fun nowPlayingSource(context: PlatformContext?): NowPlayingSource = NowPl
 
 actual fun openNowPlayingAccess(context: PlatformContext) {}
 
+/** Nothing to grant here: the desktop has no now-playing source yet, so onboarding skips the step. */
+actual fun nowPlayingAccessNeeded(context: PlatformContext): Boolean = false
+
+actual fun nowPlayingAccessRestricted(context: PlatformContext): Boolean = false
+
 /** Birthday reminders show on Home on the desktop; tray notifications come with phase 2. */
 actual fun showBirthdayNotifications(context: PlatformContext, reminders: List<BirthdayReminder>) {}
 

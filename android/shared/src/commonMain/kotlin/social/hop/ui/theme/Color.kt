@@ -271,6 +271,25 @@ enum class HopPalette(
         false -> "Light only"
     }
 
+    /** What it looks like in a few words, for the onboarding theme tour: "Black and orange". */
+    val feel: String get() = when (this) {
+        Hop -> "Paper, ink and persimmon"
+        Ocean -> "Cool greys and sea blue"
+        Forest -> "Moss and leaf green"
+        Plum -> "Soft lilac and purple"
+        Mono -> "Black and white, nothing else"
+        Desktop -> "Windows blue and neon green"
+        Blaze -> "Black and orange"
+        Invert -> "Hop in negative, with cyan"
+        Terminal -> "Phosphor green on black"
+        GameBoy -> "Four greens from an old handheld"
+        Bubblegum -> "Pink and mint"
+        Vapor -> "Purple night, hot pink and cyan"
+        Lemon -> "Yellow and black"
+        Newsprint -> "Newsprint with a red headline"
+        Amoled -> "Pure black with Hop's orange"
+    }
+
     companion object {
         fun byName(name: String?): HopPalette = entries.firstOrNull { it.name == name } ?: Hop
     }

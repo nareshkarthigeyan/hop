@@ -27,6 +27,13 @@ import social.hop.ui.onboarding.OnboardingContent
 import social.hop.ui.onboarding.OnboardingState
 import social.hop.ui.onboarding.OnboardingStep
 import social.hop.ui.onboarding.OnboardingViewModel
+import social.hop.ui.onboarding.PermissionProbe
+import social.hop.ui.onboarding.TourPlay
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import social.hop.ui.theme.HopPalette
+import social.hop.ui.theme.ThemeLook
+import social.hop.ui.theme.ThemeMode
 
 /** Every onboarding step and the mascot empty states in the free screens, light and dark, with made-up people. */
 class OnboardingShots : ScreenshotTest() {
@@ -45,25 +52,92 @@ class OnboardingShots : ScreenshotTest() {
 
     private val me = person("Ana", me = true)
     private val friend = person("Bo")
-    private val everyStep = FlowContext(needsNotifications = true, needsBattery = true)
+    private val everyStep = FlowContext(needsNotifications = true, needsBattery = true, needsJam = true)
 
     @Composable
-    private fun WithApp(onboarded: Boolean = false, content: @Composable (AppContainer) -> Unit) {
-        val container = remember { AppContainer(null, FakeBackend({ now }, startOnboarded = onboarded), MemoryPrefs(), isDemo = true, clock = { now }) }
+    private fun WithApp(onboarded: Boolean = false, theme: ThemeLook? = null, content: @Composable (AppContainer) -> Unit) {
+        val container = remember {
+            AppContainer(null, FakeBackend({ now }, startOnboarded = onboarded), MemoryPrefs(), isDemo = true, clock = { now }).also { c ->
+                theme?.let { c.feedLocal.setPalette(it.palette); c.feedLocal.setThemeMode(it.mode) }
+            }
+        }
         val nav = Navigator(rememberNavController())
         CompositionLocalProvider(LocalAppContainer provides container, LocalNavigator provides nav) { content(container) }
     }
 
-    private fun step(name: String, state: OnboardingState) = shots("onboarding-$name") {
+    private fun step(name: String, state: OnboardingState, probe: PermissionProbe = PermissionProbe.None) = shots("onboarding-$name") {
         WithApp { container ->
-            val vm = remember { OnboardingViewModel(container).also { it.showForTest(state) } }
+            val vm = remember { OnboardingViewModel(container, probe).also { it.showForTest(state) } }
             OnboardingContent(vm)
         }
     }
 
     @Test fun welcome() = step("1-welcome", OnboardingState(OnboardingStep.Welcome, ctx = everyStep))
 
-    @Test fun makingKey() = step("2-making-key", OnboardingState(OnboardingStep.Welcome, ctx = everyStep, busy = true))
+    /**
+     * The tour mid-wipe: the next theme halfway across the one on show, which the chrome still
+     * wears. Light and dark; Terminal into Game Boy (dark only into light only); and a small
+     * phone at 1.3x text.
+     */
+    @Test
+    fun themeTour() {
+        val count = HopPalette.entries.size
+        val half = TourPlay.STEP_MS / 2
+        data class Case(val name: String, val shown: HopPalette, val mode: ThemeMode, val small: Boolean = false, val paused: Boolean = false)
+        for (f in listOf(
+            Case("wipe-light", HopPalette.Hop, ThemeMode.Light),
+            Case("wipe-dark", HopPalette.Hop, ThemeMode.Dark),
+            Case("wipe-terminal-gameboy", HopPalette.Terminal, ThemeMode.Light),
+            Case("wipe-vapor-lemon", HopPalette.Vapor, ThemeMode.Light, paused = true),
+            Case("wipe-small-large-text", HopPalette.Forest, ThemeMode.Dark, small = true),
+        )) {
+            val dark = f.shown.isDark(f.mode == ThemeMode.Dark)
+            val state = OnboardingState(OnboardingStep.ThemeTour, ctx = everyStep, tourPage = f.shown.ordinal, tourMode = f.mode)
+            val tour = TourPlay(count, shown = f.shown.ordinal, elapsed = half, paused = f.paused)
+            val frame = if (f.small) Frame.Screen(360, 640) else Frame.Phone
+            shot("onboarding-2-tour-${f.name}", dark = dark, palette = f.shown, frame = frame) {
+                val d = LocalDensity.current
+                CompositionLocalProvider(LocalDensity provides Density(d.density, if (f.small) 1.3f else 1f)) {
+                    WithApp { container ->
+                        val vm = remember { OnboardingViewModel(container).also { it.showForTest(state, tour) } }
+                        OnboardingContent(vm)
+                    }
+                }
+            }
+        }
+    }
+
+    /** Reduced motion or a screen reader: the manual pager, on a theme with both modes. */
+    @Test
+    fun themeTourManual() {
+        val state = OnboardingState(OnboardingStep.ThemeTour, ctx = everyStep, tourPage = HopPalette.Ocean.ordinal, tourMode = ThemeMode.Dark)
+        shot("onboarding-2-tour-manual-ocean-dark", dark = true, palette = HopPalette.Ocean) {
+            WithApp { container ->
+                val vm = remember { OnboardingViewModel(container).also { it.showForTest(state) } }
+                OnboardingContent(vm)
+            }
+        }
+    }
+
+    /** The pick with nothing changed (Hop, System), and with Blaze, which only comes in dark. */
+    @Test
+    fun themePick() {
+        val state = OnboardingState(OnboardingStep.ThemePick, ctx = everyStep)
+        for ((name, look, dark) in listOf(
+            Triple("light", ThemeLook(HopPalette.Hop, ThemeMode.Light), false),
+            Triple("dark", ThemeLook(HopPalette.Hop, ThemeMode.Dark), true),
+            Triple("blaze", ThemeLook(HopPalette.Blaze, ThemeMode.Dark), true),
+        )) {
+            shot("onboarding-3-pick-$name", dark = dark, palette = look.palette) {
+                WithApp(theme = look) { container ->
+                    val vm = remember { OnboardingViewModel(container).also { it.showForTest(state) } }
+                    OnboardingContent(vm)
+                }
+            }
+        }
+    }
+
+    @Test fun makingKey() = step("3-making-key", OnboardingState(OnboardingStep.Profile, ctx = everyStep, busy = true))
 
     @Test fun profile() = step("3-profile", OnboardingState(OnboardingStep.Profile, ctx = everyStep, me = me, name = "Ana"))
 
@@ -75,9 +149,22 @@ class OnboardingShots : ScreenshotTest() {
 
     @Test fun battery() = step("7-battery", OnboardingState(OnboardingStep.Battery, ctx = everyStep, me = me))
 
+    /** Notification access still off, as on any phone that sees the Jam step. */
+    private fun jamProbe(restricted: Boolean) = object : PermissionProbe {
+        override fun notificationsNeeded() = false
+        override fun batteryNeeded() = false
+        override fun jamNeeded() = true
+        override fun jamRestricted() = restricted
+    }
+
+    @Test fun jam() = step("7b-jam", OnboardingState(OnboardingStep.Jam, ctx = everyStep, me = me), jamProbe(restricted = false))
+
+    /** Android 13+, installed from an APK file: the way round "restricted setting". */
+    @Test fun jamRestricted() = step("7c-jam-restricted", OnboardingState(OnboardingStep.Jam, ctx = everyStep, me = me), jamProbe(restricted = true))
+
     @Test fun done() = step("8-done", OnboardingState(OnboardingStep.Guidelines, ctx = everyStep, me = me))
 
-    @Test fun restore() = step("0-restore", OnboardingState(OnboardingStep.Restore, ctx = FlowContext(restored = true)))
+    @Test fun restore() = step("0-restore", OnboardingState(OnboardingStep.Restore, ctx = FlowContext(restoring = true)))
 
     @Test
     fun notificationsEmpty() = shots("empty-notifications") {

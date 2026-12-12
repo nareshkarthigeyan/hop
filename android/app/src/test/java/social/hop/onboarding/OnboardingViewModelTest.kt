@@ -16,10 +16,20 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import kotlinx.coroutines.test.TestScope
 import social.hop.AppContainer
+import social.hop.data.AppSettings
 import social.hop.data.MemoryPrefs
 import social.hop.data.fake.FakeBackend
+import androidx.datastore.preferences.core.mutablePreferencesOf
+import social.hop.data.feed.FeedLocalCodec
+import social.hop.ui.onboarding.Consent
+import social.hop.ui.onboarding.RestrictedSettings
+import social.hop.ui.theme.HopPalette
+import social.hop.ui.theme.ThemeLook
+import social.hop.ui.theme.ThemeMode
 import social.hop.ui.onboarding.FriendMode
+import social.hop.ui.onboarding.OnboardingFlow
 import social.hop.ui.onboarding.OnboardingStep
 import social.hop.ui.onboarding.OnboardingViewModel
 import social.hop.ui.onboarding.PermissionProbe
@@ -35,16 +45,26 @@ class OnboardingViewModelTest {
     /** A tiny JPEG header: FakeBackend only sniffs the magic bytes. */
     private val jpeg = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte(), 1, 2, 3, 4)
 
-    private val askBoth = object : PermissionProbe {
-        override fun notificationsNeeded() = true
-        override fun batteryNeeded() = true
+    /** What Android says: every permission still needed unless a test says otherwise. */
+    private class Probe(
+        var notifications: Boolean = true,
+        var battery: Boolean = true,
+        var jam: Boolean = false,
+    ) : PermissionProbe {
+        override fun notificationsNeeded() = notifications
+        override fun batteryNeeded() = battery
+        override fun jamNeeded() = jam
+        override fun jamRestricted() = false
     }
+
+    private val askBoth = Probe()
 
     @Before
     fun setUp() {
         Dispatchers.setMain(dispatcher)
         backend = FakeBackend({ now }, dispatcher = dispatcher)
-        prefs = MemoryPrefs()
+        // This phone already agreed (ConsentGatingTest covers the asking).
+        prefs = MemoryPrefs(AppSettings(consentVersion = Consent.VERSION))
         container = AppContainer(null, backend, prefs, isDemo = true, clock = { now })
     }
 
@@ -53,13 +73,22 @@ class OnboardingViewModelTest {
 
     private fun vm(probe: PermissionProbe = PermissionProbe.None) = OnboardingViewModel(container, probe)
 
+    /** Get started, then straight through the theme as it is: on Profile, with a key. */
+    private fun TestScope.newAccount(vm: OnboardingViewModel) {
+        vm.getStarted()
+        advanceUntilIdle()
+        assertEquals(OnboardingStep.ThemeTour, vm.state.value.step)
+        vm.advance() // Choose a theme
+        vm.advance() // Continue
+        advanceUntilIdle()
+        assertEquals(OnboardingStep.Profile, vm.state.value.step)
+    }
+
     @Test
     fun withoutAnInviteCreateThenSkipEverything() = runTest(dispatcher) {
         val vm = vm()
         advanceUntilIdle()
-        vm.create()
-        advanceUntilIdle()
-        assertEquals(OnboardingStep.Profile, vm.state.value.step)
+        newAccount(vm)
         assertNotNull(vm.state.value.me)
         vm.saveProfile()
         advanceUntilIdle()
@@ -79,8 +108,7 @@ class OnboardingViewModelTest {
     @Test
     fun pastingAnInviteOnTheFriendStepMakesAFriend() = runTest(dispatcher) {
         val vm = vm()
-        vm.create()
-        advanceUntilIdle()
+        newAccount(vm)
         vm.saveProfile()
         advanceUntilIdle()
         vm.setFriendMode(FriendMode.Paste)
@@ -100,8 +128,7 @@ class OnboardingViewModelTest {
     @Test
     fun aBadInviteStaysOnTheFriendStepWithTheError() = runTest(dispatcher) {
         val vm = vm()
-        vm.create()
-        advanceUntilIdle()
+        newAccount(vm)
         vm.saveProfile()
         advanceUntilIdle()
         vm.onInvite("hop1.!!!!")
@@ -123,9 +150,7 @@ class OnboardingViewModelTest {
         assertTrue(vm.state.value.ctx.hasInvite)
         // Remembered on disk too, in case the process restarts mid-onboarding.
         assertNotNull(container.starter.current().pendingInvite)
-        vm.create()
-        advanceUntilIdle()
-        assertEquals(OnboardingStep.Profile, vm.state.value.step)
+        newAccount(vm)
         // Accepted in the background while the profile step is up.
         assertNotNull(vm.state.value.friend)
         vm.saveProfile()
@@ -152,17 +177,31 @@ class OnboardingViewModelTest {
         container.starter.setNotificationsAsked()
         container.starter.setBatteryAsked()
         val vm = vm(askBoth)
-        vm.create()
-        advanceUntilIdle()
+        newAccount(vm)
         assertFalse(vm.state.value.ctx.needsNotifications)
         assertFalse(vm.state.value.ctx.needsBattery)
     }
 
     @Test
+    fun theProgressDotsCountTheSameStepsOnTheTourAsAfterTheKeyIsMade() = runTest(dispatcher) {
+        val vm = vm(Probe(jam = true))
+        advanceUntilIdle()
+        vm.getStarted()
+        advanceUntilIdle()
+        assertEquals(OnboardingStep.ThemeTour, vm.state.value.step)
+        // Theme, profile, friend, notifications, battery, Jam, guidelines.
+        assertEquals(0 to 7, OnboardingFlow.progress(vm.state.value.step, vm.state.value.ctx))
+        vm.advance()
+        vm.advance()
+        advanceUntilIdle()
+        assertEquals(OnboardingStep.Profile, vm.state.value.step)
+        assertEquals(1 to 7, OnboardingFlow.progress(vm.state.value.step, vm.state.value.ctx))
+    }
+
+    @Test
     fun thePhotoIsSavedEvenWhenTheNameIsLeftBlank() = runTest(dispatcher) {
         val vm = vm()
-        vm.create()
-        advanceUntilIdle()
+        newAccount(vm)
         val generated = vm.state.value.me!!.generatedName
         vm.setPhoto(jpeg)
         // The preview shows it before anything is saved.
@@ -179,8 +218,7 @@ class OnboardingViewModelTest {
     @Test
     fun nameAndPhotoAreBothSaved() = runTest(dispatcher) {
         val vm = vm()
-        vm.create()
-        advanceUntilIdle()
+        newAccount(vm)
         vm.onName("  Aria  ")
         vm.setPhoto(jpeg)
         vm.saveProfile()
@@ -191,37 +229,48 @@ class OnboardingViewModelTest {
     }
 
     @Test
-    fun restoringGoesStraightToPermissions() = runTest(dispatcher) {
+    fun restoringPicksAThemeThenGoesStraightToPermissions() = runTest(dispatcher) {
         // Words from another phone's identity.
         val other = FakeBackend({ now }, dispatcher = dispatcher)
         other.createIdentity(social.hop.data.model.NodeConfig())
         val words = other.exportMnemonic()
-        // This phone already agreed (ConsentGatingTest covers the asking).
-        prefs.setConsent(social.hop.ui.onboarding.Consent.VERSION, now)
-        val vm = vm(askBoth)
+        // Notification access off too: a restore still gets no Jam introduction.
+        val vm = vm(Probe(jam = true))
         vm.openRestore()
         advanceUntilIdle()
+        assertEquals(OnboardingStep.ThemeTour, vm.state.value.step)
+        vm.advance()
+        vm.pickPalette(HopPalette.Forest)
+        vm.advance()
+        advanceUntilIdle()
         assertEquals(OnboardingStep.Restore, vm.state.value.step)
+        // Back from the words goes to the theme, then the tour, then Welcome.
+        assertTrue(vm.back())
+        assertEquals(OnboardingStep.ThemePick, vm.state.value.step)
+        assertTrue(vm.back())
         assertTrue(vm.back())
         assertEquals(OnboardingStep.Welcome, vm.state.value.step)
         vm.openRestore()
+        advanceUntilIdle()
+        vm.advance()
+        vm.advance()
         advanceUntilIdle()
         vm.onWords(words)
         vm.restore()
         advanceUntilIdle()
         assertEquals(OnboardingStep.Notifications, vm.state.value.step)
-        assertTrue(vm.state.value.ctx.restored)
+        assertTrue(vm.state.value.ctx.restoring)
         vm.skipPermission()
         vm.skipPermission()
         advanceUntilIdle()
         assertTrue(vm.state.value.done)
+        assertEquals(HopPalette.Forest, container.feedLocal.state.value.palette)
     }
 
     @Test
     fun backFromAFriendModeReturnsToTheChoices() = runTest(dispatcher) {
         val vm = vm()
-        vm.create()
-        advanceUntilIdle()
+        newAccount(vm)
         vm.saveProfile()
         advanceUntilIdle()
         vm.setFriendMode(FriendMode.ShowCode)
@@ -231,5 +280,147 @@ class OnboardingViewModelTest {
         assertTrue(vm.back())
         assertEquals(OnboardingStep.Profile, vm.state.value.step)
         assertFalse(vm.back())
+    }
+
+    // ---- Theme ------------------------------------------------------------------------------
+
+    @Test
+    fun theTourShowsEachThemeWithoutSavingIt() = runTest(dispatcher) {
+        val vm = vm()
+        vm.getStarted()
+        advanceUntilIdle()
+        // The whole app wears the theme on show, in the phone's mode until one is tapped.
+        assertEquals(ThemeLook(HopPalette.Hop, ThemeMode.System), container.themePreview.value)
+        vm.onTourPage(HopPalette.Blaze.ordinal)
+        assertEquals(ThemeLook(HopPalette.Blaze, ThemeMode.System), container.themePreview.value)
+        vm.onTourMode(ThemeMode.Dark)
+        assertEquals(ThemeLook(HopPalette.Blaze, ThemeMode.Dark), container.themePreview.value)
+        // Nothing chosen yet.
+        assertEquals(HopPalette.Hop, container.feedLocal.state.value.palette)
+        assertEquals(ThemeMode.System, container.feedLocal.state.value.themeMode)
+        // Back to Welcome: the app goes back to the saved theme.
+        assertTrue(vm.back())
+        assertEquals(OnboardingStep.Welcome, vm.state.value.step)
+        assertNull(container.themePreview.value)
+    }
+
+    @Test
+    fun skipGoesToThePickWhichStartsAtHopAndSystemAndBackReplaysTheTour() = runTest(dispatcher) {
+        val vm = vm()
+        vm.getStarted()
+        advanceUntilIdle()
+        vm.onTourPage(HopPalette.Vapor.ordinal)
+        vm.leaveTour() // Choose a theme, mid-tour
+        assertEquals(OnboardingStep.ThemePick, vm.state.value.step)
+        // The pick shows (and the app wears) the saved choice, Hop and System on a new phone.
+        assertNull(container.themePreview.value)
+        assertEquals(HopPalette.Hop, vm.savedTheme.value.palette)
+        assertEquals(ThemeMode.System, vm.savedTheme.value.themeMode)
+        // The old tour, still on screen under the sliding pick, can't change the chrome.
+        vm.onTourPage(HopPalette.Lemon.ordinal)
+        assertNull(container.themePreview.value)
+        assertTrue(vm.back())
+        assertEquals(OnboardingStep.ThemeTour, vm.state.value.step)
+        assertEquals(0, vm.state.value.tourPage)
+        assertEquals(HopPalette.Hop, container.themePreview.value?.palette)
+    }
+
+    @Test
+    fun choosingOrTheTourEndingGoesToThePickOnce() = runTest(dispatcher) {
+        val vm = vm()
+        vm.getStarted()
+        advanceUntilIdle()
+        vm.leaveTour()
+        assertEquals(OnboardingStep.ThemePick, vm.state.value.step)
+        // A tour already left (a second tap on Choose a theme, or it ran out under the sliding pick) doesn't skip the pick.
+        vm.leaveTour()
+        assertEquals(OnboardingStep.ThemePick, vm.state.value.step)
+    }
+
+    @Test
+    fun lightOrDarkFromTheTourCarriesIntoThePick() = runTest(dispatcher) {
+        val vm = vm()
+        vm.getStarted()
+        advanceUntilIdle()
+        vm.onTourMode(ThemeMode.Dark)
+        vm.leaveTour()
+        assertEquals(OnboardingStep.ThemePick, vm.state.value.step)
+        assertEquals(ThemeMode.Dark, vm.savedTheme.value.themeMode)
+        assertEquals(HopPalette.Hop, vm.savedTheme.value.palette)
+    }
+
+    @Test
+    fun theThemePickedIsSavedWhereAppearanceReadsItAndSurvivesARestart() = runTest(dispatcher) {
+        val vm = vm()
+        vm.getStarted()
+        advanceUntilIdle()
+        repeat(HopPalette.entries.size) { vm.onTourPage(it) } // swiped through them all
+        vm.advance()
+        vm.pickPalette(HopPalette.Blaze)
+        vm.pickMode(ThemeMode.Dark)
+        vm.advance()
+        advanceUntilIdle()
+        assertEquals(OnboardingStep.Profile, vm.state.value.step)
+        vm.saveProfile()
+        advanceUntilIdle()
+        vm.advance() // Skip the friend
+        vm.advance() // Guidelines
+        advanceUntilIdle()
+        assertTrue(vm.state.value.done)
+        assertNull(container.themePreview.value)
+        val saved = container.feedLocal.state.value
+        assertEquals(HopPalette.Blaze, saved.palette)
+        assertEquals(ThemeMode.Dark, saved.themeMode)
+        // What's written to disk reads back the same after a restart.
+        val disk = mutablePreferencesOf()
+        FeedLocalCodec.encode(disk, saved)
+        val back = FeedLocalCodec.decode(disk)
+        assertEquals(HopPalette.Blaze, back.palette)
+        assertEquals(ThemeMode.Dark, back.themeMode)
+    }
+
+    // ---- Jam --------------------------------------------------------------------------------
+
+    @Test
+    fun theJamStepTurnsContinueInJamOnAndMovesOnOnceAccessIsGranted() = runTest(dispatcher) {
+        prefs.setJamContinue(false)
+        val probe = Probe(notifications = false, battery = false, jam = true)
+        val vm = vm(probe)
+        newAccount(vm)
+        assertTrue(vm.state.value.ctx.needsJam)
+        vm.saveProfile()
+        advanceUntilIdle()
+        vm.advance() // Skip the friend
+        assertEquals(OnboardingStep.Jam, vm.state.value.step)
+        vm.turnOnJam()
+        advanceUntilIdle()
+        assertTrue(prefs.current().jamContinue)
+        // Back from Android's page without turning it on: still here.
+        vm.jamChecked()
+        assertEquals(OnboardingStep.Jam, vm.state.value.step)
+        probe.jam = false
+        vm.jamChecked()
+        assertEquals(OnboardingStep.Guidelines, vm.state.value.step)
+    }
+
+    @Test
+    fun notNowOnTheJamStepGoesOn() = runTest(dispatcher) {
+        val vm = vm(Probe(notifications = false, battery = false, jam = true))
+        newAccount(vm)
+        vm.saveProfile()
+        advanceUntilIdle()
+        vm.advance()
+        assertEquals(OnboardingStep.Jam, vm.state.value.step)
+        vm.skipPermission()
+        assertEquals(OnboardingStep.Guidelines, vm.state.value.step)
+    }
+
+    @Test
+    fun restrictedSettingsNoteIsForAndroid13InstallsOutsideThePlayStore() {
+        assertFalse(RestrictedSettings.likely(32, null))
+        assertTrue(RestrictedSettings.likely(33, null))
+        assertTrue(RestrictedSettings.likely(35, "com.google.android.packageinstaller"))
+        assertTrue(RestrictedSettings.likely(35, "org.fdroid.fdroid"))
+        assertFalse(RestrictedSettings.likely(35, "com.android.vending"))
     }
 }

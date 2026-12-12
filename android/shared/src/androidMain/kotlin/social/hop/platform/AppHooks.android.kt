@@ -46,6 +46,16 @@ actual fun nowPlayingSource(context: PlatformContext?): NowPlayingSource =
 
 actual fun openNowPlayingAccess(context: PlatformContext) = AndroidNowPlaying.openAccessSettings(context)
 
+actual fun nowPlayingAccessNeeded(context: PlatformContext): Boolean = !nowPlayingSource(context).hasAccess()
+
+actual fun nowPlayingAccessRestricted(context: PlatformContext): Boolean {
+    if (Build.VERSION.SDK_INT < social.hop.ui.onboarding.RestrictedSettings.SINCE_SDK) return false
+    val installer = runCatching {
+        context.packageManager.getInstallSourceInfo(context.packageName).installingPackageName
+    }.getOrNull()
+    return social.hop.ui.onboarding.RestrictedSettings.likely(Build.VERSION.SDK_INT, installer)
+}
+
 actual fun showBirthdayNotifications(context: PlatformContext, reminders: List<BirthdayReminder>) =
     BirthdayNotifications.show(context, reminders)
 

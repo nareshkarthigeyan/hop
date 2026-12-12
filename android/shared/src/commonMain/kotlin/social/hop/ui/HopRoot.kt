@@ -176,14 +176,12 @@ fun HopRoot(
     /** Phone: tabs at the bottom. Desktop: a rail, a centred column and two-pane chats. */
     frame: RootFrame = RootFrame.Phone,
 ) {
-    // feed: Settings > Appearance, applied at once.
-    val look by container.feedLocal.state.collectAsStateWithLifecycle()
-    val dark = when (look.themeMode) {
-        social.hop.ui.theme.ThemeMode.System -> androidx.compose.foundation.isSystemInDarkTheme()
-        social.hop.ui.theme.ThemeMode.Light -> false
-        social.hop.ui.theme.ThemeMode.Dark -> true
-    }
-    HopTheme(darkTheme = dark, reducedMotion = reducedMotion, palette = look.palette) {
+    // feed: Settings > Appearance, applied at once; the onboarding theme tour shows others for a moment.
+    val saved by container.feedLocal.state.collectAsStateWithLifecycle()
+    val preview by container.themePreview.collectAsStateWithLifecycle()
+    val palette = preview?.palette ?: saved.palette
+    val dark = (preview?.mode ?: saved.themeMode).isDark(androidx.compose.foundation.isSystemInDarkTheme())
+    HopTheme(darkTheme = dark, reducedMotion = reducedMotion, palette = palette) {
         CompositionLocalProvider(LocalAppContainer provides container) {
             val controller = rememberNavController()
             val navigator = remember(controller) { Navigator(controller) }

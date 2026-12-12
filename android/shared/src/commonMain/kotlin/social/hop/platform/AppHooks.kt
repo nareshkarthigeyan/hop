@@ -27,6 +27,15 @@ expect fun nowPlayingSource(context: PlatformContext?): NowPlayingSource
 /** Opens the system setting that lets Hop see what other apps play. */
 expect fun openNowPlayingAccess(context: PlatformContext)
 
+/**
+ * Onboarding should offer to turn on "what other apps play" (Continue in Jam). False where the
+ * platform has nothing to grant, so that step is skipped rather than shown and never satisfied.
+ */
+expect fun nowPlayingAccessNeeded(context: PlatformContext): Boolean
+
+/** The system blocks that setting for this install (Android's "restricted setting"). */
+expect fun nowPlayingAccessRestricted(context: PlatformContext): Boolean
+
 /** Shows birthday reminders as notifications. */
 expect fun showBirthdayNotifications(context: PlatformContext, reminders: List<BirthdayReminder>)
 

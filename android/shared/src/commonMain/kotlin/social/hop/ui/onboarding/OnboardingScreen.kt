@@ -16,6 +16,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.core.EaseInCubic
+import androidx.compose.animation.core.EaseOutCubic
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
@@ -97,8 +101,11 @@ import social.hop.ui.components.PillButton
 import social.hop.ui.settings.AvatarCrop
 import social.hop.ui.settings.notificationsAllowed
 import social.hop.ui.settings.requestBatteryExemption
+import social.hop.ui.theme.HopPalette
 import social.hop.ui.theme.HopTheme
 import social.hop.ui.theme.Space
+import social.hop.ui.theme.ThemeLook
+import social.hop.ui.theme.ThemeMode
 import social.hop.ui.mascot.Mascot
 import social.hop.ui.mascot.MascotPose
 import social.hop.ui.mascot.MascotProgress
@@ -117,11 +124,19 @@ interface PermissionProbe {
     fun notificationsNeeded(): Boolean
     fun batteryNeeded(): Boolean
 
+    /** Continue in Jam can't see other apps' players yet: notification access is off. */
+    fun jamNeeded(): Boolean
+
+    /** Android may block notification access as a "restricted setting" for this install. */
+    fun jamRestricted(): Boolean
+
     companion object {
         /** Nothing to ask (unit and UI tests without a Context). */
         val None = object : PermissionProbe {
             override fun notificationsNeeded() = false
             override fun batteryNeeded() = false
+            override fun jamNeeded() = false
+            override fun jamRestricted() = false
         }
     }
 }
@@ -129,6 +144,20 @@ interface PermissionProbe {
 class AndroidPermissionProbe(private val context: social.hop.platform.PlatformContext) : PermissionProbe {
     override fun notificationsNeeded() = NotificationAsk.needed(social.hop.platform.sdkInt, notificationsAllowed(context))
     override fun batteryNeeded() = !social.hop.platform.ignoringBatteryOptimizations(context)
+    override fun jamNeeded() = social.hop.platform.nowPlayingAccessNeeded(context)
+    override fun jamRestricted() = social.hop.platform.nowPlayingAccessRestricted(context)
+}
+
+/**
+ * Android 13 and later grey out notification access for apps installed from an APK file
+ * ("restricted setting") until the person allows it in App info. Apps from the Play Store
+ * are never restricted; other stores may be, so they get the note too.
+ */
+object RestrictedSettings {
+    const val SINCE_SDK = 33
+    private const val PLAY_STORE = "com.android.vending"
+
+    fun likely(sdk: Int, installer: String?): Boolean = sdk >= SINCE_SDK && installer != PLAY_STORE
 }
 
 data class OnboardingState(
@@ -139,8 +168,11 @@ data class OnboardingState(
     val me: Profile? = null,
     val busy: Boolean = false,
     val error: String? = null,
-    /** Where agreeing on the Consent step leads: Profile (a new account) or Restore. */
-    val afterConsent: OnboardingStep = OnboardingStep.Profile,
+    // Theme tour
+    /** The theme the tour is showing: an index into [HopPalette.entries]. */
+    val tourPage: Int = 0,
+    /** Light or dark for the tour's themes that have both; System follows the phone. */
+    val tourMode: ThemeMode = ThemeMode.System,
     // Restore
     val words: String = "",
     // Profile
@@ -193,7 +225,8 @@ class OnboardingViewModel(
     private fun inviteArrived(code: String) {
         val s = _state.value
         when (s.step) {
-            OnboardingStep.Welcome, OnboardingStep.Consent, OnboardingStep.Restore, OnboardingStep.Profile -> {
+            OnboardingStep.Welcome, OnboardingStep.ThemeTour, OnboardingStep.ThemePick, OnboardingStep.Consent,
+            OnboardingStep.Restore, OnboardingStep.Profile -> {
                 if (s.ctx.friendMade || s.invite == code) return
                 _state.update { it.copy(invite = code, invitePrefilled = true, inviteError = null, ctx = it.ctx.copy(hasInvite = true)) }
                 viewModelScope.launch { runCatching { container.starter.setPendingInvite(code) } }
@@ -208,17 +241,31 @@ class OnboardingViewModel(
 
     /** Screenshot tests (OnboardingShots): show a step with made-up state. */
     @androidx.annotation.VisibleForTesting
-    internal fun showForTest(state: OnboardingState) {
+    internal fun showForTest(state: OnboardingState, tour: TourPlay? = null) {
         _state.value = state
+        tourForTest = tour
     }
+
+    /** Screenshot tests: the tour held still at this frame. */
+    internal var tourForTest: TourPlay? = null
+        private set
 
     private fun move(to: OnboardingStep?, forward: Boolean = true) {
         if (to == null) {
             finish()
             return
         }
-        _state.update { it.copy(step = to, forward = forward, error = null) }
-        if (to == OnboardingStep.FirstFriend) enterFirstFriend()
+        val from = _state.value
+        // The tour always plays from the start, Back from the pick included.
+        _state.update { it.copy(step = to, forward = forward, error = null, tourPage = if (to == OnboardingStep.ThemeTour) 0 else it.tourPage) }
+        // Light or dark chosen in the tour carries into the pick (saved there, as each pick tap is).
+        if (from.step == OnboardingStep.ThemeTour && to == OnboardingStep.ThemePick && from.tourMode != ThemeMode.System) pickMode(from.tourMode)
+        showTourTheme()
+        when (to) {
+            OnboardingStep.Profile -> if (_state.value.me == null) create()
+            OnboardingStep.FirstFriend -> enterFirstFriend()
+            else -> Unit
+        }
     }
 
     /** The next step, or the end. */
@@ -250,9 +297,11 @@ class OnboardingViewModel(
         return ctx.copy(
             needsNotifications = probe.notificationsNeeded() && flags?.notificationsAsked != true,
             needsBattery = probe.batteryNeeded() && flags?.batteryAsked != true,
+            needsJam = probe.jamNeeded(),
         )
     }
 
+    /** Makes the key; Profile shows it being made, then the person behind it. Also "Try again". */
     fun create() {
         if (_state.value.busy) return
         _state.update { it.copy(busy = true, error = null) }
@@ -260,9 +309,8 @@ class OnboardingViewModel(
             runCatching { container.session.create() }
                 .onSuccess { me ->
                     startNode()
-                    val ctx = permissionContext(_state.value.ctx.copy(restored = false))
+                    val ctx = permissionContext(_state.value.ctx)
                     _state.update { it.copy(busy = false, me = me, ctx = ctx) }
-                    advance()
                     // From an invite: start connecting while the person picks a name.
                     if (ctx.hasInvite) accept(_state.value.invite)
                 }
@@ -270,28 +318,22 @@ class OnboardingViewModel(
         }
     }
 
-    /** "Get started": agree first (if this phone hasn't), then make the account. */
-    fun getStarted() {
+    /** "Get started": a theme, then the agreement (if this phone hasn't agreed), then the account. */
+    fun getStarted() = start(restoring = false)
+
+    /** "I have backup words": a theme, then the agreement (if needed), then the words. */
+    fun openRestore() = start(restoring = true)
+
+    private fun start(restoring: Boolean) {
         if (_state.value.busy) return
         viewModelScope.launch {
-            if (Consent.needed(container.prefs.current().consentVersion)) {
-                _state.update { it.copy(afterConsent = OnboardingStep.Profile) }
-                move(OnboardingStep.Consent)
-            } else {
-                create()
-            }
-        }
-    }
-
-    /** "I have backup words": agree first (if this phone hasn't), then enter the words. */
-    fun openRestore() {
-        viewModelScope.launch {
-            if (Consent.needed(container.prefs.current().consentVersion)) {
-                _state.update { it.copy(afterConsent = OnboardingStep.Restore) }
-                move(OnboardingStep.Consent)
-            } else {
-                move(OnboardingStep.Restore)
-            }
+            val needsConsent = Consent.needed(container.prefs.current().consentVersion)
+            // Known now, so the progress dots count every step from the theme on.
+            val ctx = permissionContext(_state.value.ctx.copy(restoring = restoring, needsConsent = needsConsent))
+            // A second tap while the first was reading the agreement: already on our way.
+            if (_state.value.step != OnboardingStep.Welcome) return@launch
+            _state.update { it.copy(ctx = ctx) }
+            advance()
         }
     }
 
@@ -299,14 +341,52 @@ class OnboardingViewModel(
     fun agree() {
         viewModelScope.launch {
             container.prefs.setConsent(Consent.VERSION, container.clock())
-            if (_state.value.afterConsent == OnboardingStep.Restore) {
-                move(OnboardingStep.Restore)
-            } else {
-                // Back on Welcome, which shows the key being made, then on to Profile.
-                move(OnboardingStep.Welcome)
-                create()
-            }
+            val to = OnboardingFlow.next(OnboardingStep.Consent, _state.value.ctx)
+            // Agreed: Back from the words goes to the theme, not to the agreement again.
+            _state.update { it.copy(ctx = it.ctx.copy(needsConsent = false)) }
+            move(to)
         }
+    }
+
+    // ---- Theme ------------------------------------------------------------------------------
+
+    /** The tour reached [page]: the whole app wears that theme for now. */
+    fun onTourPage(page: Int) {
+        if (_state.value.step != OnboardingStep.ThemeTour) return
+        _state.update { it.copy(tourPage = page.coerceIn(HopPalette.entries.indices)) }
+        showTourTheme()
+    }
+
+    /**
+     * Choose a theme, or the tour played to its end: on to the pick, once. The tour stays on
+     * screen while the pick slides over it, so a second tap (or its end) must not skip the pick.
+     */
+    fun leaveTour() {
+        if (_state.value.step == OnboardingStep.ThemeTour) advance()
+    }
+
+    /** Light or dark for the tour, without choosing anything yet. */
+    fun onTourMode(mode: ThemeMode) {
+        _state.update { it.copy(tourMode = mode) }
+        showTourTheme()
+    }
+
+    /** The saved theme: what the pick shows as chosen (Hop and System on a new phone). */
+    val savedTheme = container.feedLocal.state
+
+    /** The choice itself, saved where Settings → Appearance keeps it. */
+    fun pickPalette(palette: HopPalette) = container.feedLocal.setPalette(palette)
+
+    fun pickMode(mode: ThemeMode) = container.feedLocal.setThemeMode(mode)
+
+    /** The tour's theme while the tour is up; the saved one everywhere else. */
+    private fun showTourTheme() {
+        val s = _state.value
+        container.themePreview.value = if (s.step == OnboardingStep.ThemeTour && !s.done) ThemeLook(HopPalette.entries[s.tourPage], s.tourMode) else null
+    }
+
+    override fun onCleared() {
+        container.themePreview.value = null
     }
 
     fun onWords(text: String) = _state.update { it.copy(words = text, error = null) }
@@ -320,7 +400,7 @@ class OnboardingViewModel(
                 .onSuccess { me ->
                     startNode()
                     container.toast("Welcome back, ${me.name}")
-                    val ctx = permissionContext(_state.value.ctx.copy(restored = true))
+                    val ctx = permissionContext(_state.value.ctx)
                     _state.update { it.copy(busy = false, me = me, ctx = ctx, words = "") }
                     advance()
                     if (ctx.hasInvite) accept(_state.value.invite)
@@ -480,6 +560,19 @@ class OnboardingViewModel(
         advance()
     }
 
+    /** Continue in Jam: on, as in Settings; the person grants notification access on Android's page. */
+    fun turnOnJam() {
+        viewModelScope.launch { runCatching { container.prefs.setJamContinue(true) } }
+    }
+
+    /** Whether Android may call notification access a restricted setting here. */
+    val jamRestricted: Boolean get() = probe.jamRestricted()
+
+    /** Back from Android's page: with access granted, on to the next step. */
+    fun jamChecked() {
+        if (_state.value.step == OnboardingStep.Jam && !probe.jamNeeded()) advance()
+    }
+
     fun finish() {
         if (_state.value.done) return
         viewModelScope.launch {
@@ -488,6 +581,7 @@ class OnboardingViewModel(
             if (container.pendingInvite.value == null) runCatching { container.starter.setPendingInvite(null) }
             runCatching { container.backend.start() }
             _state.update { it.copy(done = true) }
+            showTourTheme()
         }
     }
 }
@@ -499,7 +593,7 @@ fun acceptedMessage(p: Profile): String =
 
 @Composable
 fun OnboardingScreen() {
-    val vm = hopViewModel { OnboardingViewModel(it, it.context?.let(::AndroidPermissionProbe) ?: PermissionProbe.None) }
+    val vm = hopViewModel { c -> OnboardingViewModel(c, c.context?.let { AndroidPermissionProbe(it) } ?: PermissionProbe.None) }
     OnboardingContent(vm)
 }
 
@@ -520,8 +614,18 @@ internal fun OnboardingContent(vm: OnboardingViewModel) {
                 targetState = state.step,
                 transitionSpec = {
                     val forward = state.forward
+                    val tourToPick = initialState == OnboardingStep.ThemeTour && targetState == OnboardingStep.ThemePick
+                    val pickToTour = initialState == OnboardingStep.ThemePick && targetState == OnboardingStep.ThemeTour
                     if (reduced) {
                         fadeIn(tween(150)) togetherWith fadeOut(tween(100))
+                    } else if (tourToPick) {
+                        // The pick slides up over the tour, which stays put underneath.
+                        slideInVertically(tween(PICK_SLIDE, easing = EaseOutCubic)) { h -> h } togetherWith
+                            fadeOut(tween(1, delayMillis = PICK_SLIDE))
+                    } else if (pickToTour) {
+                        // And slides back down off the tour, which starts again underneath.
+                        (fadeIn(tween(1)) togetherWith slideOutVertically(tween(PICK_SLIDE, easing = EaseInCubic)) { h -> h })
+                            .apply { targetContentZIndex = -1f }
                     } else {
                         // Springs: the new step bounds in a little, the old one slips away.
                         val slide = spring<IntOffset>(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow)
@@ -543,6 +647,8 @@ internal fun OnboardingContent(vm: OnboardingViewModel) {
                             Welcome(state, onCreate = vm::getStarted, onRestore = vm::openRestore, onLink = { linking = true })
                         }
                     }
+                    OnboardingStep.ThemeTour -> ThemeTourStep(state, vm)
+                    OnboardingStep.ThemePick -> ThemePickStep(vm)
                     OnboardingStep.Consent -> ConsentScreen(onAgree = vm::agree, onBack = { vm.back() })
                     OnboardingStep.Restore -> Restore(state, vm::onWords, vm::restore, onBack = { vm.back() })
                     OnboardingStep.Profile -> ProfileStep(state, vm)
@@ -550,6 +656,7 @@ internal fun OnboardingContent(vm: OnboardingViewModel) {
                     OnboardingStep.FriendMade -> FriendMadeStep(state, onContinue = vm::advance)
                     OnboardingStep.Notifications -> NotificationsStep(vm)
                     OnboardingStep.Battery -> BatteryStep(vm)
+                    OnboardingStep.Jam -> JamStep(vm)
                     OnboardingStep.Guidelines -> Page(
                         content = {
                             // The last step: everyone's in, so the friends celebrate.
@@ -573,6 +680,9 @@ internal fun OnboardingContent(vm: OnboardingViewModel) {
         }
     }
 }
+
+/** The pick sliding up over the theme tour, and back down. */
+private const val PICK_SLIDE = 350
 
 /**
  * Progress, shared by every step after Welcome: a row of little mascot heads that fill
@@ -622,10 +732,8 @@ private fun Welcome(state: OnboardingState, onCreate: () -> Unit, onRestore: () 
         centered = true,
         content = {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                // Two friends sharing headphones; while the key is made they look around for it.
-                Crossfade(state.busy, animationSpec = tween(if (HopTheme.reducedMotion) 0 else 300), label = "welcome-mascot") { busy ->
-                    Mascot(if (busy) MascotPose.LookingAround else MascotPose.Headphones, width = 300.dp, height = 220.dp, modifier = Modifier.testTag("welcome-mascot"))
-                }
+                // Two friends sharing headphones.
+                Mascot(MascotPose.Headphones, width = 300.dp, height = 220.dp, modifier = Modifier.testTag("welcome-mascot"))
                 Spacer(Modifier.height(Space.xl))
                 Text(
                     "Hop is a social network that runs on your friends' phones.",
@@ -634,12 +742,6 @@ private fun Welcome(state: OnboardingState, onCreate: () -> Unit, onRestore: () 
                     textAlign = TextAlign.Center,
                     modifier = Modifier.semantics { heading() }.testTag("welcome-line"),
                 )
-                if (state.busy) {
-                    Spacer(Modifier.height(Space.m))
-                    Text("Making your key. It stays on ${DeviceWords.thisDevice}.", style = HopTheme.type.callout, color = c.secondary, textAlign = TextAlign.Center)
-                    Spacer(Modifier.height(Space.m))
-                    social.hop.ui.components.HopLoader(Modifier.testTag("making-key-progress"))
-                }
                 if (state.ctx.hasInvite) {
                     Spacer(Modifier.height(Space.l))
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.testTag("invite-found")) {
@@ -648,18 +750,14 @@ private fun Welcome(state: OnboardingState, onCreate: () -> Unit, onRestore: () 
                         Text("You have an invite. It's accepted as soon as you start.", style = HopTheme.type.callout, color = c.text)
                     }
                 }
-                if (state.error != null) {
-                    Spacer(Modifier.height(Space.xl))
-                    Text(state.error, style = HopTheme.type.callout, color = c.danger, textAlign = TextAlign.Center)
-                }
             }
         },
         bottom = {
-            PillButton("Get started", onCreate, style = ButtonStyle.Accent, enabled = !state.busy, modifier = Modifier.fillMaxWidth().testTag("create-identity"))
+            PillButton("Get started", onCreate, style = ButtonStyle.Accent, modifier = Modifier.fillMaxWidth().testTag("create-identity"))
             Spacer(Modifier.height(Space.s))
-            PillButton("I have backup words", onRestore, style = ButtonStyle.Quiet, enabled = !state.busy, modifier = Modifier.fillMaxWidth().testTag("restore-identity"))
+            PillButton("I have backup words", onRestore, style = ButtonStyle.Quiet, modifier = Modifier.fillMaxWidth().testTag("restore-identity"))
             Spacer(Modifier.height(Space.s))
-            PillButton("I already use Hop on another device", onLink, style = ButtonStyle.Quiet, enabled = !state.busy, modifier = Modifier.fillMaxWidth().testTag("link-this-device-open"))
+            PillButton("I already use Hop on another device", onLink, style = ButtonStyle.Quiet, modifier = Modifier.fillMaxWidth().testTag("link-this-device-open"))
         },
     )
 }
@@ -731,9 +829,41 @@ private fun Restore(state: OnboardingState, onWords: (String) -> Unit, onRestore
  */
 @Composable
 private fun ProfileStep(state: OnboardingState, vm: OnboardingViewModel) {
+    val me = state.preview
+    Crossfade(me == null, animationSpec = tween(if (HopTheme.reducedMotion) 0 else 300), label = "making-key") { making ->
+        if (making || me == null) MakingKey(state.error, onRetry = vm::create) else ProfileForm(state, me, vm)
+    }
+}
+
+/** While the key is made (well under a second), the friends look around for it. */
+@Composable
+private fun MakingKey(error: String?, onRetry: () -> Unit) {
+    val c = HopTheme.colors
+    Page(
+        centered = true,
+        content = {
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Mascot(if (error == null) MascotPose.LookingAround else MascotPose.Worried, width = 240.dp, height = 168.dp)
+                Spacer(Modifier.height(Space.l))
+                if (error == null) {
+                    Text("Making your key. It stays on this phone.", style = HopTheme.type.callout, color = c.secondary, textAlign = TextAlign.Center)
+                    Spacer(Modifier.height(Space.m))
+                    HopLoader(Modifier.testTag("making-key-progress"))
+                } else {
+                    Text(error, style = HopTheme.type.callout, color = c.danger, textAlign = TextAlign.Center)
+                }
+            }
+        },
+        bottom = {
+            if (error != null) PillButton("Try again", onRetry, style = ButtonStyle.Accent, modifier = Modifier.fillMaxWidth().testTag("making-key-retry"))
+        },
+    )
+}
+
+@Composable
+private fun ProfileForm(state: OnboardingState, me: Profile, vm: OnboardingViewModel) {
     val c = HopTheme.colors
     val reduced = HopTheme.reducedMotion
-    val me = state.preview ?: return
     val assemble = remember { Animatable(if (reduced) 1f else 0f) }
     LaunchedEffect(me.feed) { if (!reduced) assemble.animateTo(1f, tween(1300, easing = FastOutSlowInEasing)) }
     val pickers = rememberImagePickers(maxEdge = 1024, onImages = { it.firstOrNull()?.let(vm::cropPhoto) }, onError = vm::toast)
@@ -848,20 +978,91 @@ private fun BatteryStep(vm: OnboardingViewModel) {
     )
 }
 
+/**
+ * Jam: watch and listen together, and the optional Continue in Jam. Android shares what other
+ * apps play only with notification access, so this explains it before opening Android's page.
+ * Installs from an APK file on Android 13+ may find the switch greyed out ("restricted
+ * setting"): they get the way round it, and a button to App info.
+ */
+@Composable
+private fun JamStep(vm: OnboardingViewModel) {
+    val context = LocalPlatformContext.current
+    val restricted = remember { vm.jamRestricted }
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+        vm.jamChecked()
+        onPauseOrDispose { }
+    }
+    PermissionStep(
+        tag = "perm-jam",
+        pose = MascotPose.Headphones,
+        count = 3,
+        title = "Watch and listen together",
+        reason = "When a video or song plays in another app, Hop can offer to carry on with it in a Jam with friends. " +
+            "Android calls this notification access. Hop never reads your notifications.",
+        allow = "Turn on",
+        note = if (!restricted) null else {
+            {
+                RestrictedNote(onOpen = { social.hop.ui.invite.openAppSettings(context) })
+            }
+        },
+        onAllow = {
+            vm.turnOnJam()
+            social.hop.platform.openNowPlayingAccess(context)
+        },
+        onNotNow = vm::skipPermission,
+    )
+}
+
+/** Android 13+, installed from an APK file: how to get past "Restricted setting". */
+@Composable
+private fun RestrictedNote(onOpen: () -> Unit) {
+    val c = HopTheme.colors
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .border(1.dp, c.hairline, RoundedCornerShape(16.dp))
+            .padding(Space.m)
+            .testTag("jam-restricted-note"),
+    ) {
+        Text(
+            "Android may call this a restricted setting. Then open App info, tap the three dots at the top, " +
+                "choose Allow restricted settings, and tap Turn on again.",
+            style = HopTheme.type.callout,
+            color = c.secondary,
+        )
+        Spacer(Modifier.height(Space.s))
+        PillButton("Open App info", onOpen, small = true, style = ButtonStyle.Outline, modifier = Modifier.testTag("jam-app-info"))
+    }
+}
+
 /** One permission, one reason, two buttons; the mascot shows what it's for. */
 @Composable
-private fun PermissionStep(tag: String, pose: MascotPose, title: String, reason: String, onAllow: () -> Unit, onNotNow: () -> Unit) {
+private fun PermissionStep(
+    tag: String,
+    pose: MascotPose,
+    title: String,
+    reason: String,
+    onAllow: () -> Unit,
+    onNotNow: () -> Unit,
+    count: Int = 2,
+    allow: String = "Allow",
+    note: (@Composable () -> Unit)? = null,
+) {
     Page(
         centered = true,
         content = {
             Column(Modifier.fillMaxWidth().testTag(tag), horizontalAlignment = Alignment.CenterHorizontally) {
-                Mascot(pose, width = 240.dp, height = 168.dp)
+                Mascot(pose, width = 240.dp, height = 168.dp, count = count)
                 Spacer(Modifier.height(Space.l))
                 StepTitle(title, reason, center = true)
+                if (note != null) {
+                    Spacer(Modifier.height(Space.l))
+                    note()
+                }
             }
         },
         bottom = {
-            PillButton("Allow", onAllow, style = ButtonStyle.Accent, modifier = Modifier.fillMaxWidth().testTag("perm-allow"))
+            PillButton(allow, onAllow, style = ButtonStyle.Accent, modifier = Modifier.fillMaxWidth().testTag("perm-allow"))
             Spacer(Modifier.height(Space.s))
             PillButton("Not now", onNotNow, style = ButtonStyle.Quiet, modifier = Modifier.fillMaxWidth().testTag("perm-not-now"))
         },

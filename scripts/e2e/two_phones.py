@@ -107,8 +107,9 @@ def tab(dev, name):
 
 def finish_onboarding(dev, shot=None):
     """After the friend step: allow notifications (and the system dialog), skip the battery
-    prompt, then the guidelines card. Each permission step only shows while still needed."""
-    for _ in range(4):
+    prompt and Continue in Jam, then the guidelines card. Each permission step only shows
+    while still needed."""
+    for _ in range(5):
         root = dev.dump()
         if dev.find_all(root, tag="perm-notifications"):
             dev.tap(tag="perm-allow")
@@ -117,7 +118,7 @@ def finish_onboarding(dev, shot=None):
                 dev.tap(tag="permission_allow_button", timeout=10)
             except TimeoutError:
                 pass
-        elif dev.find_all(root, tag="perm-battery"):
+        elif dev.find_all(root, tag="perm-battery") or dev.find_all(root, tag="perm-jam"):
             dev.tap(tag="perm-not-now")
         elif dev.find_all(root, tag="guidelines-done"):
             if shot:
@@ -138,12 +139,13 @@ def finish_onboarding(dev, shot=None):
 
 
 def onboard(dev, accept_code=None, invite_instead=False, shot=None):
-    """0.6 onboarding: welcome → consent → name and photo → first friend → permissions → guidelines.
+    """Onboarding: welcome → theme → consent → name and photo → first friend → permissions → guidelines.
 
     With invite_instead, "Show my code" is opened and the code is kept in dev.invite_code.
     Returns the generated name."""
     dev.launch()
     dev.tap(tag="create-identity", timeout=60)
+    dev.pass_theme()
     dev.agree_consent()
     name = dev.wait(tag="reveal-name", timeout=30).get("text").strip()
     dev.tap(tag="onboard-profile-continue")
