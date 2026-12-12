@@ -74,7 +74,7 @@ jobs:
       DRY_RUN: ${{ inputs.dry_run }}
       FORCE_VERSION: ${{ inputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Version logic tests
@@ -150,7 +150,7 @@ jobs:
             echo
             cat notes.md
           } >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-plan
           path: |
@@ -232,9 +232,9 @@ jobs:
       HOP_VERSION: ${{ needs.plan.outputs.version }}
       SIGN: ${{ needs.plan.outputs.environment == 'release' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "17"
@@ -243,12 +243,12 @@ jobs:
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" > /dev/null
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v5
 
       # The release-profile core for arm64-v8a + x86_64, built by the Android
       # job (android.yml, "Android release core") with HOP_VERSION set to this
       # version, exactly as scripts/build-android.sh builds it.
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: hop-core-android-${{ needs.plan.outputs.version }}
           path: ${{ runner.temp }}/hop-core
@@ -362,17 +362,17 @@ jobs:
           # the code can't be derived from the tag by a regex.
           printf 'versionName=%s\nversionCode=%s\n' "$VERSION" "$code" > dist/version.txt
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: hop-pub-${{ needs.plan.outputs.version }}
           path: pub
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: release-plan
           path: plan
       # The desktop installers (desktop.yml): Windows, macOS Apple silicon, Linux, and macOS Intel
       # when its runner was available.
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: hop-desktop-${{ needs.plan.outputs.version }}-*
           path: desktop
@@ -400,7 +400,7 @@ jobs:
           ls -l dist
           { echo "### Assets for v$VERSION ($MODE)"; echo '```'; cat dist/SHA256SUMS; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-${{ needs.plan.outputs.version }}-${{ needs.plan.outputs.mode }}
           path: dist/
