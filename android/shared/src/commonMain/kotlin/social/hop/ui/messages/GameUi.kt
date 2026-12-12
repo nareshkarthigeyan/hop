@@ -113,7 +113,9 @@ internal fun ChatItem.game(also: List<social.hop.data.model.ChatApp> = emptyList
     return when (card.type) {
         GameType.TTT, GameType.C4 -> GameView.Grid(card, GridState.play(card.type, author.feed, social.hop.data.GameOrder.records(apps)))
         GameType.WORDS -> LocalDate.ofEpochDay(card.day).let { d -> GameView.Words(card, d, HopWords.play(d, moves)) }
-        GameType.TRIVIA -> Trivia.round(card.seed).let { r -> GameView.Quiz(card, r, Trivia.play(moves)) }
+        // No round means the card's content isn't available: it shows its text, which ends in
+        // "Update Hop to play", rather than asking five questions of some other set.
+        GameType.TRIVIA -> Trivia.round(card.seed, card.content)?.let { r -> GameView.Quiz(card, r, Trivia.play(moves)) }
         GameType.CHESS -> GameView.Chess(card, social.hop.data.ChessGame.play(author.feed, card.creatorWhite, card.perMove, ts, social.hop.data.chessMoves(apps)))
     }
 }

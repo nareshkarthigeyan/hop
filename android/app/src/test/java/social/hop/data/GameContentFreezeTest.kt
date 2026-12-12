@@ -18,7 +18,7 @@ class GameContentFreezeTest {
 
     @Test
     fun theTriviaBankIsFrozen() {
-        assertEquals(40, Trivia.BANK.size)
+        assertEquals(40, Trivia.BANK_V1.size)
         assertEquals(
             listOf(
                 "Which planet is closest to the Sun?",
@@ -62,12 +62,12 @@ class GameContentFreezeTest {
                 "What is the main ingredient of guacamole?",
                 "How many colours are in a rainbow?",
             ),
-            Trivia.BANK.map { it.q },
+            Trivia.BANK_V1.map { it.q },
         )
         // The choices too, which the question texts alone would not catch.
         assertEquals(
             "1a956e08c26266b12232219219d40d6093fd657d281ed133401071f360214a95",
-            sha256(Trivia.BANK.joinToString("|") { it.q + ">" + it.choices.joinToString(",") + ">" + it.answer }),
+            sha256(Trivia.BANK_V1.joinToString("|") { it.q + ">" + it.choices.joinToString(",") + ">" + it.answer }),
         )
     }
 
@@ -96,46 +96,68 @@ class GameContentFreezeTest {
     }
 
     @Test
-    fun theRoundForASeedIsFrozen() {
+    fun theContentOneRoundForASeedIsFrozen() {
         assertEquals(5, Trivia.ROUND)
         assertEquals(
             "In which country are the pyramids of Giza?>Egypt,Mexico,Peru,Sudan>0|Which bird is a symbol of peace?>Dove,Parrot,Crow,Eagle>0|" +
                 "What is the hardest natural substance?>Diamond,Iron,Gold,Granite>0|How many continents are there?>Six,Five,Seven,Eight>2|" +
                 "Which organ pumps blood around the body?>Heart,Kidneys,Liver,Lungs>0",
-            fingerprint(Trivia.round(0L)),
+            fingerprint(Trivia.round(0L, 1)!!),
         )
         assertEquals(
             "What is the main ingredient of guacamole?>Pea,Avocado,Tomato,Cucumber>1|How many days are there in a leap year?>365,364,366,360>2|" +
                 "What is the capital of France?>Lyon,Marseille,Paris,Nice>2|What is the largest mammal?>Elephant,Blue whale,Hippo,Giraffe>1|" +
                 "Which shape has three sides?>Pentagon,Triangle,Circle,Square>1",
-            fingerprint(Trivia.round(1L)),
+            fingerprint(Trivia.round(1L, 1)!!),
         )
         assertEquals(
             "Which fruit keeps the doctor away, as the saying goes?>An apple,A grape,An orange,A banana>0|How many legs does a spider have?>Eight,Twelve,Six,Ten>0|" +
                 "What is the closest star to Earth?>Alpha Centauri,Polaris,Sirius,The Sun>3|What is the tallest animal?>Camel,Horse,Elephant,Giraffe>3|" +
                 "How many strings does a standard guitar have?>Four,Eight,Five,Six>3",
-            fingerprint(Trivia.round(42L)),
+            fingerprint(Trivia.round(42L, 1)!!),
         )
         assertEquals(
             "What is the freezing point of water?>0 °C,-10 °C,4 °C,10 °C>0|What is the hardest natural substance?>Granite,Iron,Diamond,Gold>2|" +
                 "Which country is home to the kangaroo?>Australia,Brazil,India,Kenya>0|Which language has the most native speakers?>Hindi,Mandarin Chinese,Spanish,English>1|" +
                 "Which organ pumps blood around the body?>Liver,Kidneys,Heart,Lungs>2",
-            fingerprint(Trivia.round(-7L)),
+            fingerprint(Trivia.round(-7L, 1)!!),
         )
         assertEquals(
             "What is the largest ocean on Earth?>Pacific,Arctic,Indian,Atlantic>0|What do bees make?>Honey,Wax paper,Silk,Milk>0|" +
                 "How many days are there in a leap year?>365,366,360,364>1|What is the capital of France?>Nice,Lyon,Marseille,Paris>3|" +
                 "What is the freezing point of water?>4 °C,0 °C,10 °C,-10 °C>1",
-            fingerprint(Trivia.round(1234567890123L)),
+            fingerprint(Trivia.round(1234567890123L, 1)!!),
         )
         assertEquals(
             "What do bees make?>Milk,Honey,Wax paper,Silk>1|How many hours are there in a day?>20,12,36,24>3|" +
                 "Which is the smallest prime number?>2,3,0,1>0|What is the largest ocean on Earth?>Indian,Atlantic,Arctic,Pacific>3|" +
                 "How many colours are in a rainbow?>Five,Eight,Six,Seven>3",
-            fingerprint(Trivia.round(Long.MAX_VALUE)),
+            fingerprint(Trivia.round(Long.MAX_VALUE, 1)!!),
         )
         // java.util.Random seeds from the low 48 bits only, so these two seeds are one round.
-        assertEquals(fingerprint(Trivia.round(0L)), fingerprint(Trivia.round(Long.MIN_VALUE)))
+        assertEquals(fingerprint(Trivia.round(0L, 1)!!), fingerprint(Trivia.round(Long.MIN_VALUE, 1)!!))
+    }
+
+    @Test
+    fun theContentTwoRoundForASeedIsFrozen() {
+        GameContent.install(GameContentTest::assetBytes)
+        // One round in full, so a drift is readable: two easy, two medium, one hard, each with
+        // its choices in the order the seed put them.
+        assertEquals(
+            "What TV show is about a grandfather dragging his grandson around on adventures?>Rick & Morty,American Dad,South Park,Family Guy>0|" +
+                "What is the default alias that Princess Garnet goes by in Final Fantasy IX?>Dirk,Garnet,Quina,Dagger>3|" +
+                "EDM record label Monstercat is based in which country?>United States,Australia,United Kingdom,Canada>3|" +
+                "What is the name of the first level in \"Call of Duty: World at War\"?>Eviction,Ring of Steel,Semper Fi,Vendetta>2|" +
+                "What is the area of Vatican City?>0.44km^2,0.10km^2,0.86km^2,12.00km^2>0",
+            fingerprint(Trivia.round(42L, 2)!!),
+        )
+        // The rest by hash: the questions here run long, and any change to one shows up here.
+        assertEquals("0b9d0e82f4518c6be964970134f5173b8998bde689c78aa12aee038e0e0b53a5", sha256(fingerprint(Trivia.round(0L, 2)!!)))
+        assertEquals("f19ed27ff1800b7264d2799009c26e6f55f49398b93bb4066d9be2f89c984b8c", sha256(fingerprint(Trivia.round(1L, 2)!!)))
+        assertEquals("7f91f961612ffae15a5a8b91ba6113c753bbbc911117850961550e302ac2ba77", sha256(fingerprint(Trivia.round(42L, 2)!!)))
+        assertEquals("3ae011bee9edd67a7eb14bb71fb416d578720771b7c4764cd59780f2f8398b81", sha256(fingerprint(Trivia.round(-7L, 2)!!)))
+        assertEquals("e043b19db9d986f344cd232cebf44dd3728d83c08669e01e0ffad7011632bd11", sha256(fingerprint(Trivia.round(1234567890123L, 2)!!)))
+        assertEquals("d94062feb347ce48d10aea5231a455adca4d87eb2ad9bc815a0891986e1a3902", sha256(fingerprint(Trivia.round(Long.MAX_VALUE, 2)!!)))
     }
 
     @Test

@@ -40,8 +40,8 @@ class GameContentTest {
             assertTrue(q.q, q.q.isNotBlank() && q.choices.none { it.isBlank() })
         }
         // Hop's own forty come first, so a player who had them keeps them.
-        assertEquals(Trivia.BANK.map { it.q }, bank.questions.take(40).map { it.q })
-        assertEquals(Trivia.BANK.map { it.choices }, bank.questions.take(40).map { it.choices })
+        assertEquals(Trivia.BANK_V1.map { it.q }, bank.questions.take(40).map { it.q })
+        assertEquals(Trivia.BANK_V1.map { it.choices }, bank.questions.take(40).map { it.choices })
     }
 
     @Test

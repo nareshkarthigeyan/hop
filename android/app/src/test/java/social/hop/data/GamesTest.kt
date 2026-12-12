@@ -3,6 +3,7 @@ package social.hop.data
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -157,21 +158,51 @@ class HopWordsTest {
 }
 
 class TriviaTest {
+    @org.junit.Before
+    fun installTheBundledBank() = GameContent.install(GameContentTest::assetBytes)
+
     @Test
     fun theSameRoundForTheSameSeed() {
-        val a = Trivia.round(42)
-        assertEquals(a, Trivia.round(42))
-        assertEquals(Trivia.ROUND, a.size)
-        assertEquals(Trivia.ROUND, a.map { it.q }.toSet().size)
-        a.forEach { q -> assertEquals(4, q.choices.size); assertTrue(q.answer in 0..3) }
-        // The right answer survives the shuffle.
-        a.forEach { q -> assertEquals(Trivia.BANK.first { it.q == q.q }.choices[0], q.choices[q.answer]) }
-        assertTrue(Trivia.BANK.size >= 40)
+        for (content in listOf(1, 2)) {
+            val bank = if (content == 1) Trivia.BANK_V1 else GameContent.triviaBank()!!.questions
+            val a = Trivia.round(42, content)!!
+            assertEquals(a, Trivia.round(42, content))
+            assertEquals(Trivia.ROUND, a.size)
+            assertEquals(Trivia.ROUND, a.map { it.q }.toSet().size)
+            a.forEach { q -> assertEquals(4, q.choices.size); assertTrue(q.answer in 0..3) }
+            // The right answer survives the shuffle.
+            a.forEach { q -> assertEquals(bank.first { it.q == q.q }.choices[0], q.choices[q.answer]) }
+        }
+        // The two content sets ask different questions, which is why a card names one.
+        assertNotEquals(Trivia.round(42, 1), Trivia.round(42, 2))
+    }
+
+    @Test
+    fun aContentTwoRoundIsTwoEasyTwoMediumAndOneHard() {
+        val bank = GameContent.triviaBank()!!
+        val easy = bank.easy.map { bank.questions[it].q }.toSet()
+        val medium = bank.medium.map { bank.questions[it].q }.toSet()
+        val hard = bank.hard.map { bank.questions[it].q }.toSet()
+        for (seed in listOf(0L, 3L, 42L, -11L, 987654321L)) {
+            val qs = Trivia.round(seed, 2)!!.map { it.q }
+            assertEquals("seed $seed", listOf(true, true, true, true, true), qs.mapIndexed { i, q -> q in listOf(easy, easy, medium, medium, hard)[i] })
+        }
+    }
+
+    @Test
+    fun aContentThisAppDoesNotHaveHasNoRound() {
+        assertNull(Trivia.round(42, 3))
+        assertNull(Trivia.round(42, 0))
+        // And content 2 with nothing to read from: the card shows its text instead.
+        GameContent.install { null }
+        assertNull(Trivia.round(42, 2))
+        // Content 1 is in the code, so it never depends on an asset.
+        assertEquals(Trivia.ROUND, Trivia.round(42, 1)!!.size)
     }
 
     @Test
     fun firstAnswerCountsAndScores() {
-        val round = Trivia.round(7)
+        val round = Trivia.round(7, 1)!!
         val right = round.mapIndexed { i, q -> "a" to JSONObject().put("q", i).put("a", q.answer) }
         val moves = listOf("a" to JSONObject().put("q", 0).put("a", (round[0].answer + 1) % 4)) + right +
             listOf("b" to JSONObject().put("q", 9).put("a", 0), "b" to JSONObject().put("q", 1).put("a", 7), "b" to JSONObject().put("q", 2).put("a", round[2].answer))

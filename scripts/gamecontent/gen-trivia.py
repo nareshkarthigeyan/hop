@@ -190,7 +190,7 @@ def raw_questions(rawdir):
 
 
 def hop_questions(path):
-    """The 40 questions in Trivia.kt's BANK, written answer-first."""
+    """The 40 questions in Trivia.kt's BANK_V1, written answer-first."""
     out = []
     with open(path, encoding="utf-8") as f:
         for line in f:
@@ -208,7 +208,7 @@ def hop_questions(path):
                 "wrong": [tidy(w) for w in fields[2:]],
             })
     if not out:
-        sys.exit(f"{path}: found no q(...) entries; did BANK's shape change?")
+        sys.exit(f"{path}: found no q(...) entries; did BANK_V1's shape change?")
     return out
 
 
