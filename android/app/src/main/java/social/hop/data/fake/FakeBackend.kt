@@ -754,6 +754,10 @@ class FakeBackend(
 
     override suspend fun lastNudgeSent(feed: FeedId): Long? = io { nudgesSent[feed] }
 
+    override suspend fun nudgesWith(feed: FeedId, limit: Int): List<social.hop.data.NudgeMark> = io {
+        social.hop.data.nudgeMarks(chatItemsLocked(feed)).takeLast(limit.coerceAtLeast(0))
+    }
+
     /** Test and demo hook: a friend nudges me, with a kind record ([kind] 0: none). */
     fun simulateNudgeFrom(feed: FeedId, kind: Int = 0, data: String = "") {
         val (ts, id) = synchronized(lock) {

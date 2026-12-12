@@ -542,6 +542,12 @@ interface HopBackend {
     /** When I last nudged [feed], if ever. */
     suspend fun lastNudgeSent(feed: FeedId): Long? = null
 
+    /**
+     * chat lane (#99): the newest [limit] nudges in my private chat with [feed], oldest first,
+     * with their kinds. Unlike [chatMessages] it marks nothing read.
+     */
+    suspend fun nudgesWith(feed: FeedId, limit: Int): List<social.hop.data.NudgeMark> = emptyList()
+
     // ---- money lane (#94): direct file transfer between friends --------------------
     // The bytes go phone to phone (directly, or through a relay that sees only encrypted
     // packets); the pub never gets them. Only the offer and answers travel in the chat.

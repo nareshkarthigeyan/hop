@@ -941,6 +941,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_nudge_interval_ms(
     ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_nudges_with(
+    ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_approve_group_join(
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_cancel_group_join(
@@ -1360,6 +1362,8 @@ internal object UniffiLib {
     ): Long
     external fun uniffi_hop_core_fn_method_hopnode_nudge_interval_ms(`ptr`: Long,uniffi_out_err: Pointer, 
     ): Long
+    external fun uniffi_hop_core_fn_method_hopnode_nudges_with(`ptr`: Long,`feed`: RustBuffer.ByValue,`limit`: Int,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_hop_core_fn_method_hopnode_approve_group_join(`ptr`: Long,`groupId`: RustBuffer.ByValue,`feed`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Unit
     external fun uniffi_hop_core_fn_method_hopnode_cancel_group_join(`ptr`: Long,`groupId`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -1944,6 +1948,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_nudge_interval_ms() and 0xFFFF) != 63266) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_nudges_with() and 0xFFFF) != 23833) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_approve_group_join() and 0xFFFF) != 31099) {
@@ -3262,6 +3269,13 @@ public interface HopNodeInterface {
      * Shortest time between two nudges to one friend, in milliseconds.
      */
     fun `nudgeIntervalMs`(): kotlin.Long
+    
+    /**
+     * chat lane (#99): the newest `limit` nudges in my private chat with `feed`, oldest first.
+     * Unlike `chat_messages` it marks nothing read, so the nudge pop-up, the notification and
+     * the profile's wait can work from the same nudges the chat shows.
+     */
+    fun `nudgesWith`(`feed`: kotlin.String, `limit`: kotlin.UInt): List<NudgeView>
     
     /**
      * 0.8: approves a join request (admins): adds the person the normal
@@ -5237,6 +5251,27 @@ open class HopNode: Disposable, AutoCloseable, HopNodeInterface
     UniffiLib.uniffi_hop_core_fn_method_hopnode_nudge_interval_ms(
         it,
         _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * chat lane (#99): the newest `limit` nudges in my private chat with `feed`, oldest first.
+     * Unlike `chat_messages` it marks nothing read, so the nudge pop-up, the notification and
+     * the profile's wait can work from the same nudges the chat shows.
+     */
+    @Throws(HopException::class)override fun `nudgesWith`(`feed`: kotlin.String, `limit`: kotlin.UInt): List<NudgeView> {
+            return FfiConverterSequenceTypeNudgeView.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_nudges_with(
+        it,
+        
+        FfiConverterString.lower(`feed`),
+        FfiConverterUInt.lower(`limit`),_status)
 }
     }
     )
@@ -10653,6 +10688,63 @@ public object FfiConverterTypeNotificationView: FfiConverterRustBuffer<Notificat
 
 
 /**
+ * chat lane (#99): one nudge in a private chat.
+ */
+data class NudgeView (
+    var `fromMe`: kotlin.Boolean
+    , 
+    /**
+     * When its author sent it (their clock, Unix ms).
+     */
+    var `ts`: kotlin.Long
+    , 
+    /**
+     * Its author's first record on it, if any: the app keeps the nudge's kind there.
+     */
+    var `recordKind`: kotlin.UByte?
+    , 
+    var `recordData`: kotlin.ByteArray
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeNudgeView: FfiConverterRustBuffer<NudgeView> {
+    override fun read(buf: ByteBuffer): NudgeView {
+        return NudgeView(
+            FfiConverterBoolean.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterOptionalUByte.read(buf),
+            FfiConverterByteArray.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: NudgeView) = (
+            FfiConverterBoolean.allocationSize(value.`fromMe`) +
+            FfiConverterLong.allocationSize(value.`ts`) +
+            FfiConverterOptionalUByte.allocationSize(value.`recordKind`) +
+            FfiConverterByteArray.allocationSize(value.`recordData`)
+    )
+
+    override fun write(value: NudgeView, buf: ByteBuffer) {
+            FfiConverterBoolean.write(value.`fromMe`, buf)
+            FfiConverterLong.write(value.`ts`, buf)
+            FfiConverterOptionalUByte.write(value.`recordKind`, buf)
+            FfiConverterByteArray.write(value.`recordData`, buf)
+    }
+}
+
+
+
+/**
  * A group I asked to join and am not in yet.
  */
 data class PendingGroupJoinView (
@@ -15191,6 +15283,34 @@ public object FfiConverterSequenceTypeNotificationView: FfiConverterRustBuffer<L
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeNotificationView.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeNudgeView: FfiConverterRustBuffer<List<NudgeView>> {
+    override fun read(buf: ByteBuffer): List<NudgeView> {
+        val len = buf.getInt()
+        return List<NudgeView>(len) {
+            FfiConverterTypeNudgeView.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<NudgeView>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeNudgeView.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<NudgeView>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeNudgeView.write(it, buf)
         }
     }
 }

@@ -213,6 +213,42 @@ impl HopNode {
     pub fn nudge_interval_ms(&self) -> i64 {
         NUDGE_EVERY_MS
     }
+
+    /// chat lane (#99): the newest `limit` nudges in my private chat with `feed`, oldest first.
+    /// Unlike `chat_messages` it marks nothing read, so the nudge pop-up, the notification and
+    /// the profile's wait can work from the same nudges the chat shows.
+    pub fn nudges_with(&self, feed: String, limit: u32) -> Result<Vec<NudgeView>, HopError> {
+        let pk = parse_feed(&feed)?;
+        let me = self.inner.me;
+        let mut out: Vec<NudgeView> = self
+            .store()
+            .chat_timeline(&ChatKey::Direct(pk))?
+            .into_iter()
+            .filter(|i| i.nudge && !i.removed)
+            .map(|i| {
+                let record = i.apps.iter().find(|a| a.author == i.author);
+                NudgeView {
+                    from_me: i.author == me,
+                    ts: i.ts,
+                    record_kind: record.map(|a| a.kind),
+                    record_data: record.map(|a| a.data.clone()).unwrap_or_default(),
+                }
+            })
+            .collect();
+        out.sort_by_key(|n| n.ts);
+        Ok(out.split_off(out.len().saturating_sub(limit as usize)))
+    }
+}
+
+/// chat lane (#99): one nudge in a private chat.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct NudgeView {
+    pub from_me: bool,
+    /// When its author sent it (their clock, Unix ms).
+    pub ts: i64,
+    /// Its author's first record on it, if any: the app keeps the nudge's kind there.
+    pub record_kind: Option<u8>,
+    pub record_data: Vec<u8>,
 }
 
 pub(crate) fn parse_feed_id(s: &str) -> Result<PublicKey, HopError> {

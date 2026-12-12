@@ -18,4 +18,11 @@ internal object RustFriends {
     fun nudge(n: HopNode, feed: FeedId): Long = n.nudge(feed)
     fun nudgeWith(n: HopNode, feed: FeedId, kind: Int, data: String): Long = n.nudgeWith(feed, kind.toUByte(), data.toByteArray())
     fun lastNudgeSent(n: HopNode, feed: FeedId): Long? = n.lastNudgeSent(feed)
+
+    /** chat lane (#99): our nudges, with the kind each one's record carries. */
+    fun nudgesWith(n: HopNode, feed: FeedId, limit: Int): List<social.hop.data.NudgeMark> =
+        n.nudgesWith(feed, limit.coerceAtLeast(0).toUInt()).map { v ->
+            val kind = v.recordData.decodeToString().takeIf { v.recordKind?.toInt() == social.hop.data.model.ChatAppKind.NUDGE_KIND }
+            social.hop.data.NudgeMark(v.fromMe, v.ts, social.hop.data.NudgeKind.decode(kind))
+        }
 }

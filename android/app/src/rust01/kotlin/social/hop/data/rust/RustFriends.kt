@@ -20,4 +20,5 @@ internal object RustFriends {
     fun nudge(n: HopNode, feed: FeedId): Long = old()
     fun nudgeWith(n: HopNode, feed: FeedId, kind: Int, data: String): Long = old()
     fun lastNudgeSent(n: HopNode, feed: FeedId): Long? = null
+    fun nudgesWith(n: HopNode, feed: FeedId, limit: Int): List<social.hop.data.NudgeMark> = emptyList()
 }

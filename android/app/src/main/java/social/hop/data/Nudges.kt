@@ -69,6 +69,14 @@ enum class NudgeKind(
 /** One nudge in a private chat, oldest first. */
 data class NudgeMark(val fromMe: Boolean, val ts: Long, val kind: NudgeKind = NudgeKind.POKE)
 
+/** chat lane (#99): the kind a nudge row carries (its record from its own author), or a poke. */
+fun social.hop.data.model.ChatItem.nudgeKind(): NudgeKind =
+    NudgeKind.decode(apps.firstOrNull { it.kind == social.hop.data.model.ChatAppKind.NUDGE_KIND && it.author == author.feed }?.data)
+
+/** The nudges of a private chat, oldest first: what war counts and the wait are worked out from. */
+fun nudgeMarks(items: List<social.hop.data.model.ChatItem>): List<NudgeMark> =
+    items.filter { it.nudge && !it.removed }.sortedBy { it.ts }.map { NudgeMark(it.fromMe, it.ts, it.nudgeKind()) }
+
 /**
  * chat lane (#99): nudge wars. Nudging back within a minute starts one; every reply (the other
  * side's turn, within ten minutes of the last) adds to it; ten quiet minutes end it. Both phones

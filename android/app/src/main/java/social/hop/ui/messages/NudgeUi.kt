@@ -63,6 +63,7 @@ import kotlinx.coroutines.launch
 import social.hop.data.NudgeKind
 import social.hop.data.NudgeMark
 import social.hop.data.NudgeWar
+import social.hop.data.nudgeKind
 import social.hop.data.model.ChatAppKind
 import social.hop.data.model.ChatItem
 import social.hop.ui.avatar.Avatar
@@ -75,14 +76,6 @@ import social.hop.ui.theme.Space
 import social.hop.util.Format
 import social.hop.ui.components.LocalNow
 import social.hop.util.rememberHaptics
-
-/** chat lane (#99): the kind a nudge row carries (its record from its own author), or a poke. */
-internal fun ChatItem.nudgeKind(): NudgeKind =
-    NudgeKind.decode(apps.firstOrNull { it.kind == ChatAppKind.NUDGE_KIND && it.author == author.feed }?.data)
-
-/** The nudges of a private chat, for war counts and high-five combos. */
-internal fun nudgeMarks(items: List<ChatItem>): List<NudgeMark> =
-    items.filter { it.nudge && !it.removed }.sortedBy { it.ts }.map { NudgeMark(it.fromMe, it.ts, it.nudgeKind()) }
 
 /** Per nudge row id: (war count at it, high-five combo). */
 internal fun nudgeStates(items: List<ChatItem>): Map<String, Pair<Int, Boolean>> {

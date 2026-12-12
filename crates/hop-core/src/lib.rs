@@ -37,7 +37,7 @@ pub use chat::{
 };
 pub use chat_apps::{ChatAppView, WAR_REPLY_GAP_MS, WAR_WINDOW_MS};
 pub use files::FileTransferView;
-pub use friends::NUDGE_EVERY_MS;
+pub use friends::{NUDGE_EVERY_MS, NudgeView};
 pub use group_links::{
     GroupInviteLinkView, GroupJoinRequestView, GroupJoinState, GroupLinkPreview,
     PendingGroupJoinView,

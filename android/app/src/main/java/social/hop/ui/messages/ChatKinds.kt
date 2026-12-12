@@ -7,6 +7,7 @@ import social.hop.data.MoneyKind
 import social.hop.data.NudgeKind
 import social.hop.data.Splits
 import social.hop.data.ViewOnce
+import social.hop.data.nudgeKind
 import social.hop.data.model.ChatAppKind
 import social.hop.data.model.ChatItem
 import social.hop.data.model.ChatMediaKind

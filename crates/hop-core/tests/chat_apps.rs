@@ -216,6 +216,54 @@ fn nudge_kinds_and_wars() {
     );
     // B can't fire twice in a row: its own nudge is now the newest.
     assert!(b.nudge(to_a.clone()).is_err());
+
+    // #99: both phones read the same nudges, with their kinds, without opening the chat.
+    // Reading them marks nothing read (a message from B stays unread on A).
+    b.chat_send(
+        to_a.clone(),
+        hop_core::ChatSendInput {
+            text: "hi".into(),
+            reply_to: None,
+            media: vec![],
+            shared_post_id: None,
+        },
+    )
+    .unwrap();
+    let unread = |n: &HopNode, chat: &str| {
+        n.chat_previews()
+            .unwrap()
+            .into_iter()
+            .find(|p| p.chat == chat)
+            .map_or(0, |p| p.unread)
+    };
+    assert!(wait_until(T, || unread(&a, &b.feed_id()) == 1).is_some());
+    let on_a = a.nudges_with(b.feed_id(), 50).unwrap();
+    assert_eq!(
+        on_a.iter()
+            .map(|n| (n.from_me, n.record_kind, n.record_data.clone()))
+            .collect::<Vec<_>>(),
+        vec![
+            (true, Some(40), br#"{"k":"wave"}"#.to_vec()),
+            (false, Some(40), br#"{"k":"poke"}"#.to_vec()),
+        ]
+    );
+    assert!(on_a[0].ts <= on_a[1].ts);
+    assert_eq!(
+        unread(&a, &b.feed_id()),
+        1,
+        "reading nudges marks nothing read"
+    );
+    let on_b = b.nudges_with(to_a.clone(), 50).unwrap();
+    assert_eq!(
+        on_b.iter().map(|n| (n.from_me, n.ts)).collect::<Vec<_>>(),
+        on_a.iter().map(|n| (!n.from_me, n.ts)).collect::<Vec<_>>()
+    );
+    // The newest `limit`.
+    assert_eq!(
+        a.nudges_with(b.feed_id(), 1).unwrap(),
+        vec![on_a[1].clone()]
+    );
+
     std::thread::sleep(std::time::Duration::from_millis(5_100));
     a.nudge(b.feed_id()).unwrap();
 }
