@@ -602,7 +602,12 @@ fn cancel_group_join(group_id) / pending_group_joins()
 fn group_join_requests(group_id) / approve_group_join(group_id, feed) / decline_group_join(group_id, feed)
 fn set_group_public(group_id, public) / group_public(group_id) -> bool   // admins; lists the open link (makes one, with approval, if none)
 fn public_groups(limit) -> Vec<PublicGroupView>          // listed by friends and friends of friends, newest first
-fn popular_with_friends(limit) -> Vec<PopularPostView>   // posts friends liked or reposted this week, most friends first
+fn popular_with_friends(limit, refresh: bool) -> Vec<PopularPostView>   // posts friends liked or reposted lately, best first:
+                                                         // engagement weight halves each day, posts already shown step aside
+                                                         // for a day, close scores rotate every 15 min, and when friends are
+                                                         // quiet it widens to friends of friends at half weight.
+                                                         // refresh = a deliberate pull-to-refresh: steps past what is on
+                                                         // screen. A quiet reload returns the same list.
 fn friends_online() -> Vec<ProfileView>                  // friends connected to this phone now
 ```
 

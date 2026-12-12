@@ -181,7 +181,8 @@ class DiscoverViewModel(
                 val around = DiscoverState(
                     friends = friendCount,
                     online = runCatching { backend.friendsOnline() }.getOrDefault(emptyList()),
-                    popular = runCatching { backend.popularWithFriends(3) }.getOrDefault(emptyList()),
+                    // A pull-to-refresh moves the list on; a quiet reload leaves it as it is.
+                    popular = runCatching { backend.popularWithFriends(3, refresh = refreshing) }.getOrDefault(emptyList()),
                     photos = AroundYou.networkPhotos(friendsPosts + network),
                     groups = runCatching { backend.publicGroups(8) }.getOrDefault(emptyList()),
                     links = AroundYou.sharedLinks(friendsPosts, now),

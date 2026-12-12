@@ -481,4 +481,18 @@ CREATE TABLE public_groups (
     // multi-device (#126): device lists, own-device sync, read marks, synced settings,
     // requests and placeholders (`crate::devices`).
     (55, crate::devices::SCHEMA),
+    // profile (#97): what "Popular with your friends" has already put in front of
+    // me. `shows` counts the times it was shown, `bucket` the running order it
+    // was last shown in, so a refresh moves on instead of dealing the same hand.
+    (
+        56,
+        r#"
+CREATE TABLE popular_seen (
+    post   BLOB PRIMARY KEY,
+    shows  INTEGER NOT NULL,
+    bucket INTEGER NOT NULL,
+    at     INTEGER NOT NULL
+) WITHOUT ROWID;
+"#,
+    ),
 ];

@@ -1,6 +1,6 @@
 //! Read-side queries used to build UI views.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use hop_proto::{Hash, ImageMeta, MsgId, PublicKey};
 use rusqlite::{OptionalExtension, Row, params};
@@ -11,6 +11,102 @@ use crate::{
 };
 
 const POST_COLS: &str = "id, author, seq, ts, sort_ts, text, reply_to, root, quote, deleted";
+
+// ---- profile (#97): "Popular with your friends" ----------------------------
+
+/// How far back "popular with your friends" looks.
+pub const POPULAR_WINDOW_MS: i64 = 7 * 24 * 60 * 60 * 1000;
+/// An engagement's weight halves every day it ages.
+pub const POPULAR_HALF_LIFE_MS: i64 = 24 * 60 * 60 * 1000;
+/// How long one running order lasts before close scores are dealt again.
+pub const POPULAR_ROTATE_MS: i64 = 15 * 60 * 1000;
+/// How long a post stays put away after it has been shown.
+pub const POPULAR_FORGET_MS: i64 = 24 * 60 * 60 * 1000;
+/// A friend of a friend's like counts for less than a friend's.
+const POPULAR_WIDER_WEIGHT: f64 = 0.5;
+/// Scores inside one step of each other count as tied. One step is a sixth of
+/// a doubling, so a post needs a clear lead, not a rounding win, to stay top.
+const POPULAR_TIER_STEP: f64 = 0.1155; // ln(2) / 6
+
+/// Who liked or reposted a post, and when, with each engagement's weight.
+#[derive(Clone, Default)]
+struct Engagement {
+    /// (who, when, weight, reposted rather than liked).
+    by: Vec<(PublicKey, i64, f64, bool)>,
+}
+
+impl Engagement {
+    fn add(&mut self, who: PublicKey, ts: i64, weight: f64, repost: bool) {
+        if let Some(e) = self.by.iter_mut().find(|e| e.0 == who && e.3 == repost) {
+            e.1 = e.1.max(ts);
+            e.2 = e.2.max(weight);
+        } else {
+            self.by.push((who, ts, weight, repost));
+        }
+    }
+
+    /// One person counts once, at whichever of their touches is most recent.
+    fn score(&self, now: i64) -> f64 {
+        let mut best: HashMap<PublicKey, (i64, f64)> = HashMap::new();
+        for (who, ts, weight, _) in &self.by {
+            let slot = best.entry(*who).or_insert((*ts, *weight));
+            if *ts > slot.0 {
+                *slot = (*ts, *weight);
+            }
+        }
+        best.values()
+            .map(|(ts, w)| w * 0.5f64.powf((now - ts).max(0) as f64 / POPULAR_HALF_LIFE_MS as f64))
+            .sum()
+    }
+
+    fn who(&self, repost: bool) -> Vec<PublicKey> {
+        let mut out = Vec::new();
+        for (who, _, _, r) in &self.by {
+            if *r == repost && !out.contains(who) {
+                out.push(*who);
+            }
+        }
+        out
+    }
+}
+
+/// Has this post already been put in front of me? A post shown in an earlier
+/// running order is put away; one shown in the order on screen stays, so a
+/// quiet reload does not swap the page under the reader. A deliberate refresh
+/// (`advance`) puts the order on screen away too, which is what moves it on.
+/// Anything shown longer ago than [`POPULAR_FORGET_MS`] comes back.
+fn put_away(seen: Option<&(i64, i64)>, now: i64, bucket: i64, advance: bool) -> bool {
+    let Some((shown_in, at)) = seen else {
+        return false;
+    };
+    if now - at > POPULAR_FORGET_MS {
+        return false;
+    }
+    if advance {
+        *shown_in <= bucket
+    } else {
+        *shown_in < bucket
+    }
+}
+
+/// Scores within one step share a tier, and a tier is dealt by the running order.
+fn tier(score: f64) -> i64 {
+    if score <= 0.0 {
+        return i64::MIN;
+    }
+    (score.ln() / POPULAR_TIER_STEP).floor() as i64
+}
+
+/// A post's place in the running order `bucket`: stable inside one bucket,
+/// different in the next.
+fn rotation_key(id: &MsgId, bucket: i64) -> u64 {
+    let mut h = 0xcbf2_9ce4_8422_2325u64 ^ (bucket as u64);
+    for b in id.0.iter() {
+        h ^= *b as u64;
+        h = h.wrapping_mul(0x0000_0001_0000_01b3);
+    }
+    h
+}
 
 fn post_from_row(r: &Row) -> rusqlite::Result<PostRow> {
     Ok(PostRow {
@@ -360,79 +456,176 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// profile (#97): posts `friends` liked or reposted since `since` (ms),
-    /// with who did, the most friends first, then the newest. Not `me`'s own
-    /// posts, not replies, not deleted or archived ones.
-    pub fn popular_with(
+    /// profile (#97): who engaged with each post `people` touched since `since`,
+    /// each engagement carrying `weight` (less for a friend of a friend).
+    fn gather_popular(
         &self,
-        me: &PublicKey,
-        friends: &[PublicKey],
+        by: &mut HashMap<MsgId, Engagement>,
+        people: &[PublicKey],
         since: i64,
-        limit: usize,
-    ) -> Result<Vec<PopularRow>> {
-        use std::collections::HashMap;
-        let mut by: HashMap<MsgId, (Vec<PublicKey>, Vec<PublicKey>, i64)> = HashMap::new();
+        weight: f64,
+    ) -> Result<()> {
         let mut likes = self.conn.prepare_cached(
             "SELECT target, ts FROM likes WHERE author = ?1 AND active = 1 AND ts >= ?2",
         )?;
         let mut reposts = self.conn.prepare_cached(
             "SELECT target, sort_ts FROM reposts WHERE author = ?1 AND active = 1 AND sort_ts >= ?2",
         )?;
-        for f in friends {
-            let rows = likes.query_map(params![&f.0[..], since], |r| {
-                Ok((col_hash(r, 0)?, r.get::<_, i64>(1)?))
-            })?;
-            for row in rows {
-                let (t, ts) = row?;
-                let e = by.entry(t).or_default();
-                if !e.0.contains(f) {
-                    e.0.push(*f);
+        for f in people {
+            for (st, repost) in [(&mut likes, false), (&mut reposts, true)] {
+                let rows = st.query_map(params![&f.0[..], since], |r| {
+                    Ok((col_hash(r, 0)?, r.get::<_, i64>(1)?))
+                })?;
+                for row in rows {
+                    let (target, ts) = row?;
+                    by.entry(target).or_default().add(*f, ts, weight, repost);
                 }
-                e.2 = e.2.max(ts);
-            }
-            let rows = reposts.query_map(params![&f.0[..], since], |r| {
-                Ok((col_hash(r, 0)?, r.get::<_, i64>(1)?))
-            })?;
-            for row in rows {
-                let (t, ts) = row?;
-                let e = by.entry(t).or_default();
-                if !e.1.contains(f) {
-                    e.1.push(*f);
-                }
-                e.2 = e.2.max(ts);
             }
         }
+        Ok(())
+    }
+
+    /// The posts behind [`Engagement`] that I may be shown: not mine, not a
+    /// reply, not deleted or archived, and not one I liked or reposted myself.
+    fn resolve_popular(
+        &self,
+        by: &HashMap<MsgId, Engagement>,
+        me: &PublicKey,
+        mine: &HashSet<MsgId>,
+    ) -> Result<Vec<(PostRow, Engagement)>> {
         let mut post = self.conn.prepare_cached(&format!(
             "SELECT {POST_COLS} FROM posts WHERE id = ?1 AND deleted = 0 AND archived = 0
                AND reply_to IS NULL AND author <> ?2"
         ))?;
         let mut out = Vec::new();
-        for (id, (liked, reposted, last)) in by {
+        for (id, e) in by {
+            if mine.contains(id) {
+                continue;
+            }
             if let Some(row) = post
                 .query_row(params![&id.0[..], &me.0[..]], post_from_row)
                 .optional()?
             {
-                out.push((row, liked, reposted, last));
+                out.push((row, e.clone()));
             }
         }
-        let friends_of = |l: &Vec<PublicKey>, r: &Vec<PublicKey>| {
-            let mut all = l.clone();
-            all.extend(r.iter().filter(|x| !l.contains(x)));
-            all.len()
-        };
-        out.sort_by(|a, b| {
-            friends_of(&b.1, &b.2)
-                .cmp(&friends_of(&a.1, &a.2))
-                .then(b.3.cmp(&a.3))
-                .then(a.0.id.0.cmp(&b.0.id.0))
+        Ok(out)
+    }
+
+    /// Posts I have already liked or reposted: I have seen those.
+    fn my_engagements(&self, me: &PublicKey) -> Result<HashSet<MsgId>> {
+        let mut out = HashSet::new();
+        for sql in [
+            "SELECT target FROM likes WHERE author = ?1 AND active = 1",
+            "SELECT target FROM reposts WHERE author = ?1 AND active = 1",
+        ] {
+            let mut st = self.conn.prepare_cached(sql)?;
+            let rows = st.query_map([&me.0[..]], |r| col_hash(r, 0))?;
+            for r in rows {
+                out.insert(r?);
+            }
+        }
+        Ok(out)
+    }
+
+    /// What this node has already put in front of me: the running order it was
+    /// last shown in, and when.
+    fn popular_seen(&self) -> Result<HashMap<MsgId, (i64, i64)>> {
+        let mut st = self
+            .conn
+            .prepare_cached("SELECT post, bucket, at FROM popular_seen")?;
+        let rows = st.query_map([], |r| {
+            Ok((col_hash(r, 0)?, (r.get::<_, i64>(1)?, r.get::<_, i64>(2)?)))
+        })?;
+        let mut out = HashMap::new();
+        for r in rows {
+            let (id, v) = r?;
+            out.insert(id, v);
+        }
+        Ok(out)
+    }
+
+    /// Records what was just shown, so the next running order moves past it.
+    fn mark_popular_seen(&self, ids: &[MsgId], now: i64, bucket: i64) -> Result<()> {
+        let mut st = self.conn.prepare_cached(
+            "INSERT INTO popular_seen (post, shows, bucket, at) VALUES (?1, 1, ?2, ?3)
+             ON CONFLICT(post) DO UPDATE SET shows = shows + 1, bucket = ?2, at = ?3",
+        )?;
+        for id in ids {
+            st.execute(params![&id.0[..], bucket, now])?;
+        }
+        Ok(())
+    }
+
+    /// profile (#97): posts my friends liked or reposted lately, best first.
+    ///
+    /// An engagement's weight halves every [`POPULAR_HALF_LIFE_MS`], so what
+    /// friends touched today leads what they touched on Monday; posts already
+    /// put in front of me step aside for a day; and posts whose scores are
+    /// close are dealt in an order that turns over every [`POPULAR_ROTATE_MS`].
+    /// With `friends` quiet, `wider` (friends of friends) joins in at a lower
+    /// weight. Not my own posts, not replies, not deleted or archived ones, and
+    /// nothing I liked or reposted myself.
+    ///
+    /// `advance` marks a deliberate refresh: it steps past what is on screen.
+    /// A quiet reload leaves the page as it is.
+    ///
+    /// Everything that moves comes in through `now`, so a fixed clock and a
+    /// fixed store give one fixed answer.
+    pub fn popular_with(
+        &self,
+        me: &PublicKey,
+        friends: &[PublicKey],
+        wider: &[PublicKey],
+        now: i64,
+        limit: usize,
+        advance: bool,
+    ) -> Result<Vec<PopularRow>> {
+        let since = now - POPULAR_WINDOW_MS;
+        let mine = self.my_engagements(me)?;
+        let mut by: HashMap<MsgId, Engagement> = HashMap::new();
+        self.gather_popular(&mut by, friends, since, 1.0)?;
+        let mut rows = self.resolve_popular(&by, me, &mine)?;
+        // Friends have been quiet: widen to friends of friends, who count for less.
+        if rows.len() < limit && !wider.is_empty() {
+            self.gather_popular(&mut by, wider, since, POPULAR_WIDER_WEIGHT)?;
+            rows = self.resolve_popular(&by, me, &mine)?;
+        }
+        let bucket = now.div_euclid(POPULAR_ROTATE_MS);
+        let seen = self.popular_seen()?;
+        // Fresh posts lead; ones already shown wait behind them, longest first,
+        // so the list still fills when there is nothing new left to show.
+        let mut fresh: Vec<(i64, u64, PostRow, Engagement)> = Vec::new();
+        let mut held: Vec<(i64, PostRow, Engagement)> = Vec::new();
+        for (row, e) in rows {
+            let s = seen.get(&row.id);
+            if put_away(s, now, bucket, advance) {
+                held.push((s.map(|v| v.1).unwrap_or(0), row, e));
+            } else {
+                fresh.push((tier(e.score(now)), rotation_key(&row.id, bucket), row, e));
+            }
+        }
+        // Best tier first; posts of one tier are dealt by the running order.
+        fresh.sort_by(|a, b| {
+            b.0.cmp(&a.0)
+                .then(a.1.cmp(&b.1))
+                .then(a.2.id.0.cmp(&b.2.id.0))
         });
+        held.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.id.0.cmp(&b.1.id.0)));
+        let mut out: Vec<(PostRow, Engagement)> = fresh
+            .into_iter()
+            .map(|(_, _, post, e)| (post, e))
+            .chain(held.into_iter().map(|(_, post, e)| (post, e)))
+            .collect();
         out.truncate(limit);
+        let shown: Vec<MsgId> = out.iter().map(|s| s.0.id).collect();
+        self.mark_popular_seen(&shown, now, bucket)?;
         Ok(out
             .into_iter()
-            .map(|(post, liked_by, reposted_by, _)| PopularRow {
+            .map(|(post, e)| PopularRow {
+                liked_by: e.who(false),
+                reposted_by: e.who(true),
                 post,
-                liked_by,
-                reposted_by,
             })
             .collect())
     }

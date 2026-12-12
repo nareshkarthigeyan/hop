@@ -83,7 +83,7 @@ class DiscoverShowcaseTest : ScreenshotTest() {
     /** The demo network with almost nothing around: no friends yet, two public groups. */
     private class Sparse(private val b: FakeBackend) : social.hop.data.HopBackend by b {
         override suspend fun suggestions(limit: Int) = emptyList<social.hop.data.model.Profile>()
-        override suspend fun popularWithFriends(limit: Int) = emptyList<social.hop.ui.discover.PopularPost>()
+        override suspend fun popularWithFriends(limit: Int, refresh: Boolean) = emptyList<social.hop.ui.discover.PopularPost>()
         override suspend fun friendsOnline() = emptyList<social.hop.data.model.Profile>()
         override suspend fun networkTimeline(limit: Int, beforeTs: Long?) = emptyList<social.hop.data.model.Post>()
         override suspend fun friendsTimeline(limit: Int, beforeTs: Long?) = emptyList<social.hop.data.model.Post>()

@@ -2028,23 +2028,50 @@ class FakeBackend(
         (listed + mine).sortedByDescending { it.listedAt }.take(limit)
     }
 
-    override suspend fun popularWithFriends(limit: Int): List<social.hop.ui.discover.PopularPost> = io {
+    /** profile (#97): posts this demo network has already put in front of me, and when. */
+    private val popularSeen = mutableMapOf<MsgId, Pair<Long, Long>>()
+
+    override suspend fun popularWithFriends(limit: Int, refresh: Boolean): List<social.hop.ui.discover.PopularPost> = io {
         val m = requireMe()
-        val since = clock() - social.hop.ui.discover.AroundYou.WEEK_MS
+        val now = clock()
+        val since = now - social.hop.ui.discover.AroundYou.WEEK_MS
         val friends = follows.getValue(m).filter { isFriendLocked(m, it) && it !in blocked }.toSet()
-        val liked = likes.filter { it.by in friends && it.ts >= since }.groupBy { it.target }
-        val reposted = reposts.filter { it.by in friends && it.ts >= since }.groupBy { it.target }
-        (liked.keys + reposted.keys).mapNotNull { id ->
+        // Who is two hops out, for when friends have been quiet.
+        val wider = friends.flatMap { follows[it].orEmpty() }.filter { it != m && it !in friends && it !in blocked }.toSet()
+        val mine = (likes.filter { it.by == m }.map { it.target } + reposts.filter { it.by == m }.map { it.target }).toSet()
+
+        fun gather(people: Set<FeedId>, weight: Double): Map<MsgId, Popularity> {
+            val out = mutableMapOf<MsgId, Popularity>()
+            for (e in likes.filter { it.by in people && it.ts >= since }) out.getOrPut(e.target) { Popularity() }.add(e.by, e.ts, weight, repost = false)
+            for (e in reposts.filter { it.by in people && it.ts >= since }) out.getOrPut(e.target) { Popularity() }.add(e.by, e.ts, weight, repost = true)
+            return out
+        }
+
+        fun showable(by: Map<MsgId, Popularity>) = by.entries.mapNotNull { (id, e) ->
+            if (id in mine) return@mapNotNull null
             val p = postsById[id]?.takeIf { it.text != null && it.author != m && it.replyTo == null && it.author !in blocked && it.id !in archivedIds }
                 ?: return@mapNotNull null
-            val l = liked[id].orEmpty().map { it.by }.distinct()
-            val r = reposted[id].orEmpty().map { it.by }.distinct()
-            val last = (liked[id].orEmpty().map { it.ts } + reposted[id].orEmpty().map { it.ts }).max()
-            Triple(p, l to r, last)
+            p to e
         }
-            .sortedWith(compareByDescending<Triple<PostRec, Pair<List<FeedId>, List<FeedId>>, Long>> { (it.second.first + it.second.second).distinct().size }.thenByDescending { it.third })
-            .take(limit)
-            .map { (p, lr, _) -> social.hop.ui.discover.PopularPost(postLocked(p, null), lr.first.map(::profileLocked), lr.second.map(::profileLocked)) }
+
+        val by = gather(friends, 1.0).toMutableMap()
+        var rows = showable(by)
+        if (rows.size < limit && wider.isNotEmpty()) {
+            for ((id, e) in gather(wider, WIDER_WEIGHT)) by.getOrPut(id) { Popularity() }.merge(e)
+            rows = showable(by)
+        }
+
+        val bucket = Math.floorDiv(now, ROTATE_MS)
+        val (held, fresh) = rows.partition { (p, _) ->
+            val seen = popularSeen[p.id] ?: return@partition false
+            now - seen.second <= FORGET_MS && if (refresh) seen.first <= bucket else seen.first < bucket
+        }
+        val order = fresh.sortedWith(
+            compareByDescending<Pair<PostRec, Popularity>> { tier(it.second.score(now)) }.thenBy { rotationKey(it.first.id, bucket) }.thenBy { it.first.id },
+        ) + held.sortedWith(compareBy({ popularSeen[it.first.id]?.second ?: 0L }, { it.first.id }))
+
+        order.take(limit).also { shown -> shown.forEach { popularSeen[it.first.id] = bucket to now } }
+            .map { (p, e) -> social.hop.ui.discover.PopularPost(postLocked(p, null), e.who(false).map(::profileLocked), e.who(true).map(::profileLocked)) }
     }
 
     override suspend fun friendsOnline(): List<Profile> = io {
@@ -3028,9 +3055,53 @@ class FakeBackend(
         return FakeKarma.score(feed, acts, received, clock())
     }
 
+    /**
+     * profile (#97): who engaged with one post, and when. The same rule the core follows: one
+     * person counts once, at their most recent touch, and a touch's weight halves every day.
+     */
+    private class Popularity {
+        /** (who, when, weight, reposted rather than liked). */
+        val by = mutableListOf<Quad>()
+
+        data class Quad(val who: FeedId, var ts: Long, var weight: Double, val repost: Boolean)
+
+        fun add(who: FeedId, ts: Long, weight: Double, repost: Boolean) {
+            val e = by.firstOrNull { it.who == who && it.repost == repost }
+            if (e == null) by.add(Quad(who, ts, weight, repost)) else { e.ts = maxOf(e.ts, ts); e.weight = maxOf(e.weight, weight) }
+        }
+
+        fun merge(other: Popularity) = other.by.forEach { add(it.who, it.ts, it.weight, it.repost) }
+
+        fun score(now: Long): Double = by.groupBy { it.who }
+            .map { (_, touches) -> touches.maxBy { it.ts } }
+            .sumOf { it.weight * Math.pow(0.5, (now - it.ts).coerceAtLeast(0).toDouble() / HALF_LIFE_MS) }
+
+        fun who(repost: Boolean): List<FeedId> = by.filter { it.repost == repost }.map { it.who }.distinct()
+    }
+
     companion object {
         private const val MINUTE = 60_000L
         private const val DAY = 24 * 60 * MINUTE
+
+        // profile (#97): the "Popular with your friends" rule, as the core has it.
+        private const val HALF_LIFE_MS = 24.0 * 60 * 60 * 1000
+        private const val ROTATE_MS = 15 * 60 * 1000L
+        private const val FORGET_MS = 24 * 60 * 60 * 1000L
+        private const val WIDER_WEIGHT = 0.5
+        private const val TIER_STEP = 0.1155 // ln(2) / 6
+
+        /** Scores within one step share a tier, and a tier is dealt by the running order. */
+        private fun tier(score: Double): Long = if (score <= 0.0) Long.MIN_VALUE else Math.floor(Math.log(score) / TIER_STEP).toLong()
+
+        /** A post's place in running order [bucket]: stable inside one, different in the next. */
+        private fun rotationKey(id: MsgId, bucket: Long): Long {
+            var h = -0x340d631b7bdddcdbL xor bucket
+            for (c in id) {
+                h = h xor c.code.toLong()
+                h *= 0x100000001b3L
+            }
+            return h
+        }
         const val FETCH_MS = 1_200L
         const val CALL_RING_MS = 900L
         const val CALL_ANSWER_MS = 2_400L

@@ -163,15 +163,22 @@ pub struct PopularPostView {
     pub reposted_by: Vec<ProfileView>,
 }
 
-/// How far back "popular with your friends" looks.
-const POPULAR_WINDOW_MS: i64 = 7 * 24 * 60 * 60 * 1000;
-
 #[uniffi::export]
 impl HopNode {
-    /// profile (#97): posts my friends liked or reposted this week, the most
-    /// friends first. Not my own posts, not replies; blocked people are left
+    /// profile (#97): posts my friends liked or reposted lately, best first.
+    /// Newer engagement weighs more, what I have already been shown weighs
+    /// less, and posts that score about the same take turns. With my friends
+    /// quiet, friends of friends join in at a lower weight. Not my own posts,
+    /// not replies, nothing I liked or reposted myself; blocked people are left
     /// out, as likers and as authors.
-    pub fn popular_with_friends(&self, limit: u32) -> Result<Vec<PopularPostView>, HopError> {
+    ///
+    /// `refresh` says this is a deliberate pull-to-refresh rather than a quiet
+    /// reload: it moves the list on instead of repeating it.
+    pub fn popular_with_friends(
+        &self,
+        limit: u32,
+        refresh: bool,
+    ) -> Result<Vec<PopularPostView>, HopError> {
         let store = self.store();
         let blobs = self.blobs();
         let ctx = Ctx::new(&store, &blobs)?;
@@ -181,14 +188,26 @@ impl HopNode {
             .into_iter()
             .filter(|f| !ctx.blocked.contains(f))
             .collect();
-        let since = hop_proto::now_ms() - POPULAR_WINDOW_MS;
+        // Who to widen to when friends have been quiet.
+        let wider: Vec<_> = store
+            .hops()?
+            .at(2)
+            .into_iter()
+            .filter(|f| !ctx.blocked.contains(f))
+            .collect();
         let mut out = Vec::new();
         for hop_store::PopularRow {
             post: row,
             liked_by: liked,
             reposted_by: reposted,
-        } in store.popular_with(&me, &friends, since, limit.min(50) as usize)?
-        {
+        } in store.popular_with(
+            &me,
+            &friends,
+            &wider,
+            hop_proto::now_ms(),
+            limit.min(50) as usize,
+            refresh,
+        )? {
             if !ctx.visible(&row) {
                 continue;
             }
