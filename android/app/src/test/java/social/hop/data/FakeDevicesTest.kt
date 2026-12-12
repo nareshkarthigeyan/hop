@@ -1,6 +1,9 @@
 package social.hop.data
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -10,6 +13,7 @@ import org.junit.Test
 import social.hop.data.fake.FakeDevices
 import social.hop.data.model.HopEvent
 import social.hop.data.model.HopException
+import social.hop.data.model.NodeConfig
 
 /** multi-device (#126): the demo network's Devices flow. */
 class FakeDevicesTest {
@@ -55,6 +59,79 @@ class FakeDevicesTest {
         d.deviceRevoke(linked.id)
         assertFalse(d.devices().any { !it.isMain })
         assertTrue(events.any { it is HopEvent.DevicesChanged })
+    }
+
+    /** The reversed direction: this device scans a code and the same request comes back. */
+    @Test
+    fun aScannedCodeAsksForTheSameApproval() = runBlocking {
+        val (d, events) = devices()
+        d.linkScan("  HOPR1.${"ab2cd3ef4g".repeat(8)}  ")
+        val ask = waitFor(events)
+        assertEquals(6, ask.confirmCode.length)
+        d.linkApprove(ask.device, history = LinkHistory.ALL, session = SessionChoice.FOREVER)
+        assertEquals("Laptop", d.devices().single { !it.isMain }.name)
+    }
+
+    @Test
+    fun onlyACodeADeviceIsShowingCanBeScanned() = runBlocking {
+        val (d, _) = devices()
+        // A link code (the other direction) is not a request code, nor is anything else.
+        for (bad in listOf("", "   ", "hopd1.q7x2m9c4k8v3n5b6", "https://hop.social/i/hop1.abc")) {
+            try {
+                d.linkScan(bad)
+                fail("scanned $bad")
+            } catch (_: HopException.Invalid) {
+            }
+        }
+    }
+
+    @Test
+    fun oneApprovalAtATime() = runBlocking {
+        val (d, events) = devices()
+        d.linkScan("hopr1.${"q".repeat(88)}")
+        val ask = waitFor(events)
+        try {
+            d.linkScan("hopr1.${"r".repeat(88)}")
+            fail("two at once")
+        } catch (_: HopException.Invalid) {
+        }
+        d.linkDeny(ask.device)
+        d.linkScan("hopr1.${"r".repeat(88)}") // the first one is out of the way
+    }
+
+    /** The code this device shows: the same one back while it lives, and QR-ready. */
+    @Test
+    fun theCodeToBeScannedKeepsItsShapeAndItsIdentity() = runBlocking {
+        val (d, _) = devices()
+        val first = d.linkRequestCode()
+        assertEquals(first, d.linkRequestCode())
+        assertTrue(first.code.startsWith("hopr1."))
+        assertEquals("a real one is 94 characters", 94, first.code.length)
+        assertEquals(first.code.uppercase(), first.qr)
+        assertTrue("the QR payload stays in alphanumeric mode", first.qr.all { it.isUpperCase() || it.isDigit() || it == '.' })
+        assertEquals(now + FakeDevices.CODE_LIFE_MS, first.expiresMs)
+        now += FakeDevices.CODE_LIFE_MS + 1
+        assertTrue("an expired code is replaced", d.linkRequestCode().expiresMs > first.expiresMs)
+    }
+
+    /** Waiting to be dialed: the digits reach the screen, and running out of time says so. */
+    @Test
+    fun waitingToBeScannedReportsTheDigitsThenTheTime() = runBlocking {
+        val (d, _) = devices()
+        val dialed = CompletableDeferred<String>()
+        val linked = withTimeoutOrNull(5_000) {
+            d.linkAwaiting("Studio Mac", DeviceKind.DESKTOP, 60_000, NodeConfig()) { _, digits ->
+                dialed.complete(digits)
+            }
+        }
+        assertEquals(null, linked) // nothing here can approve it, so the wait outlives the test
+        assertEquals(6, withTimeout(1_000) { dialed.await() }.length)
+        try {
+            d.linkAwaiting("Studio Mac", DeviceKind.DESKTOP, 0, NodeConfig()) { _, _ -> }
+            fail("waited with no time to wait")
+        } catch (e: HopException.Invalid) {
+            assertTrue(e.message!!.contains("in time"))
+        }
     }
 
     @Test

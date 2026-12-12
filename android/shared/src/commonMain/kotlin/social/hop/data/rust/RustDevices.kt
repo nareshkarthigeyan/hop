@@ -2,10 +2,12 @@ package social.hop.data.rust
 
 import social.hop.data.DeviceInfo
 import social.hop.data.LinkPreview
+import social.hop.data.LinkRequest
 import social.hop.data.PendingRequest
 import social.hop.data.SessionChoice
 import social.hop.data.model.HopEvent
 import uniffi.hop.HopNode
+import uniffi.hop.LinkWatcher
 import uniffi.hop.SessionView
 import uniffi.hop.HopEvent as CoreEvent
 import uniffi.hop.NodeConfig as CoreConfig
@@ -63,4 +65,24 @@ internal object RustDevices {
 
     fun link(dataDir: String, code: String, name: String, kind: Int, config: CoreConfig): HopNode =
         HopNode.link(dataDir, code, name, kind.toUByte(), config)
+
+    fun scan(n: HopNode, code: String) = n.linkScan(code)
+
+    fun requestCode(dataDir: String): LinkRequest =
+        uniffi.hop.linkRequestCode(dataDir).let { LinkRequest(it.code, it.qr, it.expiresMs) }
+
+    fun awaiting(
+        dataDir: String,
+        name: String,
+        kind: Int,
+        waitMs: Long,
+        config: CoreConfig,
+        onDialed: (String, String) -> Unit,
+    ): HopNode {
+        // The core calls this from the thread it waits on, while linkAwaiting is still blocked.
+        val watcher = object : LinkWatcher {
+            override fun onDialed(account: String, confirmCode: String) = onDialed(account, confirmCode)
+        }
+        return HopNode.linkAwaiting(dataDir, name, kind.toUByte(), waitMs, config, watcher)
+    }
 }
