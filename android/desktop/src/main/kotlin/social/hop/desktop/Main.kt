@@ -34,6 +34,7 @@ import social.hop.platform.DesktopEvents
 import social.hop.platform.DesktopExit
 import social.hop.platform.DesktopNotifier
 import social.hop.platform.LocalPlatformContext
+import social.hop.platform.readAsset
 import social.hop.ui.DesktopLayout
 import social.hop.ui.HopRoot
 import social.hop.ui.RootFrame
@@ -166,6 +167,8 @@ class DesktopApp(account: DeviceAccount, val context: DesktopContext, val contai
         fun start(account: DeviceAccount, backend: HopBackend? = null): DesktopApp {
             DesktopExit.applyPendingSignOut(account.dataDir)
             val context = DesktopContext(account.dataDir)
+            // The games' bundled lists, read from assets/games the first time a card needs them.
+            social.hop.data.GameContent.install { path -> context.readAsset(path) }
             // Sign out (Settings) wipes the data folder, then starts over: back to onboarding.
             DesktopExit.onRestart = { relaunch() }
             val core = backend ?: openCore(account)

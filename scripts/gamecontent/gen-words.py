@@ -1,17 +1,25 @@
 #!/usr/bin/env python3
 """Builds Hop Words' two word lists from a SCOWL checkout. No network.
 
-  scripts/gamecontent/gen-words.py SCOWLDIR [--out DIR] [--max-size 80]
-                                            [--answer-max-size 35]
+  scripts/gamecontent/gen-words.py SCOWLDIR [--out DIR] [--assets DIR]
+                                            [--max-size 80] [--answer-max-size 35]
 
 SCOWLDIR is the unpacked distribution from fetch-scowl.sh (the directory that
-holds final/, misc/ and Copyright). Writes, into --out (default
-scripts/gamecontent/out):
+holds final/, misc/ and Copyright). The lists the app ships go into --assets
+(default android/app/src/main/assets/games), under the names content 2 reads:
 
-  hopwords-valid.txt     every word the game accepts as a guess, one per line
-  hopwords-answers.txt   the daily answers, a subset of the valid list
+  hopwords-valid-v2.txt    every word the game accepts as a guess, one per line
+  hopwords-answers-v2.txt  the daily answers, a subset of the valid list
+
+The rest goes into --out (default scripts/gamecontent/out) and is not packaged:
+
   words-counts.json      counts and the knobs this run used
   words-ATTRIBUTION.txt  the licence text that has to ship with the lists
+
+The -v2 in a name is a promise: content 2's cards play these bytes. Different
+lists are content 3, with their own files and their own card id, because two
+phones holding one card have to agree on the word. Rerunning this script must
+reproduce the committed files exactly; if it would not, it is a new version.
 
 Rerunning on the same SCOWLDIR with the same flags gives byte-identical
 output; every rule below is code here, never a hand edit to the output.
@@ -199,6 +207,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("scowldir", help="unpacked SCOWL (holds final/, misc/, Copyright)")
     ap.add_argument("--out", default=os.path.join(here, "out"))
+    ap.add_argument("--assets", default=os.path.join(
+        here, "..", "..", "android", "app", "src", "main", "assets", "games"),
+        help="where the shipped lists go")
     ap.add_argument("--max-size", type=int, default=80, help="largest SCOWL size for guesses")
     ap.add_argument("--answer-max-size", type=int, default=35, help="largest SCOWL size for answers")
     ap.add_argument("--kotlin", default=os.path.join(
@@ -252,8 +263,9 @@ def main():
     assert len(set(valid)) == len(valid) and len(set(answers)) == len(answers), "duplicates"
     assert all(w in answers for w in existing), "an answer Hop ships today was dropped"
 
-    valid_path = os.path.join(args.out, "hopwords-valid.txt")
-    answers_path = os.path.join(args.out, "hopwords-answers.txt")
+    os.makedirs(args.assets, exist_ok=True)
+    valid_path = os.path.join(args.assets, "hopwords-valid-v2.txt")
+    answers_path = os.path.join(args.assets, "hopwords-answers-v2.txt")
     counts = {
         "source": f"SCOWL {version} (http://wordlist.aspell.net/), Kevin Atkinson",
         "licence": "BSD-style; see words-ATTRIBUTION.txt",

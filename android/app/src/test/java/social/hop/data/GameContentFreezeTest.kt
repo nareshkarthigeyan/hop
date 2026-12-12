@@ -155,7 +155,35 @@ class GameContentFreezeTest {
         assertEquals(setOf("g", "cw", "tc"), keys(GameCard(GameType.CHESS).encode()))
     }
 
+    /**
+     * The bundled files, byte for byte. A content-2 round is picked by index into the trivia
+     * file, and the word of the day is an index into the answers file, so editing one of these
+     * changes a game two friends already have open: one phone would score a guess against a
+     * different word, or ask a different question, and both screens would look right.
+     *
+     * This test is meant to fail. New content is a new version: new files, a new card id in
+     * `WIRES` and a new entry here. It is never a re-recorded hash.
+     */
+    @Test
+    fun theBundledFilesAreFrozen() {
+        assertEquals(
+            "48e8b63c847656e2b5c45c71d7a4557112ba27d62934ca335c166907b5457929",
+            sha256(GameContentTest.assetBytes(GameContent.TRIVIA_ASSET)!!),
+        )
+        assertEquals(
+            "f0cfd5fc5424c34e1742f53a0eca70c704fe01e0a24e3a99b50828601ff53d5f",
+            sha256(GameContentTest.assetBytes(GameContent.VALID_ASSET)!!),
+        )
+        assertEquals(
+            "d9eac8695985c896c2a84f86fe2a72f19ea29330be9e2ec4a43e180203776f3a",
+            sha256(GameContentTest.assetBytes(GameContent.ANSWERS_ASSET)!!),
+        )
+    }
+
     private fun keys(json: String): Set<String> = org.json.JSONObject(json).keys().asSequence().toSet()
+
+    private fun sha256(bytes: ByteArray): String =
+        java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
     private fun sha256(s: String): String =
         java.security.MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }

@@ -1,17 +1,26 @@
 #!/usr/bin/env python3
 """Builds Hop's trivia question bank from fetch-trivia.py's raw responses.
 
-  scripts/gamecontent/gen-trivia.py RAWDIR [--out DIR]
+  scripts/gamecontent/gen-trivia.py RAWDIR [--out DIR] [--assets DIR]
 
-RAWDIR is what fetch-trivia.py wrote (batch-NNNN.json). No network. Writes,
-into --out (default scripts/gamecontent/out):
+RAWDIR is what fetch-trivia.py wrote (batch-NNNN.json). No network. The bank
+the app ships goes into --assets (default android/app/src/main/assets/games),
+under the name content 2 reads:
 
-  trivia.tsv            one question per line, see "Format" below
+  trivia-v2.tsv         one question per line, see "Format" below
+
+The rest goes into --out (default scripts/gamecontent/out) and is not packaged:
+
   trivia-counts.json    counts per category and difficulty, and every drop
   trivia-ATTRIBUTION.txt  the credit CC BY-SA 4.0 asks for
 
 Rerunning on the same RAWDIR gives byte-identical output. Every rule below is
 code here; the output is never hand-edited.
+
+The -v2 in the name is a promise: content 2's cards play these bytes, and a
+round is picked by index into this file. A different bank is content 3, with
+its own file and its own card id, because two phones holding one card have to
+agree on the five questions.
 
 Format
   One tab-separated record per line, seven fields:
@@ -257,6 +266,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("rawdir", help="directory fetch-trivia.py wrote")
     ap.add_argument("--out", default=os.path.join(here, "out"))
+    ap.add_argument("--assets", default=os.path.join(
+        here, "..", "..", "android", "app", "src", "main", "assets", "games"),
+        help="where the shipped bank goes")
     ap.add_argument("--kotlin", default=os.path.join(
         here, "..", "..", "android", "shared", "src", "commonMain", "kotlin",
         "social", "hop", "data", "Trivia.kt"))
@@ -315,7 +327,8 @@ def main():
         f"only {len(hop_kept)} of Hop's {len(hop)} questions survived; "
         "a filter is catching one of them")
 
-    path = os.path.join(args.out, "trivia.tsv")
+    os.makedirs(args.assets, exist_ok=True)
+    path = os.path.join(args.assets, "trivia-v2.tsv")
     with open(path, "w", encoding="utf-8", newline="\n") as f:
         for q in kept:
             row = [q["difficulty"], q["category"], q["question"], q["correct"], *q["wrong"]]
@@ -326,7 +339,7 @@ def main():
     with open(path, encoding="utf-8") as f:
         rows = [line.rstrip("\n").split(SEP) for line in f]
     assert len(rows) == len(kept) and all(len(r) == 3 + OPTIONS for r in rows), \
-        "trivia.tsv does not parse back to one 7-field record per question"
+        "trivia-v2.tsv does not parse back to one 7-field record per question"
 
     by_cat, by_diff = {}, {}
     for q in kept:
@@ -357,7 +370,7 @@ def main():
     att = os.path.join(args.out, "trivia-ATTRIBUTION.txt")
     with open(att, "w", encoding="utf-8", newline="\n") as f:
         f.write(
-            "trivia.tsv holds questions from the Open Trivia Database,\n"
+            "trivia-v2.tsv holds questions from the Open Trivia Database,\n"
             "https://opentdb.com/, created and maintained by PIXELTAIL GAMES LLC.\n"
             "\n"
             'The site states: "All data provided by the API is available under the\n'

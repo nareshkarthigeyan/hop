@@ -25,17 +25,34 @@ Each generator prints its counts, asserts its own invariants and writes a
 numbers. `python3 -I` keeps a file planted next to the download off
 `sys.path`.
 
-## What is in `out/`
+## What the generators write
+
+The lists the app plays go straight into the APK's assets, under the names
+content 2 reads. The rest stays here and is not packaged.
 
 | File | What |
 | --- | --- |
-| `trivia.tsv` | 4,494 questions. Tab-separated: difficulty, category, question, correct answer, three wrong answers. |
-| `trivia-counts.json` | Counts per category and difficulty, and what each filter dropped. |
-| `trivia-ATTRIBUTION.txt` | The CC BY-SA 4.0 credit the questions need. |
-| `hopwords-valid.txt` | 11,423 words Hop Words accepts as a guess, sorted, one per line. |
-| `hopwords-answers.txt` | 2,035 daily answers, a subset of the valid list. |
-| `words-counts.json` | The knobs each run used and what each filter dropped. |
-| `words-ATTRIBUTION.txt` | SCOWL's copyright and permission notice, verbatim, and the UKACD notice its size-80 lists pull in. |
+| `android/app/src/main/assets/games/trivia-v2.tsv` | 4,494 questions. Tab-separated: difficulty, category, question, correct answer, three wrong answers. |
+| `android/app/src/main/assets/games/hopwords-valid-v2.txt` | 11,423 words Hop Words accepts as a guess, sorted, one per line. |
+| `android/app/src/main/assets/games/hopwords-answers-v2.txt` | 2,035 daily answers, a subset of the valid list. |
+| `out/trivia-counts.json` | Counts per category and difficulty, and what each filter dropped. |
+| `out/trivia-ATTRIBUTION.txt` | The CC BY-SA 4.0 credit the questions need. |
+| `out/words-counts.json` | The knobs each run used and what each filter dropped. |
+| `out/words-ATTRIBUTION.txt` | SCOWL's copyright and permission notice, verbatim, and the UKACD notice its size-80 lists pull in. |
+
+## The `-v2` in a name is a promise
+
+A card says which content set it plays, in the id it goes on the wire as
+(`words2`, `trivia2`), so two phones holding one card always agree on the word
+and the five questions. That only holds while the bytes behind a version never
+move: a round is picked by index into `trivia-v2.tsv`, and the word of the day
+is an index into `hopwords-answers-v2.txt`.
+
+So these three files are frozen. A test pins each one's SHA-256, and it is
+meant to fail: new content is a new version, with its own files, its own card
+id and its own entry in `WIRES` (`android/.../data/Games.kt`). Rerunning a
+generator with different flags, or on a newer upstream release, writes content
+3 — never an edit to content 2.
 
 ## Sources and licences
 
