@@ -2687,7 +2687,7 @@ class FakeBackend(
             val room = FakeIds.base32(FakeIds.sha256("jam:${++chatSeq}:${clock()}")).take(32)
             jam = JamRec(room, "", clean, m, mutableListOf(m), personal = true)
             // 0.9.1: my own is listed with friends' ones (as their phones see it).
-            if (showToFriends) friendJams[m] = FriendJamRec(room, m, clean, null, false, listOf(m), true, clock()) // I can always go back into mine
+            if (showToFriends) friendJams[m] = FriendJamRec(room, m, clean, null, false, listOf(m), friendsCanJoin, clock())
             jamViewLocked(jam!!)
         }
         emit(HopEvent.JamChanged(view))
@@ -2708,7 +2708,8 @@ class FakeBackend(
             val m = requireMe()
             if (host != m && !isFriendLocked(m, host)) throw HopException.Invalid("Only their friends can join their Jams")
             val f = friendJams[host] ?: throw HopException.Invalid("This Jam has ended")
-            if (!f.canJoin) throw HopException.Invalid("They haven't let friends join this Jam")
+            // As the core: I can always go back into mine.
+            if (!f.canJoin && host != m) throw HopException.Invalid("They haven't let friends join this Jam")
             jam?.let { if (it.room == f.room) return@io jamViewLocked(it) else throw HopException.Invalid("Leave your Jam first") }
             val q = f.track?.let { social.hop.jam.JamQueue(tracks = listOf(it), current = it.id, playing = f.playing, atMs = clock(), nextId = 1) }
                 ?: social.hop.jam.JamQueue()

@@ -104,10 +104,13 @@ object FriendJamCopy {
         return if (f.playing) line else "Paused · $line"
     }
 
-    /** The button: Open (I'm in), Rejoin (mine, which I left), Join, or none when they haven't let friends join. */
+    /**
+     * The button: Open (I'm in), Rejoin (mine, which I left, even one friends can't join), Join,
+     * or none when they haven't let friends join. The same as Discover's ([social.hop.ui.discover.LiveNowCopy.action]).
+     */
     fun action(f: FriendJam): String? = when {
         f.joined -> "Open"
-        f.mine && f.canJoin -> "Rejoin"
+        f.mine -> "Rejoin"
         f.canJoin -> "Join"
         else -> null
     }
