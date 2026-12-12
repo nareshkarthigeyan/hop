@@ -22,18 +22,20 @@ import kotlinx.coroutines.withTimeoutOrNull
 import social.hop.AppContainer
 import social.hop.data.NudgeKind
 import social.hop.data.NudgeMark
+import social.hop.data.NudgeRules
 import social.hop.data.NudgeWar
 import social.hop.data.model.ChatAppKind
 import social.hop.data.model.FeedId
 import social.hop.data.model.HopEvent
+import social.hop.ui.common.friendly
 import java.time.ZoneId
 
 /**
  * chat lane (#99): nudges as they happen on this phone: sending one with a kind, the pop-up for
- * an incoming one ([incoming]), the screen shake ([shakes]) and the vibration, and the running
- * nudge war per friend. The chat thread counts wars from its own rows; this keeps a short log
- * so the pop-up and the notification can say "Nudge war: 5 🔥" without reading (and marking
- * read) the chat.
+ * an incoming one ([incoming]), the screen shake ([shakes]) and the vibration. War counts and
+ * the wait before the next nudge come from the nudges the core holds ([marks]), the same ones the
+ * chat counts, so the pop-up, the notification and the profile agree with the chat, also after
+ * Hop was killed.
  */
 class NudgeCenter(private val context: Context?, private val container: AppContainer) {
 
@@ -44,7 +46,6 @@ class NudgeCenter(private val context: Context?, private val container: AppConta
     data class Shake(val kind: NudgeKind, val tier: Int, val id: Long)
 
     private val prefs = context?.getSharedPreferences("hop_nudges", Context.MODE_PRIVATE)
-    private val log = HashMap<FeedId, MutableList<NudgeMark>>()
     /** Kinds that came in as records (feed → when, kind), for the nudge they follow. */
     private val kinds = MutableStateFlow<Map<FeedId, Pair<Long, NudgeKind>>>(emptyMap())
 
@@ -54,21 +55,43 @@ class NudgeCenter(private val context: Context?, private val container: AppConta
     private val _shakes = MutableSharedFlow<Shake>(extraBufferCapacity = 4)
     val shakes: SharedFlow<Shake> = _shakes.asSharedFlow()
 
+    private val _changes = MutableSharedFlow<FeedId>(extraBufferCapacity = 8)
+
+    /** A nudge with this friend went out or came in (a wait shown for them may have changed). */
+    val changes: SharedFlow<FeedId> = _changes.asSharedFlow()
+
+    /** Our nudges, oldest first, as the chat has them (none when the core can't say). */
+    suspend fun marks(feed: FeedId): List<NudgeMark> =
+        runCatching { container.backend.nudgesWith(feed, MARKS) }.getOrDefault(emptyList())
+
+    /** How long before I can nudge [feed] (0: now): an hour after my last, or at once to answer theirs in a war. */
+    suspend fun waitMs(feed: FeedId): Long = NudgeRules.waitMs(container.clock(), marks(feed))
+
     /** "Wake up" goes once a day per friend. */
     fun wakeUsed(feed: FeedId): Boolean =
         NudgeWar.wakeUsed(prefs?.getLong("wake:$feed", 0L)?.takeIf { it > 0 }, container.clock(), ZoneId.systemDefault())
-
-    /** The war with [feed] going on now (0: none). */
-    fun war(feed: FeedId): Int = synchronized(log) { NudgeWar.current(log[feed].orEmpty(), container.clock()) }
 
     /** Sends a nudge of [kind]. Returns the war count after it (0: none). */
     suspend fun send(feed: FeedId, kind: NudgeKind): Int {
         if (kind == NudgeKind.WAKE && wakeUsed(feed)) throw social.hop.data.model.HopException.Invalid("You can wake them up once a day")
         val ts = container.backend.nudgeWith(feed, ChatAppKind.NUDGE_KIND, kind.encode())
         if (kind == NudgeKind.WAKE) prefs?.edit()?.putLong("wake:$feed", ts)?.apply()
-        val war = record(feed, NudgeMark(true, ts, kind))
         if (_incoming.value?.feed == feed) _incoming.value = null
-        return war
+        _changes.tryEmit(feed)
+        return NudgeWar.current(marks(feed), container.clock())
+    }
+
+    /**
+     * Sends a nudge of [kind] and says how it went ("You waved at Aria", "Nudge war: 3 🔥"). It
+     * runs on the app's scope: the sheet a kind is picked in closes as it sends, and a send tied
+     * to the sheet was cancelled with it ("Cancelled.", though the nudge went out).
+     */
+    fun nudge(feed: FeedId, name: String, kind: NudgeKind) {
+        container.scope.launch {
+            runCatching { send(feed, kind) }
+                .onSuccess { war -> container.toast(if (war >= 2) NudgeWar.label(war) else kind.myLine(name)) }
+                .onFailure { e -> container.toast(e.friendly()) }
+        }
     }
 
     fun dismiss() {
@@ -101,10 +124,11 @@ class NudgeCenter(private val context: Context?, private val container: AppConta
             kinds.first { (it[feed]?.first ?: 0L) >= since }[feed]!!.second
         } ?: NudgeKind.DEFAULT
         kinds.value = kinds.value - feed
-        val mark = NudgeMark(false, ts, kind)
-        val war = record(feed, mark)
-        val combo = synchronized(log) { log[feed]?.let { NudgeWar.highFiveCombo(it, it.lastIndex) } == true }
-        return Incoming(feed, name, kind, ts, war, combo)
+        // This nudge with the kind that came with it (its record may not be stored yet).
+        val marks = (marks(feed).filterNot { !it.fromMe && it.ts == ts } + NudgeMark(false, ts, kind)).sortedBy { it.ts }
+        val at = marks.indexOfLast { !it.fromMe && it.ts == ts }
+        _changes.tryEmit(feed)
+        return Incoming(feed, name, kind, ts, NudgeWar.current(marks, container.clock()), NudgeWar.highFiveCombo(marks, at))
     }
 
     /** Shows the pop-up (app in front), shakes (the screen skips it with reduced motion) and buzzes. */
@@ -132,16 +156,10 @@ class NudgeCenter(private val context: Context?, private val container: AppConta
         }
     }
 
-    private fun record(feed: FeedId, mark: NudgeMark): Int = synchronized(log) {
-        val list = log.getOrPut(feed) { ArrayList() }
-        list += mark
-        list.sortBy { it.ts }
-        // Only the tail can be part of a war.
-        while (list.size > 60) list.removeAt(0)
-        NudgeWar.current(list, container.clock())
-    }
-
     companion object {
+        /** Nudges read for a war count: far more than any war's tail. */
+        private const val MARKS = 200
+
         /** Do Not Disturb (anything but "all"): no buzz, no sound. */
         fun quiet(ctx: Context): Boolean = runCatching {
             val nm = ctx.getSystemService(NotificationManager::class.java)

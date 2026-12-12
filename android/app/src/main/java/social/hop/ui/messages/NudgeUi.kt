@@ -37,7 +37,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -59,16 +58,13 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.toSize
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import social.hop.data.NudgeKind
 import social.hop.data.NudgeMark
 import social.hop.data.NudgeWar
 import social.hop.data.nudgeKind
-import social.hop.data.model.ChatAppKind
 import social.hop.data.model.ChatItem
 import social.hop.ui.avatar.Avatar
 import social.hop.ui.common.LocalAppContainer
-import social.hop.ui.common.friendly
 import social.hop.ui.components.HopSheet
 import social.hop.ui.theme.HopTheme
 import social.hop.ui.theme.Motion
@@ -235,20 +231,15 @@ internal fun NudgeKindSheet(name: String, wakeUsed: Boolean, onPick: (NudgeKind)
     }
 }
 
-/** Sends a nudge of [kind] with the usual feedback. */
+/** Sends a nudge of [kind] with the usual feedback; it finishes even if the caller leaves ([social.hop.service.NudgeCenter.nudge]). */
 @Composable
 internal fun rememberNudgeSender(): (feed: String, name: String, kind: NudgeKind) -> Unit {
     val container = LocalAppContainer.current
-    val scope = rememberCoroutineScope()
     val haptics = rememberHaptics()
     return remember(container) {
         { feed, name, kind ->
             haptics.send()
-            scope.launch {
-                runCatching { container.nudges.send(feed, kind) }
-                    .onSuccess { war -> container.toast(if (war >= 2) NudgeWar.label(war) else kind.myLine(name)) }
-                    .onFailure { e -> container.toast(e.friendly()) }
-            }
+            container.nudges.nudge(feed, name, kind)
         }
     }
 }
