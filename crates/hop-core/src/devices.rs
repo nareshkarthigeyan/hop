@@ -58,6 +58,14 @@ const LINK_DIAL_TIMEOUT: Duration = Duration::from_secs(30);
 const META_LINKED_AT: &str = "device_linked_at";
 const META_LAST_USED: &str = "device_last_used";
 
+/// A device asking to be linked: what both directions learn about it before the approval
+/// (`Hello` in the forward flow, `Me` in the reversed one) and what the sheet shows.
+struct Pairing {
+    device: PublicKey,
+    name: String,
+    kind: u8,
+}
+
 /// A decision on a device waiting to link.
 #[derive(Debug)]
 enum Approval {
@@ -413,6 +421,8 @@ impl HopNode {
 
 /// Stores what the main device sent and becomes that account's linked device, then opens the
 /// node (not started). Shared by both link directions: what arrives is the same either way.
+// Every argument is a distinct thing the caller holds and none of them group into a type
+// that would mean anything on its own.
 #[allow(clippy::too_many_arguments)]
 fn become_device(
     data_dir: &str,
@@ -520,6 +530,8 @@ impl HopNode {
     /// Waits to be dialed by a main device that scanned this device's request code, then
     /// links to that account: the reversed flow of [`HopNode::link_with`], for a new device
     /// with no camera. Blocks; gives up after `wait_ms`.
+    // One argument more than `link_with`, which it mirrors: the watcher. Grouping them would
+    // only move the list somewhere else.
     #[allow(clippy::too_many_arguments)]
     pub fn link_awaiting_with(
         data_dir: &str,
@@ -560,6 +572,7 @@ impl HopNode {
 /// The new device's side of the reversed flow: wait to be dialed, check the dialer scanned
 /// our code, say who we are, then take the welcome and history the same way the forward flow
 /// does. Returns the account that linked us.
+// As `link_awaiting_with` above, whose arguments these are.
 #[allow(clippy::too_many_arguments)]
 async fn link_waiting(
     dir: &Path,
@@ -944,6 +957,7 @@ async fn link_server(weak: std::sync::Weak<Inner>, conn: &Connection) -> Result<
         }
         _ => return Err(HopError::invalid("unexpected first frame")),
     };
+    let new = Pairing { device, name, kind };
     let rx = {
         let n = node().ok_or_else(gone)?;
         if let Some(reason) = n.deny_reason(&code_id, &device, &proof) {
@@ -955,7 +969,7 @@ async fn link_server(weak: std::sync::Weak<Inner>, conn: &Connection) -> Result<
             .get(&code_id)
             .map(|c| c.confirm(&device))
             .unwrap_or_default();
-        n.ask_approval(device, &name, kind, confirm)
+        n.ask_approval(&new, confirm)
     };
     write_frame(&mut send, &LinkFrame::Waiting).await?;
     let (hist, policy) = match wait_approval(&weak, device, rx).await {
@@ -970,10 +984,7 @@ async fn link_server(weak: std::sync::Weak<Inner>, conn: &Connection) -> Result<
     if let Some(n) = node() {
         lock(&n.inner.devices.codes).remove(&code_id);
     }
-    serve_approval(
-        &weak, device, &name, kind, hist, policy, &mut send, &mut recv,
-    )
-    .await
+    serve_approval(&weak, &new, hist, policy, &mut send, &mut recv).await
 }
 
 impl HopNode {
@@ -981,17 +992,15 @@ impl HopNode {
     /// sheet. Both link directions use it, so both show the same sheet.
     fn ask_approval(
         &self,
-        device: PublicKey,
-        name: &str,
-        kind: u8,
+        new: &Pairing,
         confirm: u32,
     ) -> tokio::sync::oneshot::Receiver<Approval> {
         let (tx, rx) = tokio::sync::oneshot::channel();
-        lock(&self.inner.devices.approvals).insert(device, tx);
+        lock(&self.inner.devices.approvals).insert(new.device, tx);
         self.emit(vec![HopEvent::DeviceLinkRequest {
-            device: device.to_feed_id(),
-            name: name.to_string(),
-            kind,
+            device: new.device.to_feed_id(),
+            name: new.name.clone(),
+            kind: new.kind,
             confirm_code: confirm_text(confirm),
         }]);
         rx
@@ -1020,12 +1029,9 @@ async fn wait_approval(
 /// main: adds the approved device to the account, welcomes it and streams the history the
 /// user chose. Everything from the approval on is main → new whoever dialed, so both link
 /// directions share this.
-#[allow(clippy::too_many_arguments)]
 async fn serve_approval(
     weak: &std::sync::Weak<Inner>,
-    device: PublicKey,
-    name: &str,
-    kind: u8,
+    new: &Pairing,
     hist: u8,
     policy: SessionPolicy,
     send: &mut SendStream,
@@ -1039,7 +1045,7 @@ async fn serve_approval(
         let n2 = HopNode {
             inner: n.inner.clone(),
         };
-        let name2 = name.to_string();
+        let (device, name2, kind) = (new.device, new.name.clone(), new.kind);
         let msg = h
             .spawn_blocking(move || n2.add_device(device, &name2, kind, policy))
             .await
@@ -2231,7 +2237,7 @@ impl HopNode {
         {
             return Err(HopError::invalid("you can link up to 4 devices"));
         }
-        // One pending approval at a time, as the forward flow's `BUSY` enforces.
+        // The same cap on approvals in flight that the forward flow answers `BUSY` for.
         if lock(&self.inner.devices.approvals).len() >= 2 {
             return Err(HopError::invalid("finish linking your other device first"));
         }
@@ -2294,17 +2300,15 @@ impl HopNode {
             }
         })?;
         // The sheet is up before this returns, so the UI has it to show.
-        let rx = self.ask_approval(device, &name, kind, confirm);
+        let new = Pairing { device, name, kind };
+        let rx = self.ask_approval(&new, confirm);
         let weak = Arc::downgrade(&self.inner);
         let task = self.inner.handle.spawn(async move {
             let r = async {
                 write_frame(&mut send, &LinkFrame::Waiting).await?;
                 match wait_approval(&weak, device, rx).await {
                     Ok((hist, policy)) => {
-                        serve_approval(
-                            &weak, device, &name, kind, hist, policy, &mut send, &mut recv,
-                        )
-                        .await
+                        serve_approval(&weak, &new, hist, policy, &mut send, &mut recv).await
                     }
                     Err(reason) => {
                         write_frame(&mut send, &LinkFrame::Denied { reason }).await?;

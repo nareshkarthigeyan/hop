@@ -708,6 +708,9 @@ internal open class UniffiForeignFutureResultVoid(
 internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
     fun callback(`callbackData`: Long,`result`: UniffiForeignFutureResultVoid.UniffiByValue,)
 }
+internal interface UniffiCallbackInterfaceLinkWatcherMethod0 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`account`: RustBuffer.ByValue,`confirmCode`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+}
 internal interface UniffiCallbackInterfaceCallMediaListenerMethod0 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`callId`: RustBuffer.ByValue,`pcm`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
 }
@@ -722,6 +725,25 @@ internal interface UniffiCallbackInterfaceCallMediaListenerMethod3 : com.sun.jna
 }
 internal interface UniffiCallbackInterfaceHopListenerMethod0 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`event`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+@Structure.FieldOrder("uniffiFree", "uniffiClone", "onDialed")
+internal open class UniffiVTableCallbackInterfaceLinkWatcher(
+    @JvmField internal var `uniffiFree`: UniffiCallbackInterfaceFree? = null,
+    @JvmField internal var `uniffiClone`: UniffiCallbackInterfaceClone? = null,
+    @JvmField internal var `onDialed`: UniffiCallbackInterfaceLinkWatcherMethod0? = null,
+) : Structure() {
+    class UniffiByValue(
+        `uniffiFree`: UniffiCallbackInterfaceFree? = null,
+        `uniffiClone`: UniffiCallbackInterfaceClone? = null,
+        `onDialed`: UniffiCallbackInterfaceLinkWatcherMethod0? = null,
+    ): UniffiVTableCallbackInterfaceLinkWatcher(`uniffiFree`,`uniffiClone`,`onDialed`,), Structure.ByValue
+
+   internal fun uniffiSetValue(other: UniffiVTableCallbackInterfaceLinkWatcher) {
+        `uniffiFree` = other.`uniffiFree`
+        `uniffiClone` = other.`uniffiClone`
+        `onDialed` = other.`onDialed`
+    }
+
 }
 @Structure.FieldOrder("uniffiFree", "uniffiClone", "onAudio", "onVideo", "onBitrateHint", "onKeyframeRequest")
 internal open class UniffiVTableCallbackInterfaceCallMediaListener(
@@ -796,6 +818,8 @@ internal object IntegrityCheckingUniffiLib {
 
     internal fun ensureInitialized() = Unit
     external fun uniffi_hop_core_checksum_func_link_prepare(
+    ): Int
+    external fun uniffi_hop_core_checksum_func_link_request_code(
     ): Int
     external fun uniffi_hop_core_checksum_func_has_identity(
     ): Int
@@ -934,6 +958,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_hop_core_checksum_method_hopnode_link_code(
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_link_deny(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_link_scan(
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_pending_requests(
     ): Int
@@ -1223,9 +1249,13 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_hop_core_checksum_constructor_hopnode_link(
     ): Int
+    external fun uniffi_hop_core_checksum_constructor_hopnode_link_awaiting(
+    ): Int
     external fun uniffi_hop_core_checksum_constructor_hopnode_open(
     ): Int
     external fun uniffi_hop_core_checksum_constructor_hopnode_restore(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_linkwatcher_on_dialed(
     ): Int
     external fun uniffi_hop_core_checksum_method_callmedialistener_on_audio(
     ): Int
@@ -1256,6 +1286,7 @@ internal object UniffiLib {
         uniffiEnsureInitialized()
         uniffiCallbackInterfaceCallMediaListener.register(this)
         uniffiCallbackInterfaceHopListener.register(this)
+        uniffiCallbackInterfaceLinkWatcher.register(this)
         
     }
 
@@ -1265,6 +1296,8 @@ internal object UniffiLib {
     external fun uniffi_hop_core_fn_free_hopnode(`handle`: Long,uniffi_out_err: Pointer, 
     ): Unit
     external fun uniffi_hop_core_fn_constructor_hopnode_link(`dataDir`: RustBuffer.ByValue,`code`: RustBuffer.ByValue,`name`: RustBuffer.ByValue,`kind`: Byte,`config`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Long
+    external fun uniffi_hop_core_fn_constructor_hopnode_link_awaiting(`dataDir`: RustBuffer.ByValue,`name`: RustBuffer.ByValue,`kind`: Byte,`waitMs`: Long,`config`: RustBuffer.ByValue,`watcher`: Long,uniffi_out_err: Pointer, 
     ): Long
     external fun uniffi_hop_core_fn_constructor_hopnode_open(`dataDir`: RustBuffer.ByValue,`config`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Long
@@ -1399,6 +1432,8 @@ internal object UniffiLib {
     external fun uniffi_hop_core_fn_method_hopnode_link_code(`ptr`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_hop_core_fn_method_hopnode_link_deny(`ptr`: Long,`device`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_hop_core_fn_method_hopnode_link_scan(`ptr`: Long,`code`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Unit
     external fun uniffi_hop_core_fn_method_hopnode_pending_requests(`ptr`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
@@ -1686,11 +1721,15 @@ internal object UniffiLib {
     ): Byte
     external fun uniffi_hop_core_fn_method_hopnode_view_once_open(`ptr`: Long,`hash`: RustBuffer.ByValue,`key`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_hop_core_fn_init_callback_vtable_linkwatcher(`vtable`: UniffiVTableCallbackInterfaceLinkWatcher,
+    ): Unit
     external fun uniffi_hop_core_fn_init_callback_vtable_callmedialistener(`vtable`: UniffiVTableCallbackInterfaceCallMediaListener,
     ): Unit
     external fun uniffi_hop_core_fn_init_callback_vtable_hoplistener(`vtable`: UniffiVTableCallbackInterfaceHopListener,
     ): Unit
     external fun uniffi_hop_core_fn_func_link_prepare(`dataDir`: RustBuffer.ByValue,`code`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_hop_core_fn_func_link_request_code(`dataDir`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_hop_core_fn_func_has_identity(`dataDir`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Byte
@@ -1820,6 +1859,9 @@ private fun uniffiCheckContractApiVersion(lib: IntegrityCheckingUniffiLib) {
 @Suppress("UNUSED_PARAMETER")
 private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_hop_core_checksum_func_link_prepare() and 0xFFFF) != 11408) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_func_link_request_code() and 0xFFFF) != 34045) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_func_has_identity() and 0xFFFF) != 19611) {
@@ -2027,6 +2069,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_link_deny() and 0xFFFF) != 38426) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_link_scan() and 0xFFFF) != 45210) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_pending_requests() and 0xFFFF) != 17498) {
@@ -2461,10 +2506,16 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_hop_core_checksum_constructor_hopnode_link() and 0xFFFF) != 17697) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_hop_core_checksum_constructor_hopnode_link_awaiting() and 0xFFFF) != 57874) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_hop_core_checksum_constructor_hopnode_open() and 0xFFFF) != 63211) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_constructor_hopnode_restore() and 0xFFFF) != 13334) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_linkwatcher_on_dialed() and 0xFFFF) != 1774) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_method_callmedialistener_on_audio() and 0xFFFF) != 2978) {
@@ -3395,6 +3446,14 @@ public interface HopNodeInterface {
     fun `linkCode`(): kotlin.String
     
     fun `linkDeny`(`device`: kotlin.String)
+    
+    /**
+     * main: links the device whose request code was scanned (`hopr1.…`), the direction a
+     * computer needs. Dials it and raises the same approval sheet as the forward flow, so
+     * `link_approve`/`link_deny` finish it either way. Returns as soon as that device has
+     * answered and the sheet is up; the approval and the history run on from there.
+     */
+    fun `linkScan`(`code`: kotlin.String)
     
     /**
      * linked: requests the main device has not done yet, or that failed.
@@ -5403,6 +5462,26 @@ open class HopNode: Disposable, AutoCloseable, HopNodeInterface
         it,
         
         FfiConverterString.lower(`device`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * main: links the device whose request code was scanned (`hopr1.…`), the direction a
+     * computer needs. Dials it and raises the same approval sheet as the forward flow, so
+     * `link_approve`/`link_deny` finish it either way. Returns as soon as that device has
+     * answered and the sheet is up; the approval and the history run on from there.
+     */
+    @Throws(HopException::class)override fun `linkScan`(`code`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_link_scan(
+        it,
+        
+        FfiConverterString.lower(`code`),_status)
 }
     }
     
@@ -7950,6 +8029,29 @@ open class HopNode: Disposable, AutoCloseable, HopNodeInterface
         FfiConverterString.lower(`name`),
         FfiConverterUByte.lower(`kind`),
         FfiConverterTypeNodeConfig.lower(`config`),_status)
+}
+    )
+    }
+    
+
+        
+    /**
+     * Links this empty app to an account by being scanned instead of scanning: shows a
+     * request code (see [`link_request_code`]), waits to be dialed by a main device that
+     * scans it, then returns the node (not started). Blocks until linked or `wait_ms` is up.
+     */
+    @Throws(HopException::class) fun `linkAwaiting`(`dataDir`: kotlin.String, `name`: kotlin.String, `kind`: kotlin.UByte, `waitMs`: kotlin.Long, `config`: NodeConfig, `watcher`: LinkWatcher): HopNode {
+            return FfiConverterTypeHopNode.lift(
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_constructor_hopnode_link_awaiting(
+    
+        
+        FfiConverterString.lower(`dataDir`),
+        FfiConverterString.lower(`name`),
+        FfiConverterUByte.lower(`kind`),
+        FfiConverterLong.lower(`waitMs`),
+        FfiConverterTypeNodeConfig.lower(`config`),
+        FfiConverterTypeLinkWatcher.lower(`watcher`),_status)
 }
     )
     }
@@ -11012,6 +11114,58 @@ public object FfiConverterTypeLinkPreview: FfiConverterRustBuffer<LinkPreview> {
     override fun write(value: LinkPreview, buf: ByteBuffer) {
             FfiConverterString.write(value.`account`, buf)
             FfiConverterString.write(value.`confirmCode`, buf)
+    }
+}
+
+
+
+/**
+ * What a new device shows to be scanned (the reversed link flow).
+ */
+data class LinkRequestView (
+    /**
+     * `hopr1.…`: show it as selectable text, to copy or type if the camera is no use.
+     */
+    var `code`: kotlin.String
+    , 
+    /**
+     * The same code uppercase, for the QR encoder (alphanumeric mode, not byte mode).
+     */
+    var `qr`: kotlin.String
+    , 
+    var `expiresMs`: kotlin.Long
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeLinkRequestView: FfiConverterRustBuffer<LinkRequestView> {
+    override fun read(buf: ByteBuffer): LinkRequestView {
+        return LinkRequestView(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: LinkRequestView) = (
+            FfiConverterString.allocationSize(value.`code`) +
+            FfiConverterString.allocationSize(value.`qr`) +
+            FfiConverterLong.allocationSize(value.`expiresMs`)
+    )
+
+    override fun write(value: LinkRequestView, buf: ByteBuffer) {
+            FfiConverterString.write(value.`code`, buf)
+            FfiConverterString.write(value.`qr`, buf)
+            FfiConverterLong.write(value.`expiresMs`, buf)
     }
 }
 
@@ -14488,6 +14642,74 @@ public object FfiConverterTypeHopListener: FfiConverterCallbackInterface<HopList
 
 
 
+
+/**
+ * Watches a new device's wait to be dialed (the reversed link flow).
+ */
+public interface LinkWatcher {
+    
+    /**
+     * A main device scanned this device's code: the account, and the digits to compare with
+     * the ones on its approval sheet.
+     */
+    fun `onDialed`(`account`: kotlin.String, `confirmCode`: kotlin.String)
+    
+    companion object
+}
+
+
+
+// Put the implementation in an object so we don't pollute the top-level namespace
+internal object uniffiCallbackInterfaceLinkWatcher {
+    internal object `onDialed`: UniffiCallbackInterfaceLinkWatcherMethod0 {
+        override fun callback(`uniffiHandle`: Long,`account`: RustBuffer.ByValue,`confirmCode`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeLinkWatcher.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`onDialed`(
+                    FfiConverterString.lift(`account`),
+                    FfiConverterString.lift(`confirmCode`),
+                )
+            }
+            val writeReturn = { _: Unit -> Unit }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+
+    internal object uniffiFree: UniffiCallbackInterfaceFree {
+        override fun callback(handle: Long) {
+            FfiConverterTypeLinkWatcher.handleMap.remove(handle)
+        }
+    }
+
+    internal object uniffiClone: UniffiCallbackInterfaceClone {
+        override fun callback(handle: Long): Long {
+            return FfiConverterTypeLinkWatcher.handleMap.clone(handle)
+        }
+    }
+
+    internal var vtable = UniffiVTableCallbackInterfaceLinkWatcher.UniffiByValue(
+        uniffiFree,
+        uniffiClone,
+        `onDialed`,
+    )
+
+    // Registers the foreign callback with the Rust side.
+    // This method is generated for each callback interface.
+    internal fun register(lib: UniffiLib) {
+        lib.uniffi_hop_core_fn_init_callback_vtable_linkwatcher(vtable)
+    }
+}
+
+/**
+ * The ffiConverter which transforms the Callbacks in to handles to pass to Rust.
+ *
+ * @suppress
+ */
+public object FfiConverterTypeLinkWatcher: FfiConverterCallbackInterface<LinkWatcher>()
+
+
+
+
 /**
  * @suppress
  */
@@ -16449,6 +16671,23 @@ public object FfiConverterSequenceTypePublicGroupView: FfiConverterRustBuffer<Li
         
         FfiConverterString.lower(`dataDir`),
         FfiConverterString.lower(`code`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Prepares this data directory to be linked by scanning: creates the device key and the
+         * request code to show, as text and as a QR payload. Idempotent while the code lives, so a
+         * screen that recomposes shows the same code; once it expires a fresh one is minted.
+         */
+    @Throws(HopException::class) fun `linkRequestCode`(`dataDir`: kotlin.String): LinkRequestView {
+            return FfiConverterTypeLinkRequestView.lift(
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_func_link_request_code(
+    
+        
+        FfiConverterString.lower(`dataDir`),_status)
 }
     )
     }
