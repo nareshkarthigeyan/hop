@@ -12,6 +12,10 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 import social.hop.data.fake.FakeBackend
 import social.hop.data.model.JamCommand
+import social.hop.data.model.JamControlMode
+import social.hop.data.model.JamTrack
+import social.hop.data.model.JamTrackInput
+import social.hop.ui.TestData
 
 /**
  * 0.9.2: the player never stays up for a room the core isn't in. A control that fails because
@@ -48,5 +52,43 @@ class JamGoneTest {
         assert(LiveJams.read(b, now).isEmpty())
         assertNull(JamChats.active(b.chatMessages(maya, 60)))
         job.cancel()
+    }
+
+    @Test
+    fun everyRoomActionForARoomTheCoreLostClosesThePlayer() = runTest {
+        val maya = TestData.person("maya", "Maya", hop = 1)
+        val actions: List<Pair<String, JamManager.(JamTrack) -> Unit>> = listOf(
+            "Play now" to { t -> playNow(t) },
+            "Replay" to { t -> replay(t) },
+            "swipe away" to { t -> removeWithUndo(t) },
+            "Clear" to { _ -> clearQueue() },
+            "who controls" to { _ -> setControl(JamControlMode.HostOnly) },
+            "give control" to { _ -> grantControl(maya, true) },
+            "Make host" to { _ -> makeHost(maya) },
+            "add a song" to { _ -> add(listOf(JamTrackInput("kJQP7kiw5Fk", "Despacito", "Luis Fonsi", 229_000))) },
+            "add a playlist" to { _ -> import(JamSource.YouTubeVideo("kJQP7kiw5Fk"), playNext = false) },
+        )
+        for ((name, act) in actions) {
+            val d = StandardTestDispatcher(testScheduler)
+            val now = 1_000_000_000L
+            val b = FakeBackend({ now }, dispatcher = d, startOnboarded = true, activityDispatcher = d)
+            b.jamStart(b.feedOf("maya"), "Friday")
+            b.jamCommand(JamCommand.Add((1..3).map { JamTrackInput("video%06d".format(it), "Song $it", "Artist", 200_000) }))
+            val job = Job()
+            val resolver = JamResolver(fetch = { null }, post = { _, _ -> null }, videoTitle = { "Despacito" to "Luis Fonsi" }, io = d)
+            val m = JamManager(b, CoroutineScope(d + job), clock = { now }, resolver = resolver)
+            m.start()
+            advanceTimeBy(200)
+            val said = ArrayList<String>()
+            CoroutineScope(d + job).launch { m.messages.collect { said += it } }
+            advanceTimeBy(50)
+
+            b.simulateJamKilled()
+            m.act(m.jam.value!!.queue[1])
+            advanceTimeBy(60_000)
+            assertNull(name, m.jam.value)
+            assertEquals(name, listOf("You're not in this Jam any more. Join it again from the chat"), said)
+            job.cancel()
+        }
     }
 }
