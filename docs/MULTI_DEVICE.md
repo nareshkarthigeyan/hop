@@ -991,6 +991,19 @@ event Wiped                                                         // linked: s
 - **`link_scan` returns as soon as the device answers `Me`**, with the approval sheet already
   raised; the approval and the history run on a task from there, because the user needs the
   sheet while it waits.
+- **One wait per code, stopped by `link_cancel`.** `link_awaiting` binds the endpoint it
+  listens on and closes it when it returns, so the endpoint's life is the call's life. The new
+  device therefore waits once, for the whole life of the code it is showing, and looks for a
+  dialer in one-second turns on that one endpoint: `link_accept` reports nobody dialing as an
+  outcome rather than an error, so looking again costs nothing and rebinds nothing. Waiting in
+  shorter calls instead (the screen did, in sixty-second turns) tears the endpoint down and
+  binds it again between them, and a scan whose dial lands in that window fails with "can't
+  reach that device" on the direction a computer has to take. `link_cancel(data_dir)` ends the
+  wait within a turn, which is what "Paste a code instead" and leaving the screen need, since
+  the wait holds the lock that opens a node until it comes back. It is keyed by data directory,
+  not one flag for the process, so one test cannot stop another test's wait, and it is a free
+  function that takes no lock the wait holds, because anything it blocked on would be the thing
+  it is waiting for.
 - **A linked device never expires unless the user asks** (9.4). The approval sheet starts on
   "Until I sign out" (`SessionPolicy::FOREVER`), so two devices of one account behave like one
   account. The one-day floor in 9.4 reads as if every session had an idle limit;

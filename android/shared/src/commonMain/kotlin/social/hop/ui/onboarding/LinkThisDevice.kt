@@ -71,6 +71,9 @@ class LinkThisViewModel(private val container: AppContainer) : ViewModel() {
 
     private var showing: Job? = null
 
+    /** The wait to be scanned was stopped on purpose, so its error is not news. */
+    private var stopping = false
+
     init {
         // Linking makes this an account device: the same agreement as a new account or a restore.
         viewModelScope.launch {
@@ -91,12 +94,11 @@ class LinkThisViewModel(private val container: AppContainer) : ViewModel() {
     /**
      * Shows the code for the other device to scan, and waits to be dialed.
      *
-     * The wait is taken in turns, because the core cannot be told to stop once it is waiting
-     * and a link attempt holds the lock that opens the node: a turn is how long anything that
-     * comes after it, [pasteInstead] or a new account, can be left queued. A turn is also long
-     * enough that the endpoint this binds is rarely rebound while someone is scanning. Each
-     * turn asks for the code again, which is the same code until it expires and a fresh one
-     * after that, so the picture on screen is always one that can still be scanned.
+     * One wait per code, for the whole of its life: the endpoint the core listens on lives as
+     * long as the call, so waiting in shorter calls would rebind it every time round and a scan
+     * that landed in a rebind would fail. The loop is the code running out, which is the one
+     * thing that makes the picture on screen unscannable, and asking for the code again is what
+     * mints the replacement.
      */
     private fun showCode() {
         if (showing != null) return
@@ -107,12 +109,11 @@ class LinkThisViewModel(private val container: AppContainer) : ViewModel() {
                     return@launch
                 }
                 _state.update { it.copy(request = request, error = null) }
-                val started = container.clock()
                 val linked = runCatching {
                     container.backend.linkAwaiting(
                         name = social.hop.platform.thisDeviceName().take(40),
                         kind = social.hop.platform.thisDeviceKind,
-                        waitMs = WAIT_TURN_MS,
+                        waitMs = request.expiresMs - container.clock(),
                         config = container.session.config(),
                         onDialed = { _, digits -> _state.update { it.copy(digits = digits) } },
                     )
@@ -122,9 +123,10 @@ class LinkThisViewModel(private val container: AppContainer) : ViewModel() {
                     social.hop.data.DeviceEvents.restartApp(container)
                     return@launch
                 }
-                // A turn that came back well before its time was up did not run out of time:
-                // it failed, and saying so beats waiting again on the same fault.
-                if (container.clock() - started < WAIT_TURN_MS / 2) {
+                if (stopping) return@launch
+                // The wait ends with the code it was showing, so a code that is out of time is
+                // one to replace rather than a fault to report. Anything else is a fault.
+                if (container.clock() < request.expiresMs) {
                     _state.update { it.copy(digits = null, error = linked.exceptionOrNull()?.friendly()) }
                     return@launch
                 }
@@ -138,10 +140,24 @@ class LinkThisViewModel(private val container: AppContainer) : ViewModel() {
      * its own, so only one link attempt is ever in flight.
      */
     fun pasteInstead() {
-        showing?.cancel()
-        showing = null
+        stopShowing()
         _state.update { it.copy(pasting = true, request = null, digits = null, error = null) }
     }
+
+    /**
+     * Stops waiting to be scanned, in the core and not only here: the wait blocks until the core
+     * comes back from it, holding the lock that opens a node, so until it does there is no
+     * pasted code to link with, no new account to make and no going back. On the app's own scope
+     * because this is also what leaving the screen does, which is when this one is going away.
+     */
+    private fun stopShowing() {
+        if (showing == null) return
+        stopping = true
+        showing = null
+        container.scope.launch { runCatching { container.backend.linkCancel() } }
+    }
+
+    protected override fun onCleared() = stopShowing()
 
     fun onCode(text: String) = _state.update { it.copy(code = text.trim(), digits = null, error = null) }
 
@@ -163,10 +179,6 @@ class LinkThisViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    private companion object {
-        /** One turn of waiting to be scanned. The code itself lives ten minutes. */
-        const val WAIT_TURN_MS = 60_000L
-    }
 }
 
 @Composable

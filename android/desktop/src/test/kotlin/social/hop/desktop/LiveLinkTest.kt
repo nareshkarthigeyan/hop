@@ -78,20 +78,22 @@ class LiveLinkTest {
         assertTrue("the request code is a hopr1. code: ${request.code}", request.code.startsWith("hopr1."))
         write("r-request", request.code)
         val dialedBy = CompletableDeferred<String>()
-        val me = withTimeout(300_000) {
-            app.container.backend.linkAwaiting(
-                name = social.hop.platform.thisDeviceName(),
-                kind = DeviceKind.DESKTOP,
-                waitMs = 300_000,
-                config = app.container.session.config(),
-                onDialed = { account, digits ->
-                    // The account is not in the code: the core takes it from the QUIC identity
-                    // of whoever dialed, so this is the first moment this computer knows it.
-                    dialedBy.complete(account)
-                    write("r-digits", digits)
-                },
-            )
-        }
+        // The app's own wait: one call for the whole life of the code it is showing, which is
+        // what keeps the endpoint bound while the phone is being picked up and pointed. No
+        // withTimeout around it, because the call does not come back until the core stops
+        // waiting; the driver's own timeouts are what bound this step.
+        val me = app.container.backend.linkAwaiting(
+            name = social.hop.platform.thisDeviceName(),
+            kind = DeviceKind.DESKTOP,
+            waitMs = request.expiresMs - System.currentTimeMillis(),
+            config = app.container.session.config(),
+            onDialed = { account, digits ->
+                // The account is not in the code: the core takes it from the QUIC identity
+                // of whoever dialed, so this is the first moment this computer knows it.
+                dialedBy.complete(account)
+                write("r-digits", digits)
+            },
+        )
         assertEquals("dialed by the account it linked to", me.feed, dialedBy.await())
         me
     }

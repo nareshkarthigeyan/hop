@@ -719,13 +719,18 @@ fn link_prepare(data_dir: String, code: String) -> LinkPreview { account, confir
     // new device: the main device showed a "hopd1." code; makes the device key, returns the digits
 fn link_request_code(data_dir: String) -> LinkRequestView { code /* "hopr1.…" */, qr, expires_ms }
     // new device: the code this device shows for the main device to scan. Idempotent for 10 minutes
+fn link_cancel(data_dir: String)
+    // new device: stops the link_awaiting on that directory, in about a second; nothing if none waits
 
 // HopNode
 static HopNode.link(data_dir, code, name, kind: u8, config) -> HopNode
     // new device: dials the main device and blocks until it approves. kind: 0 phone 1 tablet 2 desktop 3 web
 static HopNode.link_awaiting(data_dir, name, kind: u8, wait_ms: i64, config,
                              watcher: Box<dyn LinkWatcher>) -> HopNode
-    // new device: waits to be dialed by a main device that scanned link_request_code's code
+    // new device: waits to be dialed by a main device that scanned link_request_code's code.
+    // One call per code, for its whole life: the endpoint it binds lives as long as the call,
+    // so a shorter wait repeated would rebind it under a device that is dialing. link_cancel
+    // is how the caller gets out before wait_ms.
 fn link_code() -> String                      // main: a "hopd1." code to show; needs the network running
 fn link_scan(code: String)                    // main: dials the device whose "hopr1." code was scanned
 fn link_approve(device: String, history: u8 /* 0 none, 1 last 3 months, 2 all */, session: SessionView)
