@@ -82,6 +82,14 @@ data class GameCard(
     }.toString()
 
     companion object {
+        /**
+         * The content a new card of [type] plays: the newest [WIRES] has for it. Reading an id
+         * and writing it are separate decisions, which is why this is not [WIRE_BY_ID]: Hop reads
+         * every id in the table from the day the id exists, so a friend's newer card is never
+         * mistaken for an old one, and starts writing a new one only once its data ships.
+         */
+        fun newContent(type: GameType): Int = WIRES.filter { it.type == type }.maxOf { it.content }
+
         fun decode(data: String): GameCard? {
             val o = runCatching { JSONObject(data) }.getOrNull() ?: return null
             // The id is the gate. A version field alone would not be: 0.9.1 reads every field

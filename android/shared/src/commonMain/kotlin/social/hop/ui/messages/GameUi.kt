@@ -227,7 +227,14 @@ internal fun GameView.ply(): Int? = when (this) {
 
 /** Starts a game of [type] in [chat]. */
 internal suspend fun startGame(container: social.hop.AppContainer, chat: String, type: GameType, creatorWhite: Boolean = true, perMove: Long = 0): ChatItem {
-    val card = GameCard(type, day = LocalDate.now(ZoneId.systemDefault()).toEpochDay(), seed = java.security.SecureRandom().nextLong(), creatorWhite = creatorWhite, perMove = perMove)
+    val card = GameCard(
+        type,
+        day = LocalDate.now(ZoneId.systemDefault()).toEpochDay(),
+        seed = java.security.SecureRandom().nextLong(),
+        creatorWhite = creatorWhite,
+        perMove = perMove,
+        content = GameCard.newContent(type),
+    )
     return ChatApps.start(container, chat, ChatAppKind.GAME, type.fallback(ChatApps.myName(container)), card.encode())
 }
 
@@ -426,6 +433,7 @@ private fun WordsBoard(chat: String, item: ChatItem, g: GameView.Words, me: Feed
     val answer = g.answer
     val mine = g.players[me]
     var typed by remember { mutableStateOf("") }
+    var notInList by remember { mutableStateOf(false) }
     val shake = remember { Animatable(0f) }
     val today = g.day == LocalDate.now(ZoneId.systemDefault())
     val canPlay = me != null && mine?.done != true && today
@@ -514,16 +522,29 @@ private fun WordsBoard(chat: String, item: ChatItem, g: GameView.Words, me: Feed
                 }
             }
         } else {
+            // A guess the card's content won't take is turned away here and no move is sent.
+            // Five letters that aren't on the list get a word for it, since the row shaking at
+            // a real word would look like a bug.
+            if (notInList) {
+                Text(
+                    "Not in word list",
+                    style = HopTheme.type.caption,
+                    color = c.danger,
+                    modifier = Modifier.padding(bottom = Space.xs).testTag("words-not-in-list"),
+                )
+            }
             Keyboard(
                 used = guesses.flatMap { w -> w.toList().zip(HopWords.score(w, answer).toList()) }.groupBy({ it.first }, { it.second }).mapValues { e -> e.value.max() },
-                onKey = { k -> haptics.tick(); if (typed.length < HopWords.LENGTH) typed += k },
-                onDelete = { haptics.tick(); typed = typed.dropLast(1) },
+                onKey = { k -> haptics.tick(); notInList = false; if (typed.length < HopWords.LENGTH) typed += k },
+                onDelete = { haptics.tick(); notInList = false; typed = typed.dropLast(1) },
                 onEnter = {
-                    val w = HopWords.clean(typed)
+                    val w = HopWords.valid(typed, g.card.content)
                     if (w == null) {
+                        notInList = HopWords.clean(typed) != null
                         haptics.reject()
                         scope.launch { shake.animateTo(0f, androidx.compose.animation.core.keyframes { durationMillis = 360; -10f at 60; 10f at 120; -8f at 180; 6f at 240; -3f at 300 }) }
                     } else {
+                        notInList = false
                         haptics.send()
                         move(JSONObject().put("g", "words").put("w", w))
                         typed = ""

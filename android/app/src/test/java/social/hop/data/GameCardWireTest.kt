@@ -72,6 +72,22 @@ class GameCardWireTest {
     }
 
     @Test
+    fun theCardsHopStartsTodayPlayTheNewestContentItHas() {
+        assertEquals(2, GameCard.newContent(GameType.WORDS))
+        assertEquals(2, GameCard.newContent(GameType.TRIVIA))
+        // The three games that have no content stay where they are.
+        assertEquals(1, GameCard.newContent(GameType.TTT))
+        assertEquals(1, GameCard.newContent(GameType.C4))
+        assertEquals(1, GameCard.newContent(GameType.CHESS))
+        // So of the cards Hop starts now, the two with content read as unknown on 0.9.1 and the
+        // other three are exactly what that version already sends.
+        for (type in GameType.entries) {
+            val json = card(type, GameCard.newContent(type)).encode()
+            if (GameCard.newContent(type) > 1) assertNull(json, decode091(json)) else assertEquals(json, type.id, decode091(json))
+        }
+    }
+
+    @Test
     fun anOlderAppCannotReadAContentTwoCard() {
         // The failure this whole design exists to prevent: 0.9.1 reading a content-2 card as an
         // ordinary one and computing its own five questions, or its own word of the day.
