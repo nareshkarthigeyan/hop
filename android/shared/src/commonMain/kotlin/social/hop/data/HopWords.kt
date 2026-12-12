@@ -94,7 +94,7 @@ object HopWords {
         val w = clean(guess) ?: return null
         return when (content) {
             1 -> w
-            2 -> w.takeIf { it in (GameContent.validGuesses() ?: return null) }
+            2 -> GameContent.validGuesses()?.let { list -> w.takeIf { it in list } }
             else -> null
         }
     }

@@ -105,6 +105,10 @@ internal sealed interface GameView {
 /**
  * [also]: records from other cards that count in this one (fix091: Hop Words cards for the same
  * day started twice play as one game).
+ *
+ * Null for a card this Hop cannot play, which ChatThread shows as the card's own text, ending in
+ * "Update Hop to play". Hop Words and trivia are null when the card's content set is missing:
+ * better that than scoring guesses against another list's word or asking another bank's questions.
  */
 internal fun ChatItem.game(also: List<social.hop.data.model.ChatApp> = emptyList()): GameView? {
     if (appCard != ChatAppKind.GAME || removed) return null
@@ -113,13 +117,9 @@ internal fun ChatItem.game(also: List<social.hop.data.model.ChatApp> = emptyList
     val moves = gameMoves(all)
     return when (card.type) {
         GameType.TTT, GameType.C4 -> GameView.Grid(card, GridState.play(card.type, author.feed, social.hop.data.GameOrder.records(apps)))
-        // No word means the card's content isn't available: it shows its text, which ends in
-        // "Update Hop to play", rather than scoring guesses against another list's word.
         GameType.WORDS -> LocalDate.ofEpochDay(card.day).let { d ->
             HopWords.wordFor(d, card.content)?.let { w -> GameView.Words(card, d, w, HopWords.play(d, card.content, moves)) }
         }
-        // No round means the card's content isn't available: it shows its text, which ends in
-        // "Update Hop to play", rather than asking five questions of some other set.
         GameType.TRIVIA -> Trivia.round(card.seed, card.content)?.let { r -> GameView.Quiz(card, r, Trivia.play(moves)) }
         GameType.CHESS -> GameView.Chess(card, social.hop.data.ChessGame.play(author.feed, card.creatorWhite, card.perMove, ts, social.hop.data.chessMoves(apps)))
     }
@@ -523,8 +523,8 @@ private fun WordsBoard(chat: String, item: ChatItem, g: GameView.Words, me: Feed
             }
         } else {
             // A guess the card's content won't take is turned away here and no move is sent.
-            // Five letters that aren't on the list get a word for it, since the row shaking at
-            // a real word would look like a bug.
+            // Five letters that simply aren't on the list also get a word for it: the shake on
+            // its own reads as a missed key rather than a refused word.
             if (notInList) {
                 Text(
                     "Not in word list",
