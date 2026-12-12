@@ -1,5 +1,6 @@
 package social.hop.ui.mascot
 
+import social.hop.ui.components.hopLinkCursor
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -61,6 +62,7 @@ fun PlayfulButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifi
             .fillMaxWidth()
             .height(56.dp + ledge)
             .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
+            .hopLinkCursor()
             .clickable(source, indication = null, enabled = enabled, role = Role.Button, onClick = onClick),
     ) {
         // The ledge: ink under the button on paper; a deep persimmon on dark, where ink would vanish.

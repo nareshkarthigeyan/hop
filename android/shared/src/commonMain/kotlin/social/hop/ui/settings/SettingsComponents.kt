@@ -1,5 +1,6 @@
 package social.hop.ui.settings
 
+import social.hop.ui.components.hopLinkCursor
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -135,6 +136,7 @@ fun SettingsNavRow(
         Modifier
             .fillMaxWidth()
             .heightIn(min = MinRow)
+            .hopLinkCursor()
             .clickable(remember { MutableInteractionSource() }, ripple(), onClick = onClick)
             .then(RowPadding)
             .testTag(tag),

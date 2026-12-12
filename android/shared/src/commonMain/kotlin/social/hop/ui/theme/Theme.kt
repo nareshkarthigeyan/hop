@@ -134,6 +134,7 @@ fun HopTheme(
             LocalHopType provides HopTypography,
             LocalReducedMotion provides reduced,
             LocalTextSelectionColors provides selection,
+            social.hop.ui.components.LocalHopCursors provides social.hop.ui.components.rememberHopCursors(palette.colors(darkTheme)),
             LocalContentColor provides colors.text,
             content = content,
         )

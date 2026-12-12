@@ -32,6 +32,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import social.hop.ui.components.hopLinkCursor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -213,7 +214,7 @@ private fun RailItem(label: String, selected: Boolean, selectedFill: androidx.co
                 },
             )
             .clickable(interaction, null, role = Role.Tab, onClick = onClick)
-            .pointerHoverIcon(PointerIcon.Hand)
+            .hopLinkCursor()
             .padding(vertical = 8.dp)
             .semantics { contentDescription = label }
             .testTag(tag),

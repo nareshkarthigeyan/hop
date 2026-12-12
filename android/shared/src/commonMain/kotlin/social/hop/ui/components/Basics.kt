@@ -127,6 +127,7 @@ fun PillButton(
     Row(
         modifier
             .scale(scale)
+            .hopLinkCursor()
             .heightIn(min = height)
             .clip(CircleShape)
             .background(bgAnimated)
@@ -226,6 +227,7 @@ fun HopIconButton(
     Box(
         modifier
             .size(44.dp)
+            .hopLinkCursor()
             .clickable(
                 remember { MutableInteractionSource() },
                 ripple(bounded = false, radius = 20.dp),
