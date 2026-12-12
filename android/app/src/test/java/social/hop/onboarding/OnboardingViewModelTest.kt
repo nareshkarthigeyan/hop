@@ -305,21 +305,48 @@ class OnboardingViewModelTest {
     }
 
     @Test
-    fun thePickStartsAtHopAndSystemAndBackReturnsToTheSameTheme() = runTest(dispatcher) {
+    fun skipGoesToThePickWhichStartsAtHopAndSystemAndBackReplaysTheTour() = runTest(dispatcher) {
         val vm = vm()
         vm.getStarted()
         advanceUntilIdle()
         vm.onTourPage(HopPalette.Vapor.ordinal)
-        vm.advance() // Choose a theme
+        vm.leaveTour() // Choose a theme, mid-tour
         assertEquals(OnboardingStep.ThemePick, vm.state.value.step)
         // The pick shows (and the app wears) the saved choice, Hop and System on a new phone.
         assertNull(container.themePreview.value)
         assertEquals(HopPalette.Hop, vm.savedTheme.value.palette)
         assertEquals(ThemeMode.System, vm.savedTheme.value.themeMode)
+        // The old tour, still on screen under the sliding pick, can't change the chrome.
+        vm.onTourPage(HopPalette.Lemon.ordinal)
+        assertNull(container.themePreview.value)
         assertTrue(vm.back())
         assertEquals(OnboardingStep.ThemeTour, vm.state.value.step)
-        assertEquals(HopPalette.Vapor.ordinal, vm.state.value.tourPage)
-        assertEquals(HopPalette.Vapor, container.themePreview.value?.palette)
+        assertEquals(0, vm.state.value.tourPage)
+        assertEquals(HopPalette.Hop, container.themePreview.value?.palette)
+    }
+
+    @Test
+    fun choosingOrTheTourEndingGoesToThePickOnce() = runTest(dispatcher) {
+        val vm = vm()
+        vm.getStarted()
+        advanceUntilIdle()
+        vm.leaveTour()
+        assertEquals(OnboardingStep.ThemePick, vm.state.value.step)
+        // A tour already left (a second tap on Choose a theme, or it ran out under the sliding pick) doesn't skip the pick.
+        vm.leaveTour()
+        assertEquals(OnboardingStep.ThemePick, vm.state.value.step)
+    }
+
+    @Test
+    fun lightOrDarkFromTheTourCarriesIntoThePick() = runTest(dispatcher) {
+        val vm = vm()
+        vm.getStarted()
+        advanceUntilIdle()
+        vm.onTourMode(ThemeMode.Dark)
+        vm.leaveTour()
+        assertEquals(OnboardingStep.ThemePick, vm.state.value.step)
+        assertEquals(ThemeMode.Dark, vm.savedTheme.value.themeMode)
+        assertEquals(HopPalette.Hop, vm.savedTheme.value.palette)
     }
 
     @Test

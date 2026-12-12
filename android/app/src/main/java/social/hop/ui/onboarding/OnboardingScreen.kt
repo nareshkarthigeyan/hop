@@ -17,6 +17,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.core.EaseInCubic
+import androidx.compose.animation.core.EaseOutCubic
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
@@ -242,16 +246,25 @@ class OnboardingViewModel(
 
     /** Screenshot tests (OnboardingShots): show a step with made-up state. */
     @androidx.annotation.VisibleForTesting
-    internal fun showForTest(state: OnboardingState) {
+    internal fun showForTest(state: OnboardingState, tour: TourPlay? = null) {
         _state.value = state
+        tourForTest = tour
     }
+
+    /** Screenshot tests: the tour held still at this frame. */
+    internal var tourForTest: TourPlay? = null
+        private set
 
     private fun move(to: OnboardingStep?, forward: Boolean = true) {
         if (to == null) {
             finish()
             return
         }
-        _state.update { it.copy(step = to, forward = forward, error = null) }
+        val from = _state.value
+        // The tour always plays from the start, Back from the pick included.
+        _state.update { it.copy(step = to, forward = forward, error = null, tourPage = if (to == OnboardingStep.ThemeTour) 0 else it.tourPage) }
+        // Light or dark chosen in the tour carries into the pick (saved there, as each pick tap is).
+        if (from.step == OnboardingStep.ThemeTour && to == OnboardingStep.ThemePick && from.tourMode != ThemeMode.System) pickMode(from.tourMode)
         showTourTheme()
         when (to) {
             OnboardingStep.Profile -> if (_state.value.me == null) create()
@@ -342,10 +355,19 @@ class OnboardingViewModel(
 
     // ---- Theme ------------------------------------------------------------------------------
 
-    /** The tour swiped to [page]: the whole app wears that theme for now. */
+    /** The tour reached [page]: the whole app wears that theme for now. */
     fun onTourPage(page: Int) {
+        if (_state.value.step != OnboardingStep.ThemeTour) return
         _state.update { it.copy(tourPage = page.coerceIn(HopPalette.entries.indices)) }
         showTourTheme()
+    }
+
+    /**
+     * Choose a theme, or the tour played to its end: on to the pick, once. The tour stays on
+     * screen while the pick slides over it, so a second tap (or its end) must not skip the pick.
+     */
+    fun leaveTour() {
+        if (_state.value.step == OnboardingStep.ThemeTour) advance()
     }
 
     /** Light or dark for the tour, without choosing anything yet. */
@@ -597,8 +619,18 @@ internal fun OnboardingContent(vm: OnboardingViewModel) {
                 targetState = state.step,
                 transitionSpec = {
                     val forward = state.forward
+                    val tourToPick = initialState == OnboardingStep.ThemeTour && targetState == OnboardingStep.ThemePick
+                    val pickToTour = initialState == OnboardingStep.ThemePick && targetState == OnboardingStep.ThemeTour
                     if (reduced) {
                         fadeIn(tween(150)) togetherWith fadeOut(tween(100))
+                    } else if (tourToPick) {
+                        // The pick slides up over the tour, which stays put underneath.
+                        slideInVertically(tween(PICK_SLIDE, easing = EaseOutCubic)) { h -> h } togetherWith
+                            fadeOut(tween(1, delayMillis = PICK_SLIDE))
+                    } else if (pickToTour) {
+                        // And slides back down off the tour, which starts again underneath.
+                        (fadeIn(tween(1)) togetherWith slideOutVertically(tween(PICK_SLIDE, easing = EaseInCubic)) { h -> h })
+                            .apply { targetContentZIndex = -1f }
                     } else {
                         // Springs: the new step bounds in a little, the old one slips away.
                         val slide = spring<IntOffset>(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow)
@@ -644,6 +676,9 @@ internal fun OnboardingContent(vm: OnboardingViewModel) {
         }
     }
 }
+
+/** The pick sliding up over the theme tour, and back down. */
+private const val PICK_SLIDE = 350
 
 /**
  * Progress, shared by every step after Welcome: a row of little mascot heads that fill
