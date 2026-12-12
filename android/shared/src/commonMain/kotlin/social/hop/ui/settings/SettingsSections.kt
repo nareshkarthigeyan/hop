@@ -30,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.SolidColor
 import social.hop.platform.LocalPlatformContext
 import androidx.compose.ui.platform.testTag
@@ -491,7 +492,73 @@ private fun AboutSettings() {
 
         SettingsHeader("Licences")
         SettingsNavRow("Licence", "Hop is free software under the GNU GPL v3", tag = "settings-licence") { openLink(context, LICENCE_URL) }
+        SettingsNavRow(
+            "Everything Hop bundles",
+            "Trivia questions, Hop Words' word lists and the Inter typeface, with their licences",
+            tag = "settings-licences-all",
+        ) { nav.go(SettingsRoutes.LICENCES) }
         SettingsFootnote("Hop has no servers. Posts are signed on ${DeviceWords.yourDevice} and carried friend to friend. Set in Inter, licensed under the SIL Open Font License.")
+    }
+}
+
+/** `settingsLicences`: every work Hop bundles from someone else, and its licence text. */
+@Composable
+fun LicencesScreen() {
+    SettingsPage("Licences", "settings-licences") {
+        SettingsFootnote(
+            "Hop itself is free software under the GNU GPL v3. The parts below come from other people and keep their own licences. Every licence text ships inside the app, so this page works offline.",
+            Modifier.padding(top = Space.m),
+        )
+        Spacer(Modifier.size(Space.s))
+        Licences.all.forEach { LicenceRow(it) }
+    }
+}
+
+/** One bundled work. Tapping it shows the licence text the APK carries. */
+@Composable
+private fun LicenceRow(licence: Licence) {
+    val context = LocalPlatformContext.current
+    val c = HopTheme.colors
+    var open by remember { mutableStateOf(false) }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clickable(remember { MutableInteractionSource() }, ripple(), role = Role.Button) { open = !open }
+            .padding(horizontal = Space.page, vertical = Space.m)
+            .testTag("settings-licence-${licence.id}"),
+    ) {
+        Row(verticalAlignment = Alignment.Top) {
+            Column(Modifier.weight(1f)) {
+                Text(licence.title, style = HopTheme.type.headline, color = c.text)
+                Text(licence.covers, style = HopTheme.type.callout, color = c.secondary, modifier = Modifier.padding(top = Space.xxs))
+                Text(licence.credit, style = HopTheme.type.caption, color = c.tertiary, modifier = Modifier.padding(top = Space.xs))
+            }
+            Spacer(Modifier.width(Space.s))
+            Icon(HopIcons.Chevron, null, Modifier.size(18.dp).rotate(if (open) 90f else 0f), tint = c.tertiary)
+        }
+        if (open) {
+            val url = licence.url
+            if (url != null) {
+                Text(
+                    url,
+                    style = HopTheme.type.label,
+                    color = c.text,
+                    modifier = Modifier
+                        .padding(top = Space.m)
+                        .clickable(remember { MutableInteractionSource() }, ripple(), role = Role.Button) { openLink(context, url) }
+                        .testTag("settings-licence-source-${licence.id}"),
+                )
+            }
+            val body by produceState<String?>(null, licence.asset) {
+                value = withContext(Dispatchers.IO) { Licences.text(context, licence) }
+            }
+            Text(
+                body ?: "Loading…",
+                style = HopTheme.type.caption.copy(fontFamily = FontFamily.Monospace),
+                color = c.secondary,
+                modifier = Modifier.padding(top = Space.m).testTag("settings-licence-text-${licence.id}"),
+            )
+        }
     }
 }
 

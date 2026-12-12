@@ -128,7 +128,15 @@ object SettingsIndex {
         SettingsEntry("github", "Source code", SettingsSection.About, listOf("github", "source", "code", "repo", "contribute", "open source")),
         SettingsEntry("host-pub", "Host a pub", SettingsSection.About, listOf("run", "server", "support", "pub")),
         SettingsEntry("credits", "Credits", SettingsSection.About, listOf("contributors", "thanks", "people", "github")),
-        SettingsEntry("licences", "Licences", SettingsSection.About, listOf("licence", "license", "licenses", "apache", "font", "inter", "open source")),
+        SettingsEntry(
+            "licences", "Licences", SettingsSection.About,
+            listOf(
+                "licence", "license", "licenses", "apache", "font", "inter", "open source", "gpl", "attribution", "credit",
+                "trivia", "open trivia db", "opentdb", "cc by-sa", "creative commons", "sharealike", "share alike",
+                "word list", "hop words", "scowl", "ukacd", "cryptics",
+            ),
+            route = SettingsRoutes.LICENCES,
+        ),
         // Advanced
         SettingsEntry("node-id", "Node id", SettingsSection.Advanced, listOf("identity", "public key", "feed id", "copy")),
         SettingsEntry("this-node", "This node", SettingsSection.Advanced, listOf("status", "peers", "feeds", "messages stored", "online")),
@@ -176,6 +184,9 @@ object SettingsRoutes {
 
     /** Everyone in Credits, when there are more than fit on the About screen. */
     const val CONTRIBUTORS = "settingsContributors"
+
+    /** Every work Hop bundles from someone else, and the licence text each one ships under. */
+    const val LICENCES = "settingsLicences"
 
     /** multi-device (#126): Account → Devices. */
     const val DEVICES = "settingsDevices"
