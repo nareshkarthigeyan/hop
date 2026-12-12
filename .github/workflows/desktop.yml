@@ -6,7 +6,7 @@
 # Each system keeps its installer and checksum as the workflow artifact `hop-desktop-<version>-<system>`:
 #
 #   Windows  hop-<version>-windows-x64.msi
-#   macOS    hop-<version>-macos-arm64.dmg and hop-<version>-macos-x64.dmg
+#   macOS    hop-<version>-macos-arm64.dmg and hop-<version>-macos-x64.dmg (Intel, optional)
 #   Linux    hop-<version>-linux-x64.deb
 #
 # None of them is code-signed: Windows SmartScreen and macOS Gatekeeper ask for confirmation the first time
@@ -46,13 +46,15 @@ jobs:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
+    continue-on-error: ${{ matrix.optional == true }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - { name: Windows, os: windows-latest, slug: windows-x64, res: windows-x64, lib: hop_core.dll, format: Msi, ext: msi }
           - { name: macOS (Apple silicon), os: macos-latest, slug: macos-arm64, res: macos-arm64, lib: libhop_core.dylib, format: Dmg, ext: dmg }
-          - { name: macOS (Intel), os: macos-13, slug: macos-x64, res: macos-x64, lib: libhop_core.dylib, format: Dmg, ext: dmg }
+          # GitHub's last Intel image. Optional: a release goes out without it rather than wait on a scarce runner.
+          - { name: macOS (Intel), os: macos-15-intel, slug: macos-x64, res: macos-x64, lib: libhop_core.dylib, format: Dmg, ext: dmg, optional: true }
           - { name: Linux, os: ubuntu-22.04, slug: linux-x64, res: linux-x64, lib: libhop_core.so, format: Deb, ext: deb }
     defaults:
       run:
