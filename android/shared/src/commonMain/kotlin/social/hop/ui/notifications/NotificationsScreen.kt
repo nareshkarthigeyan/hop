@@ -151,7 +151,11 @@ fun NotificationsScreen() {
         }
     }
     Column(Modifier.fillMaxSize().background(HopTheme.colors.background).tabSwipe(Routes.NOTIFICATIONS, state.filter.ordinal)) {
-        HopTopBar("Notifications", showDivider = false)
+        // The rail names the tab on the computer, so a bar that only repeats "Notifications"
+        // is phone chrome: the All/Mentions tabs below are the screen's real heading there.
+        if (social.hop.ui.LocalRootFrame.current != social.hop.ui.RootFrame.Desktop) {
+            HopTopBar("Notifications", showDivider = false)
+        }
         HopTabs(
             tabs = listOf("All", "Mentions"),
             selected = state.filter.ordinal,

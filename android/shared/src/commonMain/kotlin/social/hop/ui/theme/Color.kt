@@ -66,6 +66,17 @@ data class HopColors(
         tertiary = lerp(onBar, bar, 0.3f), hairline = lerp(bar, onBar, 0.2f),
         accent = barAccent, accentText = onBar, accentSoft = lerp(bar, barAccent, 0.25f),
     )
+
+    /**
+     * The fill behind the selected tab of the desktop's nav rail, which is painted with [bar]
+     * (docs/DESKTOP.md). It moves *away* from [onBar], never toward it, so the label and icon
+     * keep at least the contrast [onBar] already has on [bar]: a bar with only the 4.5:1 it
+     * needs (white on Windows blue) would otherwise drop to 3.5:1 under a lightened fill.
+     * Palettes that paint the bar with the page keep the raised fill they have always used.
+     */
+    fun railSelected(): Color =
+        if (bar == background && onBar == text) raised
+        else lerp(bar, if (onBar.luminance() > 0.5f) Color(0xFF000000) else Color(0xFFFFFFFF), 0.16f)
 }
 
 /**

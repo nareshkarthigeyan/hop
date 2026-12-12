@@ -182,20 +182,25 @@ fun HomeScreen() {
         }
     }
 
+    // The computer's rail already carries the mark, the Jam and the tab's name, so Home's bar
+    // would only repeat them: the filter moves to a slim row over the feed instead (docs/DESKTOP.md).
+    val desktop = social.hop.ui.LocalRootFrame.current == social.hop.ui.RootFrame.Desktop
     Column(Modifier.fillMaxSize().background(HopTheme.colors.background)) {
-        HopTopBar(
-            showDivider = false,
-            // The mark sits in the middle of the bar. Inviting a friend lives on your profile's bar.
-            centered = true,
-            titleContent = { HopMark(size = 26.dp) },
-            actions = {
-                // jam (#92): a Jam of my own, for friends to drop into.
-                var personal by remember { mutableStateOf(false) }
-                HopIconButton(HopIcons.Jam, "Start a Jam", { haptics.tick(); personal = true }, Modifier.testTag("home-jam"))
-                if (personal) social.hop.ui.jam.JamPersonalSheet(onDismiss = { personal = false })
-                FeedFilterMenu(vm)
-            },
-        )
+        if (!desktop) {
+            HopTopBar(
+                showDivider = false,
+                // The mark sits in the middle of the bar. Inviting a friend lives on your profile's bar.
+                centered = true,
+                titleContent = { HopMark(size = 26.dp) },
+                actions = {
+                    // jam (#92): a Jam of my own, for friends to drop into.
+                    var personal by remember { mutableStateOf(false) }
+                    HopIconButton(HopIcons.Jam, "Start a Jam", { haptics.tick(); personal = true }, Modifier.testTag("home-jam"))
+                    if (personal) social.hop.ui.jam.JamPersonalSheet(onDismiss = { personal = false })
+                    FeedFilterMenu(vm)
+                },
+            )
+        }
         social.hop.ui.update.UpdateCard()
         social.hop.ui.update.WhatsNewDialog()
         // A phone can keep Hop alive for days: look for updates again when Home comes back.
@@ -209,6 +214,16 @@ fun HomeScreen() {
         }
         social.hop.ui.profile.BirthdayBanner() // profile: birthdays today (#101)
         social.hop.ui.jam.ContinueJamHome() // jam (#116): continue what another app is playing
+        if (desktop) {
+            // Slim and always there, the way a desktop app keeps a list's filter in view.
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = Space.page, vertical = Space.xs).testTag("home-filter-row"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                FeedFilterMenu(vm)
+            }
+            Hairline()
+        }
         // Home has one page now: a swipe or a tap that names a page has nothing to switch.
         val swipe = LocalAppContainer.current.tabSwipe
         LaunchedEffect(Unit) {
