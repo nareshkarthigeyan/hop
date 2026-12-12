@@ -9,15 +9,11 @@
 }
 * { box-sizing: border-box; }
 
-/* Hop's own pointers, the same as the desktop app's: the arrow in the accent, outlined in ink. */
+/* Hop's own arrow, the same as the desktop app's: ink, outlined in the page colour, with the
+   accent dot at its tail. Links and text keep the system's hand and I-beam. */
 body { cursor: url(cursor/arrow-light.svg) 3 2, auto; }
-a, button, [role="button"], .btn { cursor: url(cursor/link-light.svg) 3 2, pointer; }
-input, textarea, [contenteditable] { cursor: url(cursor/text-light.svg) 12 11, text; }
-@media (prefers-color-scheme: dark) {
-  body { cursor: url(cursor/arrow-dark.svg) 3 2, auto; }
-  a, button, [role="button"], .btn { cursor: url(cursor/link-dark.svg) 3 2, pointer; }
-  input, textarea, [contenteditable] { cursor: url(cursor/text-dark.svg) 12 11, text; }
-}
+a, button, [role="button"], .btn { cursor: pointer; }
+@media (prefers-color-scheme: dark) { body { cursor: url(cursor/arrow-dark.svg) 3 2, auto; } }
 html, body { margin: 0; background: var(--paper); color: var(--ink); }
 body {
   font: 17px/1.5 -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;

@@ -9,9 +9,10 @@ import androidx.compose.ui.input.pointer.pointerHoverIcon
 import social.hop.ui.theme.HopColors
 
 /**
- * Hop's own mouse pointers: the arrow in the theme's accent, outlined in its ink, so it follows
- * whichever theme is picked. [link] is the arrow with a dot that has landed; [text] an I-beam in
- * the same colours. On the phone they are the platform's own (nothing hovers there).
+ * Hop's mouse pointers: the arrow in the theme's ink, outlined in the page colour, with the accent
+ * dot that has landed at its tail, so it follows the theme and shows on accent buttons too.
+ * [link] and [text] are the system's pointing hand and I-beam. On the phone all three are the
+ * platform's own (nothing hovers there).
  */
 class HopCursors(val arrow: PointerIcon, val link: PointerIcon, val text: PointerIcon)
 

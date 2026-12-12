@@ -11,20 +11,20 @@ import java.awt.image.BufferedImage
 import java.io.File
 import javax.imageio.ImageIO
 
-/** Hop's pointers follow the theme: the arrow is the palette's accent, outlined in its ink. */
+/** Hop's arrow follows the theme: the palette's ink, outlined in its page colour. */
 class CursorTest {
     @Test
-    fun theArrowIsTheThemesAccentAndSharpAtTwoX() {
+    fun theArrowIsTheThemesInkAndSharpAtTwoX() {
         for (p in HopPalette.entries) for (dark in listOf(false, true)) {
             val c = p.colors(dark)
             val one = HopCursorArt.draw(HopCursorArt.Kind.Arrow, c.accent, c.text, c.background, 1)
             val two = HopCursorArt.draw(HopCursorArt.Kind.Arrow, c.accent, c.text, c.background, 2)
             assertEquals(32, one.width)
             assertEquals(64, two.width)
-            // Inside the arrow's body (unit 6, 12 → 1 px per unit at 1x): the accent.
+            // Inside the arrow's body (unit 6, 12 → 1 px per unit at 1x): the ink.
             val inside = Color(two.getRGB(12, 24), true)
-            val accent = Color(c.accent.toArgb(), true)
-            assertEquals("$p dark=$dark", accent.rgb and 0xFFFFFF, inside.rgb and 0xFFFFFF)
+            val ink = Color(c.text.toArgb(), true)
+            assertEquals("$p dark=$dark", ink.rgb and 0xFFFFFF, inside.rgb and 0xFFFFFF)
             // Outside the arrow: transparent.
             assertEquals(0, Color(two.getRGB(60, 4), true).alpha)
         }
