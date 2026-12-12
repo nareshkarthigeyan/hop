@@ -2906,6 +2906,12 @@ class FakeBackend(
         return id
     }
 
+    /** Test and demo hook: [slug], the last host of the Jam [room] in [chat], ends it: its end is posted there (as the core: a chat event only). */
+    fun simulateJamEndedBy(chat: String, slug: String, room: String) {
+        synchronized(lock) { addChatEntryLocked(chat, feed(slug), social.hop.data.ChatResolver.Body.JamEnded(room)) }
+        emitChat(chat)
+    }
+
     // #130: Jam links and private Jams (FakeJamLinks keeps them).
 
     override suspend fun jamShareLink(fresh: Boolean): String = io {
