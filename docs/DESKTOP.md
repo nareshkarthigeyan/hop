@@ -235,7 +235,16 @@ Done (desktop-only code in `desktopMain` and `:desktop`, so the 0.9.1 merge stay
    video and an "Open in browser" button (at the room's place in the song) while it downloads or
    if it can't be set up. The Chromium view is a native component in the window's layered pane
    at the slot's position; the Jam's overlays (lyrics, reactions) aren't drawn over it yet.
-   Volume is the player's own. Not tested live yet: the download and playback need a real window.
+   Volume is the player's own.
+   KCEF can only start Chromium in a process that did not just unpack it, so the first Jam
+   finishes the setup by **restarting Hop itself** (`DesktopJamEngine.relaunch`, the relaunch
+   sign-out already uses) instead of telling the user to. A marker file next to the install means
+   that happens at most once per install, so a failing install cannot put Hop in a restart loop
+   and the real error is reported instead of "restart Hop". "Installed" means KCEF's own
+   `install.lock`, which it writes last: a download that stopped half way leaves a non-empty
+   folder that is not a player. `HOP_JAM_ENGINE_DIR` moves the engine cache, which is how a
+   first-time setup is tried again from nothing (`HOP_DESKTOP_DATA` deliberately does not reach
+   it: the download belongs to the computer, not to an account).
 8. **Themes**: all 0.9.1 palettes work on the desktop (Settings → Appearance; shots below).
 
 Next:
@@ -257,9 +266,19 @@ Next:
 
 ## Desktop specifics
 
-- **Frame**: `NavigationRail` (Home, Discover, Messages, Notifications, Profile, Settings) on the
-  left; the phone's screens in a centred column; Messages list + chat side by side above ~900 dp;
-  keyboard: Enter sends, Shift+Enter new line, Esc = back.
+- **Frame**: `NavigationRail` (Home, Discover, Messages, Notifications, Profile, Jam, Settings) on
+  the left; the phone's screens in a centred column; Messages list + chat side by side above
+  ~900 dp; keyboard: Enter sends, Shift+Enter new line, Esc = back.
+- **The rail carries the brand**: it is painted with the theme's `bar` colour and draws its
+  contents through `HopColors.onBarColors()`, the same palette top bars use, so every palette
+  (light, dark and the fixed-mode ones) gets text and icons at 4.5:1 without a colour of its own.
+  The selected tab uses `HopColors.railSelected()`, which deepens the bar *away* from `onBar`:
+  lightening it the way `raised` does would drop white-on-Windows-blue from 4.5:1 to 3.5:1.
+  `PaletteContrastTest` checks both, for every palette and mode.
+- **No top bar where it would only repeat the rail**: Home's bar (centred mark, Jam, feed filter)
+  and Notifications' title-only bar are phone chrome on a computer. The mark is already in the
+  rail, Jam moved into the rail's actions, and the feed filter is a slim row over the feed.
+  Messages and a profile keep their bars: those carry actions, not just a name.
 - **Account**: one account per computer, as its main device or linked to another device's
   account (#126, above). Restoring the same backup words on two devices is still unsupported
   (the key is also the network address); linking is the way to use both.

@@ -18,6 +18,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -141,6 +142,8 @@ fun PostList(
         }
     }
     NewPostsPill(newPosts, Modifier.align(Alignment.TopCenter))
+    // Home, Discover, bookmarks and the profile grids all scroll through here, so one bar covers them.
+    social.hop.ui.components.ListScrollbar(listState, Modifier.align(Alignment.CenterEnd).fillMaxHeight())
     }
 }
 
