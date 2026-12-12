@@ -249,38 +249,56 @@ source ~/hop-setup/env.sh
 export CARGO_TARGET_DIR=…                 # :desktop:test loads libhop_core from $CARGO_TARGET_DIR/release
 cd android && ./gradlew :app:assembleDebug && cd ..
 cargo build -p hop-pub
+# The computer side needs libhop_core there whatever profile it was built with, or every step
+# of it fails with "The Hop core library isn't installed for this device":
+cp "$CARGO_TARGET_DIR"/debug/libhop_core.dylib "$CARGO_TARGET_DIR"/release/   # or build --release
 python3 -u scripts/e2e/desktop_link.py --apk android/app/build/outputs/apk/debug/app-debug.apk \
     --phone emulator-5570 --pub "$CARGO_TARGET_DIR/debug/hop-pub" --shots DIR
 ```
 
 2026-12-12, AVD `atdA` (`emulator-5570`, Android ATD arm64, headless), debug APK and
-debug-profile core on both sides, throwaway pub on 7791: **20/20 PASS**, 359 s of step time.
+debug-profile core on both sides, throwaway pub on 7791: **20/20 PASS**, 335 s of step time.
+Rerun after the wait to be scanned became one cancellable call, with the computer passing the
+`waitMs` the screen passes (the code's remaining life, so about ten minutes) instead of a
+five-minute wait of its own. The first 20/20, on a wait taken in sixty-second turns, is below.
 
 | Step | Given a code | Scanning a code |
 |---|---|---|
 | The computer starts headless | PASS | PASS |
-| The code crosses | PASS 29.1 s (phone mints, 165 chars) | PASS 3.7 s + 44.7 s (computer mints 94 chars; phone reads it) |
-| Both screens show the same digits; the phone approves | PASS 6.4 s (743301) | PASS 5.2 s (296704) |
-| The computer opens as the same account | PASS (`@cheerfulcinder.hilm`) | PASS (same account) |
-| A post from the computer is published by the phone | PASS 28.3 s | PASS 31.1 s |
-| A post from the phone reaches the computer | PASS 0.7 s | PASS 1.2 s |
-| Signing the computer out from the phone wipes it | PASS 33.0 s | PASS 31.6 s |
+| The code crosses | PASS 26.7 s (phone mints, 165 chars) | PASS 3.7 s + 41.0 s (computer mints 94 chars; phone reads it) |
+| Both screens show the same digits; the phone approves | PASS 6.8 s (870200) | PASS 7.3 s (914780) |
+| The computer opens as the same account | PASS (`@freshheron.k3wc`) | PASS (same account) |
+| A post from the computer is published by the phone | PASS 27.7 s | PASS 28.1 s |
+| A post from the phone reaches the computer | PASS 13.7 s (0.7 s on the computer) | PASS 14.0 s (0.7 s) |
+| Signing the computer out from the phone wipes it | PASS 32.8 s | PASS 32.9 s |
 | The desktop test exits 0 | PASS | PASS |
 
-Before the directions: the pub (4.8 s), the install (6.0 s) and the phone's account and pub join
-(102.8 s).
+Before the directions: the pub (5.8 s), the install (3.0 s) and the phone's account and pub join
+(90.6 s).
 
 What the run showed:
 
-- The reversed handshake works over the real network on the first dial. The request code carries
-  no relay URL by design, so the phone has only discovery to find the computer's listening
-  endpoint: the computer showed its code at 15:54:49 and was dialed at 15:55:34, 45 s later,
-  which is how long the phone's own UI took. The run proves 45 s is enough; it does not say how
-  much less would be.
+- The reversed handshake works over the real network on the first dial, from a single wait. The
+  request code carries no relay URL by design, so the phone has only discovery to find the
+  computer's listening endpoint: the computer showed its code at 17:09:06.7 and `on_dialed`
+  fired at 17:09:50.3, **43.5 s later**, which is how long the phone's own UI took. One endpoint
+  stayed bound across all of it.
+- That 43.5 s is the number the turn loop was risking. A sixty-second turn put the dial 16 s
+  inside the first turn here; a phone that is picked up rather than driven, or any step slower
+  than this emulator's, lands on a boundary, and a dial that arrives while the endpoint is being
+  rebound fails with "can't reach that device". This run does not reproduce that failure — it
+  shows the path that no longer has the window.
 - The account is not in the request code. The computer learns it from the QUIC identity of
   whoever dialed, and the test asserts that this is the account it ends up on.
 - A linked device stays signed in until signed out, so no step hangs on a session timer.
 - 94 characters against 165 is what the direction saves anyone who has to type instead of scan.
+
+The first run of the suite, 2026-12-12 on the same AVD with the computer waiting in turns:
+**20/20 PASS**, 359 s of step time; the code crossed in 29.1 s and 3.7 s + 44.7 s, the digits
+matched in 6.4 s (743301) and 5.2 s (296704), the computer opened as `@cheerfulcinder.hilm`,
+posts crossed in 28.3 s / 31.1 s and 0.7 s / 1.2 s, and signing out wiped it in 33.0 s / 31.6 s.
+Its scan landed 45 s after the code was shown, inside the first turn, which is why the suite
+passed with the defect in it.
 
 ### Phone to phone (`scripts/e2e/multi_device.py`)
 
