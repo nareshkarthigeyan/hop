@@ -16,6 +16,11 @@ class JamEngineLiveTest {
         assumeTrue(!dir.isNullOrBlank())
         DesktopJamEngine.enabled = true
         DesktopJamEngine.baseDir = File(dir!!)
+        // First launch: the app fetches the player in the background, then a Jam starts it.
+        DesktopJamEngine.prefetch()
+        val fetchUntil = System.currentTimeMillis() + 600_000
+        while (!DesktopJamEngine.installed() && System.currentTimeMillis() < fetchUntil) Thread.sleep(1_000)
+        println("hop/jam fetched: ${DesktopJamEngine.installed()}")
         DesktopJamEngine.ensure()
         val s = runBlocking {
             withTimeout(600_000) {
@@ -30,11 +35,14 @@ class JamEngineLiveTest {
         val client = dev.datlag.kcef.KCEF.newClientBlocking()
         // As the Jam loads it: its own page at https://social.hop/jam, YouTube's player API inside.
         val html = "<html><body><div id=p></div><script src='https://www.youtube.com/iframe_api'></script>" +
-            "<script>function onYouTubeIframeAPIReady(){window.pl=new YT.Player('p',{videoId:'jNQXAC9IVRw',playerVars:{autoplay:1,mute:1},events:{onReady:function(e){window.rdy=1;e.target.mute();e.target.playVideo()},onError:function(e){window.err=e.data}}})}</script></body></html>"
+            "<script>function onYouTubeIframeAPIReady(){window.pl=new YT.Player('p',{videoId:'M7lc1UVf-VE',playerVars:{autoplay:1},events:{onReady:function(e){window.rdy=1;e.target.unMute();e.target.playVideo()},onError:function(e){window.err=e.data}}})}</script></body></html>"
         social.hop.ui.jam.JamPageServer.serve(client, "https://social.hop/jam", html)
         val browser = client.createBrowser("https://social.hop/jam", org.cef.browser.CefRendering.DEFAULT, false)
         val frame = javax.swing.JFrame("hop engine check")
         javax.swing.SwingUtilities.invokeAndWait {
+            // As the app parks it when no picture should show: full size, outside the window.
+            // As the app keeps it until the picture shows, and in Audio mode: hidden.
+            browser.uiComponent.isVisible = false
             frame.contentPane.add(browser.uiComponent)
             frame.setSize(640, 400)
             frame.isVisible = true
@@ -44,7 +52,7 @@ class JamEngineLiveTest {
         while (System.currentTimeMillis() < until) {
             Thread.sleep(2_000)
             title = runCatching {
-                runBlocking { withTimeout(5_000) { browser.evaluateJavaScript("return (window.pl && pl.getPlayerState ? 'state ' + pl.getPlayerState() + ' at ' + Math.floor(pl.getCurrentTime()) : 'loading') + ' ready=' + window.rdy + ' err=' + window.err + ' at=' + location.href + ' origin=' + location.origin") } }
+                runBlocking { withTimeout(5_000) { browser.evaluateJavaScript("return (window.pl && pl.getPlayerState ? 'state ' + pl.getPlayerState() + ' at ' + Math.floor(pl.getCurrentTime()) : 'loading') + ' ready=' + window.rdy + ' err=' + window.err + ' muted=' + pl.isMuted() + ' at=' + location.href + ' origin=' + location.origin") } }
             }.getOrNull()
             println("hop/jam page: $title")
             if (title?.let { Regex("state 1 at [2-9]").containsMatchIn(it) } == true) break

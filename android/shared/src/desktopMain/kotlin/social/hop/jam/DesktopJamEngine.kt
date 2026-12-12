@@ -46,6 +46,41 @@ object DesktopJamEngine {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var started = false
+    private var prefetchJob: kotlinx.coroutines.Job? = null
+
+    /**
+     * At launch: fetch and unpack the player in the background if it isn't here yet, without
+     * starting Chromium. Starting it in the process that just downloaded it can't work (its
+     * command line is fixed before the files exist), so downloading early means the first Jam
+     * starts it cleanly, with no wait and no restart. [ensure] waits for this if it's running.
+     */
+    @Synchronized
+    fun prefetch() {
+        val base = baseDir ?: return
+        if (!enabled || started || prefetchJob != null || installed(base)) return
+        prefetchJob = scope.launch {
+            runCatching {
+                sweep(base)
+                val builder = dev.datlag.kcef.KCEFBuilder().apply {
+                    installDir(engineDir(base))
+                    download { github { release(RELEASE) } }
+                    progress {
+                        onDownloading { p -> if (!started) _status.value = Status.Downloading(p.toInt().coerceIn(0, 100)) }
+                        onExtracting { if (!started) _status.value = Status.Preparing }
+                    }
+                }
+                // KCEF's own download-and-unpack step (no Chromium start); internal to KCEF, so
+                // reached by name. If an update renames it this fails quietly and the first Jam
+                // downloads as before.
+                val install = dev.datlag.kcef.KCEFBuilder::class.java
+                    .getMethod("install\$kcef", kotlin.coroutines.Continuation::class.java)
+                kotlin.coroutines.intrinsics.suspendCoroutineUninterceptedOrReturn<Any?> { c -> install.invoke(builder, c) }
+                macPaths(engineDir(base)) // the app bundle the helpers need, ahead of time
+                log("the video player is downloaded (installed=${installed(base)})")
+            }.onFailure { log("downloading the video player ahead of time failed", it) }
+            if (!started) _status.value = Status.Idle
+        }
+    }
 
     val ready: Boolean get() = _status.value == Status.Ready
 
@@ -84,6 +119,13 @@ object DesktopJamEngine {
      * packaged app's), finds nothing and crashes in native code. Null elsewhere, or before the
      * download (then KCEF's defaults stand, and the next run gets here).
      */
+    /**
+     * A Jam starts and moves playback from Hop, never from a click inside the page, and Chromium
+     * won't start sound without one: the video sat at "not started" forever. The phone's web view
+     * turns the same rule off (mediaPlaybackRequiresUserGesture = false).
+     */
+    internal val PLAYER_SWITCHES = arrayOf("--autoplay-policy=no-user-gesture-required")
+
     internal class MacPaths(val args: Array<String>, val helper: String)
 
     internal fun macPaths(bundle: File): MacPaths? {
@@ -154,6 +196,7 @@ object DesktopJamEngine {
         started = true
         _status.value = Status.Locating
         scope.launch {
+            prefetchJob?.join()
             // The real reason the engine didn't come up. KCEF reports it through onError and can
             // then ask for a restart on top, so without keeping it the only thing left on screen
             // is "restart Hop", which is useless when the restart can't help.
@@ -174,10 +217,12 @@ object DesktopJamEngine {
                                 builder.addArgs(*m.args)
                                 // The loader reads the startup args; Chromium itself reads its
                                 // command line, which JCEF builds from the app handler's args.
-                                builder.appHandler(KCEF.AppHandler(m.args))
+                                builder.appHandler(KCEF.AppHandler(m.args + PLAYER_SWITCHES))
                                 builder.settings { browserSubProcessPath = m.helper }
                             }
                         }
+                        // Chromium's command line comes from the app handler's args.
+                        builder.appHandler(KCEF.AppHandler(PLAYER_SWITCHES))
                         setPaths()
                         // Downloaded just now: Chromium's command line was fixed before its paths
                         // existed, and starting it here dies in native code (no ICU data). A new

@@ -180,6 +180,8 @@ class DesktopApp(account: DeviceAccount, val context: DesktopContext, val contai
             // Chromium can only start in a process that did not just unpack it, so the first
             // Jam finishes setting it up by starting Hop again instead of asking the user to.
             social.hop.jam.DesktopJamEngine.relaunch = { relaunch() }
+            // First launch: the Jam's player downloads now, in the background, ready for the first Jam.
+            social.hop.jam.DesktopJamEngine.prefetch()
             social.hop.jam.JamPlayback.start(container)
             return DesktopApp(account, context, container).also { app -> container.scope.launch { app.refreshRole() } }
         }
