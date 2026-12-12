@@ -66,13 +66,50 @@ import social.hop.util.Format
 fun SettingsSectionScreen(key: String?) {
     when (SettingsSection.fromKey(key)) {
         SettingsSection.Account -> AccountSettings()
+        SettingsSection.Devices -> DevicesScreen()
         SettingsSection.Privacy -> PrivacySettings()
         SettingsSection.Notifications -> NotificationSettings()
         SettingsSection.Appearance -> SettingsPage("Appearance", "settings-appearance") { AppearanceSettings() }
+        SettingsSection.Jam -> JamSettings()
         SettingsSection.Network -> NetworkSettings()
         SettingsSection.About -> AboutSettings()
         SettingsSection.Advanced -> AdvancedSettings()
         null -> SettingsScreen()
+    }
+}
+
+// ---- Jam --------------------------------------------------------------------
+
+/** Who sees my Jams, offering to Jam what I'm playing, and background play. */
+@Composable
+private fun JamSettings() {
+    val vm = hopViewModel { SettingsViewModel(it) }
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    val nav = LocalNavigator.current
+    SettingsPage("Jam", "settings-jam") {
+        SettingsHeader("Your Jams", first = true)
+        val jamContainer = LocalAppContainer.current
+        val jamPrefsScope = rememberCoroutineScope()
+        SettingsSwitchRow(
+            "Show my Jams to friends",
+            "When you start a Jam of your own, your friends see what's playing on Home, your profile and your chat, and can join if you let them. Only friends can see it.",
+            checked = settings.jamShowFriends,
+            tag = "jam-show-friends",
+        ) { v -> jamPrefsScope.launch { jamContainer.prefs.setJamShowFriends(v) } }
+        social.hop.ui.jam.ContinueJamSetting() // jam (#116)
+        if (social.hop.Edition.jamBackgroundPlay) {
+            val container = jamContainer
+            val jamScope = jamPrefsScope
+            SettingsSwitchRow(
+                "Keep playing in the background",
+                "A Jam goes on with Hop in the background or the screen locked, with its controls in the notification and on the lock screen. Off: it pauses on ${DeviceWords.thisDevice} when Hop is hidden, unless it's in a picture-in-picture window.",
+                checked = settings.jamBackground,
+                tag = "jam-background",
+            ) { v -> jamScope.launch { container.prefs.setJamBackground(v) } }
+        }
+
+        SettingsHeader("Music")
+        SettingsNavRow("Music", "Saved songs, playlists and what your Jams played", tag = "settings-jam-music", icon = HopIcons.Note) { nav.go(social.hop.ui.jam.MusicRoutes.LIBRARY) }
     }
 }
 
@@ -354,27 +391,6 @@ private fun NetworkSettings() {
             "Run in the background",
             if (batteryOk) "Allowed. Android won't put Hop to sleep while it relays." else "Android may pause Hop to save battery. Allow it so friends' posts keep moving.",
         ) { if (batteryOk) SettingsStatus("Allowed") else PillButton("Allow", { requestBatteryExemption(context) }, small = true, style = ButtonStyle.Outline) }
-
-        SettingsHeader("Jam")
-        val jamContainer = LocalAppContainer.current
-        val jamPrefsScope = rememberCoroutineScope()
-        SettingsSwitchRow(
-            "Show my Jams to friends",
-            "When you start a Jam of your own, your friends see what's playing on Home, your profile and your chat, and can join if you let them. Only friends can see it.",
-            checked = settings.jamShowFriends,
-            tag = "jam-show-friends",
-        ) { v -> jamPrefsScope.launch { jamContainer.prefs.setJamShowFriends(v) } }
-        social.hop.ui.jam.ContinueJamSetting() // jam (#116)
-        if (social.hop.Edition.jamBackgroundPlay) {
-            val container = jamContainer
-            val jamScope = jamPrefsScope
-            SettingsSwitchRow(
-                "Keep playing in the background",
-                "A Jam goes on with Hop in the background or the screen locked, with its controls in the notification and on the lock screen. Off: it pauses on ${DeviceWords.thisDevice} when Hop is hidden, unless it's in a picture-in-picture window.",
-                checked = settings.jamBackground,
-                tag = "jam-background",
-            ) { v -> jamScope.launch { container.prefs.setJamBackground(v) } }
-        }
 
         SettingsHeader("Pubs")
         SettingsFootnote("A pub is an always-on Hop peer anyone can run. It keeps your posts moving while your friends' phones sleep. Pubs see what your friends can see, nothing private.")

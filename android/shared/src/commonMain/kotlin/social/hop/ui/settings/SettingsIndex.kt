@@ -9,9 +9,11 @@ package social.hop.ui.settings
  */
 enum class SettingsSection(val key: String, val title: String, val summary: String) {
     Account("account", "Account", "Profile, backup words, delete account"),
+    Devices("devices", "Devices", "Use Hop on a computer, tablet or another phone"), // multi-device (#126)
     Privacy("privacy", "Privacy & safety", "Read receipts, link previews, blocked accounts, muted words"),
     Notifications("notifications", "Notifications", "Permission, calls, sounds, muted chats"),
     Appearance("appearance", "Appearance", "Theme, light or dark, chat wallpaper"),
+    Jam("jam", "Jam", "Who sees your Jams, Keep it going, playing in the background"),
     Network("network", "Network & data", "Sync, pubs, reach, storage"),
     About("about", "About & support", "Version, support, privacy policy, credits, licences"),
     Advanced("advanced", "Advanced", "Node id, connection details, developer tools"),
@@ -61,8 +63,8 @@ object SettingsIndex {
 
     /** The top-level screen, in order: each inner list is one group, separated by a hairline. */
     val groups: List<List<SettingsSection>> = listOf(
-        listOf(SettingsSection.Account, SettingsSection.Privacy, SettingsSection.Notifications),
-        listOf(SettingsSection.Appearance, SettingsSection.Network),
+        listOf(SettingsSection.Account, SettingsSection.Devices, SettingsSection.Privacy, SettingsSection.Notifications),
+        listOf(SettingsSection.Appearance, SettingsSection.Jam, SettingsSection.Network),
         // Bookmarks and Drafts sit between these two groups as direct rows (SettingsScreen).
         listOf(SettingsSection.About, SettingsSection.Advanced),
     )
@@ -79,7 +81,7 @@ object SettingsIndex {
         SettingsEntry("links", "Profile links", SettingsSection.Account, listOf("link", "website", "github", "instagram", "social", "url", "profile"), route = social.hop.ui.profile.ProfileRoutes.LINKS),
         SettingsEntry("backup-words", "Show backup words", SettingsSection.Account, listOf("recovery", "phrase", "mnemonic", "24 words", "key", "backup", "seed", "restore")),
         SettingsEntry("handle", "Handle", SettingsSection.Account, listOf("username", "@")),
-        SettingsEntry("devices", "Devices", SettingsSection.Account, listOf("link", "computer", "desktop", "laptop", "tablet", "another phone", "sign out", "main device", "qr"), route = SettingsRoutes.DEVICES), // multi-device (#126)
+        SettingsEntry("devices", "Devices", SettingsSection.Devices, listOf("link", "computer", "desktop", "laptop", "tablet", "another phone", "sign out", "main device", "qr", "scan")), // multi-device (#126)
         SettingsEntry("delete-account", "Delete account", SettingsSection.Account, listOf("remove", "erase", "close", "deactivate", "data deletion", "leave hop"), route = SettingsRoutes.DELETE_ACCOUNT),
         // Privacy & safety
         SettingsEntry("read-receipts", "Read receipts", SettingsSection.Privacy, listOf("seen", "ticks", "chat", "messages")),
@@ -110,9 +112,9 @@ object SettingsIndex {
         SettingsEntry("pubs", "Pubs", SettingsSection.Network, listOf("server", "relay", "invite", "add pub", "always on")),
         SettingsEntry("auto-pubs", "Use community pubs automatically", SettingsSection.Network, listOf("pubs", "auto")),
         SettingsEntry("reach", "How reachable am I", SettingsSection.Network, listOf("network", "peers", "reach", "health")),
-        SettingsEntry("jam-show-friends", "Show my Jams to friends", SettingsSection.Network, listOf("jam", "music", "friends", "listening", "presence", "live")),
-        SettingsEntry("jam-continue", "Offer to Jam what I'm playing", SettingsSection.Network, listOf("jam", "music", "spotify", "youtube", "now playing", "continue", "notification access")),
-        SettingsEntry("jam-background", "Keep playing in the background", SettingsSection.Network, listOf("jam", "music", "lock screen", "screen off", "youtube", "play", "notification"), gates = setOf(SettingsGate.JamBackground)),
+        SettingsEntry("jam-show-friends", "Show my Jams to friends", SettingsSection.Jam, listOf("jam", "music", "friends", "listening", "presence", "live")),
+        SettingsEntry("jam-continue", "Offer to Jam what I'm playing", SettingsSection.Jam, listOf("jam", "music", "spotify", "youtube", "now playing", "continue", "notification access")),
+        SettingsEntry("jam-background", "Keep playing in the background", SettingsSection.Jam, listOf("jam", "music", "lock screen", "screen off", "youtube", "play", "notification"), gates = setOf(SettingsGate.JamBackground)),
         SettingsEntry("storage", "Storage", SettingsSection.Network, listOf("cache", "images", "space", "download", "wi-fi", "data")),
         // Rows on the top-level screen itself ([section] only groups them for search).
         SettingsEntry("bookmarks", "Bookmarks", SettingsSection.Privacy, listOf("saved", "posts"), route = social.hop.ui.Routes.BOOKMARKS),

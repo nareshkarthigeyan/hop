@@ -89,11 +89,11 @@ class SettingsIndexTest {
 
     // multi-device (#126)
     @Test
-    fun devicesIsFoundUnderAccount() {
+    fun devicesHasItsOwnSection() {
         assertEquals("devices", ids("link a computer").first())
         assertEquals("devices", ids("devices").first())
         val e = SettingsIndex.entries.first { it.id == "devices" }
-        assertEquals(SettingsSection.Account, e.section)
-        assertEquals(SettingsRoutes.DEVICES, e.route)
+        assertEquals(SettingsSection.Devices, e.section)
+        assertEquals(null, e.route)
     }
 }

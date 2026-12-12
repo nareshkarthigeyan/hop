@@ -286,9 +286,11 @@ internal fun rememberSettingsGates(isDemo: Boolean): Set<SettingsGate> = remembe
 internal val SettingsSection.icon: ImageVector
     get() = when (this) {
         SettingsSection.Account -> HopIcons.Key
+        SettingsSection.Devices -> HopIcons.Link
         SettingsSection.Privacy -> HopIcons.Lock
         SettingsSection.Notifications -> HopIcons.Bell
         SettingsSection.Appearance -> HopIcons.Palette
+        SettingsSection.Jam -> HopIcons.Jam
         SettingsSection.Network -> HopIcons.Storage
         SettingsSection.About -> HopIcons.Info
         SettingsSection.Advanced -> HopIcons.Settings
