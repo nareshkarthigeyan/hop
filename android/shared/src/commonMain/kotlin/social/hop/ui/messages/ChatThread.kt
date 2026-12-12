@@ -1609,7 +1609,9 @@ private fun ChatComposer(vm: ChatThreadViewModel, state: ChatThreadState, enable
                 // fix091: one game of each kind per chat. One going opens instead (asking first
                 // if it has gone quiet); today's Hop Words is one per chat a day.
                 val today = java.time.LocalDate.now().toEpochDay()
-                val going = social.hop.data.GameSessions.going(gameCards(state.items), t, today)
+                // Today's Hop Words means the one a new card would be: a card of another content
+                // set is a different word, so it is a different game and does not stand in.
+                val going = social.hop.data.GameSessions.going(gameCards(state.items), t, today, social.hop.data.GameCard.newContent(t))
                 // A quiet game I can't abandon (a group game I'm not in) doesn't hold up a new one.
                 val existing = going?.takeIf { e ->
                     !e.staleAt(GameClock.now(container)) || state.items.firstOrNull { it.id == e.id }?.game()?.leaveLabel(composerMe, vm.isGroup) != null

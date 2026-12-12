@@ -96,7 +96,8 @@ internal sealed interface GameView {
     val card: GameCard
 
     data class Grid(override val card: GameCard, val s: GridState) : GameView
-    data class Words(override val card: GameCard, val day: LocalDate, val players: Map<FeedId, HopWords.Player>) : GameView
+    /** [answer] is the card's own content set's word for [day], resolved once when it was read. */
+    data class Words(override val card: GameCard, val day: LocalDate, val answer: String, val players: Map<FeedId, HopWords.Player>) : GameView
     data class Quiz(override val card: GameCard, val round: List<Trivia.Question>, val players: Map<FeedId, Trivia.Player>) : GameView
     data class Chess(override val card: GameCard, val game: social.hop.data.ChessGame) : GameView
 }
@@ -104,6 +105,10 @@ internal sealed interface GameView {
 /**
  * [also]: records from other cards that count in this one (fix091: Hop Words cards for the same
  * day started twice play as one game).
+ *
+ * Null for a card this Hop cannot play, which ChatThread shows as the card's own text, ending in
+ * "Update Hop to play". Hop Words and trivia are null when the card's content set is missing:
+ * better that than scoring guesses against another list's word or asking another bank's questions.
  */
 internal fun ChatItem.game(also: List<social.hop.data.model.ChatApp> = emptyList()): GameView? {
     if (appCard != ChatAppKind.GAME || removed) return null
@@ -112,8 +117,10 @@ internal fun ChatItem.game(also: List<social.hop.data.model.ChatApp> = emptyList
     val moves = gameMoves(all)
     return when (card.type) {
         GameType.TTT, GameType.C4 -> GameView.Grid(card, GridState.play(card.type, author.feed, social.hop.data.GameOrder.records(apps)))
-        GameType.WORDS -> LocalDate.ofEpochDay(card.day).let { d -> GameView.Words(card, d, HopWords.play(d, moves)) }
-        GameType.TRIVIA -> Trivia.round(card.seed).let { r -> GameView.Quiz(card, r, Trivia.play(moves)) }
+        GameType.WORDS -> LocalDate.ofEpochDay(card.day).let { d ->
+            HopWords.wordFor(d, card.content)?.let { w -> GameView.Words(card, d, w, HopWords.play(d, card.content, moves)) }
+        }
+        GameType.TRIVIA -> Trivia.round(card.seed, card.content)?.let { r -> GameView.Quiz(card, r, Trivia.play(moves)) }
         GameType.CHESS -> GameView.Chess(card, social.hop.data.ChessGame.play(author.feed, card.creatorWhite, card.perMove, ts, social.hop.data.chessMoves(apps)))
     }
 }
@@ -220,7 +227,14 @@ internal fun GameView.ply(): Int? = when (this) {
 
 /** Starts a game of [type] in [chat]. */
 internal suspend fun startGame(container: social.hop.AppContainer, chat: String, type: GameType, creatorWhite: Boolean = true, perMove: Long = 0): ChatItem {
-    val card = GameCard(type, day = LocalDate.now(ZoneId.systemDefault()).toEpochDay(), seed = java.security.SecureRandom().nextLong(), creatorWhite = creatorWhite, perMove = perMove)
+    val card = GameCard(
+        type,
+        day = LocalDate.now(ZoneId.systemDefault()).toEpochDay(),
+        seed = java.security.SecureRandom().nextLong(),
+        creatorWhite = creatorWhite,
+        perMove = perMove,
+        content = GameCard.newContent(type),
+    )
     return ChatApps.start(container, chat, ChatAppKind.GAME, type.fallback(ChatApps.myName(container)), card.encode())
 }
 
@@ -384,7 +398,7 @@ private fun tileColor(s: Int?): Color {
 @Composable
 private fun WordsMini(g: GameView.Words, me: FeedId?, names: Map<FeedId, String>) {
     val c = HopTheme.colors
-    val answer = HopWords.wordFor(g.day)
+    val answer = g.answer
     if (g.players.isEmpty()) {
         Text("Nobody has guessed yet", style = HopTheme.type.caption, color = c.secondary)
         return
@@ -416,9 +430,10 @@ private fun WordsBoard(chat: String, item: ChatItem, g: GameView.Words, me: Feed
     val scope = rememberCoroutineScope()
     val haptics = rememberHaptics()
     val move = rememberGameMove(chat, item.id)
-    val answer = HopWords.wordFor(g.day)
+    val answer = g.answer
     val mine = g.players[me]
     var typed by remember { mutableStateOf("") }
+    var notInList by remember { mutableStateOf(false) }
     val shake = remember { Animatable(0f) }
     val today = g.day == LocalDate.now(ZoneId.systemDefault())
     val canPlay = me != null && mine?.done != true && today
@@ -483,7 +498,7 @@ private fun WordsBoard(chat: String, item: ChatItem, g: GameView.Words, me: Feed
                         "Share my grid",
                         {
                             scope.launch {
-                                runCatching { container.backend.chatSend(chat, ChatSend(HopWords.share(g.day, mine))) }
+                                runCatching { container.backend.chatSend(chat, ChatSend(HopWords.share(g.day, g.answer, mine))) }
                                     .onSuccess { ChatApps.touched(chat); container.toast("Shared in the chat") }
                                     .onFailure { container.toast(it.friendly()) }
                             }
@@ -507,16 +522,29 @@ private fun WordsBoard(chat: String, item: ChatItem, g: GameView.Words, me: Feed
                 }
             }
         } else {
+            // A guess the card's content won't take is turned away here and no move is sent.
+            // Five letters that simply aren't on the list also get a word for it: the shake on
+            // its own reads as a missed key rather than a refused word.
+            if (notInList) {
+                Text(
+                    "Not in word list",
+                    style = HopTheme.type.caption,
+                    color = c.danger,
+                    modifier = Modifier.padding(bottom = Space.xs).testTag("words-not-in-list"),
+                )
+            }
             Keyboard(
                 used = guesses.flatMap { w -> w.toList().zip(HopWords.score(w, answer).toList()) }.groupBy({ it.first }, { it.second }).mapValues { e -> e.value.max() },
-                onKey = { k -> haptics.tick(); if (typed.length < HopWords.LENGTH) typed += k },
-                onDelete = { haptics.tick(); typed = typed.dropLast(1) },
+                onKey = { k -> haptics.tick(); notInList = false; if (typed.length < HopWords.LENGTH) typed += k },
+                onDelete = { haptics.tick(); notInList = false; typed = typed.dropLast(1) },
                 onEnter = {
-                    val w = HopWords.clean(typed)
+                    val w = HopWords.valid(typed, g.card.content)
                     if (w == null) {
+                        notInList = HopWords.clean(typed) != null
                         haptics.reject()
                         scope.launch { shake.animateTo(0f, androidx.compose.animation.core.keyframes { durationMillis = 360; -10f at 60; 10f at 120; -8f at 180; 6f at 240; -3f at 300 }) }
                     } else {
+                        notInList = false
                         haptics.send()
                         move(JSONObject().put("g", "words").put("w", w))
                         typed = ""

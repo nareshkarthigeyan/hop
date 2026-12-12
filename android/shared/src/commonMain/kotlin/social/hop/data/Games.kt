@@ -24,9 +24,36 @@ enum class GameType(val id: String, val title: String, val emoji: String, val bl
     } + "\nUpdate Hop to play"
 
     companion object {
+        /**
+         * The game a move, ping or leave record names. Those records carry the base id whatever
+         * content the card plays, so this matches base ids only and a card's own id goes through
+         * [GameCard.decode].
+         */
         fun of(id: String?): GameType? = entries.firstOrNull { it.id == id }
     }
 }
+
+/**
+ * A game card's wire id, which carries its content version. Older apps know only the content-1
+ * ids, so a content-2 card reads as unknown there and shows "Update Hop to play" instead of
+ * playing a different word or different questions.
+ */
+private data class Wire(val id: String, val type: GameType, val content: Int)
+
+/**
+ * Every card id Hop reads. Content 1 is each game's base id, so it is derived from [GameType]
+ * and can never drift from what 0.9.1 sends; a later content version is a new id, listed here.
+ * Only Hop Words and trivia have content at all.
+ */
+private val WIRES: List<Wire> =
+    GameType.entries.map { Wire(it.id, it, 1) } + listOf(
+        Wire("words2", GameType.WORDS, 2),
+        Wire("trivia2", GameType.TRIVIA, 2),
+    )
+
+private val WIRE_BY_ID: Map<String, Wire> = WIRES.associateBy { it.id }
+
+private val WIRE_BY_GAME: Map<Pair<GameType, Int>, Wire> = WIRES.associateBy { it.type to it.content }
 
 /**
  * A game card's settings: its type, and for the day's word or a trivia round, which ones.
@@ -39,19 +66,42 @@ data class GameCard(
     /** Chess: does the creator play white, and the time per move (0: none). */
     val creatorWhite: Boolean = true,
     val perMove: Long = 0,
+    /** Which content set the card plays: 1 the lists frozen in code, 2 the bundled files. */
+    val content: Int = 1,
 ) {
-    fun encode(): String = JSONObject().put("g", type.id).apply {
+    /** The id this card goes on the wire as, which carries its [content]. */
+    val wireId: String get() = (WIRE_BY_GAME[type to content] ?: error("$type has no content $content")).id
+
+    fun encode(): String = JSONObject().put("g", wireId).apply {
+        // The house convention, as the playlist card and the file offer use it (docs/PROTOCOL.md).
+        // Content 1 writes no "v", so its card stays what it has always been, byte for byte.
+        if (content > 1) put("v", content)
         if (type == GameType.WORDS) put("day", day)
         if (type == GameType.TRIVIA) put("seed", seed)
         if (type == GameType.CHESS) put("cw", creatorWhite).put("tc", perMove)
     }.toString()
 
     companion object {
+        /**
+         * The content a new card of [type] plays: the newest [WIRES] has for it. Reading an id
+         * and writing it are separate steps on purpose. An id joins [WIRES] as soon as Hop can
+         * recognise it, so a friend's newer card is never mistaken for an old one; it starts
+         * being written here only once its data ships and both games can play it.
+         */
+        fun newContent(type: GameType): Int = WIRES.filter { it.type == type }.maxOf { it.content }
+
         fun decode(data: String): GameCard? {
             val o = runCatching { JSONObject(data) }.getOrNull() ?: return null
-            val type = GameType.of(o.optString("g")) ?: return null
+            // The id is the gate. A version field alone would not be: 0.9.1 reads every field
+            // with optLong/optString, so it ignores an unknown "v" and would play a content-2
+            // card off its own 40 questions or its own 652 words.
+            val w = WIRE_BY_ID[o.optString("g")] ?: return null
+            // So "v" is the convention, not the authority. A card whose "v" disagrees with its
+            // id is malformed or hostile, and one with an id this Hop doesn't know is from a
+            // later version: both read as unplayable and show their text.
+            if (o.has("v") && o.optInt("v", 0) != w.content) return null
             val tc = o.optLong("tc", 0L).takeIf { it == 0L || it == ChessGame.DAY } ?: 0L
-            return GameCard(type, o.optLong("day", 0L), o.optLong("seed", 0L), o.optBoolean("cw", true), tc)
+            return GameCard(w.type, o.optLong("day", 0L), o.optLong("seed", 0L), o.optBoolean("cw", true), tc, w.content)
         }
 
         /** The card on a game item by [creator], from its records. */

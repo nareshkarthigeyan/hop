@@ -47,7 +47,7 @@ class GameLeaveTest {
         assertEquals(2, s.moves)
         assertEquals(1, s.turn)
         val day = LocalDate.of(2026, 12, 11)
-        assertTrue(HopWords.play(day, listOf(ping("ana", GameType.WORDS, null))).isEmpty())
+        assertTrue(HopWords.play(day, 1, listOf(ping("ana", GameType.WORDS, null))).isEmpty())
         assertTrue(Trivia.play(listOf(ping("ana", GameType.TRIVIA, null))).isEmpty())
         val g = ChessGame.play("ana", true, 0, 0, listOf(Triple("ana", GameRecords.ping(GameType.CHESS, "ben"), 1L)))
         assertNull(g.end)
@@ -57,10 +57,10 @@ class GameLeaveTest {
     @Test
     fun leavingHopWordsStopsOnlyMyRound() {
         val day = LocalDate.of(2026, 12, 11)
-        val answer = HopWords.wordFor(day)
-        val other = HopWords.ANSWERS.first { it != answer }
+        val answer = HopWords.wordFor(day, 1)!!
+        val other = HopWords.ANSWERS_V1.first { it != answer }
         val w = { who: String, word: String -> who to JSONObject().put("w", word) }
-        val players = HopWords.play(day, listOf(w("ana", other), leave("ana", GameType.WORDS), w("ana", answer), w("ben", answer)))
+        val players = HopWords.play(day, 1, listOf(w("ana", other), leave("ana", GameType.WORDS), w("ana", answer), w("ben", answer)))
         val ana = players.getValue("ana")
         assertTrue(ana.left)
         assertTrue(ana.done)

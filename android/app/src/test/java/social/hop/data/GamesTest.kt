@@ -3,6 +3,7 @@ package social.hop.data
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -110,19 +111,77 @@ class HopWordsTest {
 
     @Test
     fun theWordListIsClean() {
-        assertTrue(HopWords.ANSWERS.size >= 300)
-        assertTrue(HopWords.ANSWERS.all { it.length == 5 && it.all { c -> c in 'a'..'z' } })
-        assertEquals(HopWords.ANSWERS.size, HopWords.ANSWERS.toSet().size)
+        assertTrue(HopWords.ANSWERS_V1.size >= 300)
+        assertTrue(HopWords.ANSWERS_V1.all { it.length == 5 && it.all { c -> c in 'a'..'z' } })
+        assertEquals(HopWords.ANSWERS_V1.size, HopWords.ANSWERS_V1.toSet().size)
     }
 
     @Test
     fun sameWordForEveryoneEachDay() {
+        GameContent.install(GameContentTest::assetBytes)
         val d = LocalDate.of(2026, 12, 11)
-        assertEquals(HopWords.wordFor(d), HopWords.wordFor(LocalDate.of(2026, 12, 11)))
+        for (content in listOf(1, 2)) {
+            assertEquals(HopWords.wordFor(d, content), HopWords.wordFor(LocalDate.of(2026, 12, 11), content))
+            // A month of words without a repeat.
+            val month = (0L until 30L).map { HopWords.wordFor(d.plusDays(it), content)!! }
+            assertEquals(30, month.toSet().size)
+            // Every word of the day is one of that content's answers.
+            month.forEach { assertTrue(it, it in HopWords.answers(content)!!) }
+        }
+        // The puzzle number is shared, so "#345" means the same day to everyone.
         assertEquals(345L, HopWords.number(d))
-        // A month of words without a repeat.
-        val month = (0L until 30L).map { HopWords.wordFor(d.plusDays(it)) }
-        assertEquals(30, month.toSet().size)
+        // The two content sets have different words for a day, which is why a card names one.
+        assertNotEquals(HopWords.wordFor(d, 1), HopWords.wordFor(d, 2))
+    }
+
+    @Test
+    fun aContentThisAppDoesNotHaveHasNoWord() {
+        val d = LocalDate.of(2026, 12, 11)
+        assertNull(HopWords.wordFor(d, 3))
+        assertNull(HopWords.answers(3))
+        GameContent.install { null }
+        assertNull(HopWords.wordFor(d, 2))
+        // Content 1 is in the code, so it never depends on an asset.
+        assertEquals("token", HopWords.wordFor(d, 1))
+        // And no guess counts in a game whose word the app does not have.
+        assertTrue(HopWords.play(d, 2, listOf(g("a", "crane"))).isEmpty())
+    }
+
+    @Test
+    fun contentTwoTurnsAwayAGuessThatIsNotAWord() {
+        GameContent.install(GameContentTest::assetBytes)
+        // Five letters that are not a word: content 2 refuses them, content 1 always took them.
+        for (nonsense in listOf("zzzzz", "qwrtp", "aeiou", "xkcdq")) {
+            assertNull(nonsense, HopWords.valid(nonsense, 2))
+            assertEquals(nonsense, nonsense, HopWords.valid(nonsense, 1))
+        }
+        // Real words both accept, however they were typed.
+        for (word in listOf("crane", "slate", "pizza", "QUIRK", "  Token  ")) {
+            assertEquals(word, word.trim().lowercase(), HopWords.valid(word, 2))
+            assertEquals(word, word.trim().lowercase(), HopWords.valid(word, 1))
+        }
+        // Wrong length or not letters: neither takes it.
+        for (bad in listOf("", "four", "sixsix", "sl4te", "cran-", "кране", "crane ё")) {
+            assertNull(bad, HopWords.valid(bad, 1))
+            assertNull(bad, HopWords.valid(bad, 2))
+        }
+        // An unknown content takes nothing at all.
+        assertNull(HopWords.valid("crane", 3))
+    }
+
+    @Test
+    fun aGuessTheContentRefusesNeverCostsATry() {
+        GameContent.install(GameContentTest::assetBytes)
+        val d = LocalDate.of(2026, 12, 11)
+        val answer = HopWords.wordFor(d, 2)!!
+        // A peer that sends nonsense on a content-2 card changes nobody's board.
+        val players = HopWords.play(d, 2, listOf(g("a", "zzzzz"), g("a", "crane"), g("a", answer)))
+        assertEquals(listOf("crane", answer), players.getValue("a").guesses)
+        assertTrue(players.getValue("a").solved)
+        // On a content-1 card the same records replay as they always did, nonsense included,
+        // so an older app and this one still agree.
+        val old = HopWords.play(d, 1, listOf(g("a", "zzzzz"), g("a", "crane")))
+        assertEquals(listOf("zzzzz", "crane"), old.getValue("a").guesses)
     }
 
     @Test
@@ -139,10 +198,10 @@ class HopWordsTest {
     @Test
     fun playStopsWhenSolvedOrOutOfTries() {
         val d = LocalDate.of(2026, 12, 11)
-        val answer = HopWords.wordFor(d)
-        val other = HopWords.ANSWERS.first { it != answer }
+        val answer = HopWords.wordFor(d, 1)!!
+        val other = HopWords.ANSWERS_V1.first { it != answer }
         val moves = listOf(g("a", other), g("a", "x1!!z"), g("a", answer), g("a", other)) + (0 until 8).map { g("b", other) }
-        val p = HopWords.play(d, moves)
+        val p = HopWords.play(d, 1, moves)
         assertTrue(p.getValue("a").solved)
         assertEquals(2, p.getValue("a").guesses.size)
         assertEquals("2/6", p.getValue("a").result)
@@ -150,28 +209,58 @@ class HopWordsTest {
         assertEquals(6, p.getValue("b").guesses.size)
         assertEquals("X/6", p.getValue("b").result)
         assertEquals(listOf("a", "b"), HopWords.ranking(p.values).map { it.feed })
-        val share = HopWords.share(d, p.getValue("a"))
+        val share = HopWords.share(d, answer, p.getValue("a"))
         assertTrue(share.startsWith("Hop Words #345 2/6\n"))
         assertTrue(share.lines().last() == "🟩🟩🟩🟩🟩")
     }
 }
 
 class TriviaTest {
+    @org.junit.Before
+    fun installTheBundledBank() = GameContent.install(GameContentTest::assetBytes)
+
     @Test
     fun theSameRoundForTheSameSeed() {
-        val a = Trivia.round(42)
-        assertEquals(a, Trivia.round(42))
-        assertEquals(Trivia.ROUND, a.size)
-        assertEquals(Trivia.ROUND, a.map { it.q }.toSet().size)
-        a.forEach { q -> assertEquals(4, q.choices.size); assertTrue(q.answer in 0..3) }
-        // The right answer survives the shuffle.
-        a.forEach { q -> assertEquals(Trivia.BANK.first { it.q == q.q }.choices[0], q.choices[q.answer]) }
-        assertTrue(Trivia.BANK.size >= 40)
+        for (content in listOf(1, 2)) {
+            val bank = if (content == 1) Trivia.BANK_V1 else GameContent.triviaBank()!!.questions
+            val a = Trivia.round(42, content)!!
+            assertEquals(a, Trivia.round(42, content))
+            assertEquals(Trivia.ROUND, a.size)
+            assertEquals(Trivia.ROUND, a.map { it.q }.toSet().size)
+            a.forEach { q -> assertEquals(4, q.choices.size); assertTrue(q.answer in 0..3) }
+            // The right answer survives the shuffle.
+            a.forEach { q -> assertEquals(bank.first { it.q == q.q }.choices[0], q.choices[q.answer]) }
+        }
+        // The two content sets ask different questions, which is why a card names one.
+        assertNotEquals(Trivia.round(42, 1), Trivia.round(42, 2))
+    }
+
+    @Test
+    fun aContentTwoRoundIsTwoEasyTwoMediumAndOneHard() {
+        val bank = GameContent.triviaBank()!!
+        val easy = bank.easy.map { bank.questions[it].q }.toSet()
+        val medium = bank.medium.map { bank.questions[it].q }.toSet()
+        val hard = bank.hard.map { bank.questions[it].q }.toSet()
+        for (seed in listOf(0L, 3L, 42L, -11L, 987654321L)) {
+            val qs = Trivia.round(seed, 2)!!.map { it.q }
+            assertEquals("seed $seed", listOf(true, true, true, true, true), qs.mapIndexed { i, q -> q in listOf(easy, easy, medium, medium, hard)[i] })
+        }
+    }
+
+    @Test
+    fun aContentThisAppDoesNotHaveHasNoRound() {
+        assertNull(Trivia.round(42, 3))
+        assertNull(Trivia.round(42, 0))
+        // And content 2 with nothing to read from: the card shows its text instead.
+        GameContent.install { null }
+        assertNull(Trivia.round(42, 2))
+        // Content 1 is in the code, so it never depends on an asset.
+        assertEquals(Trivia.ROUND, Trivia.round(42, 1)!!.size)
     }
 
     @Test
     fun firstAnswerCountsAndScores() {
-        val round = Trivia.round(7)
+        val round = Trivia.round(7, 1)!!
         val right = round.mapIndexed { i, q -> "a" to JSONObject().put("q", i).put("a", q.answer) }
         val moves = listOf("a" to JSONObject().put("q", 0).put("a", (round[0].answer + 1) % 4)) + right +
             listOf("b" to JSONObject().put("q", 9).put("a", 0), "b" to JSONObject().put("q", 1).put("a", 7), "b" to JSONObject().put("q", 2).put("a", round[2].answer))

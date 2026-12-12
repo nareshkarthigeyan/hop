@@ -1,0 +1,79 @@
+{
+  "by_category": {
+    "Animals": 69,
+    "Art": 47,
+    "Celebrities": 45,
+    "Entertainment: Board Games": 66,
+    "Entertainment: Books": 108,
+    "Entertainment: Cartoon & Animations": 97,
+    "Entertainment: Comics": 74,
+    "Entertainment: Film": 263,
+    "Entertainment: Japanese Anime & Manga": 176,
+    "Entertainment: Music": 432,
+    "Entertainment: Musicals & Theatres": 30,
+    "Entertainment: Television": 173,
+    "Entertainment: Video Games": 1011,
+    "General Knowledge": 417,
+    "Geography": 317,
+    "History": 348,
+    "Mythology": 58,
+    "Politics": 52,
+    "Science & Nature": 242,
+    "Science: Computers": 148,
+    "Science: Gadgets": 34,
+    "Science: Mathematics": 59,
+    "Sports": 159,
+    "Vehicles": 69
+  },
+  "by_difficulty": {
+    "easy": 1431,
+    "hard": 995,
+    "medium": 2068
+  },
+  "bytes": 633290,
+  "dropped": {
+    "blocked": 9,
+    "broken": 4,
+    "duplicate": 10,
+    "image": 0,
+    "shape": 0,
+    "stale": 23
+  },
+  "dropped_blocked_by_word": {
+    "dyke": 1,
+    "rape": 1,
+    "suicide": 6,
+    "testicles": 1
+  },
+  "dropped_broken_by_reason": {
+    "option over 80 chars": 4
+  },
+  "dropped_stale_by_phrase": {
+    "as of": 2,
+    "current": 1,
+    "currently": 4,
+    "how old is": 4,
+    "how old was": 5,
+    "recent": 1,
+    "so far": 1,
+    "still alive": 1,
+    "today": 4
+  },
+  "fields": [
+    "difficulty",
+    "category",
+    "question",
+    "correct",
+    "wrong1",
+    "wrong2",
+    "wrong3"
+  ],
+  "hop_questions": 40,
+  "licence": "CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/)",
+  "licence_confirmed_at": "https://opentdb.com/api_config.php",
+  "questions": 4494,
+  "raw_batches": 90,
+  "separator": "tab",
+  "source": "Open Trivia Database (https://opentdb.com/)",
+  "upstream_questions": 4500
+}

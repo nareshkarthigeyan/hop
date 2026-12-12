@@ -101,8 +101,8 @@ class LaneChatShots : ScreenshotTest() {
     @Test fun hopWords() = shots("104-hop-words") {
         Lane {
             val day = LocalDate.now(ZoneId.systemDefault())
-            val answer = HopWords.wordFor(day)
-            val others = HopWords.ANSWERS.filter { it != answer }
+            val answer = HopWords.wordFor(day, 1)!!
+            val others = HopWords.ANSWERS_V1.filter { it != answer }
             val mine = listOf(others[3], others[40]).map { rec(me, ChatAppKind.GAME_MOVE, JSONObject().put("w", it).toString()) }
             val hers = listOf(others[7], others[11], answer).map { rec(maya, ChatAppKind.GAME_MOVE, JSONObject().put("w", it).toString()) }
             val i = card(me, ChatAppKind.GAME, GameCard(GameType.WORDS, day = day.toEpochDay()).encode(), mine + hers)

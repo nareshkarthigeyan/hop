@@ -121,7 +121,7 @@ object GameOrder {
  * - Cards are taken oldest first (card time, then id). A card is a duplicate of an earlier card
  *   of the same game that was still going, and not stale, when the later one was started, as
  *   long as nobody but the later card's creator has played in it. Hop Words: every card for the
- *   same day is one game.
+ *   same day and the same content set is one game.
  * - A duplicate shows as a short note that opens the game it lost to. Its records stay in
  *   everyone's feed. For Hop Words they count in the surviving game (same word, so a guess made in
  *   either card counts). For the other games, only the duplicate's creator can have played in it
@@ -174,7 +174,10 @@ object GameSessions {
         for (x in cards.sortedWith(order)) {
             val winner = live.firstOrNull { y ->
                 y.type == x.type && if (x.type == GameType.WORDS) {
-                    y.card.day == x.card.day
+                    // The content version is part of the key: two cards for the same day from
+                    // different content sets have different answers, so folding them into one
+                    // game would replay every guess against the wrong word.
+                    y.card.day == x.card.day && y.card.content == x.card.content
                 } else {
                     !x.othersPlayed && y.goingAt(x.ts) && staleAfter(y.type)?.let { x.ts - y.lastPlayedAt(x.ts) < it } != false
                 }
@@ -184,11 +187,17 @@ object GameSessions {
         return out
     }
 
-    /** The game of [type] going in the chat (not a duplicate), the newest if there are several from older versions. */
-    fun going(cards: List<Card>, type: GameType, wordsDay: Long? = null): Card? {
+    /**
+     * The game of [type] going in the chat (not a duplicate), the newest if there are several
+     * from older versions. Hop Words: the card for [wordsDay] playing [wordsContent], since a
+     * card of another content set is a different word and so a different game.
+     */
+    fun going(cards: List<Card>, type: GameType, wordsDay: Long? = null, wordsContent: Int = 1): Card? {
         val dups = duplicates(cards)
-        return cards.filter { it.type == type && it.id !in dups && if (type == GameType.WORDS) it.card.day == wordsDay else it.goingAt(Long.MAX_VALUE) }
-            .maxWithOrNull(order)
+        return cards.filter {
+            it.type == type && it.id !in dups &&
+                if (type == GameType.WORDS) it.card.day == wordsDay && it.card.content == wordsContent else it.goingAt(Long.MAX_VALUE)
+        }.maxWithOrNull(order)
     }
 }
 

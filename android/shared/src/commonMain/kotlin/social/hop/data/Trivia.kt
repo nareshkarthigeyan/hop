@@ -7,16 +7,30 @@ import social.hop.data.model.FeedId
  * chat lane (#104): a quick trivia round: five questions from Hop's own bundled set (no
  * server), the same five for everyone in the round (picked by the card's seed). Each player's
  * first answer to a question counts.
+ *
+ * A card says which content set it plays. Content 1 is [BANK_V1], the forty questions frozen in
+ * this file; content 2 is the licensed bank in `assets/games` ([GameContent]), five of its 4,494
+ * questions at mixed difficulty. Each version's picking is frozen with its bank, because two
+ * phones holding one card have to land on the same five questions in the same order.
  */
 object Trivia {
     const val ROUND = 5
+
+    /** Content 2's round: this many questions of each difficulty, picked and asked in this order. */
+    private const val EASY = 2
+    private const val MEDIUM = 2
+    private const val HARD = 1
 
     data class Question(val q: String, val choices: List<String>, val answer: Int)
 
     private fun q(q: String, answer: String, vararg wrong: String) = Question(q, listOf(answer) + wrong, 0)
 
-    /** Written with the right answer first; [round] shuffles the choices. */
-    val BANK: List<Question> = listOf(
+    /**
+     * Content 1's bank, frozen: the forty questions Hop asked before the licensed bank shipped.
+     * Written with the right answer first; [round] shuffles the choices. Cards still name this
+     * content, so nothing here may change: a different question is content 3, not an edit.
+     */
+    val BANK_V1: List<Question> = listOf(
         q("Which planet is closest to the Sun?", "Mercury", "Venus", "Mars", "Earth"),
         q("How many continents are there?", "Seven", "Five", "Six", "Eight"),
         q("What is the largest ocean on Earth?", "Pacific", "Atlantic", "Indian", "Arctic"),
@@ -59,16 +73,41 @@ object Trivia {
         q("How many colours are in a rainbow?", "Seven", "Six", "Five", "Eight"),
     )
 
-    /** The five questions of a round, choices shuffled; the same for every phone with this [seed]. */
-    fun round(seed: Long): List<Question> {
+    /**
+     * The five questions of a round, choices shuffled; the same for every phone with this [seed]
+     * and this [content]. Null when [content]'s bank is not available, which leaves the card
+     * showing its text rather than asking the wrong questions.
+     */
+    fun round(seed: Long, content: Int): List<Question>? {
         val r = java.util.Random(seed)
-        val picks = BANK.indices.toMutableList().also { java.util.Collections.shuffle(it, r) }.take(ROUND)
+        val bank: List<Question>
+        val picks: List<Int>
+        when (content) {
+            // Content 1 draws its five from forty of one difficulty, so it shuffles the lot.
+            1 -> {
+                bank = BANK_V1
+                picks = shuffled(BANK_V1.indices.toList(), ROUND, r)
+            }
+            // Content 2 has difficulties, so a round is a mix. The indices are the bank's own,
+            // in file order, and the one Random walks picks and then shuffles choices: the whole
+            // round is one deterministic sequence from the seed.
+            2 -> {
+                val b = GameContent.triviaBank() ?: return null
+                bank = b.questions
+                picks = shuffled(b.easy, EASY, r) + shuffled(b.medium, MEDIUM, r) + shuffled(b.hard, HARD, r)
+            }
+            else -> return null
+        }
+        if (picks.size != ROUND) return null
         return picks.map { i ->
-            val q = BANK[i]
+            val q = bank[i]
             val order = q.choices.indices.toMutableList().also { java.util.Collections.shuffle(it, r) }
             Question(q.q, order.map { q.choices[it] }, order.indexOf(q.answer))
         }
     }
+
+    private fun shuffled(from: List<Int>, n: Int, r: java.util.Random): List<Int> =
+        from.toMutableList().also { java.util.Collections.shuffle(it, r) }.take(n)
 
     data class Player(val feed: FeedId, val answers: List<Int>, val left: Boolean = false) {
         val done: Boolean get() = left || answers.none { it < 0 }

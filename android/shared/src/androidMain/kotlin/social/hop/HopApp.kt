@@ -7,6 +7,7 @@ import social.hop.data.HopBackend
 import social.hop.data.UnavailableBackend
 import social.hop.data.fake.FakeBackend
 import social.hop.data.rust.RustBackendFactory
+import social.hop.platform.readAsset
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 
@@ -17,6 +18,8 @@ open class HopApp : Application(), Configuration.Provider {
 
     override fun onCreate() {
         super.onCreate()
+        // The games' bundled lists, read from assets/games the first time a card needs them.
+        social.hop.data.GameContent.install { path -> readAsset(path) }
         // Debug builds without the native core default to the demo network.
         val prefs = DataStorePrefs(this, demoDefault = HopBuild.demoAvailable && !RustBackendFactory.AVAILABLE)
         // Only builds with the demo network need the settings before the first frame,
