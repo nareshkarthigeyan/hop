@@ -171,6 +171,10 @@ class ProfileViewModel(container: AppContainer, private val feedArg: String?) : 
 
     private fun requireFeed(): String = feed ?: error("profile not loaded")
 
+    /** Tabs asked for before the profile was loaded; they start once it is. Declared before
+     * `init`: a load that finishes at once reads it while the constructor is still running. */
+    private val wantedTabs = mutableSetOf<Int>()
+
     init {
         load()
         viewModelScope.launch {
@@ -221,8 +225,6 @@ class ProfileViewModel(container: AppContainer, private val feedArg: String?) : 
         }
     }
 
-    /** Tabs asked for before the profile was loaded; they start once it is. */
-    private val wantedTabs = mutableSetOf<Int>()
 
     fun startTab(i: Int) {
         if (feed == null || _state.value.profile == null) wantedTabs += i else pagers()[i].start()
