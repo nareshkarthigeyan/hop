@@ -30,6 +30,7 @@ import social.hop.ui.theme.Space
 @Composable
 fun HopSheet(onDismiss: () -> Unit, tag: String? = null, content: @Composable ColumnScope.() -> Unit) {
     val c = HopTheme.colors
+    social.hop.ui.jam.JamCover.While()
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),

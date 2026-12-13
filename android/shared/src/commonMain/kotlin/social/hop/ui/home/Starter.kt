@@ -165,11 +165,16 @@ class StarterViewModel(private val container: AppContainer) : ViewModel() {
         container.context?.let { notificationsAllowed(it) } ?: true,
     )
 
-    val state: StateFlow<StarterUi> = combine(container.starter.flags, me, notificationsOn) { flags, m, on ->
+    /** A linked device has no backup words of its own (they're on the main device): nothing to save. */
+    private val linked = MutableStateFlow(false)
+
+    val state: StateFlow<StarterUi> = combine(container.starter.flags, me, notificationsOn, linked) { stored, m, on, isLinked ->
+        val flags = if (isLinked) stored.copy(backupChecked = true) else stored
         StarterUi(flags, m?.let { StarterFacts.of(it, on, flags) })
     }.stateIn(viewModelScope, SharingStarted.Eagerly, StarterUi())
 
     init {
+        viewModelScope.launch { linked.value = runCatching { container.backend.isLinkedDevice() }.getOrDefault(false) }
         refresh()
         viewModelScope.launch {
             container.backend.events

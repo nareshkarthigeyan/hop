@@ -162,6 +162,8 @@ internal data class JamInviteUi(
     val sentNote: String? = null,
     /** A short line under the link ("Link copied"). */
     val linkNote: String? = null,
+    /** On a linked device: Jam links can't be made here yet (they're signed by the account). */
+    val linked: Boolean = false,
 )
 
 internal class JamInviteActions(
@@ -185,11 +187,14 @@ internal fun JamInviteSheet(m: JamManager, j: Jam, onDismiss: () -> Unit) {
     var linkError by remember { mutableStateOf<String?>(null) }
     var sentNote by remember { mutableStateOf<String?>(null) }
     var linkNote by remember { mutableStateOf<String?>(null) }
+    val backend = social.hop.ui.common.LocalAppContainer.current.backend
+    var linked by remember { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(Unit) { model = model.copy(targets = m.invites.targets()) }
-    LaunchedEffect(j.room, j.canShare) {
+    LaunchedEffect(Unit) { linked = runCatching { backend.isLinkedDevice() }.getOrDefault(false) }
+    LaunchedEffect(j.room, j.canShare, linked) {
         link = null
         linkError = null
-        if (j.canShare) runCatching { m.invites.linkCode(false) }.onSuccess { link = it }.onFailure { linkError = it.friendly() }
+        if (j.canShare && linked == false) runCatching { m.invites.linkCode(false) }.onSuccess { link = it }.onFailure { linkError = it.friendly() }
     }
     LaunchedEffect(sentNote) {
         if (sentNote == null) return@LaunchedEffect
@@ -209,7 +214,7 @@ internal fun JamInviteSheet(m: JamManager, j: Jam, onDismiss: () -> Unit) {
     val invited = sent.of(j)
     HopSheet(onDismiss, tag = "jam-invite-sheet") {
         JamInviteContent(
-            JamInviteUi(j, model, invited, sending, link, linkError, sentNote, linkNote),
+            JamInviteUi(j, model, invited, sending, link, linkError, sentNote, linkNote, linked = linked == true),
             JamInviteActions(
                 search = { model = model.copy(query = it.take(100)) },
                 toggle = { model = model.toggle(it) },
@@ -387,6 +392,12 @@ private fun ShareLink(ui: JamInviteUi, on: JamInviteActions) {
     Text("Share a link", style = HopTheme.type.headline, color = c.text)
     Spacer(Modifier.height(8.dp))
     when {
+        ui.linked && j.canShare -> Text(
+            "Jam links can't be made on a linked device yet. Invite friends from the list above instead: they get the Jam in your chat.",
+            style = HopTheme.type.callout,
+            color = c.secondary,
+            modifier = Modifier.testTag("jam-invite-link-linked"),
+        )
         j.canShare -> {
             Row(
                 Modifier.fillMaxWidth().background(c.raised, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 10.dp),

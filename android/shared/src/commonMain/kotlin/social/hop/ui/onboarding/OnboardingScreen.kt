@@ -650,7 +650,16 @@ internal fun OnboardingContent(vm: OnboardingViewModel) {
                     OnboardingStep.ThemeTour -> ThemeTourStep(state, vm)
                     OnboardingStep.ThemePick -> ThemePickStep(vm)
                     OnboardingStep.Consent -> ConsentScreen(onAgree = vm::agree, onBack = { vm.back() })
-                    OnboardingStep.Restore -> Restore(state, vm::onWords, vm::restore, onBack = { vm.back() })
+                    OnboardingStep.Restore -> {
+                        // Words restored while the account is still in use elsewhere split it: link instead.
+                        var linking by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+                        if (linking) {
+                            BackHandler { linking = false }
+                            LinkThisDeviceScreen(onBack = { linking = false })
+                        } else {
+                            Restore(state, vm::onWords, vm::restore, onBack = { vm.back() }, onLink = { linking = true })
+                        }
+                    }
                     OnboardingStep.Profile -> ProfileStep(state, vm)
                     OnboardingStep.FirstFriend -> FirstFriendStep(state, vm)
                     OnboardingStep.FriendMade -> FriendMadeStep(state, onContinue = vm::advance)
@@ -763,13 +772,30 @@ private fun Welcome(state: OnboardingState, onCreate: () -> Unit, onRestore: () 
 }
 
 @Composable
-private fun Restore(state: OnboardingState, onWords: (String) -> Unit, onRestore: () -> Unit, onBack: () -> Unit) {
+private fun Restore(state: OnboardingState, onWords: (String) -> Unit, onRestore: () -> Unit, onBack: () -> Unit, onLink: () -> Unit) {
     val c = HopTheme.colors
     Page(
         content = {
             Spacer(Modifier.height(Space.l))
             StepTitle("Restore your identity", "Enter your 24 backup words in order, separated by spaces. Your posts come back as friends' phones sync with yours.")
-            Spacer(Modifier.height(Space.xl))
+            Spacer(Modifier.height(Space.m))
+            // The same words on two devices at once split the account: posts from one stop reaching friends.
+            Column(
+                Modifier.fillMaxWidth().background(c.surface, RoundedCornerShape(16.dp)).padding(16.dp).testTag("restore-link-instead"),
+            ) {
+                Text("Still using Hop on another device?", style = HopTheme.type.label, color = c.text)
+                Text(
+                    "Link ${DeviceWords.thisDevice} to it instead. Backup words are for when that device is gone: using them on both splits your account, and posts from one stop reaching friends.",
+                    style = HopTheme.type.callout, color = c.secondary,
+                )
+                Text(
+                    "Link instead",
+                    style = HopTheme.type.label,
+                    color = c.accentText,
+                    modifier = Modifier.padding(top = Space.xs).clickable(onClick = onLink).padding(vertical = Space.xs).testTag("restore-link-open"),
+                )
+            }
+            Spacer(Modifier.height(Space.l))
             Box(
                 Modifier
                     .fillMaxWidth()

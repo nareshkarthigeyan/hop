@@ -26,6 +26,10 @@ impl From<hop_store::StoreError> for HopError {
         match e {
             hop_store::StoreError::Invalid(p) => p.into(),
             hop_store::StoreError::NotFound => HopError::NotFound,
+            hop_store::StoreError::Rejected(hop_store::Reject::Forked(_)) => HopError::invalid(
+                "your account is also in use on another device, so posts from here reach no one; \
+                 get your feed back from friends in Settings",
+            ),
             other => HopError::Storage {
                 msg: other.to_string(),
             },

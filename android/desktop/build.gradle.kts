@@ -47,7 +47,9 @@ compose.desktop {
             // .github/workflows/desktop.yml); main() points JNA at it.
             appResourcesRootDir.set(project.layout.projectDirectory.dir("resources"))
             modules("java.instrument", "java.management", "jdk.unsupported", "java.naming", "jdk.crypto.ec")
+            // Made from brand/icon by brand/tools/desktop_icons.py.
             macOS {
+                iconFile.set(project.file("icons/hop.icns"))
                 bundleID = "social.hop.desktop"
                 // Calls (phase 2) use the microphone; macOS asks once with this text (from #18).
                 infoPlist {
@@ -60,10 +62,14 @@ compose.desktop {
                 }
             }
             windows {
+                iconFile.set(project.file("icons/hop.ico"))
                 menuGroup = "Hop"
                 upgradeUuid = "6f1f6f3c-3a59-4b0e-9a55-1d2f8f5b8a10"
             }
-            linux { packageName = "hop" }
+            linux {
+                iconFile.set(project.file("icons/hop.png"))
+                packageName = "hop"
+            }
         }
     }
 }

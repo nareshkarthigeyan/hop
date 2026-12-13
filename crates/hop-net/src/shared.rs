@@ -691,7 +691,12 @@ impl Shared {
                         }
                         from.confirm(i.author, i.seq);
                     }
-                    Err(hop_store::StoreError::Rejected(hop_store::Reject::Gap { .. })) => {
+                    // A message that doesn't chain on what I hold: the sender's idea of my
+                    // head is off (its feed went apart, or it dropped and refetched it), so
+                    // tell it again with a Hello.
+                    Err(hop_store::StoreError::Rejected(
+                        hop_store::Reject::Gap { .. } | hop_store::Reject::PrevMismatch,
+                    )) => {
                         add(&self.stats.msgs_rejected, 1);
                         gap = true;
                     }

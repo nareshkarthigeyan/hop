@@ -32,9 +32,9 @@ fn delete_account_withdraws_everything_and_wipes_the_phone() {
     assert!(wait_until(T, || reply_held(&b, &a.feed_id())).is_some());
 
     // The words are checked first: nothing happens with the wrong ones.
-    let words = a.export_mnemonic();
+    let words = a.export_mnemonic().unwrap();
     assert!(a.check_mnemonic(words.to_uppercase().replace(' ', "  ")));
-    let other = b.export_mnemonic();
+    let other = b.export_mnemonic().unwrap();
     assert!(!a.check_mnemonic(other.clone()));
     assert!(!a.check_mnemonic("not words".into()));
     assert!(a.delete_account(other, 1).is_err());

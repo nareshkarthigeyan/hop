@@ -599,6 +599,18 @@ interface HopBackend : DeviceBackend { // multi-device (#126): Devices.kt
     /** Removes a finished transfer from the list (the saved file stays). */
     suspend fun fileForget(id: String): Unit = Unit
 
+    // ---- account: one account on two installations -----------------------------
+
+    /**
+     * Where my feed stands against the copy friends hold. [OwnFeed.APART]: my backup words were
+     * restored on another device (instead of linking it), the two copies went apart and posts
+     * from here reach no one.
+     */
+    suspend fun ownFeed(): OwnFeed = OwnFeed.OK
+
+    /** Drops my feed here and fetches the copy friends hold; posting waits until it's back. */
+    suspend fun refetchOwnFeed(): Unit = Unit
+
     // ---- account: delete account (docs/ARCHITECTURE.md) --------------------------
 
     /** Whether [words] are this identity's 24 backup words (case and spacing don't matter). */
@@ -736,3 +748,6 @@ fun String.hopLength(): Int = codePointCount(0, length)
 private const val GROUP_LINKS_UNAVAILABLE = "Group links need a newer Hop."
 
 private fun needs06(): Nothing = throw social.hop.data.model.HopException.Invalid("This needs a newer Hop core.")
+
+/** See [HopBackend.ownFeed]. */
+enum class OwnFeed { OK, APART, REFETCHING }

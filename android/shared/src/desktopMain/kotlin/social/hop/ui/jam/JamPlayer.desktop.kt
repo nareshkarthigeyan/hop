@@ -96,6 +96,7 @@ actual class JamPlayer : JamPlayerCore() {
 
     /** Into the app's window (once it exists), above Compose. */
     fun attach() {
+        JamCover.onChange = { SwingUtilities.invokeLater { arrange() } }
         val v = view ?: return
         val frame = DesktopWindow.current ?: return
         if (v.parent === frame.layeredPane) return
@@ -120,7 +121,7 @@ actual class JamPlayer : JamPlayerCore() {
         val top = JamSlot.entries.reversed().firstOrNull { s -> claims[s]?.isAttached == true }
         val c = top?.let { claims.getValue(it) }
         val r = c?.boundsInWindow()
-        if (r == null || r.width <= 0f || r.height <= 0f || !state.showsPicture(state.videoId)) {
+        if (r == null || r.width <= 0f || r.height <= 0f || JamCover.covered || !state.showsPicture(state.videoId)) {
             v.isVisible = false
             return
         }
@@ -134,6 +135,7 @@ actual class JamPlayer : JamPlayerCore() {
 
     /** The Jam is over: the player goes for good. */
     fun destroy() {
+        JamCover.onChange = null
         scope.cancel()
         view?.let { v -> v.parent?.remove(v) }
         browser?.let { b -> runCatching { b.dispose() } }

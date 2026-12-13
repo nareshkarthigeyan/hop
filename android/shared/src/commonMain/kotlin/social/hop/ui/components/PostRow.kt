@@ -642,6 +642,7 @@ private fun LikeAction(post: Post, actions: PostActions) {
 @Composable
 fun HopMenu(expanded: Boolean, onDismiss: () -> Unit, content: @Composable () -> Unit) {
     val c = HopTheme.colors
+    social.hop.ui.jam.JamCover.While(expanded)
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismiss,

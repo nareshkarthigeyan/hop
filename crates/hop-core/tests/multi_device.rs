@@ -230,6 +230,12 @@ fn link_read_write_and_revoke() {
     let b = link(&mut net, &a, &rx, 1, FOREVER);
     assert!(b.is_linked_device());
     assert!(!a.is_linked_device());
+    // A linked device has only its device key: its words would restore a new, empty account.
+    assert!(
+        b.export_mnemonic().is_err(),
+        "no backup words on a linked device"
+    );
+    assert!(a.export_mnemonic().is_ok());
     assert_eq!(b.feed_id(), a.feed_id(), "same account");
     let devs = a.devices().unwrap();
     assert_eq!(devs.len(), 2);

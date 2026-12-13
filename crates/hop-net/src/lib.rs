@@ -318,6 +318,17 @@ impl Net {
         self.shared.refresh_set();
     }
 
+    /// My copy of `feed` was dropped from `seq` on to be fetched back: forget what peers were
+    /// sent from there (they may have refused it) and start a new sync round with each.
+    pub fn resend_from(&self, feed: PublicKey, seq: u64) {
+        for p in self.shared.peers() {
+            if let Some(w) = p.wants().get_mut(&feed) {
+                *w = (*w).min(seq.saturating_sub(1));
+            }
+            p.rehello.notify_one();
+        }
+    }
+
     /// Remember how to reach `peer` (from an invite or config).
     pub fn add_peer_addr(&self, peer: PublicKey, addr: &InviteAddr) {
         self.shared.add_addr_hint(peer, addr, true);

@@ -511,9 +511,7 @@ impl Store {
                         Ok(r)
                     })();
                     // A fork must be recorded even though the message is refused.
-                    if let Err(StoreError::Rejected(Reject::ForkDetected(_))) = &res {
-                        let _ = record_fork(&tx, &msg);
-                    }
+                    let _ = note_refused(&tx, my_pk, &msg, &res);
                     res
                 }
             };
@@ -539,10 +537,10 @@ impl Store {
                 tx.commit()?;
                 Ok(r)
             }
-            Err(StoreError::Rejected(Reject::ForkDetected(seq))) => {
-                record_fork(&tx, msg)?;
+            res @ Err(StoreError::Rejected(Reject::ForkDetected(_) | Reject::PrevMismatch)) => {
+                note_refused(&tx, self.my_pk, msg, &res)?;
                 tx.commit()?;
-                Err(StoreError::Rejected(Reject::ForkDetected(seq)))
+                res
             }
             Err(e) => Err(e),
         }
@@ -576,6 +574,9 @@ impl Store {
         let head = head_tx(&tx, &signer.public())?;
         if let Some((_, _, Some(f))) = head {
             return Err(StoreError::Rejected(Reject::Forked(f)));
+        }
+        if signer.public() == self.my_pk && own_feed_apart(&tx)? {
+            return Err(StoreError::Rejected(Reject::Forked(0)));
         }
         let (seq, prev) = match head {
             Some((s, h, _)) => (s + 1, Some(h)),
@@ -714,6 +715,44 @@ impl Store {
         Ok(())
     }
 
+    /// My feed went apart from the copy my peers hold: another installation used my key (a
+    /// recorded fork, or a peer's copy of my feed that doesn't chain on mine). Posts from here
+    /// reach no one until [Store::drop_own_feed_from] and a refetch.
+    pub fn my_feed_apart(&self) -> Result<bool> {
+        Ok(self.my_fork()?.is_some() || own_feed_apart(&self.conn)?)
+    }
+
+    /// Recovers my own feed after a fork (another installation signed with my key, so two
+    /// different messages share a seq and publishing stopped): [drop_own_feed_from] the fork.
+    /// Returns the seq it forked at, or None when my feed isn't forked.
+    pub fn drop_own_fork(&mut self) -> Result<Option<u64>> {
+        let Some(at) = self.my_fork()? else {
+            return Ok(None);
+        };
+        self.drop_own_feed_from(at)?;
+        Ok(Some(at))
+    }
+
+    /// Forgets every message of mine from `at` on, and any fork record, so replication hands
+    /// back whichever version of my feed my peers kept (from 1: all of it, as a restore does).
+    /// For when another installation used my key and the two copies' feeds went apart; peers
+    /// refuse what follows a message they don't hold, so that copy's posts stop reaching anyone.
+    /// State that only the latest message decides (follows, profile…) stays as it is, but at a
+    /// position before `at`, so anything that arrives replaces it. Chats keep their history:
+    /// their rows come back unchanged when the messages do.
+    pub fn drop_own_feed_from(&mut self, at: u64) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        let me = self.my_pk;
+        truncate_feed(&tx, &me, at)?;
+        tx.execute("DELETE FROM meta WHERE key = ?1", [META_OWN_APART])?;
+        tx.commit()?;
+        tracing::warn!(
+            seq = at,
+            "dropped my own feed from here; refetching it from peers"
+        );
+        Ok(())
+    }
+
     /// Checkpoints the WAL (used on shutdown).
     pub fn checkpoint(&self) -> Result<()> {
         self.conn
@@ -722,6 +761,110 @@ impl Store {
         Ok(())
     }
 }
+
+/// Meta key set when a peer's copy of my feed doesn't chain on mine.
+const META_OWN_APART: &str = "own_feed_apart";
+
+fn own_feed_apart(conn: &Connection) -> Result<bool> {
+    Ok(conn
+        .query_row(
+            "SELECT 1 FROM meta WHERE key = ?1",
+            [META_OWN_APART],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some())
+}
+
+/// Keeps what a refused message proves: a fork, or that my own feed went apart.
+fn note_refused(
+    tx: &Connection,
+    my_pk: PublicKey,
+    msg: &Message,
+    res: &Result<Ingested>,
+) -> Result<()> {
+    match res {
+        Err(StoreError::Rejected(Reject::ForkDetected(_))) => record_fork(tx, msg),
+        Err(StoreError::Rejected(Reject::PrevMismatch)) if msg.author == my_pk => {
+            tx.execute(
+                "INSERT OR IGNORE INTO meta (key, value) VALUES (?1, ?2)",
+                params![META_OWN_APART, msg.seq as i64],
+            )?;
+            tracing::warn!(seq = msg.seq, "my feed went apart from my peers' copy");
+            Ok(())
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Forgets every message of `feed` from `at` on, any fork recorded for it, and the rows those
+/// messages made, so the feed continues from `at - 1` (or from nothing). State that only the
+/// latest message decides stays, placed before `at` so anything that arrives replaces it.
+pub(crate) fn truncate_feed(tx: &Connection, feed: &PublicKey, at: u64) -> Result<()> {
+    let at = at.max(1).min(i64::MAX as u64) as i64;
+    let f = &feed.0[..];
+    tx.execute(
+        "DELETE FROM post_images WHERE post IN (SELECT id FROM posts WHERE author = ?1 AND seq >= ?2)",
+        params![f, at],
+    )?;
+    for (table, owner) in FEED_ROWS {
+        tx.execute(
+            &format!("DELETE FROM {table} WHERE {owner} = ?1 AND seq >= ?2"),
+            params![f, at],
+        )?;
+    }
+    for (table, owner) in FEED_LATEST {
+        tx.execute(
+            &format!("UPDATE {table} SET seq = ?2 - 1 WHERE {owner} = ?1 AND seq >= ?2"),
+            params![f, at],
+        )?;
+    }
+    tx.execute("DELETE FROM forks WHERE author = ?1", [f])?;
+    let prev: Option<Vec<u8>> = tx
+        .query_row(
+            "SELECT id FROM messages WHERE author = ?1 AND seq = ?2",
+            params![f, at - 1],
+            |r| r.get(0),
+        )
+        .optional()?;
+    match prev {
+        Some(id) => {
+            tx.execute(
+                "UPDATE feeds SET head_seq = ?2, head_id = ?3, forked_at = NULL WHERE feed = ?1",
+                params![f, at - 1, id],
+            )?;
+        }
+        // Dropped from the first message: nothing is left to chain from.
+        None => {
+            tx.execute("DELETE FROM feeds WHERE feed = ?1", [f])?;
+        }
+    }
+    Ok(())
+}
+
+/// Rows one message made, by table and the column naming its author: dropped with the message.
+const FEED_ROWS: &[(&str, &str)] = &[
+    ("messages", "author"),
+    ("posts", "author"),
+    ("reposts", "author"),
+    ("poll_votes", "voter"),
+    ("karma_firsts", "feed"),
+];
+
+/// State the latest message decides: kept, but placed before the dropped part.
+const FEED_LATEST: &[(&str, &str)] = &[
+    ("likes", "author"),
+    ("follows", "author"),
+    ("blocks", "author"),
+    ("profiles", "feed"),
+    ("profile_grids", "feed"),
+    ("profile_links", "feed"),
+    ("profile_privacy", "feed"),
+    ("default_albums", "feed"),
+    ("birthdays", "feed"),
+    ("public_groups", "feed"),
+    ("device_lists", "account"),
+];
 
 #[cfg(test)]
 mod devices_tests;

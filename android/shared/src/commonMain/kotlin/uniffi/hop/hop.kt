@@ -1191,11 +1191,17 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_maintain_pubs_now(
     ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_own_feed_apart(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_own_feed_refetching(
+    ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_own_fork(
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_pub_directory(
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_pubs_info(
+    ): Int
+    external fun uniffi_hop_core_checksum_method_hopnode_refetch_own_feed(
     ): Int
     external fun uniffi_hop_core_checksum_method_hopnode_remove_pub(
     ): Int
@@ -1677,12 +1683,18 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_hop_core_fn_method_hopnode_maintain_pubs_now(`ptr`: Long,uniffi_out_err: Pointer, 
     ): Unit
+    external fun uniffi_hop_core_fn_method_hopnode_own_feed_apart(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): Byte
+    external fun uniffi_hop_core_fn_method_hopnode_own_feed_refetching(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): Byte
     external fun uniffi_hop_core_fn_method_hopnode_own_fork(`ptr`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_hop_core_fn_method_hopnode_pub_directory(`ptr`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_hop_core_fn_method_hopnode_pubs_info(`ptr`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_hop_core_fn_method_hopnode_refetch_own_feed(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): Long
     external fun uniffi_hop_core_fn_method_hopnode_remove_pub(`ptr`: Long,`feed`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Unit
     external fun uniffi_hop_core_fn_method_hopnode_set_auto_pubs(`ptr`: Long,`on`: Byte,uniffi_out_err: Pointer, 
@@ -2303,7 +2315,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_hop_core_checksum_method_hopnode_delete_post() and 0xFFFF) != 1120) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_hop_core_checksum_method_hopnode_export_mnemonic() and 0xFFFF) != 5437) {
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_export_mnemonic() and 0xFFFF) != 62860) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_follow() and 0xFFFF) != 27634) {
@@ -2447,6 +2459,12 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_hop_core_checksum_method_hopnode_maintain_pubs_now() and 0xFFFF) != 4676) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_own_feed_apart() and 0xFFFF) != 6481) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_own_feed_refetching() and 0xFFFF) != 47576) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_own_fork() and 0xFFFF) != 45063) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -2454,6 +2472,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_pubs_info() and 0xFFFF) != 17850) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hop_core_checksum_method_hopnode_refetch_own_feed() and 0xFFFF) != 8271) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hop_core_checksum_method_hopnode_remove_pub() and 0xFFFF) != 47212) {
@@ -3876,6 +3897,10 @@ public interface HopNodeInterface {
      */
     fun `deletePost`(`id`: kotlin.String)
     
+    /**
+     * My 24 backup words. A linked device holds only its own device key, whose words would
+     * restore a new, empty account, so it has none to give: they're on the main device.
+     */
     fun `exportMnemonic`(): kotlin.String
     
     fun `follow`(`feed`: kotlin.String)
@@ -4076,6 +4101,17 @@ public interface HopNodeInterface {
     fun `maintainPubsNow`()
     
     /**
+     * Another installation used my key, so my feed here went apart from the copy my peers
+     * hold and posts from here reach no one. [HopNode::refetch_own_feed] fixes it.
+     */
+    fun `ownFeedApart`(): kotlin.Boolean
+    
+    /**
+     * A [HopNode::refetch_own_feed] is still waiting for a peer to hand my feed back.
+     */
+    fun `ownFeedRefetching`(): kotlin.Boolean
+    
+    /**
      * The seq at which my own feed forked (another machine runs my
      * identity), if it did. Publishing is refused once forked.
      */
@@ -4090,6 +4126,17 @@ public interface HopNodeInterface {
      * The pubs I use, configured and automatic.
      */
     fun `pubsInfo`(): List<PubInfo>
+    
+    /**
+     * Gets my feed going again after another installation used my key (backup words restored
+     * on a second device instead of linking it). The two copies' feeds went apart: a recorded
+     * fork stops publishing here, and even without one, peers refuse what follows a message
+     * they don't hold, so posts from here stop reaching anyone. Drops my messages from the fork
+     * (or all of them when none was recorded) and fetches my feed back from peers the way a
+     * restore does, holding publishing until it arrives. The other installation must stop
+     * using my key first. Returns the seq it dropped from.
+     */
+    fun `refetchOwnFeed`(): kotlin.ULong
     
     /**
      * Stops using a pub: no longer dialed, pinned or replicated, and never
@@ -6793,10 +6840,15 @@ open class HopNode: Disposable, AutoCloseable, HopNodeInterface
     
     
 
-    override fun `exportMnemonic`(): kotlin.String {
+    
+    /**
+     * My 24 backup words. A linked device holds only its own device key, whose words would
+     * restore a new, empty account, so it has none to give: they're on the main device.
+     */
+    @Throws(HopException::class)override fun `exportMnemonic`(): kotlin.String {
             return FfiConverterString.lift(
     callWithHandle {
-    uniffiRustCall() { _status ->
+    uniffiRustCallWithError(HopException) { _status ->
     UniffiLib.uniffi_hop_core_fn_method_hopnode_export_mnemonic(
         it,
         _status)
@@ -7603,6 +7655,39 @@ open class HopNode: Disposable, AutoCloseable, HopNodeInterface
 
     
     /**
+     * Another installation used my key, so my feed here went apart from the copy my peers
+     * hold and posts from here reach no one. [HopNode::refetch_own_feed] fixes it.
+     */override fun `ownFeedApart`(): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_own_feed_apart(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * A [HopNode::refetch_own_feed] is still waiting for a peer to hand my feed back.
+     */override fun `ownFeedRefetching`(): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_own_feed_refetching(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * The seq at which my own feed forked (another machine runs my
      * identity), if it did. Publishing is refused once forked.
      */override fun `ownFork`(): kotlin.ULong? {
@@ -7643,6 +7728,29 @@ open class HopNode: Disposable, AutoCloseable, HopNodeInterface
     callWithHandle {
     uniffiRustCallWithError(HopException) { _status ->
     UniffiLib.uniffi_hop_core_fn_method_hopnode_pubs_info(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Gets my feed going again after another installation used my key (backup words restored
+     * on a second device instead of linking it). The two copies' feeds went apart: a recorded
+     * fork stops publishing here, and even without one, peers refuse what follows a message
+     * they don't hold, so posts from here stop reaching anyone. Drops my messages from the fork
+     * (or all of them when none was recorded) and fetches my feed back from peers the way a
+     * restore does, holding publishing until it arrives. The other installation must stop
+     * using my key first. Returns the seq it dropped from.
+     */
+    @Throws(HopException::class)override fun `refetchOwnFeed`(): kotlin.ULong {
+            return FfiConverterULong.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HopException) { _status ->
+    UniffiLib.uniffi_hop_core_fn_method_hopnode_refetch_own_feed(
         it,
         _status)
 }
