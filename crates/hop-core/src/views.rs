@@ -37,6 +37,12 @@ impl<'a> Ctx<'a> {
         })
     }
 
+    /// The person behind a network key: a linked device's key shows its account (a Jam knows
+    /// people by the key each device connects with).
+    pub fn person(&self, pk: &PublicKey) -> Result<ProfileView, HopError> {
+        self.profile(&self.store.resolve_peer(pk)?)
+    }
+
     pub fn profile(&self, pk: &PublicKey) -> Result<ProfileView, HopError> {
         let row = self.store.profile(pk)?;
         Ok(ProfileView {

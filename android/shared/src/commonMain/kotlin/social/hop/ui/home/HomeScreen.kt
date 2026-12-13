@@ -93,6 +93,21 @@ class HomeViewModel(container: AppContainer) : PostListViewModel(container) {
     val justPosted = container.justPosted
     private val _reach = MutableStateFlow<Reach?>(null)
     val reach = _reach.asStateFlow()
+    private val _ownFeed = MutableStateFlow(social.hop.data.OwnFeed.OK)
+    /** My backup words were restored on another device and my feed went apart (see [OwnFeedBanner]). */
+    val ownFeed = _ownFeed.asStateFlow()
+
+    fun refetchOwnFeed() {
+        viewModelScope.launch {
+            runCatching { backend.refetchOwnFeed() }
+                .onFailure { container.toast(it.message ?: "Couldn't get your feed back") }
+            updateOwnFeed()
+        }
+    }
+
+    private suspend fun updateOwnFeed() {
+        runCatching { backend.ownFeed() }.onSuccess { _ownFeed.value = it }
+    }
     /** How many people I've added (friends and requests I sent); null until read. For the empty feed's words. */
     private val _following = MutableStateFlow<Int?>(null)
     val followingCount = _following.asStateFlow()
@@ -128,6 +143,7 @@ class HomeViewModel(container: AppContainer) : PostListViewModel(container) {
     }
 
     private suspend fun updateReach() {
+        updateOwnFeed()
         val status = runCatching { backend.status() }.getOrNull() ?: return
         val following = updateFollowing() ?: 0
         val elapsed = container.clock() - shownAt
@@ -209,7 +225,11 @@ fun HomeScreen() {
             if (social.hop.Edition.updater) updates.checkIfDue()
             onPauseOrDispose { }
         }
-        AnimatedVisibility(visible = reach != null) {
+        val ownFeed by vm.ownFeed.collectAsStateWithLifecycle()
+        AnimatedVisibility(visible = ownFeed != social.hop.data.OwnFeed.OK) {
+            OwnFeedBanner(ownFeed, onRefetch = vm::refetchOwnFeed)
+        }
+        AnimatedVisibility(visible = reach != null && ownFeed == social.hop.data.OwnFeed.OK) {
             reach?.let { ReachBanner(it, onInvite = { nav.go(Routes.INVITE) }) }
         }
         social.hop.ui.profile.BirthdayBanner() // profile: birthdays today (#101)
@@ -297,6 +317,64 @@ fun ComposeFab(onClick: () -> Unit, modifier: Modifier = Modifier) {
         contentAlignment = Alignment.Center,
     ) {
         Icon(HopIcons.Pen, null, Modifier.size(24.dp), tint = c.onAccent)
+    }
+}
+
+/**
+ * My backup words were restored on another device instead of linking it, and the two copies of
+ * my feed went apart: friends keep one, so posts from here reach no one. One tap takes back the
+ * copy friends hold.
+ */
+@Composable
+fun OwnFeedBanner(state: social.hop.data.OwnFeed, onRefetch: () -> Unit) {
+    val c = HopTheme.colors
+    var asking by remember { mutableStateOf(false) }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(c.surface)
+            .padding(horizontal = Space.page, vertical = Space.m)
+            .testTag("own-feed-banner"),
+    ) {
+        if (state == social.hop.data.OwnFeed.REFETCHING) {
+            Text("Getting your posts back from friends…", style = HopTheme.type.label, color = c.text)
+            Text("You can post again as soon as they're here.", style = HopTheme.type.caption, color = c.secondary)
+        } else {
+            Text("Your posts aren't reaching anyone", style = HopTheme.type.label, color = c.text)
+            Text(
+                "Your account was also set up on another device with your backup words, and friends are keeping that copy. Take it back here to post again.",
+                style = HopTheme.type.caption, color = c.secondary,
+            )
+            Text(
+                "Fix it",
+                style = HopTheme.type.label,
+                color = c.accentText,
+                modifier = Modifier.padding(top = Space.xs).clickable { asking = true }.padding(vertical = Space.xs).testTag("own-feed-fix"),
+            )
+        }
+    }
+    Hairline()
+    if (asking) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { asking = false },
+            containerColor = c.surface,
+            title = { Text("Take back your posts from friends?", style = HopTheme.type.title, color = c.text) },
+            text = {
+                Text(
+                    "${DeviceWords.thisDeviceCap} gets the copy of your posts your friends hold. Posts made here that never reached them are dropped; your chats stay. Afterwards, sign out of Hop on the other device and link it from Settings → Devices instead, or this happens again.",
+                    style = HopTheme.type.callout, color = c.secondary,
+                )
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = { asking = false; onRefetch() },
+                    modifier = Modifier.testTag("own-feed-confirm"),
+                ) { Text("Take them back", color = c.accentText, style = HopTheme.type.label) }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { asking = false }) { Text("Cancel", color = c.text, style = HopTheme.type.label) }
+            },
+        )
     }
 }
 

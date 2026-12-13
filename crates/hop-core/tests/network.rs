@@ -389,7 +389,7 @@ fn restore_from_mnemonic() {
         a.post("my first post".into(), None, None).unwrap();
         a.post("my second post".into(), None, None).unwrap();
         assert!(wait_until(T, || b.head_seq(&a.public_key()) == 3).is_some());
-        words = a.export_mnemonic();
+        words = a.export_mnemonic().unwrap();
         a_feed = a.feed_id();
         a.stop();
     }
@@ -493,4 +493,83 @@ fn rotation_gives_every_followed_author_a_turn() {
             "a followed author never got a connection slot"
         );
     }
+}
+
+/// Backup words restored on a second device instead of linking it: both copies posted at the
+/// same place, so friends refuse the phone's posts from then on. Refetching its own feed puts
+/// the phone on the version friends kept, and its posts reach them again.
+#[test]
+fn a_copy_that_went_apart_refetches_its_feed_and_posts_again() {
+    let mut net = Net::new();
+    let b = net.node();
+    let phone_dir = net.dir();
+    let words;
+    let feed;
+    let head;
+    {
+        let phone = net.node_at(&phone_dir, NodeConfig::default());
+        follow(&phone, &b);
+        follow(&b, &phone);
+        phone.post("before".into(), None, None).unwrap();
+        head = phone.head_seq(&phone.public_key());
+        assert!(wait_until(T, || b.head_seq(&phone.public_key()) == head).is_some());
+        words = phone.export_mnemonic().unwrap();
+        feed = phone.feed_id();
+        phone.stop();
+    }
+    // The laptop restores the words and posts while the phone is away.
+    let laptop =
+        HopNode::restore_with(&net.dir(), &words, NodeConfig::default(), net.opts(false)).unwrap();
+    laptop.start().unwrap();
+    assert!(
+        wait_until(T, || !laptop.is_restoring()
+            && laptop.head_seq(&laptop.public_key()) == head)
+        .is_some()
+    );
+    laptop.post("from the laptop".into(), None, None).unwrap();
+    laptop
+        .post("more from the laptop".into(), None, None)
+        .unwrap();
+    assert!(wait_until(T, || has_post(&b, &feed, "more from the laptop")).is_some());
+    laptop.stop();
+    drop(laptop);
+
+    // The phone, offline meanwhile, posted at the same place; friends never take it.
+    let phone = HopNode::open_with(&phone_dir, NodeConfig::default(), net.opts(false)).unwrap();
+    phone.post("from the phone".into(), None, None).unwrap();
+    assert!(!phone.own_feed_apart());
+    phone.start().unwrap();
+    // The friend's longer copy doesn't chain on the phone's: the phone sees it went apart.
+    assert!(
+        wait_until(T, || phone.own_feed_apart()).is_some(),
+        "the phone notices"
+    );
+    let refused = phone.post("still the phone".into(), None, None);
+    assert!(
+        refused.is_err_and(|e| e.to_string().contains("another device")),
+        "and stops posting"
+    );
+    assert!(
+        !has_post(&b, &feed, "from the phone"),
+        "a friend refuses the phone's version"
+    );
+
+    assert!(phone.refetch_own_feed().unwrap() >= 1);
+    assert!(
+        phone.post("too early".into(), None, None).is_err(),
+        "no posting before the feed is back"
+    );
+    assert!(
+        wait_until(T, || !phone.is_restoring()
+            && has_post(&phone, &feed, "from the laptop"))
+        .is_some(),
+        "the phone takes back the version friends kept"
+    );
+    assert!(!has_post(&phone, &feed, "from the phone"));
+    assert!(!phone.own_feed_apart() && !phone.own_feed_refetching());
+    phone.post("phone again".into(), None, None).unwrap();
+    assert!(
+        wait_until(T, || has_post(&b, &feed, "phone again")).is_some(),
+        "and friends take its posts again"
+    );
 }

@@ -569,7 +569,7 @@ fn main() -> Result<()> {
             println!("{}", me.feed);
             println!("@{}  {}", me.handle, name(&me));
             if *mnemonic {
-                println!("{}", node.export_mnemonic());
+                println!("{}", node.export_mnemonic()?);
             }
         }
         Cmd::Post { text, quote } => {

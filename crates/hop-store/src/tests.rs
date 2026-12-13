@@ -129,7 +129,7 @@ fn fork_detected_and_feed_frozen() {
     let m1 = Message::create(&b, 1, None, 1, post("one")).unwrap();
     let m2 = Message::create(&b, 2, Some(m1.id), 2, post("two")).unwrap();
     let m2b = Message::create(&b, 2, Some(m1.id), 2, post("other two")).unwrap();
-    let m3 = Message::create(&b, 3, Some(m2.id), 3, post("three")).unwrap();
+    let m3 = Message::create(&b, 3, Some(m1.id), 3, post("three")).unwrap();
     s.ingest(&m1.raw).unwrap();
     s.ingest(&m2.raw).unwrap();
     assert!(matches!(
@@ -138,7 +138,7 @@ fn fork_detected_and_feed_frozen() {
     ));
     assert_eq!(s.fork_count().unwrap(), 1);
     assert_eq!(s.head(&b.public()).unwrap().unwrap().2, Some(2));
-    // Replication past the fork point stops.
+    // Replication past the fork point stops unless it goes on from one of the two versions.
     assert!(matches!(
         s.ingest(&m3.raw),
         Err(StoreError::Rejected(Reject::Forked(2)))
@@ -2159,5 +2159,108 @@ fn a_long_post_arrives_whole_and_the_chain_carries_on() {
             .chars()
             .count(),
         MAX_POST_CHARS
+    );
+}
+
+#[test]
+fn a_dropped_own_fork_takes_the_kept_version_and_publishes_again() {
+    // My key ran on two installations: both published their own seq 2 and 3.
+    let (me, mut here) = store();
+    let mut there = Store::open_in_memory(me.clone()).unwrap();
+    let first = here.publish(post("both")).unwrap();
+    there.ingest(&first.raw).unwrap();
+    here.publish(post("here 2")).unwrap();
+    here.publish(post("here 3")).unwrap();
+    let kept: Vec<_> = ["there 2", "there 3"]
+        .into_iter()
+        .map(|t| there.publish(post(t)).unwrap())
+        .collect();
+    assert!(here.ingest(&kept[0].raw).is_err());
+    assert_eq!(here.my_fork().unwrap(), Some(2));
+    assert!(here.publish(post("stuck")).is_err());
+
+    assert_eq!(here.drop_own_fork().unwrap(), Some(2));
+    assert_eq!(here.my_fork().unwrap(), None);
+    assert_eq!(here.fork_count().unwrap(), 0);
+    assert_eq!(here.head(&me.public()).unwrap().map(|h| h.0), Some(1));
+    // The version my peers kept replicates back in order, and I continue after it.
+    for m in &kept {
+        assert!(here.ingest(&m.raw).unwrap().new);
+    }
+    let next = here.publish(post("after")).unwrap();
+    assert_eq!(next.seq, 4);
+    assert!(
+        there.ingest(&next.raw).unwrap().new,
+        "the other copy accepts it: no fork"
+    );
+    assert_eq!(
+        here.drop_own_fork().unwrap(),
+        None,
+        "nothing to drop when not forked"
+    );
+}
+
+#[test]
+fn a_fork_at_my_first_message_drops_the_whole_feed() {
+    let (me, mut here) = store();
+    let mut there = Store::open_in_memory(me.clone()).unwrap();
+    here.publish(post("here")).unwrap();
+    let other = there.publish(post("there")).unwrap();
+    assert!(here.ingest(&other.raw).is_err());
+    assert_eq!(here.drop_own_fork().unwrap(), Some(1));
+    assert_eq!(here.head(&me.public()).unwrap(), None);
+    assert!(here.ingest(&other.raw).unwrap().new);
+    assert_eq!(here.publish(post("next")).unwrap().seq, 2);
+}
+
+#[test]
+fn a_friend_unfreezes_when_the_author_goes_on_from_either_version() {
+    let author = Identity::generate();
+    let mut a = Store::open_in_memory(author.clone()).unwrap();
+    let mut b = Store::open_in_memory(author.clone()).unwrap();
+    let first = a.publish(post("both")).unwrap();
+    b.ingest(&first.raw).unwrap();
+    let from_a = a.publish(post("a")).unwrap();
+    let from_b = b.publish(post("b")).unwrap();
+
+    // Goes on from the version the friend holds.
+    let (_, mut friend) = store();
+    for m in [&first, &from_a] {
+        friend.ingest(&m.raw).unwrap();
+    }
+    assert!(friend.ingest(&from_b.raw).is_err());
+    let next_a = a.publish(post("a again")).unwrap();
+    assert!(
+        friend.ingest(&next_a.raw).unwrap().new,
+        "the next message after mine unfreezes it"
+    );
+    assert_eq!(friend.fork_count().unwrap(), 0);
+    assert_eq!(
+        friend.head(&author.public()).unwrap().map(|h| (h.0, h.2)),
+        Some((3, None))
+    );
+
+    // Goes on from the other version: the friend swaps it in.
+    let (_, mut other) = store();
+    for m in [&first, &from_a] {
+        other.ingest(&m.raw).unwrap();
+    }
+    assert!(other.ingest(&from_b.raw).is_err());
+    let next_b = b.publish(post("b again")).unwrap();
+    assert!(other.ingest(&next_b.raw).unwrap().new);
+    let feed = author.public().to_feed_id();
+    let texts: Vec<_> = other
+        .posts_by(&author.public(), false, 10, None)
+        .unwrap()
+        .into_iter()
+        .filter_map(|p| p.text)
+        .collect();
+    assert!(
+        texts.contains(&"b".to_string()) && !texts.contains(&"a".to_string()),
+        "{feed}: {texts:?}"
+    );
+    assert_eq!(
+        other.head(&author.public()).unwrap().map(|h| (h.0, h.2)),
+        Some((3, None))
     );
 }

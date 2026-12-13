@@ -35,7 +35,9 @@ pub(crate) const APP_RELAYS: &[&str] = &[
 
 pub(crate) const IDENTITY_FILE: &str = "identity.key";
 pub(crate) const DB_FILE: &str = "hop.db";
-const META_RESTORE: &str = "restore_pending";
+pub(crate) const META_RESTORE: &str = "restore_pending";
+/// [META_RESTORE]'s value while refetching my own feed.
+pub(crate) const META_REFETCH: &[u8] = b"refetch";
 pub(crate) const META_IMAGE_LIMIT: &str = "image_cache_limit";
 pub(crate) const META_AUTO_NETWORK: &str = "auto_download_network";
 pub(crate) const BLOBS_DIR: &str = "blobs";
@@ -78,6 +80,10 @@ pub(crate) struct Inner {
     pub(crate) listener: Listener,
     pub(crate) pump: Mutex<Option<JoinHandle<()>>>,
     pub(crate) restoring: Arc<AtomicBool>,
+    /// The restore is a refetch of a feed that went apart ([HopNode::refetch_own_feed]): it
+    /// waits for a peer to hand the feed back, with no grace period, since posting from an
+    /// empty feed would start it over for everyone.
+    pub(crate) refetching: AtomicBool,
     pub(crate) blobs: Arc<Mutex<BlobStore>>,
     /// Client says the network is metered (default: assume metered).
     pub(crate) metered: Arc<AtomicBool>,
@@ -284,7 +290,9 @@ impl HopNode {
         if restoring && store.head(&me)?.is_none() {
             store.meta_set(META_RESTORE, b"1")?;
         }
-        let restoring = store.meta_get(META_RESTORE)?.is_some();
+        let restore = store.meta_get(META_RESTORE)?;
+        let restoring = restore.is_some();
+        let refetching = restore.as_deref() == Some(META_REFETCH);
         for code in &config.pubs {
             match Invite::decode(code) {
                 Ok(inv) if inv.inviter != me => {
@@ -333,6 +341,7 @@ impl HopNode {
                 listener: Arc::new(Mutex::new(None)),
                 pump: Mutex::new(None),
                 restoring: Arc::new(AtomicBool::new(restoring)),
+                refetching: AtomicBool::new(refetching),
                 blobs: Arc::new(Mutex::new(blobs)),
                 metered: Arc::new(AtomicBool::new(true)),
                 auto_download_network: Arc::new(AtomicBool::new(auto_network)),
@@ -570,6 +579,7 @@ impl HopNode {
             return;
         }
         let _ = self.store().meta_delete(META_RESTORE);
+        self.inner.refetching.store(false, Ordering::Relaxed);
         tracing::info!("restore complete");
         if let Some(net) = lock(&self.inner.net).as_ref() {
             net.set_restoring(false);
@@ -871,7 +881,12 @@ impl HopNode {
                 }
                 NetEvent::SyncDone { peer, has_my_feed } => {
                     self.record_sync_done(peer); // growth: network health
-                    if has_my_feed && restoring.load(Ordering::Relaxed) {
+                    // A refetch ends only once my feed is back, never on an empty copy.
+                    if has_my_feed
+                        && restoring.load(Ordering::Relaxed)
+                        && (!self.inner.refetching.load(Ordering::Relaxed)
+                            || self.head_seq(&self.inner.me) > 0)
+                    {
                         self.finish_restore();
                         push(&mut out, HopEvent::TimelineChanged);
                     }
@@ -961,6 +976,7 @@ impl HopNode {
         }
         if restoring.load(Ordering::Relaxed)
             && online_since.is_some_and(|t| t.elapsed() > RESTORE_GRACE)
+            && !self.inner.refetching.load(Ordering::Relaxed)
         {
             self.finish_restore();
         }
@@ -1125,8 +1141,15 @@ impl HopNode {
         Ctx::new(&store, &blobs)?.profile(&self.inner.me)
     }
 
-    pub fn export_mnemonic(&self) -> String {
-        mnemonic::to_mnemonic(&self.inner.identity)
+    /// My 24 backup words. A linked device holds only its own device key, whose words would
+    /// restore a new, empty account, so it has none to give: they're on the main device.
+    pub fn export_mnemonic(&self) -> Result<String, HopError> {
+        if self.inner.linked {
+            return Err(HopError::invalid(
+                "this device is linked to your account; your backup words are on your main device",
+            ));
+        }
+        Ok(mnemonic::to_mnemonic(&self.inner.identity))
     }
 
     pub fn post(

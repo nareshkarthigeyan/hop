@@ -602,6 +602,53 @@ impl HopNode {
     pub fn own_fork(&self) -> Option<u64> {
         self.store().my_fork().ok().flatten()
     }
+
+    /// Another installation used my key, so my feed here went apart from the copy my peers
+    /// hold and posts from here reach no one. [HopNode::refetch_own_feed] fixes it.
+    pub fn own_feed_apart(&self) -> bool {
+        !self.inner.linked && self.store().my_feed_apart().unwrap_or(false)
+    }
+
+    /// A [HopNode::refetch_own_feed] is still waiting for a peer to hand my feed back.
+    pub fn own_feed_refetching(&self) -> bool {
+        self.inner
+            .refetching
+            .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Gets my feed going again after another installation used my key (backup words restored
+    /// on a second device instead of linking it). The two copies' feeds went apart: a recorded
+    /// fork stops publishing here, and even without one, peers refuse what follows a message
+    /// they don't hold, so posts from here stop reaching anyone. Drops my messages from the fork
+    /// (or all of them when none was recorded) and fetches my feed back from peers the way a
+    /// restore does, holding publishing until it arrives. The other installation must stop
+    /// using my key first. Returns the seq it dropped from.
+    pub fn refetch_own_feed(&self) -> Result<u64, HopError> {
+        if self.inner.linked {
+            return Err(HopError::invalid(
+                "a linked device's feed is its main device's to fix",
+            ));
+        }
+        let at = {
+            let mut store = self.store();
+            let at = store.my_fork()?.unwrap_or(1);
+            store.drop_own_feed_from(at)?;
+            store.meta_set(crate::node::META_RESTORE, crate::node::META_REFETCH)?;
+            at
+        };
+        self.inner
+            .refetching
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        self.inner
+            .restoring
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        if let Some(net) = lock(&self.inner.net).as_ref() {
+            net.set_restoring(true);
+            net.resend_from(self.inner.me, at);
+        }
+        self.emit(vec![HopEvent::TimelineChanged, HopEvent::StatusChanged]);
+        Ok(at)
+    }
 }
 
 #[cfg(test)]

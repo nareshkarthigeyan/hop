@@ -142,6 +142,18 @@ fn existing_id_at(conn: &Connection, author: &[u8], seq: u64) -> Result<Option<V
         .optional()?)
 }
 
+/// The other version of `author`'s message at `seq`, kept when the fork was found.
+fn conflicting_at(conn: &Connection, author: &[u8], seq: u64) -> Result<Option<Message>> {
+    let raw: Option<Vec<u8>> = conn
+        .query_row(
+            "SELECT conflicting FROM forks WHERE author = ?1 AND seq = ?2",
+            params![author, seq as i64],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(raw.and_then(|r| Message::decode(&r).ok()))
+}
+
 fn opt_bytes(h: &Option<Hash>) -> Option<&[u8]> {
     h.as_ref().map(|h| &h.0[..])
 }
@@ -163,13 +175,41 @@ pub(crate) fn apply(
         )));
     }
 
-    let head = head_tx(tx, &author)?;
-    if let Some((_, _, Some(fork_seq))) = head {
-        // Exact duplicates are still recognised; everything else is refused.
+    let mut head = head_tx(tx, &author)?;
+    if let Some((head_seq, head_id, Some(fork_seq))) = head {
+        // Exact duplicates are still recognised.
         if existing_id_at(tx, a, msg.seq)?.as_deref() == Some(&msg.id.0[..]) {
             return Ok(out);
         }
-        return Err(StoreError::Rejected(Reject::Forked(fork_seq)));
+        // Someone else's key ran on two installations. When the author goes on from one of the
+        // two versions, that one is the feed: the next message after mine unfreezes it, and the
+        // next after the other version swaps that one in. My own feed is fixed by refetching it.
+        if author == my_pk || msg.seq != head_seq + 1 && msg.seq != fork_seq + 1 {
+            return Err(StoreError::Rejected(Reject::Forked(fork_seq)));
+        }
+        if msg.seq == head_seq + 1 && msg.prev == Some(head_id) {
+            tx.execute("DELETE FROM forks WHERE author = ?1", [a])?;
+            tx.execute("UPDATE feeds SET forked_at = NULL WHERE feed = ?1", [a])?;
+            tracing::info!(
+                ?author,
+                seq = fork_seq,
+                "fork resolved: the author kept the version held here"
+            );
+        } else {
+            let other = conflicting_at(tx, a, fork_seq)?;
+            let Some(other) = other.filter(|o| msg.seq == fork_seq + 1 && msg.prev == Some(o.id))
+            else {
+                return Err(StoreError::Rejected(Reject::Forked(fork_seq)));
+            };
+            crate::truncate_feed(tx, &author, fork_seq)?;
+            apply(tx, me, my_pk, my_handle, &other)?;
+            tracing::info!(
+                ?author,
+                seq = fork_seq,
+                "fork resolved: the author kept the other version"
+            );
+        }
+        head = head_tx(tx, &author)?;
     }
     let (head_seq, head_id) = match head {
         Some((s, h, _)) => (s, Some(h)),

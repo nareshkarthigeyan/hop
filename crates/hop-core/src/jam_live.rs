@@ -282,17 +282,17 @@ impl HopNode {
                 title: t.title.clone(),
                 artist: t.artist.clone(),
                 duration_ms: t.duration_ms,
-                added_by: ctx.profile(&PublicKey(t.added_by))?,
+                added_by: ctx.person(&PublicKey(t.added_by))?,
             }),
             None => None,
         };
         let mut listeners = Vec::new();
         for k in v.present() {
-            listeners.push(ctx.profile(&PublicKey(k))?);
+            listeners.push(ctx.person(&PublicKey(k))?);
         }
         Ok(FriendJamView {
             room: hex(&live.body.room),
-            host: ctx.profile(&PublicKey(live.body.host))?,
+            host: ctx.person(&PublicKey(live.body.host))?,
             title: live.body.title.clone(),
             track,
             playing: s.playing,

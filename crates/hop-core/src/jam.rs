@@ -426,7 +426,7 @@ impl HopNode {
             let added_by = match people.get(&t.added_by) {
                 Some(p) => p.clone(),
                 None => {
-                    let p = ctx.profile(&PublicKey(t.added_by))?;
+                    let p = ctx.person(&PublicKey(t.added_by))?;
                     people.insert(t.added_by, p.clone());
                     p
                 }
@@ -444,12 +444,12 @@ impl HopNode {
             room: hex(&snap.room),
             chat: chat.to_string(),
             title: snap.title.clone(),
-            host: ctx.profile(&snap.host)?,
+            host: ctx.person(&snap.host)?,
             am_host: snap.am_host,
             members: snap
                 .members
                 .iter()
-                .map(|m| ctx.profile(m))
+                .map(|m| ctx.person(m))
                 .collect::<Result<_, _>>()?,
             queue,
             current: s.current,
@@ -477,10 +477,11 @@ impl HopNode {
 
     fn jam_line(&self, ctx: &Ctx, line: &ChatLine) -> Result<JamChatLine, HopError> {
         let from = PublicKey(line.from);
+        let author = ctx.person(&from)?;
         Ok(JamChatLine {
             id: line.id,
-            author: ctx.profile(&from)?,
-            from_me: from == self.inner.me,
+            from_me: from == self.inner.me || from == self.inner.identity.public(),
+            author,
             text: line.text.clone(),
             ts: line.ts,
         })
@@ -528,7 +529,7 @@ impl HopNode {
         Ok(JamInviteView {
             room: hex(&invite.room),
             title: invite.title.clone(),
-            host: ctx.profile(&PublicKey(invite.host))?,
+            host: ctx.person(&PublicKey(invite.host))?,
             ended,
             joined,
             is_private: !ended
@@ -859,7 +860,7 @@ impl HopNode {
                 let store = self.store();
                 let blobs = self.blobs();
                 if let Ok(ctx) = Ctx::new(&store, &blobs)
-                    && let Ok(p) = ctx.profile(&by)
+                    && let Ok(p) = ctx.person(&by)
                 {
                     out.push(HopEvent::JamAction {
                         action: JamAction {

@@ -139,6 +139,14 @@ class RustBackend(
     override suspend fun restartNetwork() = call { restartNetwork() }
     override suspend fun me(): Profile = call { me().toApp() }
     override suspend fun exportMnemonic(): String = call { exportMnemonic() }
+    override suspend fun ownFeed(): social.hop.data.OwnFeed = call {
+        when {
+            ownFeedRefetching() -> social.hop.data.OwnFeed.REFETCHING
+            ownFeedApart() -> social.hop.data.OwnFeed.APART
+            else -> social.hop.data.OwnFeed.OK
+        }
+    }
+    override suspend fun refetchOwnFeed() { call { refetchOwnFeed() } }
 
     // ---- writing ---------------------------------------------------------
 

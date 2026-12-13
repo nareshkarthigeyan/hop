@@ -614,7 +614,7 @@ fn a_group_i_left_never_counts_as_unread_even_after_a_restore() {
             == b.head_seq(&b.public_key()))
         .is_some()
     );
-    let words = b.export_mnemonic();
+    let words = b.export_mnemonic().unwrap();
     b.stop();
     drop(b);
 
